@@ -1,6 +1,6 @@
 # Port ledger
 
-The one source of truth for the port's state, in three places: this file holds the open work (decisions, milestones, investigations, postponed items), `port/ledger/done.md` the closed work, and `port/ledger/units/<area>.md` one row per unit of upstream VS Code 1.150.0 with its milestone, status, open gaps and evidence (`rg -n '^\| workbench/contrib/scm ' port/ledger/units`). `bun port/tools/ledger-check.ts` prints every place the tables disagree; after a status change, `bun port/tools/readme-coverage.ts` rewrites README.md's coverage block.
+The one source of truth for the port's state, in three places: this file holds the open work (decisions, milestones, investigations, postponed items), `port/ledger/done.md` the closed work, and `port/ledger/units/<area>.md` one row per unit of upstream VS Code 1.150.0 with its milestone, status, open gaps and evidence (`rg -n '^\| workbench/contrib/scm ' port/ledger/units`). `bun port/tools/ledger-check.ts` prints every place the tables disagree; after a status change, `bun port/tools/readme-coverage.ts` rewrites the coverage block of [PORTING.md](../PORTING.md).
 
 A row that tracks a GitHub issue of `rokartur/rscode` names it as `rscode#N` in any cell. `bun port/tools/ledger-issues.ts` (needs `gh`) prints every place the rows and the issues disagree: an open issue no row names, an open issue on a closed row, a closed issue on an open row.
 

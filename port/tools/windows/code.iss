@@ -1,14 +1,14 @@
-; The user setup of RSCode, upstream's build/win32/code.iss with InstallTarget "user": {userpf}\<NameLong>,
+; The user setup of JDE, upstream's build/win32/code.iss with InstallTarget "user": {userpf}\<NameLong>,
 ; Start menu entry, Explorer "Open with" entries, App Paths and {app}\bin on the user PATH. Unsigned (port/notes.md
 ; milestone 24). Left out: file associations, the background update (inno_updater), the Windows 11 context menu
 ; package and the tunnel service. Built by port/tools/windows/user-setup:
 ;   iscc /DSourceDir=<package folder> /DOutputDir=<dir> /DArch=x64|arm64 /DVersion=<display version>
-;     /DRawVersion=<a.b.c.d> /DNameLong=RSCode /DNameShort=RSCode /DApplicationName=rscode
+;     /DRawVersion=<a.b.c.d> /DPublisher=<creator> /DNameLong=<name> /DNameShort=JDE /DApplicationName=jde
 ;     /DRepoDir=<repo> /DUpstream=<VS Code tree> port\tools\windows\code.iss
 #if Arch == "arm64"
-  #define AppId "{{F8F0DCDE-7FF8-4EA7-ACCD-EC89BD74389B}"
+  #define AppId "{{22B167F5-85EF-5667-9DE1-251555EB6392}"
 #else
-  #define AppId "{{E0BD6F48-F8CA-41CD-B30A-442D302CE819}"
+  #define AppId "{{A60FB36C-E551-51A3-B921-759F23823AF2}"
 #endif
 #define RegValueName NameShort
 
@@ -16,10 +16,10 @@
 AppId={#AppId}
 AppName={#NameLong}
 AppVerName={#NameLong} {#Version}
-AppPublisher={#NameLong}
-AppPublisherURL=https://github.com/rokartur/rscode
-AppSupportURL=https://github.com/rokartur/rscode/issues
-AppUpdatesURL=https://github.com/rokartur/rscode/releases
+AppPublisher={#Publisher}
+AppPublisherURL=https://github.com/SomeMedic/JDE
+AppSupportURL=https://github.com/SomeMedic/JDE/issues
+AppUpdatesURL=https://github.com/SomeMedic/JDE/releases
 DefaultGroupName={#NameLong}
 AllowNoIcons=yes
 OutputDir={#OutputDir}

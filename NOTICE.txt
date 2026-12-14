@@ -1,3 +1,11 @@
+JDE — Just Development Environment
+Created by Maxim Gurevich (@SomeMedic)
+Copyright © 2026 Maxim Gurevich. Original JDE contributions.
+Based on RSCode by Artur Rok and VS Code by Microsoft.
+
+JDE modifies the editor, recovery, task execution, extension integration,
+performance, product identity and packaging of RSCode.
+
 RSCode
 Copyright (c) 2026 - present Artur Rok
 

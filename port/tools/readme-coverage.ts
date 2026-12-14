@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Writes the coverage block of README.md (between the `coverage` markers) from the ledger's Units table
+// Writes the coverage block of PORTING.md (between the `coverage` markers) from the ledger's Units table
 // and the milestone work rows of its Work table (`| M23 Linux | ...`), so open platform and uplift work counts too.
 // Run after a ledger recount: bun port/tools/readme-coverage.ts
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -118,14 +118,14 @@ for (const [milestone, c] of [...workItems].sort((a, b) => b[1].open - a[1].open
 }
 lines.push('', '</details>');
 
-const readmePath = join(root, 'README.md');
-const readme = readFileSync(readmePath, 'utf8');
+const reportPath = join(root, 'PORTING.md');
+const report = readFileSync(reportPath, 'utf8');
 const start = '<!-- coverage:start -->';
 const end = '<!-- coverage:end -->';
-if (!readme.includes(start) || !readme.includes(end)) {
-	throw new Error(`README.md has no ${start} ... ${end} block`);
+if (!report.includes(start) || !report.includes(end)) {
+	throw new Error(`PORTING.md has no ${start} ... ${end} block`);
 }
-writeFileSync(readmePath, readme.slice(0, readme.indexOf(start) + start.length) + '\n' + lines.join('\n') + '\n' + readme.slice(readme.indexOf(end)));
+writeFileSync(reportPath, report.slice(0, report.indexOf(start) + start.length) + '\n' + lines.join('\n') + '\n' + report.slice(report.indexOf(end)));
 
 function workBar(done: number, all: number) {
 	const percent = Math.floor((done / all) * 100);

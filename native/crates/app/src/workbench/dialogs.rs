@@ -82,7 +82,7 @@ fn os_properties() -> (String, String, String) {
     ("Darwin".into(), arch.into(), release)
 }
 
-/// `createNativeAboutDialogDetails`: the version, commit, date and OS.
+/// The JDE credits and diagnostics are shared by the About dialog and its Copy action.
 // Product decision: no Electron, ElectronBuildId, Chromium, Node.js or V8 lines (the port has no Electron) and no
 // @github/copilot lines (AI removed).
 fn about_details((os_type, arch, release): &(String, String, String)) -> String {
@@ -94,7 +94,9 @@ fn about_details((os_type, arch, release): &(String, String, String)) -> String 
     };
     let commit = product("commit").unwrap_or_else(|| "Unknown".into());
     let date = product("date").unwrap_or_else(|| "Unknown".into());
-    format!("Version: {version}\nCommit: {commit}\nDate: {date}\nOS: {os_type} {arch} {release}")
+    let creator = product("jdeCreator").map(|name| format!("Created by {name}\n")).unwrap_or_default();
+    let basis = product("jdeBasis").map(|line| format!("{line}\n\n")).unwrap_or_default();
+    format!("{creator}{basis}Version: {version}\nCommit: {commit}\nDate: {date}\nOS: {os_type} {arch} {release}")
 }
 
 #[cfg(test)]
@@ -102,13 +104,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn about_details_name_version_commit_date_and_os() {
+    fn about_credits_jde_creator_before_upstream_and_keeps_diagnostics() {
         crate::product::load(std::path::Path::new(env!("VSCODE_SRC")), false);
         let details = about_details(&("Test OS".into(), "test-arch".into(), "1.0".into()));
         let lines: Vec<&str> = details.lines().collect();
         let release = crate::product::get("release").as_u64().unwrap();
-        assert_eq!(lines[0], format!("Version: 1.150.0.{release}"));
-        assert_eq!(&lines[1..], ["Commit: Unknown", "Date: Unknown", "OS: Test OS test-arch 1.0"]);
+        assert_eq!(lines[0], "Created by Maxim Gurevich (@SomeMedic)");
+        assert_eq!(lines[1], "Based on RSCode by Artur Rok and VS Code by Microsoft.");
+        assert_eq!(lines[2], "");
+        assert_eq!(lines[3], format!("Version: 1.150.0.{release}"));
+        assert_eq!(&lines[4..], ["Commit: Unknown", "Date: Unknown", "OS: Test OS test-arch 1.0"]);
     }
 
     #[gpui::test]

@@ -1,6 +1,9 @@
 {
 	"nameShort": "JDE",
 	"nameLong": "JDE — Just Development Environment",
+	"jdeCreator": "Maxim Gurevich (@SomeMedic)",
+	"jdeBasis": "Based on RSCode by Artur Rok and VS Code by Microsoft.",
+	"jdeCopyright": "Copyright © 2026 Maxim Gurevich. Original JDE contributions.",
 	"applicationName": "jde",
 	"dataFolderName": ".jde",
 	"darwinBundleIdentifier": "dev.somemedic.jde",

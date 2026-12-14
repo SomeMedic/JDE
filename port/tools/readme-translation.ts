@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Writes the translation block of README.md (between the `translation` markers): how many of the port's UI strings
+// Writes the translation block of PORTING.md (between the `translation` markers): how many of the port's UI strings
 // reach the display language, and how many of those each VS Code language pack translates.
 // Needs upstream/ and the network (Open VSX); run after a change to the strings that go through app/src/nls.rs:
 // bun port/tools/readme-translation.ts
@@ -31,14 +31,14 @@ for (const pack of packs) {
 	lines.push(`| ${pack.name} (${pack.locale}) | ${pack.version} | ${bar(translated, ported.size)} |`);
 }
 
-const readmePath = join(root, 'README.md');
-const readme = readFileSync(readmePath, 'utf8');
+const reportPath = join(root, 'PORTING.md');
+const report = readFileSync(reportPath, 'utf8');
 const start = '<!-- translation:start -->';
 const end = '<!-- translation:end -->';
-if (!readme.includes(start) || !readme.includes(end)) {
-	throw new Error(`README.md has no ${start} ... ${end} block`);
+if (!report.includes(start) || !report.includes(end)) {
+	throw new Error(`PORTING.md has no ${start} ... ${end} block`);
 }
-writeFileSync(readmePath, readme.slice(0, readme.indexOf(start) + start.length) + '\n' + lines.join('\n') + '\n' + readme.slice(readme.indexOf(end)));
+writeFileSync(reportPath, report.slice(0, report.indexOf(start) + start.length) + '\n' + lines.join('\n') + '\n' + report.slice(report.indexOf(end)));
 
 // English message to its `localize` calls, as app/build.rs indexes src/vs.
 function upstreamIndex() {

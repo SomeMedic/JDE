@@ -2,6 +2,7 @@
 """Assemble a local ad-hoc JDE build using the signed 1.150 runtime on macOS."""
 import argparse
 import base64
+from datetime import datetime, timezone
 import hashlib
 import platform
 import tarfile
@@ -85,6 +86,7 @@ def main():
     if version != reference["version"].removesuffix("-jde.dev"):
         parser.error("VSCODE_SRC must match the runtime")
     product.update(version=version + "-jde.dev", quality="stable",
+                   date=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                    commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() + "-local")
     with tempfile.TemporaryDirectory(dir=output.parent) as stage:
         bundle = Path(stage) / "JDE.app"
@@ -106,6 +108,7 @@ def main():
         info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
         info.update(CFBundleName=product["nameShort"], CFBundleDisplayName=product["nameLong"],
                     CFBundleIdentifier=product["darwinBundleIdentifier"], CFBundleExecutable="jde",
+                    NSHumanReadableCopyright=product["jdeCopyright"] + " " + product["jdeBasis"],
                     CFBundleShortVersionString=version, CFBundleVersion=version + "." + str(product["release"]),
                     CFBundleURLTypes=[dict(CFBundleTypeRole="Viewer", CFBundleURLName=product["nameLong"],
                                            CFBundleURLSchemes=[product["urlProtocol"]])])
