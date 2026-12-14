@@ -1,5 +1,7 @@
 # JDE — Just Development Environment
 
+*Next step ahead of IDE*
+
 **Создатель проекта — [Maxim Gurevich (@SomeMedic)](https://github.com/SomeMedic)**
 
 JDE — среда разработки для нашей команды. В одном окне можно редактировать код, запускать задачи и тесты, работать с Git и отлаживать программу. Редактор и интерфейс написаны на Rust с GPUI. Расширения используют API VS Code и работают в отдельном процессе Bun.
