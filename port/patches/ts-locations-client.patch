@@ -1,0 +1,9 @@
+--- a/out/languageFeatures/references.js
++++ b/out/languageFeatures/references.js
+@@ -54,5 +54,5 @@
+         }
+         const args = typeConverters.Position.toFileLocationRequestArgs(filepath, position);
+-        const response = await this.client.execute('references', args, token);
++        const response = await this.client.execute('references', { ...args, jdeLocationsOnly: true }, token);
+         if (response.type !== 'response' || !response.body) {
+             return [];

@@ -4,7 +4,7 @@ RSCode is Rust, so memory safety is the default. It stops being the default in t
 
 ## The rules
 
-1. `unsafe` code is allowed for one purpose: a call across a boundary that Rust cannot check. That is FFI to the OS (libc, AppKit and WebKit through `objc2`, Win32 and COM through `windows`, GTK), and the process calls that Rust marks unsafe (`pre_exec`, `set_var`).
+1. `unsafe` code is allowed for one purpose: a call across a boundary that Rust cannot check. That is FFI to the OS (libc, AppKit and WebKit through `objc2`, Win32 and COM through `windows`, GTK), and the process hook that Rust marks unsafe (`pre_exec`).
 2. `unsafe` code is not allowed for speed, for a borrow the compiler rejects, or to silence the compiler: no unchecked indexing, no `transmute` between Rust types, no `static mut`, no `unsafe impl Send` or `Sync` for a port type.
 3. `unsafe` code sits in the platform glue of `app` and `exthost`: the file named after the OS beside the portable module (ARCHITECTURE.md, "Platform glue per OS"), or one small function with `cfg` in the module that needs it. The crates `config`, `diff`, `files`, `ghostty_vt`, `pixeldiff`, `search`, `storage`, `textmate` and `treesitter` have none.
 4. Each `unsafe` block and each `unsafe impl` has a `// SAFETY:` comment on the line before it. The comment states the fact that makes the block sound: why each pointer is valid, who owns and frees the object, which thread runs the call, how long a buffer lives. It does not repeat what the call does.
@@ -50,7 +50,6 @@ Every file of `native/crates` that has `unsafe` code, with what it calls and the
 | `app/src/keyboard_layout/windows.rs` | `GetKeyboardLayout`, `GetKeyboardLayoutNameW`, `MapVirtualKeyW`, `ToUnicode`, `VkKeyScanW` | Buffers of the length each call writes; the key state array lives for the call. |
 | `app/src/launch.rs` | `AllowSetForegroundWindow` | A process id, no pointers. |
 | `app/src/nls.rs` | `GetUserPreferredUILanguages` | The buffer has the length the first call asked for. |
-| `app/src/main.rs` | `std::env::set_var` at startup | No other thread reads the environment yet: only the `launch` thread exists, and it reads none. See [Known weak points](#known-weak-points). |
 | `app/src/metered_connection.rs` | Network.framework path monitor; `INetworkCostManager` through COM | The monitor is never released. It copies the handler block. The cost manager and its event sink live on their own STA thread, which runs their message loop. |
 | `app/src/policy/macos.rs` | CFPreferences, FSEvents | CF objects are released once. The callback box is leaked for the life of the app. |
 | `app/src/policy/windows.rs` | `RegNotifyChangeKeyValue` on the policy keys | The keys and events stay open for the watcher thread, which lives as long as the app. |
@@ -110,6 +109,5 @@ Notes on the checks:
 
 ## Known weak points
 
-- `app/src/main.rs::apply_shell_env` calls `set_var` while the `launch` thread already runs. The thread reads no environment variable, so there is no race today. The fact is fragile: a later change to `app/src/launch.rs::listen` can break it without a compile error.
 - `app/src/terminal/pty.rs::kill` signals the stored pid. After the shell exits, the OS can give that pid to a different process.
 - `app/src/workbench/accessibility.rs` sends `boolValue` to the value an accessibility client sets. A client that sends an object without that method stops the app with an exception.

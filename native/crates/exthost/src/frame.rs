@@ -42,11 +42,37 @@ pub struct Frame {
     pub data: Vec<u8>,
 }
 
+impl Frame {
+    fn header(&self) -> [u8; HEADER_LENGTH] {
+        let mut header = [0; HEADER_LENGTH];
+        header[0] = self.kind as u8;
+        header[1..5].copy_from_slice(&self.id.to_be_bytes());
+        header[5..9].copy_from_slice(&self.ack.to_be_bytes());
+        header[9..].copy_from_slice(&(self.data.len() as u32).to_be_bytes());
+        header
+    }
+
+    /// Keep the writer lock for the entire frame, including short writes. A Unix socket
+    /// can send both slices in one writev without copying a document into a second Vec.
+    #[cfg(unix)]
+    pub(crate) fn write_to(&self, stream: &mut impl std::io::Write) -> std::io::Result<()> {
+        use std::io::{ErrorKind, IoSlice};
+        let header = self.header();
+        let mut slices = &mut [IoSlice::new(&header), IoSlice::new(&self.data)][..];
+        while !slices.is_empty() {
+            match stream.write_vectored(slices) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(n) => IoSlice::advance_slices(&mut slices, n),
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn encode_frame(frame: &Frame, out: &mut Vec<u8>) {
-    out.push(frame.kind as u8);
-    out.extend_from_slice(&frame.id.to_be_bytes());
-    out.extend_from_slice(&frame.ack.to_be_bytes());
-    out.extend_from_slice(&(frame.data.len() as u32).to_be_bytes());
+    out.extend_from_slice(&frame.header());
     out.extend_from_slice(&frame.data);
 }
 
@@ -82,6 +108,28 @@ impl FrameReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn vectored_frames_match_the_wire_format_after_short_writes() {
+        struct ShortWriter(Vec<u8>);
+        impl std::io::Write for ShortWriter {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                let n = data.len().min(3);
+                self.0.extend_from_slice(&data[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let mut output = ShortWriter(Vec::new());
+        let mut expected = Vec::new();
+        for data in [vec![], vec![0x41; 128 * 1024]] {
+            let frame = Frame { kind: FrameType::Regular, id: 12, ack: 7, data };
+            encode_frame(&frame, &mut expected);
+            frame.write_to(&mut output).unwrap();
+        }
+        assert_eq!(output.0, expected);
+    }
 
     #[test]
     fn round_trips_split_frames() {

@@ -837,10 +837,18 @@ mod tests {
         let (suspended, registered) = { let watches = watcher.watches.lock().unwrap(); (watches[&2].suspended, watches[&2].registered) };
         assert!(!suspended && !registered, "covered by the recursive watch");
         std::fs::write(dir.join("later.txt"), "").unwrap();
-        // Past the event batching.
-        std::thread::sleep(Duration::from_millis(500));
         let added = Change { path: dir.join("later.txt"), kind: ChangeType::Added };
-        let reported = batches.try_iter().flatten().filter(|change| *change == added).count();
+        // Delivery by the OS can take longer than one batch. Keep the full
+        // duplicate detection window after the first matching notification.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut reported = 0;
+        while reported == 0
+            && let Ok(batch) = batches.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            reported += batch.iter().filter(|change| **change == added).count();
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        reported += batches.try_iter().flatten().filter(|change| *change == added).count();
         assert_eq!(reported, 1);
         drop(watcher);
         std::fs::remove_dir_all(&dir).unwrap();

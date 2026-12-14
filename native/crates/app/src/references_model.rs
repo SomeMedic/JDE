@@ -34,9 +34,13 @@ pub struct Location {
 impl Location {
     /// `Location` or `LocationLink` DTOs (`uri`/`range` or `uri`/`range`/`targetSelectionRange`).
     pub fn from_dto(dto: &Value) -> Option<Self> {
+        Self::from_owned_dto(dto.clone())
+    }
+
+    pub fn from_owned_dto(dto: Value) -> Option<Self> {
         let resource = dto["uri"].clone();
         let uri = uri_key(&resource)?;
-        Some(Location { uri, range: Range::from_dto(&dto["range"])?, target_selection: Range::from_dto(&dto["targetSelectionRange"]), resource, link: dto.clone() })
+        Some(Location { uri, range: Range::from_dto(&dto["range"])?, target_selection: Range::from_dto(&dto["targetSelectionRange"]), resource, link: dto })
     }
 
     /// `OneReference.range`: the target selection range when there is one.
@@ -88,19 +92,22 @@ fn compare(a: &Location, uri: &str, range: Range) -> std::cmp::Ordering {
 }
 
 impl ReferencesModel {
-    pub fn new(mut links: Vec<Location>, title: &str) -> Self {
-        let providers_first = links.first().map(|link| link.link.clone());
+    /// Also used by goToSymbol.ts `_sortedAndDeduped`, which never needs the file groups or navigation state.
+    pub fn sorted_and_deduped(mut links: Vec<Location>) -> Vec<Location> {
         links.sort_by(|a, b| compare(a, &b.uri, b.range));
+        // `dedup_by` passes the later link first. Compare its range to the preceding kept link's selection.
+        links.dedup_by(|current, previous| compare(current, &previous.uri, previous.selection()).is_eq());
+        links
+    }
+
+    pub fn new(links: Vec<Location>, title: &str) -> Self {
+        let providers_first = links.first().map(|link| link.link.clone());
         let mut model = ReferencesModel { title: title.to_string(), groups: Vec::new(), references: Vec::new() };
-        for link in links {
+        for link in Self::sorted_and_deduped(links) {
             if model.groups.last().is_none_or(|group| group.uri != link.uri) {
                 model.groups.push(FileGroup { uri: link.uri.clone(), resource: link.resource.clone(), children: Vec::new() });
             }
             let group = model.groups.len() - 1;
-            let duplicate = model.groups[group].children.last().is_some_and(|&last| compare(&link, &model.references[last].location.uri, model.references[last].location.selection()).is_eq());
-            if duplicate {
-                continue;
-            }
             let provider_first = providers_first.as_ref() == Some(&link.link);
             model.groups[group].children.push(model.references.len());
             model.references.push(Reference { location: link, provider_first, group });

@@ -1,0 +1,40 @@
+--- a/lib/typescript.js
++++ b/lib/typescript.js
+@@ -172595,5 +172595,22 @@
+ // src/services/importTracker.ts
++// A checker belongs to one immutable Program. Keep only its full-project
++// indexes, never a request, a cancellation token or the answer for a symbol.
++const jdeReferenceIndexes = new WeakMap();
++function jdeReferenceFileNames(program, sourceFiles) {
++  if (sourceFiles !== program.getSourceFiles()) return void 0;
++  const checker = program.getTypeChecker();
++  let index = jdeReferenceIndexes.get(checker);
++  if (!index || index.files !== sourceFiles) {
++    index = { files: sourceFiles, names: new Set(sourceFiles.map((f) => f.fileName)) };
++    jdeReferenceIndexes.set(checker, index);
++  }
++  return index.names;
++}
+ function createImportTracker(sourceFiles, sourceFilesSet, checker, cancellationToken) {
+-  const allDirectImports = getDirectImportsMap(sourceFiles, checker, cancellationToken);
++  const index = jdeReferenceIndexes.get(checker);
++  const shared = index && index.files === sourceFiles && index.names === sourceFilesSet;
++  if (shared && cancellationToken) cancellationToken.throwIfCancellationRequested();
++  const allDirectImports = (shared && index.imports) || getDirectImportsMap(sourceFiles, checker, cancellationToken);
++  if (shared) index.imports = allDirectImports;
+   return (exportSymbol, exportInfo, isForRename) => {
+     const { directImports, indirectUsers } = getImportersForExport(sourceFiles, sourceFilesSet, allDirectImports, exportInfo, checker, cancellationToken);
+@@ -173244,5 +173261,5 @@
+   const node = getTouchingPropertyName(sourceFile, position);
+   const options = { use: 1 /* References */ };
+-  const referencedSymbols = Core.getReferencedSymbolsForNode(position, node, program, sourceFiles, cancellationToken, options);
++  const referencedSymbols = Core.getReferencedSymbolsForNode(position, node, program, sourceFiles, cancellationToken, options, jdeReferenceFileNames(program, sourceFiles));
+   const checker = program.getTypeChecker();
+   const adjustedNode = Core.getAdjustedNode(node, options);
+@@ -196564,5 +196581,5 @@
+     const defaultProject = this.getDefaultProject(args);
+     const scriptInfo = defaultProject.getScriptInfoForNormalizedPath(file);
+-    const nameInfo = defaultProject.getLanguageService().getQuickInfoAtPosition(file, position);
++    const nameInfo = args.jdeLocationsOnly === true ? void 0 : defaultProject.getLanguageService().getQuickInfoAtPosition(file, position);
+     const symbolDisplayString = nameInfo ? displayPartsToString(nameInfo.displayParts) : "";
+     const nameSpan = nameInfo && nameInfo.textSpan;

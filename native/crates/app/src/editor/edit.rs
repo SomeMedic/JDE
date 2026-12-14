@@ -843,7 +843,11 @@ impl OpenEditor {
     /// The document as saving writes it: its EOL, in its encoding, with the BOM that encoding takes.
     pub fn saved_bytes(&self) -> Option<Vec<u8>> {
         let document = &self.document();
-        files::encoding::encode_lossless(&document.lines.join(document.eol), &document.encoding, files::encoding::has_bom(&document.encoding))
+        let text = document.lines.join(document.eol);
+        if document.encoding == files::encoding::UTF8 {
+            return Some(text.into_bytes());
+        }
+        files::encoding::encode_lossless(&text, &document.encoding, files::encoding::has_bom(&document.encoding))
     }
 
     /// `pushEOL`: the model takes the line ending of `EndOfLineSequence` (0 is LF), is dirty, and the change joins
@@ -1643,6 +1647,14 @@ pub(super) mod tests {
         editor.type_text("y");
         editor.undo();
         assert_eq!(text(&editor), "ab\ncdx");
+    }
+
+    #[test]
+    fn saved_bytes_preserve_utf8_line_endings_and_refuse_lossy_conversion() {
+        let mut editor = editor("hé😀\n\nend\n", "\r\n");
+        assert_eq!(editor.saved_bytes().unwrap(), "hé😀\r\n\r\nend\r\n".as_bytes());
+        editor.document_mut().encoding = "windows1252".into();
+        assert_eq!(editor.saved_bytes(), None);
     }
 
     #[test]

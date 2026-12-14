@@ -342,7 +342,7 @@ impl Workbench {
         let user_local = |key: &str| inspect(key).user_local.value;
         let user_proxy = user_local("http.proxy").and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
         let no_proxy: Vec<String> = inspect("http.noProxy").value.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
-        let env = |key: &str| std::env::var(key).ok();
+        let env = crate::user_env::var;
         if let Some(proxy) = exthost::request::session_proxy(&user_proxy, &no_proxy, &env, exthost::request::current_session_proxy().as_ref()) {
             exthost::request::set_session_proxy(proxy);
         }

@@ -334,10 +334,16 @@ fn wrapped_indent_length(chars: &[char], tab_size: usize, first_break_column: us
 
 /// textModel.ts `isDominatedByLongLines`: lines of 10000 UTF-16 units or more hold more of them than the others.
 fn is_dominated_by_long_lines(lines: &[String]) -> bool {
+    const LONG_LINE: usize = 10_000;
+    // UTF-16 cannot be longer than the UTF-8 byte count. Most documents never
+    // need a pass over their contents just to choose the initial wrapping mode.
+    if lines.iter().all(|line| line.len() < LONG_LINE) {
+        return false;
+    }
     let (mut long, mut short) = (0, 0);
     for line in lines {
-        let length = line.encode_utf16().count();
-        if length >= 10_000 {
+        let length = if line.is_ascii() { line.len() } else { line.encode_utf16().count() };
+        if length >= LONG_LINE {
             long += length;
         } else {
             short += length;

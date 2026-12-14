@@ -257,7 +257,7 @@ impl Workbench {
                         results.push((provider, TerminalCompletionList::from_dto(&dto, &provider.id, &prompt_value)));
                     }
                 }
-                let env = |name: &str| std::env::var(name).ok();
+                let env = crate::user_env::var;
                 let completions = completion_service::collect(results, &prompt_value, state.cursor, shell_type, &env, &cdpath);
                 workbench.show_terminal_completions(id, completions, explicitly_invoked, cx);
                 cx.notify();

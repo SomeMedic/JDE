@@ -1,7 +1,7 @@
 //! The workbench's side of `exthost::main_thread::MainThread`: a request the workbench answers goes to the GPUI
 //! thread while the session thread waits, and what the workbench queued for the host goes out before the reply.
 
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use base64::Engine;
@@ -11,6 +11,7 @@ use exthost::main_thread::{MainThread, Path, serialized_error};
 use exthost::main_thread_files::{Providers, resource};
 use exthost::rpc::{Arg, Reply};
 use exthost::session::{CallResult, Session, URL_PROTOCOL};
+use exthost::{Waker, WakingSender};
 use files::FileSystem;
 use futures::channel::mpsc::UnboundedSender;
 use futures::channel::oneshot;
@@ -27,11 +28,12 @@ pub struct HostRequest {
     pub proxy: &'static str,
     pub method: String,
     pub args: Vec<Value>,
-    pub reply: Sender<Result<Value, Value>>,
+    pub reply: WakingSender<Result<Value, Value>>,
 }
 
 pub struct WorkbenchMainThread {
     pub requests: UnboundedSender<HostRequest>,
+    pub waker: Waker,
     pub messages: Receiver<HostMessage>,
     /// Host calls the workbench made with `HostSync::call`, waiting for their answer, and whether a dropped receiver
     /// still has to cancel the request.
@@ -193,25 +195,27 @@ impl MainThread for WorkbenchMainThread {
 }
 
 impl WorkbenchMainThread {
+    /// Only a session waiting in `pump` needs a wake after the answer is queued. A regular `ask` waits on the reply itself.
+    fn enqueue(&self, proxy: &'static str, method: &str, args: Vec<Value>, waker: Option<&Waker>) -> Receiver<Result<Value, Value>> {
+        let (sender, receiver) = channel();
+        let reply = match waker {
+            Some(waker) => WakingSender::new(sender, waker.clone()),
+            None => sender.into(),
+        };
+        // A closed window drops the request, disconnecting the receiver just like a canceled handler.
+        let _ = self.requests.unbounded_send(HostRequest { proxy, method: method.to_string(), args, reply });
+        receiver
+    }
+
     /// Runs one request on the GPUI thread and waits for its answer.
     fn ask(&self, proxy: &'static str, method: &str, args: Vec<Value>) -> Result<Value, Value> {
-        let (reply, receiver) = channel();
-        let request = HostRequest { proxy, method: method.to_string(), args, reply };
-        // The workbench is gone once its window closes; the host hears the request was canceled.
-        if self.requests.unbounded_send(request).is_err() {
-            return Err(serialized_error("Canceled"));
-        }
-        receiver.recv().unwrap_or_else(|_| Err(serialized_error("Canceled")))
+        self.enqueue(proxy, method, args, None).recv().unwrap_or_else(|_| Err(serialized_error("Canceled")))
     }
 
     /// `ask` for an answer that waits on the workbench's dialogs and host calls (a save's dialogs and format on save):
     /// the workbench's calls go out and their answers come in meanwhile; the host's own requests wait, as in `serve`.
     fn ask_while_pumping(&mut self, session: &mut Session, proxy: &'static str, method: &str, args: Vec<Value>) -> Result<Value, Value> {
-        let (reply, receiver) = channel();
-        let request = HostRequest { proxy, method: method.to_string(), args, reply };
-        if self.requests.unbounded_send(request).is_err() {
-            return Err(serialized_error("Canceled"));
-        }
+        let receiver = self.enqueue(proxy, method, args, Some(&self.waker));
         loop {
             match receiver.try_recv() {
                 Ok(result) => return result,

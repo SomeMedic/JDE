@@ -30,7 +30,9 @@ pub mod zip;
 #[cfg(windows)]
 pub mod pipe;
 
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(windows)]
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 #[cfg(windows)]
@@ -41,7 +43,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use frame::{Frame, FrameReader, FrameType, encode_frame};
+use frame::{Frame, FrameReader, FrameType};
 #[cfg(windows)]
 use pipe::{Listener, Stream};
 
@@ -339,10 +341,15 @@ fn spawn_reader(mut stream: Stream, writer: Arc<Mutex<WriterState>>, sender: Sen
 }
 
 fn write_frame(stream: &mut Stream, frame: &Frame) {
-    let mut bytes = Vec::with_capacity(frame::HEADER_LENGTH + frame.data.len());
-    encode_frame(frame, &mut bytes);
     // A failed write means the host is gone; the reader thread reports Closed.
-    let _ = stream.write_all(&bytes);
+    #[cfg(unix)]
+    let _ = frame.write_to(stream);
+    #[cfg(windows)]
+    {
+        let mut bytes = Vec::with_capacity(frame::HEADER_LENGTH + frame.data.len());
+        frame::encode_frame(frame, &mut bytes);
+        let _ = stream.write_all(&bytes);
+    }
 }
 
 #[cfg(windows)]

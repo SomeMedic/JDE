@@ -99,10 +99,12 @@ impl Workbench {
 
     /// `createTerminal({ location: { viewColumn } })`: the instance joins no group and opens as an editor.
     pub(super) fn create_terminal_editor(&mut self, profile: Option<Profile>, target: EditorTarget, window: &mut Window, cx: &mut Context<Self>) {
-        let profile = profile.unwrap_or_else(|| self.default_terminal_profile());
-        let launch = self.shell_launch_config(&profile, self.terminal_initial_cwd());
-        let id = self.add_terminal_at(launch, TerminalLocation::Editor, window, cx);
-        self.open_terminal_editor(id, target, window, cx);
+        self.with_user_env(window, cx, move |workbench, window, cx| {
+            let profile = profile.unwrap_or_else(|| workbench.default_terminal_profile());
+            let launch = workbench.shell_launch_config(&profile, workbench.terminal_initial_cwd());
+            let id = workbench.add_terminal_at(launch, TerminalLocation::Editor, window, cx);
+            workbench.open_terminal_editor(id, target, window, cx);
+        });
     }
 
     /// terminalService.ts `moveToEditor`: the pane leaves its group, which hides the panel when it was the last one.

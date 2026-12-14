@@ -621,6 +621,17 @@ impl Workbench {
         self.create_terminal_with_cwd(None, false, Some(cwd), window, cx);
     }
 
+    /// Keep terminal launches off the startup path. A closed window drops its pending launch.
+    pub(super) fn with_user_env(&mut self, window: &mut Window, cx: &mut Context<Self>, launch: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        if !crate::user_env::pending() {
+            return launch(self, window, cx);
+        }
+        cx.spawn_in(window, async move |workbench, cx| {
+            crate::user_env::ready().await;
+            let _ = workbench.update_in(cx, launch);
+        }).detach();
+    }
+
     /// terminalActions.ts `createNewTerminal`: a workspace of several folders picks the cwd with `pickTerminalCwd`,
     /// and a canceled pick creates no terminal.
     fn create_new_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -672,6 +683,12 @@ impl Workbench {
     }
 
     fn create_terminal_with_cwd(&mut self, profile: Option<Profile>, split: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.with_user_env(window, cx, move |workbench, window, cx| {
+            workbench.launch_terminal_with_cwd(profile, split, cwd, window, cx);
+        });
+    }
+
+    fn launch_terminal_with_cwd(&mut self, profile: Option<Profile>, split: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if profile.is_none()
             && let Some(contributed) = self.contributed_default_profile()
         {
@@ -769,7 +786,7 @@ impl Workbench {
     pub(super) fn default_terminal_profile(&self) -> Profile {
         let profiles = self.terminal_profiles();
         let default_name = self.setting(&profiles::setting("defaultProfile"));
-        let env: HashMap<String, String> = std::env::vars().collect();
+        let env: HashMap<String, String> = crate::user_env::vars().collect();
         profiles::default_profile(&profiles, default_name.as_str(), &profiles::system_shell(&env))
     }
 
@@ -777,10 +794,10 @@ impl Workbench {
         let configured = self.setting(&profiles::setting("profiles"));
         if cfg!(windows) {
             let wsl = if self.setting("terminal.integrated.useWslProfiles") == false { Vec::new() } else { profiles::wsl_distros() };
-            return profiles::detect_windows(&configured, &std::env::vars().collect(), &wsl);
+            return profiles::detect_windows(&configured, &crate::user_env::vars().collect(), &wsl);
         }
         let shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
-        profiles::detect(&configured, &shells, std::env::var("PATH").ok().as_deref())
+        profiles::detect(&configured, &shells, crate::user_env::var("PATH").as_deref())
     }
 
     /// terminalProfileService.ts `contributedProfiles`: `contributes.terminal.profiles` with a string icon or none
@@ -895,7 +912,7 @@ impl Workbench {
             _ => HashMap::new(),
         };
         let detect_locale = self.setting("terminal.integrated.detectLocale");
-        create_environment(std::env::vars(), &[configured_env, launch_env.clone()], &crate::VERSION, "en", detect_locale.as_str().unwrap_or("auto"))
+        create_environment(crate::user_env::vars(), &[configured_env, launch_env.clone()], &crate::VERSION, "en", detect_locale.as_str().unwrap_or("auto"))
     }
 
     /// The PTY's output reaches the instance in the order it was read; the exit follows the last read.
@@ -1582,14 +1599,16 @@ impl Workbench {
         }) else {
             return;
         };
-        let id = self.active_or_create_terminal(window, cx);
-        let instance = self.terminal_view.instance_mut(id).expect("just made active");
-        let text = match instance.term.mode().contains(ghostty_vt::TermMode::BRACKETED_PASTE) {
-            true => format!("\x1b[200~{text}\x1b[201~"),
-            false => text,
-        };
-        instance.send_text(&text, true);
-        self.open_panel_view(TERMINAL_VIEW_ID, cx);
+        self.with_user_env(window, cx, move |workbench, window, cx| {
+            let id = workbench.active_or_create_terminal(window, cx);
+            let instance = workbench.terminal_view.instance_mut(id).expect("just made active");
+            let text = match instance.term.mode().contains(ghostty_vt::TermMode::BRACKETED_PASTE) {
+                true => format!("\x1b[200~{text}\x1b[201~"),
+                false => text,
+            };
+            instance.send_text(&text, true);
+            workbench.open_panel_view(TERMINAL_VIEW_ID, cx);
+        });
     }
 
     /// terminal.clipboard.contribution.ts `paste`: the clipboard's text, else the path of the first resource copied to
@@ -1670,11 +1689,13 @@ impl Workbench {
         if !on_disk {
             return self.notify_warning("Only files on disk can be run in the terminal");
         }
-        let id = self.active_or_create_terminal(window, cx);
-        let instance = self.terminal_view.instance_mut(id).expect("just made active");
-        let path = instance.prepare_path_for_shell(&path);
-        instance.send_text(&path, true);
-        self.open_panel_view(TERMINAL_VIEW_ID, cx);
+        self.with_user_env(window, cx, move |workbench, window, cx| {
+            let id = workbench.active_or_create_terminal(window, cx);
+            let instance = workbench.terminal_view.instance_mut(id).expect("just made active");
+            let path = instance.prepare_path_for_shell(&path);
+            instance.send_text(&path, true);
+            workbench.open_panel_view(TERMINAL_VIEW_ID, cx);
+        });
     }
 
     /// terminalService.ts `getActiveOrCreateInstance`: a new terminal of the default profile when none is active.

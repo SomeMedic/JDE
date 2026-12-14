@@ -202,7 +202,7 @@ impl Workbench {
             seen.push(label);
         }
         push_section(&mut entries, &mut picks, Entry::Header(header("previous session", None, Vec::new())), previous_entries);
-        let file_history = shell_type.and_then(|shell_type| history::fetch_shell_file_history(shell_type, &PathBuf::from(&home), &|name| std::env::var(name).ok()).ok().flatten());
+        let file_history = shell_type.and_then(|shell_type| history::fetch_shell_file_history(shell_type, &PathBuf::from(&home), &crate::user_env::var).ok().flatten());
         self.terminal_view.history.shell_file = None;
         if let Some(ShellFileHistory { commands, source_label, source_resource }) = file_history {
             let mut file_entries = Vec::new();

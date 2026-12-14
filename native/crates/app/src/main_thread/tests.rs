@@ -11,19 +11,42 @@ use serde_json::json;
 
 use super::WorkbenchMainThread;
 
+/// A save can finish without producing a host message, for example when it is canceled in a dialog.
+#[test]
+fn save_reply_wakes_the_pump_even_without_a_document_event() {
+    let inbox = Inbox::default();
+    let (requests, mut asked) = futures::channel::mpsc::unbounded();
+    let extensions = WindowExtensions { builtins: Vec::new(), user: UserExtensions::new(std::env::temp_dir(), "1.148.0"), running: Vec::new(), proposed_api: ProposedApi::unbuilt() };
+    let main_thread = WorkbenchMainThread {
+        requests, waker: inbox.waker(), messages: std::sync::mpsc::channel().1, waiting: Vec::new(), content_providers: Default::default(), extensions,
+    };
+    let (host, _peer) = ExtensionHost::silent(inbox);
+    let reply = main_thread.enqueue("workbench", "isDirty", vec![], None);
+    asked.try_recv().unwrap().reply.send(Ok(json!(true))).unwrap();
+    assert_eq!(reply.try_recv().unwrap(), Ok(json!(true)));
+    assert!(host.recv_timeout(Duration::ZERO).is_none());
+
+    let reply = main_thread.enqueue("MainThreadDocuments", "$trySaveDocument", vec![], Some(&main_thread.waker));
+    asked.try_recv().unwrap().reply.send(Ok(json!(false))).unwrap();
+    assert!(matches!(host.recv_timeout(Duration::ZERO), Some(exthost::Incoming::Wake)));
+    assert_eq!(reply.try_recv().unwrap(), Ok(json!(false)));
+}
+
 /// mainThreadLanguageFeatures.ts `$resolvePasteFileData`: the bytes of the data transfer's file, read on the session
 /// thread once the workbench named the file.
 #[test]
 fn resolve_paste_file_data_answers_the_files_bytes() {
     let file = std::env::temp_dir().join(format!("resolve-paste-file-data-{}", std::process::id()));
     std::fs::write(&file, b"pasted bytes").unwrap();
-    let (host, mut peer) = ExtensionHost::silent(Inbox::default());
+    let inbox = Inbox::default();
+    let waker = inbox.waker();
+    let (host, mut peer) = ExtensionHost::silent(inbox);
     let mut session = Session::new(host);
     let (forward, mut forwarded) = futures::channel::mpsc::unbounded();
     session.forward(crate::main_thread_commands::path, move |request| drop(forward.unbounded_send(request.method)), std::sync::mpsc::channel().1);
     let (requests, mut asked) = futures::channel::mpsc::unbounded();
     let extensions = WindowExtensions { builtins: Vec::new(), user: UserExtensions::new(std::env::temp_dir(), "1.148.0"), running: Vec::new(), proposed_api: ProposedApi::unbuilt() };
-    session.main_thread = Some(Box::new(WorkbenchMainThread { requests, messages: std::sync::mpsc::channel().1, waiting: Vec::new(), content_providers: Default::default(), extensions }));
+    session.main_thread = Some(Box::new(WorkbenchMainThread { requests, waker, messages: std::sync::mpsc::channel().1, waiting: Vec::new(), content_providers: Default::default(), extensions }));
 
     let args = vec![Arg::Json(json!(7)), Arg::Json(json!(1)), Arg::Json(json!("file-id"))];
     let request = Message::Request { req: 1, rpc_id: proxy_id("MainThreadLanguageFeatures"), method: "$resolvePasteFileData".into(), args, cancellable: false };
@@ -70,10 +93,10 @@ fn workspace_folders_sent_by_the_workbench_become_the_sessions_search_folders() 
     let waker = inbox.waker();
     let (host, _peer) = ExtensionHost::silent(inbox);
     let mut session = Session::new(host);
-    session.workspace = Some(exthost::main_thread_workspace::MainThreadWorkspace::new(Vec::new(), settings, std::path::Path::new("/app"), waker));
+    session.workspace = Some(exthost::main_thread_workspace::MainThreadWorkspace::new(Vec::new(), settings, std::path::Path::new("/app"), waker.clone()));
     let (sender, messages) = std::sync::mpsc::channel();
     let extensions = WindowExtensions { builtins: Vec::new(), user: UserExtensions::new(root.clone(), "1.148.0"), running: Vec::new(), proposed_api: ProposedApi::unbuilt() };
-    let mut main_thread = WorkbenchMainThread { requests: futures::channel::mpsc::unbounded().0, messages, waiting: Vec::new(), content_providers: Default::default(), extensions };
+    let mut main_thread = WorkbenchMainThread { requests: futures::channel::mpsc::unbounded().0, waker, messages, waiting: Vec::new(), content_providers: Default::default(), extensions };
 
     crate::host_sync::HostSync::new(sender).send_workspace_data(&config::workspace::Workspace::folder(root.clone()));
     exthost::main_thread::MainThread::flush(&mut main_thread, &mut session);

@@ -181,12 +181,28 @@ impl TextDocument {
     /// encoding, else the one its BOM or zero bytes show, else `files.encoding`.
     pub fn from_bytes(scheme: &str, path: &Path, bytes: &[u8], requested: Option<&str>, languages: &Languages, settings: &Settings) -> Self {
         let resource = on_disk(scheme).then_some(path);
-        let detected = crate::encoding_guess::detect(bytes, settings, resource, false);
-        let language = language_of_path(scheme, path, languages, settings);
-        let encoding = encoding::read_encoding(settings, &Overrides { resource, override_identifier: language.as_deref() }, requested, detected.as_deref());
-        let text = decoded_text(bytes, &encoding);
-        let mut document = Self::from_text(scheme, path, &text, encoding, None, languages, settings);
-        document.disk_version = resource.map(|_| disk_version(bytes));
+        let build = || {
+            let detected = crate::encoding_guess::detect(bytes, settings, resource, false);
+            let language = language_of_path(scheme, path, languages, settings);
+            let encoding = encoding::read_encoding(settings, &Overrides { resource, override_identifier: language.as_deref() }, requested, detected.as_deref());
+            let text = decoded_text(bytes, &encoding);
+            Self::from_text(scheme, path, &text, encoding, language.as_deref(), languages, settings)
+        };
+        if resource.is_none() {
+            return build();
+        }
+        // For large files overlap the SHA-256 pass with decoding and line allocation. Both borrow the original
+        // buffer. Never return the model without its exact baseline, even if a worker cannot be started.
+        if bytes.len() >= 1024 * 1024 {
+            return std::thread::scope(|scope| {
+                let digest = std::thread::Builder::new().name("file-version".into()).spawn_scoped(scope, || disk_version(bytes));
+                let mut document = build();
+                document.disk_version = Some(digest.map_or_else(|_| disk_version(bytes), |worker| worker.join().expect("file version")));
+                document
+            });
+        }
+        let mut document = build();
+        document.disk_version = Some(disk_version(bytes));
         document
     }
 
@@ -198,10 +214,11 @@ impl TextDocument {
 
     pub fn from_text(scheme: &str, path: &Path, text: &str, encoding: String, language_id: Option<&str>, languages: &Languages, settings: &Settings) -> Self {
         let (lines, found_eol) = split_lines(text);
-        let associations = settings.get_value(Some("files.associations"), &Overrides::default()).unwrap_or_default();
-        let (uri_path, _) = split_query(scheme, path);
-        let configured = Languages::configured_language(&associations, uri_path);
-        let language_id = language_id.or(configured.as_deref()).unwrap_or_else(|| languages.language_of(uri_path, lines[0].as_str())).to_string();
+        let language_id = language_id.map(str::to_owned).unwrap_or_else(|| {
+            let associations = settings.get_value(Some("files.associations"), &Overrides::default()).unwrap_or_default();
+            let (uri_path, _) = split_query(scheme, path);
+            Languages::configured_language(&associations, uri_path).unwrap_or_else(|| languages.language_of(uri_path, &lines[0]).to_owned())
+        });
         let off_side = languages.off_side(&language_id);
         let folding_markers = languages.folding_markers(&language_id);
         let word_pattern = languages.rules(&language_id).and_then(|rules| rules.word_pattern.clone());
@@ -308,6 +325,12 @@ fn default_eol(settings: &Settings, path: &Path, language_id: &str) -> &'static 
 /// Lines split at `\r\n`, `\r` or `\n`; the EOL is CRLF when most line breaks hold a CR, else LF, and none for a
 /// text without line breaks (PieceTreeTextBufferBuilder `_getEOL`).
 pub(crate) fn split_lines(text: &str) -> (Vec<String>, Option<&'static str>) {
+    // A single byte search rules out CR for the entire input, avoiding a second split on every LF-only line.
+    if !text.as_bytes().contains(&b'\r') {
+        let lines: Vec<_> = text.split('\n').map(str::to_owned).collect();
+        let eol = (lines.len() > 1).then_some("\n");
+        return (lines, eol);
+    }
     // Split on byte delimiters and allocate each line once. A CR immediately
     // preceding LF belongs to that same break, any other CR starts its own.
     let mut lines = Vec::new();
@@ -333,7 +356,6 @@ pub(crate) fn split_lines(text: &str) -> (Vec<String>, Option<&'static str>) {
     (lines, eol)
 }
 
-/// `guessIndentation` (indentationGuesser.ts), over UTF-16 code units as upstream counts them.
 /// `URI.toString()`: `file:///a%20b` for a file, `scheme:/path` for a URI without authority.
 pub fn uri_string(scheme: &str, path: &Path) -> String {
     if scheme == "file" && cfg!(windows) {
@@ -366,23 +388,22 @@ pub fn uri_string(scheme: &str, path: &Path) -> String {
     uri
 }
 
+/// `guessIndentation` (indentationGuesser.ts). Tabs and spaces each take one byte and one UTF-16 code unit.
 pub fn guess_indentation(lines: &[String], default: Indentation) -> Indentation {
     const ALLOWED_TAB_SIZE_GUESSES: [usize; 7] = [2, 4, 6, 8, 3, 5, 7];
     const MAX_ALLOWED_TAB_SIZE_GUESS: usize = 8;
     let (mut lines_with_tabs, mut lines_with_spaces) = (0, 0);
-    let mut previous_line: Vec<u16> = Vec::new();
+    let mut previous_line = "";
     let mut previous_indentation = 0;
     let mut spaces_diff_count = [0usize; 9];
     for line in lines.iter().take(10000) {
-        let line: Vec<u16> = line.encode_utf16().collect();
-        let Some(indentation) = line.iter().position(|&c| c != u16::from(b' ') && c != u16::from(b'\t')) else { continue };
-        let tabs = line[..indentation].iter().filter(|&&c| c == u16::from(b'\t')).count();
-        if tabs > 0 {
+        let Some(indentation) = line.bytes().position(|c| !matches!(c, b' ' | b'\t')) else { continue };
+        if line.as_bytes()[..indentation].contains(&b'\t') {
             lines_with_tabs += 1;
         } else if indentation > 1 {
             lines_with_spaces += 1;
         }
-        let diff = spaces_diff(&previous_line, previous_indentation, &line, indentation);
+        let diff = spaces_diff(previous_line, previous_indentation, line, indentation);
         if diff.looks_like_alignment && !(default.insert_spaces && default.tab_size == diff.spaces) {
             continue;
         }
@@ -420,27 +441,29 @@ struct SpacesDiff {
 }
 
 /// `spacesDiff`: how much the indentation of `b` differs from `a`, in spaces, where it is unambiguous.
-fn spaces_diff(a: &[u16], a_length: usize, b: &[u16], b_length: usize) -> SpacesDiff {
+fn spaces_diff(a: &str, a_length: usize, b: &str, b_length: usize) -> SpacesDiff {
     let none = SpacesDiff { spaces: 0, looks_like_alignment: false };
-    let space = u16::from(b' ');
-    let common = a[..a_length].iter().zip(&b[..b_length]).take_while(|(x, y)| x == y).count();
-    let count = |s: &[u16]| (s.iter().filter(|&&c| c == space).count(), s.iter().filter(|&&c| c != space).count());
-    let (a_spaces, a_tabs) = count(&a[common..a_length]);
-    let (b_spaces, b_tabs) = count(&b[common..b_length]);
+    let a_indent = &a.as_bytes()[..a_length];
+    let b_indent = &b.as_bytes()[..b_length];
+    let common = a_indent.iter().zip(b_indent).take_while(|(x, y)| x == y).count();
+    let count = |s: &[u8]| {
+        let spaces = s.iter().filter(|&&c| c == b' ').count();
+        (spaces, s.len() - spaces)
+    };
+    let (a_spaces, a_tabs) = count(&a_indent[common..]);
+    let (b_spaces, b_tabs) = count(&b_indent[common..]);
     if (a_spaces > 0 && a_tabs > 0) || (b_spaces > 0 && b_tabs > 0) {
         return none;
     }
     let tabs_diff = a_tabs.abs_diff(b_tabs);
     let spaces = a_spaces.abs_diff(b_spaces);
     if tabs_diff == 0 {
-        // `b` lines up with a space in `a` after a line ending in a comma: alignment, not indentation.
+        // Only the alignment check can reach past the leading whitespace, into UTF-16 text in `a`.
         let looks_like_alignment = spaces > 0
             && b_spaces >= 1
-            && b_spaces - 1 < a.len()
-            && b_spaces < b.len()
-            && b[b_spaces] != space
-            && a[b_spaces - 1] == space
-            && a.last() == Some(&u16::from(b','));
+            && a.ends_with(',')
+            && b.as_bytes()[b_spaces] != b' '
+            && a.encode_utf16().nth(b_spaces - 1) == Some(u16::from(b' '));
         return SpacesDiff { spaces, looks_like_alignment };
     }
     if spaces % tabs_diff == 0 {
@@ -475,25 +498,24 @@ pub fn active_indent_guide(levels: &[usize], line: usize) -> (Range<usize>, usiz
 /// The indent level of each line, as `getLinesIndentGuides` (guidesTextModelPart.ts) computes it:
 /// a blank line takes its level from the lines with content around it.
 pub fn indent_guides(lines: &[String], tab_size: usize, indent_size: usize, off_side: bool) -> Vec<usize> {
-    let indents: Vec<Option<usize>> = lines.iter().map(|line| indent_level(line, tab_size)).collect();
     let mut levels = Vec::with_capacity(lines.len());
-    for (index, indent) in indents.iter().enumerate() {
-        if let Some(indent) = indent {
-            levels.push(indent.div_ceil(indent_size));
-            continue;
+    let mut above = None;
+    for (index, line) in lines.iter().enumerate() {
+        let Some(indent) = indent_level(line, tab_size) else { continue };
+        // Resolve an entire run of blank lines once, when we know both neighbouring indents.
+        if levels.len() < index {
+            let level = match above {
+                None => 0,
+                Some(above) if above < indent => 1 + above / indent_size,
+                Some(above) if above == indent || off_side => indent.div_ceil(indent_size),
+                Some(_) => 1 + indent / indent_size,
+            };
+            levels.resize(index, level);
         }
-        let above = indents[..index].iter().rev().find_map(|indent| *indent);
-        let below = indents[index + 1..].iter().find_map(|indent| *indent);
-        let level = match (above, below) {
-            (Some(above), Some(below)) if above < below => 1 + above / indent_size,
-            (Some(above), Some(below)) if above == below => below.div_ceil(indent_size),
-            (Some(_), Some(below)) if off_side => below.div_ceil(indent_size),
-            (Some(_), Some(below)) => 1 + below / indent_size,
-            // At the top or bottom of the file.
-            _ => 0,
-        };
-        levels.push(level);
+        levels.push(indent.div_ceil(indent_size));
+        above = Some(indent);
     }
+    levels.resize(lines.len(), 0);
     levels
 }
 
@@ -2064,7 +2086,26 @@ mod tests {
     }
 
     #[test]
+    fn large_file_digest_uses_original_bytes_before_bom_and_eol_normalization() {
+        let settings = Settings::load(config::registry::Registry::core(), std::env::temp_dir().join("code-gpui-no-user"), None);
+        let languages = Languages::new(&[]);
+        let mut bytes = b"\xef\xbb\xbf".to_vec();
+        bytes.resize(2 * 1024 * 1024, b'x');
+        bytes.extend_from_slice(b"\r\nsecond\rthird\n");
+        let document = TextDocument::from_bytes("file", Path::new("big.txt"), &bytes, None, &languages, &settings);
+        assert_eq!(document.encoding, encoding::UTF8_WITH_BOM);
+        assert_eq!(document.lines[0].len(), 2 * 1024 * 1024 - 3);
+        assert_eq!(document.lines[1..], ["second", "third", ""]);
+        assert_eq!(document.eol, "\r\n");
+        assert_eq!(document.disk_version, Some(disk_version(&bytes)));
+        let remote = TextDocument::from_bytes("remote", Path::new("big.txt"), &bytes, None, &languages, &settings);
+        assert_eq!(remote.lines, document.lines);
+        assert_eq!(remote.disk_version, None);
+    }
+
+    #[test]
     fn splits_lines_and_picks_the_eol_of_most_breaks() {
+        assert_eq!(split_lines("\n😺\n\n"), (vec!["".into(), "😺".into(), "".into(), "".into()], Some("\n")));
         assert_eq!(split_lines("a\nb\n"), (vec!["a".into(), "b".into(), "".into()], Some("\n")));
         assert_eq!(split_lines("a\r\nb\r\nc\n"), (vec!["a".into(), "b".into(), "c".into(), "".into()], Some("\r\n")));
         assert_eq!(split_lines("a\rb"), (vec!["a".into(), "b".into()], Some("\r\n")));
@@ -2113,6 +2154,9 @@ mod tests {
         assert_eq!(guess("x\n\nno indentation\n"), spaces(4));
         // A line after a comma that lines up with the text above it is alignment, not a 6-space indent.
         assert_eq!(guess("const a = 1,\n      b = 2;\n"), spaces(4));
+        // The space after an astral character is at UTF-16 offset 2, byte offset 4.
+        assert_eq!(guess("😀 var,\n   b"), spaces(4));
+        assert_eq!(guess("😀 var,\n     b"), spaces(5));
     }
 
     #[test]
@@ -2122,6 +2166,10 @@ mod tests {
         let python = lines("def f():\n    x\n\ny\n");
         assert_eq!(indent_guides(&python, 4, 4, false), [0, 1, 1, 0, 0]);
         assert_eq!(indent_guides(&python, 4, 4, true), [0, 1, 0, 0, 0]);
+        let blocks = lines("\n  \na\n\n\t\n        b\n\n\n    c\n\n\n");
+        assert_eq!(indent_guides(&blocks, 4, 4, false), [0, 0, 0, 1, 1, 2, 2, 2, 1, 0, 0, 0]);
+        assert_eq!(indent_guides(&blocks, 4, 4, true), [0, 0, 0, 1, 1, 2, 1, 1, 1, 0, 0, 0]);
+        assert_eq!(indent_guides(&lines("\n\t\n \n"), 4, 4, false), [0, 0, 0, 0]);
     }
 
     #[test]

@@ -63,12 +63,15 @@ port/tools/jde-local-app "${CARGO_TARGET_DIR:-native/target}/release/rscode" out
 python3 port/tools/jde-verify output/Next.app
 ```
 
-Укажите существующую доверенную сборку JDE как источник Bun, стандартных расширений и ресурсов. Для нового окружения без локального пакета предусмотрен полный путь сборки `port/tools/package-app`. Режим `jde-local-app` всегда требует свободного выходного пути и заново копирует исполняемый файл и JavaScript хоста.
+Укажите существующую доверенную сборку JDE как источник Bun, стандартных расширений и ресурсов. Для нового окружения без локального пакета предусмотрен полный путь сборки `port/tools/package-app`. Режим `jde-local-app` всегда требует свободного выходного пути и заново копирует исполняемый файл и JavaScript хоста. Обе команды применяют патчи поиска ссылок только к встроенному TypeScript в собираемом пакете. Команда `jde-verify` сравнивает результаты поиска до и после изменения файла.
+
+Для полного набора тестов оставьте стандартный профиль `cargo test`. В профиле `--release` GPUI отключает `debug_selector` в `native/vendor/gpui-fast/crates/gpui/src/elements/div.rs`, и тесты не получают координаты для проверки интерфейса. Для замеров и проверки готового приложения используйте сборку `--release`.
 
 ```sh
 (cd native && cargo test --locked --workspace --features gpui_platform/runtime_shaders --no-fail-fast -- --test-threads=1)
 (cd native && cargo clippy --locked --workspace --all-targets --features gpui_platform/runtime_shaders -- -D warnings)
 bun test port/tools port/extensions
+bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json port/patches/ipc.net.test.ts
 bun port/tools/docs-check.ts
 bun port/tools/ledger-check.ts
 python3 -B -m unittest discover -s port/tools/jde-migrate

@@ -98,6 +98,7 @@ def main():
         shutil.copy(source / "Contents/MacOS/bun", mac / "bun")
         app = contents / "Resources/app"
         include_pty(app, args.node_pty)
+        run("bun", root / "port/tools/jde-typescript.ts", app)
         shutil.copy(host, app / "out-exthost" / host.name)
         for notice in ("NOTICE.txt", "LICENSE.txt"):
             shutil.copyfile(notice, app / notice)

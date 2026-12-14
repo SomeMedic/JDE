@@ -551,6 +551,16 @@ impl Workbench {
     /// `_executeCommand`: the task's `${command:...}` and `${input:...}` are asked for first (`_acquireInput`), then it
     /// runs with them replaced; a cancelled prompt ends the task without running it.
     fn start_task(&mut self, task: Task, start_id: Option<String>, reply: oneshot::Sender<Option<i32>>, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::user_env::pending() {
+            self.with_user_env(window, cx, move |workbench, window, cx| {
+                if workbench.tasks.requested.get(&task.id) == Some(&true) {
+                    workbench.finish_unstarted(&task, start_id, reply, None);
+                } else {
+                    workbench.start_task(task, start_id, reply, window, cx);
+                }
+            });
+            return;
+        }
         let Some(variables) = super::configuration_resolver::task_interactive_variables(&task) else {
             return self.launch_task(task, start_id, reply, window, cx);
         };
@@ -753,7 +763,7 @@ impl Workbench {
             selected_text: self.editors.active().map(|editor| crate::editor::text_between(&editor.document().lines, editor.selection().start(), editor.selection().end())),
             exec_path: std::env::current_exe().ok(),
             cwd: std::env::current_dir().unwrap_or_default(),
-            env: std::env::vars().collect(),
+            env: crate::user_env::vars().collect(),
             home: std::env::home_dir(),
         }
     }

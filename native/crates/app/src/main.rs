@@ -112,6 +112,7 @@ mod encoding_guess;
 mod settings_editor;
 #[cfg(unix)]
 mod shell_env;
+mod user_env;
 mod settings_import;
 mod smart_snippet_inserter;
 mod snippets;
@@ -256,7 +257,7 @@ fn main() -> anyhow::Result<()> {
     let development = ExtensionDevelopment::from_args(&args)?;
     // An unbundled build gets no `open-url` event: `--open-url <url>` hands the url in.
     let open_url = flag_value("--open-url");
-    let shell_env_error = apply_shell_env(args.iter().any(|arg| arg == "--force-disable-user-env"), &user_data);
+    user_env::start(args.iter().any(|arg| arg == "--force-disable-user-env"), &user_data)?;
     // main.ts: `--export-default-keybindings [folder]`, a folder relative to the working directory, else `<appRoot>/doc`.
     // keybindingsExport.contribution.ts ignores it on a stable build.
     let export_default_keybindings = (args.iter().any(|arg| arg == "--export-default-keybindings") && !product::is_stable()).then(|| {
@@ -270,8 +271,14 @@ fn main() -> anyhow::Result<()> {
     exthost::language_packs::set_nls(&user_data, resolved);
     perf::mark("code/didGenerateNls");
     perf::mark("code/willLoadExtensions");
-    let builtins = scan_system_extensions(&app_root)?;
-    perf::mark("code/didScanExtensions");
+    // Built-ins need NLS, but neither user extensions nor the desktop event loop.
+    // Overlap their manifest reads with storage and native application setup.
+    let scan_root = app_root.clone();
+    let scan = std::thread::Builder::new().name("builtin-extensions".into()).spawn(move || {
+        let result = scan_system_extensions(&scan_root);
+        perf::mark("code/didScanExtensions");
+        result
+    })?;
     // User extensions live in ~/.jde/extensions, the default user data dir's extensions folder.
     let extensions_folder = flag_value("--extensions-dir").map_or_else(|| user_data.join("extensions"), PathBuf::from);
     configure_unc_access(&user_data, &extensions_folder);
@@ -287,9 +294,10 @@ fn main() -> anyhow::Result<()> {
     let cli_profile = CliProfile::from_args(&args, std::env::var("VSCODE_CLI").is_ok_and(|cli| cli == "1"));
     // app.ts: a start with a forced profile opens only its new empty window.
     let restores = !(development.is_some() || cli_profile.is_forced() || screenshot.is_some() || export_default_keybindings.is_some() || open_url.is_some());
+    let application = application();
+    let builtins = scan.join().map_err(|_| anyhow::anyhow!("Built-in extension scan failed"))??;
     let app = AppState { args: args.clone(), runtime, user_data, app_root, builtins, user_extensions_folder: extensions_folder, shared_storage };
     let startup = WindowRequest { workspace, files, development, host_debug: ExtensionHostDebug::from_args(&args), open_url, screenshot, screenshot_keys, screenshot_input, export_default_keybindings, profile: cli_profile, ..WindowRequest::default() };
-    let application = application();
     // A click on the Dock icon without a window opens an empty one, as `app.on('activate')` does in app.ts.
     application.on_reopen(|cx| {
         if cx.windows().is_empty() {
@@ -343,11 +351,16 @@ fn main() -> anyhow::Result<()> {
             std::process::exit(1);
         }
         // app.ts `resolveShellEnvironment(..., notifyOnError: true)` once the first window opened: to the focused one.
-        if let Some(message) = shell_env_error
-            && let Some(handle) = cx.window_stack().unwrap_or_else(|| cx.windows()).into_iter().find_map(|handle| handle.downcast::<Workbench>())
-        {
-            let _ = handle.update(cx, |workbench, window, cx| workbench.show_resolve_shell_env_error(message, window, cx));
-        }
+        cx.spawn(async move |cx| {
+            if let Some(message) = user_env::ready().await {
+                eprintln!("[shellEnv] {message}");
+                cx.update(|cx| {
+                    if let Some(handle) = cx.window_stack().unwrap_or_else(|| cx.windows()).into_iter().find_map(|handle| handle.downcast::<Workbench>()) {
+                        let _ = handle.update(cx, |workbench, window, cx| workbench.show_resolve_shell_env_error(message, window, cx));
+                    }
+                });
+            }
+        }).detach();
         workbench::menubar::install(cx);
         if let Some(launches) = launches {
             launch::handle_launches(launches, cx);
@@ -592,6 +605,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 cx.observe_window_appearance(window, |workbench, _, cx| workbench.host_color_scheme_changed(cx)).detach();
                 workbench::title_bar_style::refresh_on_decorations_change(window);
                 workbench.sync_app_icon();
+                let resolving_env = user_env::pending();
                 workbench.apply_proxy_settings();
                 let window_logs = exthost::session::window_logs_path(&user_data);
                 workbench.register_window_log(window_logs.join("renderer.log"));
@@ -668,7 +682,17 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 if restores_parts {
                     workbench.restore_auxiliary_windows(cx);
                 }
-                workbench.revive_terminals(window, cx);
+                if resolving_env {
+                    cx.spawn_in(window, async move |workbench, cx| {
+                        user_env::ready().await;
+                        let _ = workbench.update_in(cx, |workbench, window, cx| {
+                            workbench.apply_proxy_settings();
+                            workbench.revive_terminals(window, cx);
+                        });
+                    }).detach();
+                } else {
+                    workbench.revive_terminals(window, cx);
+                }
                 workbench.run_startup_page(args.iter().any(|arg| arg == "--skip-welcome"), window, cx);
                 workbench.show_release_notes_after_update(args.iter().any(|arg| arg == "--skip-release-notes"), window, cx);
                 perf::set_startup_editors(workbench.visible_editor_ids());
@@ -929,35 +953,6 @@ fn configure_unc_access(user_data: &Path, extensions_folder: &Path) {
     if let Some(host) = files::unc::unc_host(&extensions_folder.to_string_lossy()) {
         files::unc::add_unc_host_to_allowlist(host);
     }
-}
-
-/// main.ts `resolveShellEnv` merged into `process.env`: a Dock launch gets the login shell's PATH for the host,
-/// terminals and tasks. Runs before the host and the UI start.
-#[cfg(unix)]
-fn apply_shell_env(force_disable: bool, user_data: &Path) -> Option<String> {
-    let env: std::collections::HashMap<String, String> = std::env::vars_os().filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))).collect();
-    let user_settings = Settings::load(Registry::with_extensions(&[]), user_data.join("User"), None);
-    let timeout = shell_env::resolution_timeout(user_settings.get_value(Some("application.shellEnvironmentResolutionTimeout"), &Overrides::default()));
-    match shell_env::resolve_shell_env(&env, force_disable, timeout) {
-        Some(Ok(resolved)) => {
-            for (key, value) in resolved {
-                // SAFETY: the host and the UI start later; the one other thread, `launch` (launch::listen), reads no environment variable.
-                unsafe { std::env::set_var(key, value) };
-            }
-            None
-        }
-        Some(Err(message)) => {
-            eprintln!("[shellEnv] {message}");
-            Some(message)
-        }
-        None => None,
-    }
-}
-
-/// shellEnv.ts `getResolvedShellEnv` skips Windows: the process environment stays as it is.
-#[cfg(windows)]
-fn apply_shell_env(_force_disable: bool, _user_data: &Path) -> Option<String> {
-    None
 }
 
 /// The built-in extensions: `VSCODE_GPUI_EXTENSIONS` (a checkout's set) or `<app root>/extensions`, then the dev

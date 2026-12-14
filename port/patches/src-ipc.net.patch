@@ -1,23 +1,31 @@
 diff --git a/src/vs/base/parts/ipc/common/ipc.net.ts b/src/vs/base/parts/ipc/common/ipc.net.ts
-index 8dd6b35a745..00579de5873 100644
+index 8dd6b35a745..537ee9b9436 100644
 --- a/src/vs/base/parts/ipc/common/ipc.net.ts
 +++ b/src/vs/base/parts/ipc/common/ipc.net.ts
-@@ -8,6 +8,9 @@ import { Emitter, Event } from '../../../common/event.js';
+@@ -8,6 +8,10 @@ import { Emitter, Event } from '../../../common/event.js';
  import { Disposable, DisposableStore, IDisposable } from '../../../common/lifecycle.js';
  import { IIPCLogger, IMessagePassingProtocol, IPCClient } from './ipc.js';
  
-+// Taken at load: extension tests that fake `setTimeout` (sinon) must not hold the socket extension host's writes.
-+const scheduleWrite = setTimeout;
++// Capture before extensions install fake timers. On Bun, batch writes from one turn without a timer per RPC hop.
++// Keep the original scheduler on Node, where the extension host is also used as a control.
++const scheduleWrite = process.versions.bun ? queueMicrotask : setTimeout;
 +
  export const enum SocketDiagnosticsEventType {
  	Created = 'created',
  	Read = 'read',
-@@ -508,7 +511,7 @@ class ProtocolWriter {
- 		if (this._writeNowTimeout) {
+@@ -506,9 +510,10 @@ class ProtocolWriter {
+-	private _writeNowTimeout: Timeout | null = null;
+-	private _scheduleWriting(): void {
+-		if (this._writeNowTimeout) {
++	private _writeScheduled = false;
++	private _scheduleWriting(): void {
++		if (this._writeScheduled) {
  			return;
  		}
 -		this._writeNowTimeout = setTimeout(() => {
-+		this._writeNowTimeout = scheduleWrite(() => {
- 			this._writeNowTimeout = null;
+-			this._writeNowTimeout = null;
++		this._writeScheduled = true;
++		scheduleWrite(() => {
++			this._writeScheduled = false;
  			this._writeNow();
  		});

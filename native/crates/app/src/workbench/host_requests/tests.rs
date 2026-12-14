@@ -465,7 +465,7 @@ fn save_document_answers_after_the_save_dialog(cx: &mut TestAppContext) {
     let uri = workbench.update_in(cx, |workbench, window, cx| workbench.answer_host_request("MainThreadDocuments", "$tryCreateDocument", &[json!({ "content": "hello" })], window, cx)).unwrap();
 
     let (reply, answer) = std::sync::mpsc::channel();
-    requests.unbounded_send(crate::main_thread::HostRequest { proxy: "MainThreadDocuments", method: "$trySaveDocument".into(), args: vec![uri], reply }).unwrap();
+    requests.unbounded_send(crate::main_thread::HostRequest { proxy: "MainThreadDocuments", method: "$trySaveDocument".into(), args: vec![uri], reply: reply.into() }).unwrap();
     cx.run_until_parked();
     assert!(answer.try_recv().is_err(), "no answer while the save dialog is open");
     let target = dir.join("saved.txt");

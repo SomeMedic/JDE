@@ -5,6 +5,14 @@
 use super::*;
 use crate::editor::{EditorGroup, TextDocument};
 
+#[test]
+fn wrapping_uses_utf16_units_and_requires_a_strict_majority() {
+    assert!(!is_dominated_by_long_lines(&["x".repeat(9999), "y".repeat(9999)]));
+    assert!(!is_dominated_by_long_lines(&["😀".repeat(4999)]));
+    assert!(is_dominated_by_long_lines(&["😀".repeat(5000), "x".repeat(9999)]));
+    assert!(!is_dominated_by_long_lines(&["x".repeat(10000), "я".repeat(5000), "a".repeat(5000)]));
+}
+
 struct Case {
     before: &'static str,
     after: &'static str,

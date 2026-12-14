@@ -108,7 +108,7 @@ impl Workbench {
             output.log_window(5, &format!("auth#doResolveProxyCredentials (proxy) - {error}"));
             None
         });
-        match resolve_proxy_credentials(&mut self.proxy_auth, auth_info, &key, self.skip_dialogs, &proxy, &|name| std::env::var(name).ok(), &mut stored) {
+        match resolve_proxy_credentials(&mut self.proxy_auth, auth_info, &key, self.skip_dialogs, &proxy, &crate::user_env::var, &mut stored) {
             Resolution::Answer(credentials) => Outcome::Ready(Ok(credentials_value(credentials.as_ref()))),
             Resolution::AskUser { stored } => {
                 self.proxy_auth.pending.insert(key.clone(), vec![sender]);

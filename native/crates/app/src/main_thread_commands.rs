@@ -377,7 +377,13 @@ fn route(proxy: &str, method: &str) -> Option<(Path, Handler)> {
 }
 
 /// The host awaits a save through its dialogs and format on save; main_thread.rs pumps the session meanwhile.
-fn answer_saved(saved: oneshot::Receiver<bool>, cx: &mut Context<Workbench>) -> Outcome {
+fn answer_saved(mut saved: oneshot::Receiver<bool>, cx: &mut Context<Workbench>) -> Outcome {
+    // A completed save can answer in the same main-thread request, without a round trip through the executor.
+    match saved.try_recv() {
+        Ok(Some(ok)) => return Outcome::Ready(Ok(Value::Bool(ok))),
+        Err(_) => return Outcome::Ready(Ok(Value::Bool(false))),
+        Ok(None) => {}
+    }
     let (sender, receiver) = oneshot::channel();
     cx.background_executor()
         .spawn(async move {

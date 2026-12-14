@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { inertPackages, packageDirs, portBuiltins, shippedBuiltins, treeSitterLanguages } from './shipped-files.ts';
 import { vscodeSrc } from './vscode-src.ts';
+import { prepareTypeScript } from './jde-typescript.ts';
 
 const root = join(import.meta.dir, '../..');
 
@@ -131,6 +132,7 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	}
 	// typescript-language-features runs the TypeScript the build puts in extensions/node_modules (typescript.tsdk default).
 	install(extensionsDir, ['typescript'], join(app, 'extensions'));
+	await prepareTypeScript(app);
 	// The extension host bundle keeps its packages external; codicons and ripgrep are read by the workbench and search,
 	// vscode-languagedetection by the language detection worker.
 	// Swift's VS Code extension resolves node-pty from the host, as in Code OSS.

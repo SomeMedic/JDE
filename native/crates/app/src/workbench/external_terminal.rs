@@ -17,6 +17,7 @@ impl Workbench {
             let cwd = workbench.native_console_cwd(window, cx);
             cx.spawn(async move |workbench, cx| {
                 let Some(cwd) = cwd.await else { return };
+                crate::user_env::ready().await;
                 workbench.update(cx, |workbench, _| workbench.spawn_external_terminal(cwd)).ok();
             })
             .detach();
@@ -66,7 +67,7 @@ impl Workbench {
         for cwd in cwds {
             match integrated {
                 true => self.create_terminal_in(cwd, window, cx),
-                false => self.spawn_external_terminal(Some(cwd)),
+                false => self.with_user_env(window, cx, move |workbench, _, _| workbench.spawn_external_terminal(Some(cwd))),
             }
         }
         Outcome::done()
@@ -80,6 +81,7 @@ impl Workbench {
         if let Some(cwd) = &cwd {
             command.current_dir(cwd);
         }
+        command.envs(crate::user_env::overlay().filter(|(key, _)| !crate::terminal::sanitized_away(key)));
         for (key, _) in std::env::vars_os() {
             if key.to_str().is_some_and(crate::terminal::sanitized_away) {
                 command.env_remove(key);

@@ -123,6 +123,11 @@ pub(super) struct GotoSymbol {
     _highlight_timer: Option<Task<()>>,
 }
 
+struct LocationCall {
+    reply: oneshot::Receiver<Result<Value, Value>>,
+    without_declaration: Option<Vec<Value>>,
+}
+
 impl Workbench {
     pub(super) fn register_goto_symbol_commands(&mut self) {
         for action in ACTIONS {
@@ -169,32 +174,38 @@ impl Workbench {
         }
     }
 
-    /// `getLocationLinks`: every provider's links at a position (1-based, UTF-16 column) in provider order, without
-    /// the internal schemes of other sources. With `compact`, a references provider giving exactly two is asked
-    /// again without the declaration and its single answer kept (`getReferencesAtPosition`).
-    pub(super) fn provide_locations(&self, kind: SymbolKind, editor: &OpenEditor, position: Value, compact: bool, cx: &mut Context<Self>) -> Task<Vec<Location>> {
+    /// `getLocationLinks`: start every request before awaiting any answer, keeping the registry's order.
+    fn location_calls(&self, kind: SymbolKind, editor: &OpenEditor, position: Value, compact: bool) -> Vec<LocationCall> {
         let uri = editor.document().uri();
         let candidate = Candidate { uri: &uri, language: &editor.document().language_id };
-        let mut calls = Vec::new();
-        for registration in self.language_features.ordered(kind.register, &candidate) {
-            let mut args = vec![json!(registration.handle), uri.clone(), position.clone()];
-            if kind == REFERENCES {
-                args.push(json!({ "includeDeclaration": true }));
-            }
-            let second = (compact && kind == REFERENCES).then(|| {
+        let providers = self.language_features.ordered(kind.register, &candidate);
+        let mut calls = Vec::with_capacity(providers.len());
+        for registration in providers {
+            let args = if kind == REFERENCES {
+                vec![json!(registration.handle), uri.clone(), position.clone(), json!({ "includeDeclaration": true })]
+            } else {
+                vec![json!(registration.handle), uri.clone(), position.clone()]
+            };
+            let without_declaration = (compact && kind == REFERENCES).then(|| {
                 let mut args = args.clone();
                 args[3] = json!({ "includeDeclaration": false });
                 args
             });
-            calls.push((self.host.call_cancellable("ExtHostLanguageFeatures", kind.provide, args), second));
+            calls.push(LocationCall { reply: self.host.call_cancellable("ExtHostLanguageFeatures", kind.provide, args), without_declaration });
         }
+        calls
+    }
+
+    /// With `compact`, a references provider giving exactly two is asked again without the declaration and its
+    /// single answer kept (`getReferencesAtPosition`).
+    pub(super) fn provide_locations(&self, kind: SymbolKind, editor: &OpenEditor, position: Value, compact: bool, cx: &mut Context<Self>) -> Task<Vec<Location>> {
+        let calls = self.location_calls(kind, editor, position, compact);
         let scheme = editor.document().scheme.clone();
         cx.spawn(async move |workbench, cx| {
-            // Every provider was asked above; their answers are taken in provider order.
             let mut all = Vec::new();
-            for (call, second) in calls {
-                let links = links(&scheme, call.await);
-                let second = second.filter(|_| links.len() == 2).and_then(|args| workbench.update(cx, |workbench, _| workbench.host.call_cancellable("ExtHostLanguageFeatures", REFERENCES.provide, args)).ok());
+            for call in calls {
+                let links = links(&scheme, call.reply.await);
+                let second = call.without_declaration.filter(|_| links.len() == 2).and_then(|args| workbench.update(cx, |workbench, _| workbench.host.call_cancellable("ExtHostLanguageFeatures", REFERENCES.provide, args)).ok());
                 let Some(second) = second else {
                     all.extend(links);
                     continue;
@@ -212,11 +223,17 @@ impl Workbench {
         let Some(editor) = uri_parts(uri).ok().and_then(|(scheme, path)| self.editors.model(scheme, &path)) else {
             return Outcome::Ready(Err(crate::commands::error_value("Illegal argument")));
         };
-        let task = self.provide_locations(kind, editor, args.get(1).cloned().unwrap_or_default(), false, cx);
+        let calls = self.location_calls(kind, editor, args.get(1).cloned().unwrap_or_default(), false);
+        let scheme = editor.document().scheme.clone();
         let (sender, receiver) = oneshot::channel();
+        // API commands never request compact results, so their replies need no trip through the foreground.
         cx.background_spawn(async move {
-            let model = ReferencesModel::new(task.await, "");
-            let _ = sender.send(Ok(Value::Array(model.references.into_iter().map(|reference| reference.location.link).collect())));
+            let mut all = Vec::new();
+            for call in calls {
+                all.extend(links(&scheme, call.reply.await));
+            }
+            let sorted = ReferencesModel::sorted_and_deduped(all);
+            let _ = sender.send(Ok(Value::Array(sorted.into_iter().map(|location| location.link).collect())));
         })
         .detach();
         Outcome::Pending(receiver)
@@ -492,8 +509,8 @@ fn links(source_scheme: &str, answer: Result<Result<Value, Value>, oneshot::Canc
         Value::Null => Vec::new(),
         dto => vec![dto],
     };
-    dtos.iter()
-        .filter_map(Location::from_dto)
+    dtos.into_iter()
+        .filter_map(Location::from_owned_dto)
         .filter(|location| {
             let scheme = location.resource["scheme"].as_str().unwrap_or_default();
             scheme == source_scheme || !matches!(scheme, "walkThroughSnippet" | "vscode-chat-code-block" | "vscode-chat-code-compare-block")

@@ -37,6 +37,8 @@ def main():
     signature = ["codesign", "--verify", "--deep", "--strict", "-R",
                  '=identifier "dev.somemedic.jde"', bundle]
     subprocess.run(signature, check=True)
+    subprocess.run([binary.with_name("bun"), TOOLS / "jde-workflows/ts-references.js",
+                    bundle / "Contents/Resources/app/extensions"], check=True, timeout=30)
     subprocess.run([sys.executable, "-B", "-m", "unittest", "discover",
                     "-s", TOOLS / "jde-migrate"], check=True)
     workflows = run("workflows", "workflows", "--timeout", "220")

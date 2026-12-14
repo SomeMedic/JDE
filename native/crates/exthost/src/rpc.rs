@@ -129,7 +129,7 @@ pub fn encode(message: &Message) -> Vec<u8> {
                         _ => unreachable!(),
                     })
                     .collect();
-                write_long(&mut out, serde_json::to_string(&values).unwrap().as_bytes());
+                write_json(&mut out, &values);
             }
         }
         Message::Acknowledged { req } => header(&mut out, MessageType::Acknowledged, *req),
@@ -142,12 +142,12 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }
             Reply::Json(value) => {
                 header(&mut out, MessageType::ReplyOkJson, *req);
-                write_long(&mut out, serde_json::to_string(value).unwrap().as_bytes());
+                write_json(&mut out, value);
             }
             Reply::JsonWithBuffers { json, buffers } => {
                 header(&mut out, MessageType::ReplyOkJsonWithBuffers, *req);
                 out.extend_from_slice(&(buffers.len() as u32).to_be_bytes());
-                write_long(&mut out, serde_json::to_string(json).unwrap().as_bytes());
+                write_json(&mut out, json);
                 for buffer in buffers {
                     write_long(&mut out, buffer);
                 }
@@ -156,7 +156,7 @@ pub fn encode(message: &Message) -> Vec<u8> {
         Message::ReplyErr { req, error: None } => header(&mut out, MessageType::ReplyErrEmpty, *req),
         Message::ReplyErr { req, error: Some(error) } => {
             header(&mut out, MessageType::ReplyErrError, *req);
-            write_long(&mut out, serde_json::to_string(error).unwrap().as_bytes());
+            write_json(&mut out, error);
         }
     }
     out
@@ -211,13 +211,23 @@ fn write_long(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
+/// Write directly into the RPC buffer. The prefix counts bytes after JSON escaping,
+/// not characters, and the final length is known only after serialization.
+fn write_json(out: &mut Vec<u8>, value: &impl serde::Serialize) {
+    let offset = out.len();
+    out.extend_from_slice(&[0; 4]);
+    serde_json::to_writer(&mut *out, value).expect("serializing a JSON value to a Vec");
+    let len = (out.len() - offset - 4) as u32;
+    out[offset..offset + 4].copy_from_slice(&len.to_be_bytes());
+}
+
 fn write_mixed_args(out: &mut Vec<u8>, args: &[Arg]) {
     out.push(u8::try_from(args.len()).expect("more than 255 rpc arguments"));
     for arg in args {
         match arg {
             Arg::Json(value) => {
                 out.push(ARG_STRING);
-                write_long(out, serde_json::to_string(value).unwrap().as_bytes());
+                write_json(out, value);
             }
             Arg::Buffer(buffer) => {
                 out.push(ARG_VSBUFFER);
@@ -226,7 +236,7 @@ fn write_mixed_args(out: &mut Vec<u8>, args: &[Arg]) {
             Arg::JsonWithBuffers { json, buffers } => {
                 out.push(ARG_SERIALIZED_OBJECT_WITH_BUFFERS);
                 out.extend_from_slice(&(buffers.len() as u32).to_be_bytes());
-                write_long(out, serde_json::to_string(json).unwrap().as_bytes());
+                write_json(out, json);
                 for buffer in buffers {
                     write_long(out, buffer);
                 }
@@ -313,6 +323,17 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn length_prefixes_handle_escaping_unicode_and_following_buffers() {
+        let value = json!({"lines": ["💻\\\n\"Ю".repeat(4096), "tail"]});
+        let message = Message::Request {
+            req: 9, rpc_id: 3, method: "$m".into(),
+            args: vec![Arg::Json(value.clone()), Arg::Buffer(vec![3, 5]), Arg::JsonWithBuffers { json: value, buffers: vec![vec![7]] }],
+            cancellable: false,
+        };
+        assert_eq!(decode(&encode(&message)).unwrap(), message);
+    }
 
     #[test]
     fn round_trips_every_message_kind() {

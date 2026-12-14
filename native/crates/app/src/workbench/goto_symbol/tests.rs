@@ -71,6 +71,49 @@ fn execute_definition_provider_sorts_and_drops_duplicates(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn execute_reference_provider_preserves_registration_priority_and_declarations(cx: &mut TestAppContext) {
+    let (workbench, cx, receiver, dir) = open(cx, "references-order", "foo\nbar foo\n");
+    let uri = exthost::scan::file_uri(&dir.join("a.txt"));
+    let outcome = workbench.update_in(cx, |workbench, window, cx| {
+        workbench.language_features.register(REFERENCES.register, vec![json!(9), json!("*")]);
+        workbench.execute_command("_executeReferenceProvider", vec![uri, json!({ "lineNumber": 2, "column": 6 })], window, cx)
+    });
+    let Outcome::Pending(mut result) = outcome else { panic!("the providers answer later") };
+    let mut calls = receiver.try_iter().filter(|message| message.method == REFERENCES.provide);
+    let first = calls.next().unwrap();
+    let last = calls.next().unwrap();
+    assert_eq!((&first.args[0], &last.args[0]), (&json!(9), &json!(8)));
+    assert!(first.cancellable && last.cancellable);
+    assert_eq!(first.args[3]["includeDeclaration"], true);
+    assert_eq!(last.args[3]["includeDeclaration"], true);
+    let declaration = link(&dir, 1, 1, 4);
+    let mut reference = link(&dir, 2, 5, 8);
+    last.reply.unwrap().send(Ok(reference.clone())).unwrap();
+    cx.run_until_parked();
+    assert!(result.try_recv().unwrap().is_none());
+    reference["originSelectionRange"] = declaration["range"].clone();
+    first.reply.unwrap().send(Ok(json!([reference, declaration]))).unwrap();
+    cx.run_until_parked();
+    assert!(calls.next().is_none(), "API commands must not re-query without the declaration");
+    assert_eq!(result.try_recv().unwrap().unwrap().unwrap(), json!([declaration, reference]));
+}
+
+#[gpui::test]
+fn compact_references_repeat_without_the_declaration(cx: &mut TestAppContext) {
+    let (workbench, cx, receiver, dir) = open(cx, "references-compact", "foo\nbar foo\n");
+    run(&workbench, cx, "editor.action.goToReferences");
+    answer(&receiver, REFERENCES.provide, json!([link(&dir, 1, 1, 4), link(&dir, 2, 5, 8)]), cx);
+    let second = receiver.try_iter().find(|message| message.method == REFERENCES.provide).unwrap();
+    assert_eq!(second.args[3]["includeDeclaration"], false);
+    second.reply.unwrap().send(Ok(json!([link(&dir, 2, 5, 8)]))).unwrap();
+    cx.run_until_parked();
+    workbench.read_with(cx, |workbench, _| {
+        assert_eq!(workbench.editors.active().unwrap().selection().head, Position::new(1, 4));
+        assert!(!workbench.references_peek_visible());
+    });
+}
+
+#[gpui::test]
 fn one_definition_moves_the_cursor_and_none_shows_a_message(cx: &mut TestAppContext) {
     let (workbench, cx, receiver, dir) = open(cx, "reveal", "foo\nbar foo\n");
     run(&workbench, cx, "cursorDown");

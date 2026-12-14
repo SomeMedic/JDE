@@ -83,7 +83,7 @@ impl Workbench {
         let (main_thread_sender, main_thread_requests) = unbounded::<HostRequest>();
         let user = self.extensions_viewlet.user.as_ref().expect("the user extensions are set at startup").clone_for_profile();
         let extensions = WindowExtensions { builtins: self.extensions_viewlet.builtins.clone(), user, running: self.extensions.clone(), proposed_api: self.proposed_api.clone() };
-        let main_thread = WorkbenchMainThread { requests: main_thread_sender, messages, waiting: Vec::new(), content_providers: Default::default(), extensions };
+        let main_thread = WorkbenchMainThread { requests: main_thread_sender, waker: inbox.waker(), messages, waiting: Vec::new(), content_providers: Default::default(), extensions };
         let window_state = WindowState {
             launch,
             app_root: self.app_root.clone(),
@@ -224,7 +224,17 @@ fn run_extension_host(
                 Some(port) => (Runtime::Node, host_debug.node_args(port)),
                 None => (runtime, Vec::new()),
             };
-            ExtensionHost::start(HostOptions { runtime, entry: &entry, extra_env: host_debug.env.into_iter().chain(files::unc::utility_process_env()).collect(), extra_args, inbox }, &init)?
+            // This thread owns the host, never the first frame. Preserve its private socket and runtime flags.
+            futures::executor::block_on(crate::user_env::ready());
+            if window_closed.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let extra_env = crate::user_env::overlay()
+                .filter(|(key, _)| !matches!(key.as_str(), "VSCODE_EXTHOST_IPC_HOOK" | "VSCODE_HANDLES_UNCAUGHT_ERRORS" | "DO_NOT_TRACK"))
+                .chain(host_debug.env)
+                .chain(files::unc::utility_process_env())
+                .collect();
+            ExtensionHost::start(HostOptions { runtime, entry: &entry, extra_env, extra_args, inbox }, &init)?
         }
         #[cfg(test)]
         HostProcess::Silent(opened) => {
