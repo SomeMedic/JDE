@@ -1,0 +1,58 @@
+{
+  "detachhead.basedpyright": {
+    "language": "Python",
+    "version": "1.40.2",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/detachhead/basedpyright/1.40.2/file/detachhead.basedpyright-1.40.2.vsix",
+    "sha256": "9c87b0b992714ca2f9298cb7e98bda621612f0ee96121a8e77ee7fcccce2f351",
+    "command": "basedpyright.organizeimports"
+  },
+  "golang.go": {
+    "language": "Go",
+    "version": "0.58.0",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/golang/Go/0.58.0/file/golang.Go-0.58.0.vsix",
+    "sha256": "bc638d118041fe91c2b437c7bc478adac9e1b9525490ab39770f4bf10f58a78d",
+    "command": "go.locate.tools"
+  },
+  "fwcd.kotlin": {
+    "language": "Kotlin",
+    "version": "0.2.36",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/fwcd/kotlin/0.2.36/file/fwcd.kotlin-0.2.36.vsix",
+    "sha256": "79be50d4de08f29e0fabe30e9ee094eb86ce5eeae28bdd02bcc6dc6593453a2d",
+    "command": "kotlin.overrideMember"
+  },
+  "llvm-vs-code-extensions.lldb-dap": {
+    "language": "Swift debugger",
+    "version": "0.4.1",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/llvm-vs-code-extensions/lldb-dap/0.4.1/file/llvm-vs-code-extensions.lldb-dap-0.4.1.vsix",
+    "sha256": "8ddacbe5f5f82176ea63019b2121e52f27ff3c31ff7f734f9aa653c9e07cf071",
+    "command": "lldb-dap.debug.showSymbols"
+  },
+  "swiftlang.swift-vscode": {
+    "language": "Swift",
+    "version": "2.18.1",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/swiftlang/swift-vscode/2.18.1/file/swiftlang.swift-vscode-2.18.1.vsix",
+    "sha256": "49acaa70b66f291119f0af2f8f71e7c64aeb0cb09f71b2487d5d3589dbcdf05d",
+    "command": "swift.showCommands"
+  },
+  "docker.docker": {
+    "language": "Dockerfile",
+    "version": "0.19.2",
+    "platform": "darwin-arm64",
+    "source": "https://open-vsx.org/api/docker/docker/darwin-arm64/0.19.2/file/docker.docker-0.19.2@darwin-arm64.vsix",
+    "sha256": "6e8dd185f221ff67d7d74a72246d59c099934e50de8c4facba973388a6240fab",
+    "command": "dockerLspClient.bake.build"
+  },
+  "dart-code.dart-code": {
+    "language": "Dart",
+    "version": "3.148.0",
+    "platform": "universal",
+    "source": "https://open-vsx.org/api/Dart-Code/dart-code/3.148.0/file/Dart-Code.dart-code-3.148.0.vsix",
+    "sha256": "9065ea3bb5a517c402e6eca46e75d6578a19b164fec05cc8ab8328885d550ebd",
+    "command": "dart.createProject"
+  }
+}

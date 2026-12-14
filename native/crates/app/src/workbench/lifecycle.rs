@@ -49,11 +49,19 @@ pub enum ConfirmResult {
 }
 
 impl Workbench {
-    /// The names of the modified working copies (`workingCopyService.modifiedWorkingCopies`): dirty editors, then
-    /// dirty notebooks, whose tabs are not dirty editors.
+    /// Workspace edits and extension documents can have no visible tab at shutdown.
+    fn hidden_dirty_models(&self) -> Vec<(String, std::path::PathBuf)> {
+        self.editors.models.iter().filter(|model| model.is_dirty() && !self.text_files.save_as_targets.contains_key(&model.model_id))
+            .map(|model| (model.document().scheme.clone(), model.document().path.clone())).collect()
+    }
+
     fn modified_working_copy_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.dirty_editors_in_groups().into_iter().map(|(group, index)| self.editor_name(&self.group_editors(group)[index])).collect();
-        names.extend(self.host.notebooks.models.iter().filter(|model| model.dirty).map(|model| crate::notebook::label(&model.uri)));
+        names.extend(self.hidden_dirty_models().into_iter().map(|(_, path)| path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()));
+        names.extend(self.host.notebooks.models.iter().filter(|model| model.dirty || (model.scratchpad && model.modified)).map(|model| crate::notebook::label(&model.uri)));
+        if !self.editors.all_editors().any(|editor| editor.document().scheme == super::webview_panels::WEBVIEW_PANEL_SCHEME && editor.is_dirty()) {
+            names.extend(self.webview_panels.custom_editors.documents.iter().filter(|document| document.is_dirty()).map(|document| crate::notebook::label(&document.resource)));
+        }
         names
     }
     pub(super) fn register_lifecycle_commands(&mut self) {
@@ -310,7 +318,10 @@ async fn backup_tracker_before_shutdown(workbench: &WeakEntity<Workbench>, reaso
         workbench.backs_up_on_shutdown(reason, cx).then(|| (workbench.backup_before_shutdown(), workbench.backup_documents_before_shutdown(cx)))
     });
     let backed_up = match backed_up {
-        Ok(Some((text, custom))) => Some(text && futures::future::join_all(custom).await.iter().all(|backup| matches!(backup, Ok(Some(_))))),
+        Ok(Some((text, custom))) => {
+            let documents = futures::future::join_all(custom).await;
+            Some(text && documents.iter().all(|backup| matches!(backup, Ok(Some(_)))) && workbench.update(cx, |w, _| w.shutdown_backups_current()).unwrap_or(false))
+        }
         Ok(None) => None,
         Err(_) => Some(true),
     };
@@ -357,13 +368,16 @@ async fn confirm_before_shutdown(workbench: &WeakEntity<Workbench>, cx: &mut Asy
             let Ok(saves) = workbench.update(cx, |workbench, cx| {
                 let dirty = workbench.dirty_editors_in_groups();
                 let mut saves: Vec<_> = dirty.into_iter().map(|(group, index)| workbench.with_group(group, |workbench| workbench.save_editor(index, cx))).collect();
+                for (scheme, path) in workbench.hidden_dirty_models() {
+                    saves.push(workbench.save_model(scheme, path, super::auto_save::SaveReason::Explicit, cx));
+                }
                 saves.extend(workbench.save_dirty_notebook_editors(cx));
                 saves
             }) else {
                 return false;
             };
             let saved = futures::future::join_all(saves).await;
-            !saved.into_iter().all(|saved| saved == Ok(true))
+            !saved.into_iter().all(|saved| saved == Ok(true)) || workbench.update(cx, |w, _| !w.modified_working_copy_names().is_empty()).unwrap_or(true)
         }
         ConfirmResult::DontSave => {
             let _ = workbench.update(cx, |workbench, cx| {
@@ -371,6 +385,7 @@ async fn confirm_before_shutdown(workbench: &WeakEntity<Workbench>, cx: &mut Asy
                     workbench.with_group(group, |workbench| workbench.revert_editor(index, cx));
                 }
                 workbench.revert_dirty_notebooks(cx);
+                workbench.discard_all_backups();
             });
             false
         }

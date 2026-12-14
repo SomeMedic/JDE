@@ -23,6 +23,10 @@ pub(super) struct FilterKey {
 }
 
 impl FilterKey {
+    pub(super) fn watches_gitignores(&self) -> bool {
+        self.gitignores.is_some()
+    }
+
     pub(super) fn new(root: &Path, folder: &Path, exclude: Value, exclude_git_ignore: bool) -> Self {
         let gitignores = exclude_git_ignore.then(|| {
             let mut files = Vec::new();

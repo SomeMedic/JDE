@@ -356,7 +356,7 @@ impl Workbench {
         });
         commands.register("settings.copySettingAsURL", |workbench, args, _, cx| {
             let Some(index) = setting_arg(workbench, &args) else { return Outcome::done() };
-            cx.write_to_clipboard(ClipboardItem::new_string(format!("rscode://settings/{}", workbench.settings_editor.model.settings[index].key)));
+            cx.write_to_clipboard(ClipboardItem::new_string(format!("{}://settings/{}", exthost::session::URL_PROTOCOL, workbench.settings_editor.model.settings[index].key)));
             Outcome::done()
         });
         // listCommands.ts on the settings tree and TOC; other lists keep the handler registered before.
@@ -691,7 +691,20 @@ impl Workbench {
         match result {
             Ok(change) if !change.is_empty() => self.configuration_changed(&change, before, cx),
             Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+            Err(error) => {
+                use crate::notifications::{Action, Notification, Run, Severity};
+                let command = match target {
+                    Target::Workspace => "workbench.action.openWorkspaceSettingsFile",
+                    Target::WorkspaceFolder => "workbench.action.openFolderSettingsFile",
+                    Target::Application => "workbench.action.openApplicationSettingsJson",
+                    _ => "workbench.action.openSettingsJson",
+                };
+                let mut notification = Notification::new(Severity::Error, format!("Could not save {key}. {error}"));
+                notification.primary.push(Action { id: command.into(), label: "Open Settings (JSON)".into(), run: Run::Command(command.into(), Vec::new()) });
+                self.notify(notification);
+                self.settings_editor.value = None;
+                self.settings_editor_configuration_changed(cx);
+            }
         }
     }
 

@@ -9,7 +9,7 @@ use super::search::{FindMatch, SearchParams, find_matches_in_ranges, find_next_m
 use super::state::{FindState, FindStateChanged, MATCHES_LIMIT};
 use crate::editor::cursor::{last_position, line_len};
 use crate::editor::edit::{document_offset, document_position, track_decoration};
-use crate::editor::{ContentChanged, EditReason, OpenEditor, Position, Selection, VerticalReveal, Viewport, end_of, text_between};
+use crate::editor::{ContentChanged, EditReason, OpenEditor, Position, Selection, VerticalReveal, Viewport, end_of};
 
 /// `FindModelBoundToEditorModel` and the decorations it keeps.
 #[derive(Debug, Default)]
@@ -425,13 +425,32 @@ fn large_replace_all(editor: &mut OpenEditor, pattern: &ReplacePattern, matches:
     let lines = &document.lines;
     let end = last_position(lines);
     let mut text = String::new();
-    let mut copied_to = Position::default();
+    // Matches are ordered. Reuse the remaining slice of the current line instead of
+    // scanning from column zero for every gap on a long minified line.
+    let mut pos = Position::default();
+    let mut rest = lines[0].as_str();
+    let mut advance = |to: Position, mut output: Option<&mut String>| {
+        while pos.line < to.line {
+            if let Some(output) = output.as_mut() {
+                output.push_str(rest);
+                output.push('\n');
+            }
+            pos = Position::new(pos.line + 1, 0);
+            rest = &lines[pos.line];
+        }
+        let bytes = rest.char_indices().nth(to.column - pos.column).map_or(rest.len(), |(offset, _)| offset);
+        if let Some(output) = output {
+            output.push_str(&rest[..bytes]);
+        }
+        rest = &rest[bytes..];
+        pos = to;
+    };
     for found in matches {
-        text.push_str(&text_between(lines, copied_to, found.range.start));
+        advance(found.range.start, Some(&mut text));
         text.push_str(&pattern.build(found.matches.as_deref(), preserve_case));
-        copied_to = found.range.end;
+        advance(found.range.end, None);
     }
-    text.push_str(&text_between(lines, copied_to, end));
+    advance(end, Some(&mut text));
     let selection = editor.selection();
     drop(document);
     editor.execute_edits(vec![(Position::default(), end, text, false)], Some(vec![selection]), REPLACE_ALL)

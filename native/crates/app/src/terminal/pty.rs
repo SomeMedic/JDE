@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 #[cfg(unix)]
 use std::fs::File;
+use std::io::{self, Read};
 #[cfg(unix)]
-use std::io::{self, Read, Write};
+use std::io::Write;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 #[cfg(unix)]
@@ -18,8 +19,12 @@ use std::path::Path;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
 
-#[cfg(unix)]
-use futures::channel::mpsc::UnboundedSender;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use futures::SinkExt;
+use futures::channel::mpsc::Sender;
+use futures::executor::block_on;
 
 #[cfg(windows)]
 mod conpty;
@@ -32,6 +37,61 @@ pub enum PtyEvent {
     Exit(Option<i32>),
 }
 
+/// Bounded per terminal. futures mpsc also reserves one slot per sender.
+pub(super) const QUEUE_CAPACITY: usize = 16;
+const READ_SIZE: usize = 16 * 1024;
+
+struct Output {
+    finished: mpsc::Receiver<()>,
+    last_stall: Arc<Mutex<Option<Instant>>>,
+}
+
+impl Output {
+    // A shell's descendants can keep the PTY open. Keep the platform's drain timeout,
+    // but do not count time the reader spent waiting for space in our own queue.
+    fn finish(self, mut events: Sender<PtyEvent>, code: Option<i32>, timeout: Duration) {
+        let mut since = Instant::now();
+        while let Err(mpsc::RecvTimeoutError::Timeout) = self.finished.recv_timeout(timeout) {
+            if self.last_stall.lock().unwrap().is_none_or(|at| at < since) {
+                break;
+            }
+            since = Instant::now();
+        }
+        let _ = block_on(events.send(PtyEvent::Exit(code)));
+    }
+}
+
+fn read_output(mut reader: impl Read + Send + 'static, mut events: Sender<PtyEvent>, on_read: impl Fn() + Send + 'static) -> io::Result<Output> {
+    let (done, finished) = mpsc::channel();
+    let last_stall = Arc::new(Mutex::new(None));
+    let stalled = last_stall.clone();
+    std::thread::Builder::new().name("pty-read".into()).spawn(move || {
+        let _done = done;
+        let mut buffer = vec![0; READ_SIZE];
+        loop {
+            let read = match reader.read(&mut buffer) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Ok(0) | Err(_) => break,
+                Ok(read) => read,
+            };
+            match events.try_send(PtyEvent::Data(buffer[..read].to_vec())) {
+                Ok(()) => {}
+                Err(error) if error.is_full() => {
+                    // Only the reader and waiter threads may block. The UI drains asynchronously.
+                    let mut stall = stalled.lock().unwrap();
+                    if block_on(events.send(error.into_inner())).is_err() {
+                        break;
+                    }
+                    *stall = Some(Instant::now());
+                }
+                Err(_) => break,
+            }
+            on_read();
+        }
+    })?;
+    Ok(Output { finished, last_stall })
+}
+
 #[cfg(unix)]
 pub struct Pty {
     master: File,
@@ -40,7 +100,7 @@ pub struct Pty {
 
 #[cfg(unix)]
 impl Pty {
-    pub fn spawn(executable: &Path, args: &[String], cwd: &Path, env: &HashMap<String, String>, cols: u16, rows: u16, _conpty_inherit_cursor: bool, events: UnboundedSender<PtyEvent>) -> io::Result<Pty> {
+    pub fn spawn(executable: &Path, args: &[String], cwd: &Path, env: &HashMap<String, String>, cols: u16, rows: u16, _conpty_inherit_cursor: bool, events: Sender<PtyEvent>) -> io::Result<Pty> {
         let (master, slave) = open_pty(cols, rows)?;
         let master_fd = master.as_raw_fd();
         let mut command = Command::new(executable);
@@ -64,29 +124,12 @@ impl Pty {
         let child = command.spawn()?;
         let pid = child.id() as i32;
         let master = File::from(master);
-        let mut reader = master.try_clone()?;
-        let data_events = events.clone();
-        let (read_done, read_finished) = std::sync::mpsc::channel::<()>();
-        std::thread::Builder::new().name("pty-read".into()).spawn(move || {
-            let _read_done = read_done;
-            let mut buffer = vec![0; 64 * 1024];
-            loop {
-                match reader.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => {
-                        if data_events.unbounded_send(PtyEvent::Data(buffer[..read].to_vec())).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        })?;
+        let output = read_output(master.try_clone()?, events.clone(), || {})?;
         std::thread::Builder::new().name("pty-wait".into()).spawn(move || {
             let mut child = child;
             let code = child.wait().ok().and_then(|status| status.code());
             // unixTerminal.ts emits exit once the pty socket closes, or after DESTROY_SOCKET_TIMEOUT_MS (200 ms).
-            let _ = read_finished.recv_timeout(std::time::Duration::from_millis(200));
-            let _ = events.unbounded_send(PtyEvent::Exit(code));
+            output.finish(events, code, Duration::from_millis(200));
         })?;
         Ok(Pty { master, pid })
     }
@@ -258,7 +301,81 @@ fn args_to_command_line(file: &str, args: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::args_to_command_line;
+    use super::*;
+    use futures::StreamExt;
+
+    #[test]
+    fn stalled_output_keeps_the_tail_before_exit() {
+        let (sender, mut receiver) = futures::channel::mpsc::channel(1);
+        let bytes = (0..32 * READ_SIZE + 1).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let output = read_output(std::io::Cursor::new(bytes.clone()), sender.clone(), || {}).unwrap();
+        let waiter = std::thread::spawn(move || output.finish(sender, Some(37), Duration::from_millis(10)));
+        // Hold the receiver beyond the normal drain timeout. The reader must be
+        // backpressured, with Exit still behind the remaining bytes.
+        std::thread::sleep(Duration::from_millis(50));
+        let mut received = Vec::new();
+        while let Some(event) = block_on(receiver.next()) {
+            match event {
+                PtyEvent::Data(chunk) => received.extend(chunk),
+                PtyEvent::Exit(code) => {
+                    assert_eq!(code, Some(37));
+                    assert_eq!(received, bytes);
+                    waiter.join().unwrap();
+                    assert!(block_on(receiver.next()).is_none());
+                    return;
+                }
+            }
+        }
+        panic!("missing exit event");
+    }
+
+    #[test]
+    fn closing_a_terminal_wakes_a_blocked_reader() {
+        let (sender, receiver) = futures::channel::mpsc::channel(1);
+        let output = read_output(std::io::repeat(0), sender, || {}).unwrap();
+        assert_eq!(output.finished.recv_timeout(Duration::from_millis(20)), Err(mpsc::RecvTimeoutError::Timeout));
+        drop(receiver);
+        assert_eq!(output.finished.recv_timeout(Duration::from_secs(2)), Err(mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_drains_two_busy_ptys_before_their_exit_codes() {
+        let mut jobs = [37, 38].map(|code| {
+            let (events, receiver) = futures::channel::mpsc::channel(QUEUE_CAPACITY);
+            let script = format!("trap 'printf \"\\nfinished-{code}\"; exit {code}' INT; while :; do printf '%01024d\\n' 0; done");
+            let pty = Pty::spawn(Path::new("/bin/sh"), &["-c".into(), script], &std::env::temp_dir(), &HashMap::new(), 80, 24, false, events).unwrap();
+            (pty, receiver, code)
+        });
+        let deadline = Instant::now() + Duration::from_secs(15);
+        for (_, receiver, _) in &mut jobs {
+            while !matches!(receiver.try_recv(), Ok(PtyEvent::Data(_))) {
+                assert!(Instant::now() < deadline, "the shell did not begin writing");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        for (pty, _, _) in &mut jobs {
+            pty.write(b"\x03");
+        }
+        for (_, receiver, expected) in &mut jobs {
+            let mut tail = Vec::new();
+            loop {
+                assert!(Instant::now() < deadline, "the shell did not exit after Ctrl+C");
+                match receiver.try_recv() {
+                    Ok(PtyEvent::Data(chunk)) => {
+                        tail.extend(chunk);
+                        tail.drain(..tail.len().saturating_sub(100));
+                    }
+                    Ok(PtyEvent::Exit(code)) => {
+                        assert_eq!(code, Some(*expected));
+                        assert!(tail.ends_with(format!("finished-{expected}").as_bytes()), "{tail:?}");
+                        break;
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(1)),
+                }
+            }
+        }
+    }
 
     fn line(file: &str, args: &[&str]) -> String {
         args_to_command_line(file, &args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>())

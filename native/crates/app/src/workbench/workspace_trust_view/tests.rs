@@ -80,6 +80,65 @@ fn trust_window<'a>(folder: &str, stored: Value, cx: &'a mut TestAppContext) -> 
 }
 
 #[gpui::test]
+fn resource_trust_rpc_requires_consent_for_the_exact_resource(cx: &mut TestAppContext) {
+    let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);
+    let uri = Uri::parse("file:///different").unwrap().to_json();
+    let request = |cx: &mut gpui::VisualTestContext| workbench.update_in(cx, |workbench, window, cx| {
+        let request = exthost::session::ForwardedRequest {
+            req: 1, proxy: "MainThreadWorkspace", method: "$requestResourceTrust".into(), args: vec![json!({ "uri": uri })],
+        };
+        workbench.handle_host_request(request, window, cx)
+    });
+    let Outcome::Pending(mut first) = request(cx) else { panic!("must ask") };
+    let Outcome::Pending(mut second) = request(cx) else { panic!("must share the prompt") };
+    workbench.update(cx, |workbench, cx| {
+        assert_eq!(workbench.dialogs.len(), 1);
+        workbench.close_custom_dialog(1, cx);
+    });
+    cx.run_until_parked();
+    for answer in [&mut first, &mut second] {
+        assert_eq!(answer.try_recv().unwrap(), Some(Ok(json!(false))));
+    }
+    let Outcome::Pending(mut granted) = request(cx) else { panic!("denied resource must still ask") };
+    workbench.update(cx, |workbench, cx| workbench.close_custom_dialog(0, cx));
+    cx.run_until_parked();
+    assert_eq!(granted.try_recv().unwrap(), Some(Ok(json!(true))));
+    assert!(matches!(request(cx), Outcome::Ready(Ok(Value::Bool(true)))));
+    assert!(!workbench.read_with(cx, |workbench, _| workbench.workspace_trust.is_trusted()));
+}
+
+#[gpui::test]
+fn trust_keys_in_contributed_views_follow_grants_and_revocations(cx: &mut TestAppContext) {
+    let root = std::env::temp_dir().join(format!("trust-views-{}", std::process::id()));
+    let uri = Uri::file(&root.to_string_lossy());
+    let (workbench, cx, _, _) = trust_window(&uri.to_string(false), Uri::parse("file:///known").unwrap().to_json(), cx);
+    workbench.update(cx, |workbench, _| {
+        workbench.context_keys.insert("test.ready".into(), json!(true));
+        workbench.tree_views.views.push(crate::workbench::tree_view::ContributedView {
+            id: "test.trusted", name: "Trusted".into(), container: "explorer".into(), hide_by_default: false,
+            collapsed: false, accessibility_help_content: None, webview: false,
+            when: crate::contextkey::Expr::deserialize("isWorkspaceTrustEnabled && isWorkspaceTrusted && test.ready"),
+        });
+    });
+    for trusted in [false, true, false] {
+        workbench.update_in(cx, |workbench, window, cx| {
+            // Stale extension context must never override a workbench trust key.
+            workbench.context_keys.insert("isWorkspaceTrusted".into(), json!(!trusted));
+            workbench.set_trusted_folders(std::slice::from_ref(&root), trusted, window, cx);
+            let context = workbench.key_context(window);
+            assert_eq!(context["isWorkspaceTrusted"], trusted);
+            assert_eq!(context.get("test.trusted.active") == Some(&json!(true)), trusted);
+            assert_eq!(workbench.shown_tree_views().contains(&"test.trusted"), trusted);
+            assert!(matches!(workbench.is_resource_trusted(&uri.to_json()), Outcome::Ready(Ok(Value::Bool(value))) if value == trusted));
+        });
+    }
+    workbench.read_with(cx, |workbench, _| {
+        assert_eq!(workbench.extension_host_stopped, Some(0));
+        assert!(workbench.is_current_host(1), "revocation must replace the trusted host");
+    });
+}
+
+#[gpui::test]
 fn trusting_a_window_whose_source_is_unresolved_cancels_the_request(cx: &mut TestAppContext) {
     // workspaceTrust.test.ts 'does not inherit base trust before the source provider is available'.
     let base = json!({ "$mid": 1, "path": "/microsoft/project", "scheme": "vscode-vfs", "authority": "github" });

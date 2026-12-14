@@ -19,14 +19,22 @@ impl Workbench {
         // `ToggleWordWrapAction`: the first toggle overrides the configured wrapping with its opposite, the
         // second drops the override.
         self.commands.register("editor.action.toggleWordWrap", |workbench, _, _, cx| {
-            if workbench.editors.active_diff().is_some() {
-                return Outcome::done();
-            }
             let Some(editor) = workbench.editors.active() else { return Outcome::done() };
             let toggled = match editor.word_wrap.toggled {
                 Some(_) => None,
                 None => Some(!editor.wraps()),
             };
+            // toggleWordWrap.ts ToggleWordWrapAction also updates the visible sibling of a diff editor.
+            if let Some(diff) = workbench.editors.active_diff()
+                && !diff.inline_now
+            {
+                let other = if diff.original_focused { diff.modified_editor.as_ref() } else { diff.original_editor.as_ref() };
+                if let Some(id) = other.map(|side| side.model_id)
+                    && let Some(side) = workbench.editors.code_editor_mut(id)
+                {
+                    side.word_wrap.toggled = toggled;
+                }
+            }
             workbench.editors.active_mut().expect("checked above").word_wrap.toggled = toggled;
             workbench.configure_word_wrap();
             cx.notify();
@@ -36,7 +44,7 @@ impl Workbench {
 
     /// `canToggleWordWrap` and `editorWordWrap` of the focused or active code editor.
     pub(super) fn word_wrap_context(&self, context: &mut HashMap<String, Value>) {
-        let editor = self.editors.active().filter(|_| self.editors.active_diff().is_none());
+        let editor = self.editors.active();
         context.insert("canToggleWordWrap".into(), json!(editor.is_some()));
         context.insert("editorWordWrap".into(), json!(editor.is_some_and(OpenEditor::wraps)));
         // `ToggleWordWrapController`: `isWordWrapMinified` needs accessibility mode, which the port does not have.
@@ -91,12 +99,14 @@ impl Workbench {
     /// `setWrappingSettings` on the active editor with the wrapping of the last layout.
     pub(super) fn configure_word_wrap(&mut self) -> bool {
         let viewport = self.editors.viewport;
-        let in_diff = self.editors.active_diff().is_some();
         let Some(editor) = self.editors.active() else { return false };
-        let options = if in_diff { None } else { self.wrap_options(editor, viewport) };
+        let options = self.wrap_options(editor, viewport);
         let editor = self.editors.active_mut().expect("checked above");
         let model = editor.model.clone();
         let changed = editor.word_wrap.configure(options, &model.borrow().document.lines, &editor.injected_text);
+        if changed {
+            editor.forget_line_widths();
+        }
         changed
     }
 
@@ -121,6 +131,11 @@ impl Workbench {
                 let log = settings.get_value(Some("[Log]"), &Overrides::default()).unwrap_or(Value::Null);
                 log["editor.wordWrap"].as_str().unwrap_or("on").to_string()
             }
+            // diffEditorEditors.ts wordWrapOverride1 applies to both rendered sides.
+            None if self.editors.active_diff().is_some_and(|input| !input.embedded) => match value("diffEditor.wordWrap").as_str() {
+                Some(mode @ ("on" | "off")) => mode.to_string(),
+                _ => value("editor.wordWrap").as_str().unwrap_or("off").to_string(),
+            },
             None => value("editor.wordWrap").as_str().unwrap_or("off").to_string(),
         };
         let word_wrap_column = value("editor.wordWrapColumn").as_u64().unwrap_or(80).max(1) as usize;

@@ -99,11 +99,15 @@ impl OpenEditor {
         self.max_line_width = 0.;
     }
 
+    pub(crate) fn clamp_scroll_left(&self, left: f32, viewport: Viewport) -> f32 {
+        left.trunc().min(self.scroll_width(viewport).trunc() - viewport.width.trunc()).max(0.)
+    }
+
     /// Sets the scroll position, clamped like `Scrollable.validateScrollPosition`. Returns whether it moved.
     pub fn set_scroll(&mut self, top: f32, left: f32, viewport: Viewport) -> bool {
         // viewLayout.ts makes its Scrollable with `forceIntegerValues`: every value truncates (`| 0`).
         let top = top.trunc().min(self.scroll_height(viewport).trunc() - viewport.height.trunc()).max(0.);
-        let left = left.trunc().min(self.scroll_width(viewport).trunc() - viewport.width.trunc()).max(0.);
+        let left = self.clamp_scroll_left(left, viewport);
         let moved = (top, left) != (self.scroll.top, self.scroll.left);
         self.scroll.top = top;
         self.scroll.left = left;

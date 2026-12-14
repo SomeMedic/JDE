@@ -57,6 +57,22 @@ Again nothing interesting here";
 const SEPARATORS: Option<&str> = Some(WORD_SEPARATORS);
 
 #[test]
+fn dense_unicode_ranges_include_skipped_gaps_and_empty_matches() {
+    let lines = lines("0💡ёж ё ё\nё");
+    let scope = Position::new(0, 1)..last_position(&lines);
+    let expected = vec![range(1, 6, 1, 7), range(1, 8, 1, 9), range(2, 1, 2, 2)];
+    for (needle, regex, capture) in [("ё", false, false), ("(ё)", true, true), (r"ё|\nX", true, true)] {
+        let params = params(needle, regex, true, SEPARATORS);
+        let matches = find_matches(&lines, &params, scope.clone(), capture, 100);
+        assert_eq!(matches.into_iter().map(|m| m.range).collect::<Vec<_>>(), expected);
+        assert!(find_matches(&lines, &params, scope.clone(), capture, 0).is_empty());
+    }
+    let empty = find_matches(&lines, &params("(?=ё)", true, true, None), scope, false, 2);
+    assert_eq!(empty[0].range, range(1, 3, 1, 3));
+    assert_eq!(empty[1].range, range(1, 6, 1, 6));
+}
+
+#[test]
 fn simple_find() {
     assert_find_matches(REGULAR_TEXT, "foo", false, false, None, &[[1, 14, 1, 17], [1, 44, 1, 47], [2, 22, 2, 25], [2, 48, 2, 51], [4, 59, 4, 62]]);
 }

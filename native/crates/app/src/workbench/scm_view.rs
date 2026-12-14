@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Workbench;
 use super::hover::{HoverContent, HoverOptions};
 use super::input_box_view::{InputId, InputLook, InputView};
-use super::scm_tree::TreeRow;
+use super::scm_tree::{GroupRows, TreeRow, folder_resources, resource_path};
 use super::view_panes::{PaneContainer, SCM_CHANGES_VIEW, ViewPane};
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
@@ -27,9 +27,42 @@ pub(super) const ROW_HEIGHT: f32 = 22.;
 pub(super) const INDENT: f32 = 8.;
 pub(super) const TWISTIE: f32 = 16.;
 
+/// Toolbar buttons bind a small, stable folder key. Materialize its command arguments on interaction only.
+#[derive(Clone)]
+pub(super) enum ActionArgs {
+    Values(Vec<Value>),
+    Folder { provider: u64, group: u64, path: std::path::PathBuf },
+}
+
+impl ActionArgs {
+    fn key(&self) -> String {
+        match self {
+            Self::Values(values) => values.first().map(Value::to_string).unwrap_or_default(),
+            Self::Folder { provider, group, path } => format!("{provider}-{group}-{}", path.display()),
+        }
+    }
+
+    pub(super) fn resolve(&self, workbench: &Workbench) -> Option<Vec<Value>> {
+        match self {
+            Self::Values(values) => Some(values.clone()),
+            Self::Folder { provider, group, path } => {
+                let provider = workbench.scm.model.provider(*provider)?;
+                let group = provider.groups.iter().find(|candidate| candidate.handle == *group)?;
+                let paths: Vec<_> = group.resources.iter().map(resource_path).collect();
+                let indices = folder_resources(path, &paths);
+                if indices.is_empty() {
+                    return None;
+                }
+                Some(indices.into_iter().map(|index| Workbench::resource_arg(provider, group, &group.resources[index])).collect())
+            }
+        }
+    }
+}
+
 /// A row of the Changes view with its tree depth (abstractTree.ts, from 1) and whether it is the selected one; `None`
-/// for a 22px row out of view, drawn as empty space.
+/// for a run outside the viewport, drawn as empty space.
 struct ScmRow {
+    skipped: usize,
     depth: usize,
     selected: bool,
     element: Option<gpui::AnyElement>,
@@ -43,23 +76,45 @@ struct ScmRows {
     /// Where the next row starts in the list.
     top: f32,
     view: std::ops::Range<f32>,
+    reveal: bool,
     base_context: HashMap<String, Value>,
     contexts: HashMap<(u64, Option<u64>, Option<String>), Rc<HashMap<String, Value>>>,
 }
 
 impl ScmRows {
     fn push(&mut self, depth: usize, selected: bool, height: f32, element: gpui::AnyElement) {
-        self.rows.push(ScmRow { depth, selected, element: Some(element) });
+        self.rows.push(ScmRow { skipped: 0, depth, selected, element: Some(element) });
         self.top += height;
     }
 
-    fn next_row_in_view(&self) -> bool {
-        self.top + ROW_HEIGHT > self.view.start && self.top < self.view.end
+    fn next_row_in_view(&self, selected: bool) -> bool {
+        (selected && self.reveal) || (self.top + ROW_HEIGHT > self.view.start && self.top < self.view.end)
     }
 
     fn push_out_of_view(&mut self, depth: usize, selected: bool) {
-        self.rows.push(ScmRow { depth, selected, element: None });
+        self.rows.push(ScmRow { skipped: 1, depth, selected, element: None });
         self.top += ROW_HEIGHT;
+    }
+
+    /// Keep just the last hidden row and its hidden ancestors. This preserves the same nearest
+    /// shallower row for every visible guide (list_tree::parent), even with an offscreen selection.
+    fn skip(&mut self, group: &GroupRows, level: usize, range: std::ops::Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        let first = self.rows.len();
+        let mut end = range.end;
+        let mut index = end - 1;
+        loop {
+            let parent = group.parents[index].filter(|parent| *parent >= range.start);
+            let start = parent.map_or(range.start, |parent| parent + 1);
+            self.rows.push(ScmRow { skipped: end - start, depth: level + group.rows[index].depth(), selected: false, element: None });
+            let Some(parent) = parent else { break };
+            end = start;
+            index = parent;
+        }
+        self.rows[first..].reverse();
+        self.top += ROW_HEIGHT * range.len() as f32;
     }
 
     fn context(&mut self, provider: &Provider, group: Option<&Group>, resource: Option<&Resource>) -> Rc<HashMap<String, Value>> {
@@ -122,7 +177,8 @@ pub struct ScmView {
     /// The handle the input box shows, so a provider switch reloads it.
     shown_input: Option<u64>,
     /// Collapsed tree-mode folders: provider, group and the folder relative to the root.
-    pub(super) collapsed_folders: HashSet<(u64, u64, std::path::PathBuf)>,
+    collapsed_folders: HashSet<(u64, u64, std::path::PathBuf)>,
+    pub(super) group_rows: std::cell::RefCell<HashMap<(u64, u64), Rc<GroupRows>>>,
     /// scmViewService.ts: the focused repository, whose input the input box edits.
     pub(super) focused: Option<u64>,
     /// `activeRepository`: the last changed of the active editor's repository and the focused one.
@@ -152,6 +208,36 @@ pub struct ScmView {
 }
 
 impl ScmView {
+    pub(super) fn folder_collapsed(&self, key: &(u64, u64, std::path::PathBuf)) -> bool {
+        self.collapsed_folders.contains(key)
+    }
+
+    pub(super) fn set_folder_collapsed(&mut self, key: (u64, u64, std::path::PathBuf), collapsed: bool) {
+        let group = (key.0, key.1);
+        let changed = if collapsed { self.collapsed_folders.insert(key) } else { self.collapsed_folders.remove(&key) };
+        if changed {
+            self.group_rows.get_mut().remove(&group);
+        }
+    }
+
+    fn invalidate_rows(&mut self, method: &str, args: &[Value]) {
+        let provider = args.first().and_then(Value::as_u64).unwrap_or_default();
+        let rows = self.group_rows.get_mut();
+        match method {
+            "$registerSourceControl" | "$unregisterSourceControl" | "$registerGroups" => rows.retain(|(handle, _), _| *handle != provider),
+            "$unregisterGroup" => {
+                rows.remove(&(provider, args[1].as_u64().unwrap_or_default()));
+            }
+            "$spliceResourceStates" => {
+                // Invalidate even a same-length splice: path, handle and status all affect the projection.
+                for splice in args[1].as_array().into_iter().flatten() {
+                    rows.remove(&(provider, splice[0].as_u64().unwrap_or_default()));
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn new(cx: &mut gpui::App) -> Self {
         ScmView {
             model: Scm::default(),
@@ -164,6 +250,7 @@ impl ScmView {
             selected: None,
             shown_input: None,
             collapsed_folders: HashSet::new(),
+            group_rows: Default::default(),
             focused: None,
             active: None,
             active_editor: None,
@@ -187,6 +274,13 @@ impl ScmView {
 
 impl Workbench {
     pub(in crate::workbench) fn register_scm_commands(&mut self) {
+        // editTelemetryContribution.ts registers these fallbacks even without AI contribution tracking.
+        // The built-in Git extension calls them on checkout, discard and commit (repository.ts).
+        self.commands.register("_aiEdits.hasAiContributions", |_, _, _, _| Outcome::Ready(Ok(Value::Bool(false))));
+        // Git also accepts staged files in every chat edit session. JDE has no such sessions.
+        for id in ["_aiEdits.clearAiContributions", "_aiEdits.clearAllAiContributions", "_chat.editSessions.accept"] {
+            self.commands.register(id, |_, _, _, _| Outcome::done());
+        }
         self.commands.register("workbench.view.scm", |workbench, _, window, cx| {
             workbench.show_view_container(super::view_locations::SCM_CONTAINER, cx);
             workbench.focus_scm_input(window, cx);
@@ -223,6 +317,9 @@ impl Workbench {
             return Outcome::done();
         }
         let change = self.scm.model.apply(method, args);
+        if change != ScmChange::None {
+            self.scm.invalidate_rows(method, args);
+        }
         if method == "$onDidChangeHistoryProviderCurrentHistoryItemRefs"
             && let Some(handle) = args.first().and_then(Value::as_u64)
         {
@@ -409,6 +506,7 @@ impl Workbench {
     pub(super) fn scm_extension_host_stopping(&mut self) {
         self.store_scm_view_state();
         self.scm.finished_loading = false;
+        self.scm.group_rows.get_mut().clear();
         self.scm.visible.clear();
     }
 
@@ -656,7 +754,7 @@ impl Workbench {
         }
         self.scm.collapsed.remove(&(provider, group));
         for folder in folders {
-            self.scm.collapsed_folders.remove(&folder);
+            self.scm.set_folder_collapsed(folder, false);
         }
         self.scm.selected = Some((provider, group, Some(resource)));
         self.scm.reveal_selected.set(true);
@@ -858,18 +956,15 @@ impl Workbench {
             true => div().flex().flex_col().children(self.view_welcome(super::views_welcome::SCM_VIEW, window, cx)).into_any_element(),
             false => {
                 let handle = self.scrollable_handle("scm-list");
-                // A reveal scrolls to the selected row by its index among the children, so that frame builds every row.
+                // Build just the revealed row in addition to the current viewport.
                 let reveal = self.scm.reveal_selected.take();
                 // shortcut: the input rows count 34px without their validation message, which the margin above the view
                 // makes up for; measure the input rows if a longer one shows.
-                let view = match reveal {
-                    true => f32::MIN..f32::MAX,
-                    false => self.list_view_range("scm-list", window),
-                };
-                let mut rows = ScmRows { rows: Vec::new(), top: 0., view, base_context: self.key_context(window), contexts: HashMap::new() };
+                let view = self.list_view_range("scm-list", window);
+                let mut rows = ScmRows { rows: Vec::new(), top: 0., view, reveal, base_context: self.key_context(window), contexts: HashMap::new() };
                 for provider in &providers {
                     if show_repositories {
-                        if rows.next_row_in_view() {
+                        if rows.next_row_in_view(false) {
                             let context = rows.context(provider, None, None);
                             rows.push(1, false, ROW_HEIGHT, self.scm_repository_row(provider, providers.len(), context, cx).into_any_element());
                         } else {
@@ -884,9 +979,6 @@ impl Workbench {
                 let rows = rows.rows;
                 let depths = rows.iter().map(|row| row.depth).collect();
                 let active: Vec<usize> = rows.iter().enumerate().filter(|(_, row)| row.selected).map(|(index, _)| index).collect();
-                if reveal && let Some(index) = active.first() {
-                    handle.scroll_to_item(*index);
-                }
                 let group = gpui::SharedString::from("scm-list");
                 let guides = self.tree_guides_in_group(group.clone(), depths, &active);
                 let inset = self.pane_row_inset();
@@ -895,11 +987,17 @@ impl Workbench {
                 let mut out_of_view = 0;
                 for (index, row) in rows.into_iter().enumerate() {
                     let Some(element) = row.element else {
-                        out_of_view += 1;
+                        out_of_view += row.skipped;
                         continue;
                     };
                     if out_of_view > 0 {
                         children.push(space(std::mem::take(&mut out_of_view)));
+                    }
+                    if reveal && row.selected {
+                        // Offscreen runs each contribute a single spacer child.
+                        handle.scroll_to_item(children.len());
+                        let workbench = cx.entity_id();
+                        cx.defer(move |cx| cx.notify(workbench));
                     }
                     // modernUI padding.css: the rows sit `pane_row_inset` in from the pane's edges, the guides from the row.
                     children.push(div().relative().mx(px(inset)).child(element).children(guides.row(index, 0.)));
@@ -929,7 +1027,7 @@ impl Workbench {
         }
         for group in provider.groups.iter().filter(|group| !(group.hide_when_empty && group.resources.is_empty())) {
             let selected = self.scm.selected == Some((provider.handle, group.handle, None));
-            if rows.next_row_in_view() {
+            if rows.next_row_in_view(selected) {
                 let context = rows.context(provider, Some(group), None);
                 rows.push(1 + level, selected, ROW_HEIGHT, self.scm_group_row(provider, group, level, context, window, cx).into_any_element());
             } else {
@@ -938,29 +1036,40 @@ impl Workbench {
             if self.scm.collapsed.contains(&(provider.handle, group.handle)) {
                 continue;
             }
-            let root = super::host_requests::uri_parts(&provider.root_uri).map(|(_, path)| path).unwrap_or_default();
-            let collapsed = |folder: &std::path::Path| self.scm.collapsed_folders.contains(&(provider.handle, group.handle, folder.to_path_buf()));
-            let tree = self.scm_tree_mode();
-            for row in self.scm_rows(&root, &group.resources, &collapsed) {
-                match row {
-                    TreeRow::Folder { depth, .. } if !rows.next_row_in_view() => rows.push_out_of_view(2 + level + depth, false),
+            let projection = self.scm_group_rows(provider, group);
+            let count = projection.rows.len();
+            let first = (((rows.view.start - rows.top) / ROW_HEIGHT).floor() as usize).min(count);
+            let end = (((rows.view.end - rows.top) / ROW_HEIGHT).ceil() as usize).min(count);
+            let selected = match self.scm.selected {
+                Some((p, g, Some(handle))) if (p, g) == (provider.handle, group.handle) => projection.positions.get(&handle).copied(),
+                _ => None,
+            };
+            // Keep the selected row for guides and scroll-to-item, even outside the viewport.
+            let before = selected.filter(|index| *index < first);
+            let after = selected.filter(|index| *index >= end);
+            let mut cursor = 0;
+            for position in before.into_iter().chain(first..end).chain(after) {
+                rows.skip(&projection, 2 + level, cursor..position);
+                cursor = position + 1;
+                match projection.rows[position].clone() {
                     TreeRow::Folder { path, label, depth } => {
                         let context = rows.context(provider, Some(group), None);
                         rows.push(2 + level + depth, false, ROW_HEIGHT, self.scm_folder_row(provider, group, path, label, depth + level, context, cx).into_any_element());
                     }
                     TreeRow::Resource { index, depth } => {
                         let resource = &group.resources[index];
-                        let selected = self.scm.selected == Some((provider.handle, group.handle, Some(resource.handle)));
-                        let row_depth = 2 + level + if tree { depth } else { 0 };
-                        if !rows.next_row_in_view() {
+                        let selected = selected == Some(position);
+                        let row_depth = 2 + level + depth;
+                        if !rows.next_row_in_view(selected) {
                             rows.push_out_of_view(row_depth, selected);
                             continue;
                         }
                         let context = rows.context(provider, Some(group), Some(resource));
-                        rows.push(row_depth, selected, ROW_HEIGHT, self.scm_resource_row(provider, group, resource, tree.then_some(depth), level, context, cx).into_any_element());
+                        rows.push(row_depth, selected, ROW_HEIGHT, self.scm_resource_row(provider, group, resource, projection.is_tree().then_some(depth), level, context, cx).into_any_element());
                     }
                 }
             }
+            rows.skip(&projection, 2 + level, cursor..count);
         }
     }
 
@@ -1394,15 +1503,19 @@ impl Workbench {
     /// navigation): a command's icon, else its title.
     /// In a title, `bar` names the view whose action bar (actionbar.ts) the buttons are items of.
     pub(in crate::workbench) fn inline_actions(&self, menu: MenuId, bar: Option<&'static str>, context: &HashMap<String, Value>, args: Vec<Value>, foreground: Rgba, cx: &mut Context<Self>) -> Div {
+        self.inline_actions_with_args(menu, bar, context, ActionArgs::Values(args), foreground, cx)
+    }
+
+    pub(super) fn inline_actions_with_args(&self, menu: MenuId, bar: Option<&'static str>, context: &HashMap<String, Value>, args: ActionArgs, foreground: Rgba, cx: &mut Context<Self>) -> Div {
         let primary = if matches!(menu, MenuId::ScmTitle | MenuId::ScmSourceControlTitle | MenuId::ViewTitle) { "navigation" } else { "inline" };
         let mut items: Vec<&crate::menus::MenuItem> = self.menus.iter().filter(|item| item.menu == menu && item.group == primary && item.when.as_ref().is_none_or(|when| when.evaluate(context))).collect();
         items.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.title.cmp(&b.title)));
         let mut buttons = div().flex().items_center();
         for item in items {
             let (id, button) = match &item.entry {
-                crate::menus::Entry::Command { id, .. } => (id.clone(), self.command_button(id, item.title.clone(), args.clone(), foreground, cx)),
+                crate::menus::Entry::Command { id, .. } => (id.clone(), self.command_button_with_args(id, self.command_icons.get(id), item.title.clone(), args.clone(), foreground, cx)),
                 crate::menus::Entry::Submenu { submenu, .. } => {
-                    let button = self.submenu_button(*submenu, self.submenu_icons.get(submenu), item.title.clone(), context.clone(), args.clone(), foreground, cx);
+                    let button = self.submenu_button_with_args(*submenu, self.submenu_icons.get(submenu), item.title.clone(), context.clone(), args.clone(), foreground, cx);
                     (format!("{submenu:?}"), button)
                 }
             };
@@ -1429,9 +1542,13 @@ impl Workbench {
     /// A submenu as a toolbar button (`SubmenuEntryActionViewItem`): its icon opens the submenu below it, whose
     /// commands get `args`.
     pub(in crate::workbench) fn submenu_button(&self, submenu: MenuId, icon: Option<&CommandIcon>, title: String, context: HashMap<String, Value>, args: Vec<Value>, foreground: Rgba, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        self.submenu_button_with_args(submenu, icon, title, context, ActionArgs::Values(args), foreground, cx)
+    }
+
+    pub(super) fn submenu_button_with_args(&self, submenu: MenuId, icon: Option<&CommandIcon>, title: String, context: HashMap<String, Value>, args: ActionArgs, foreground: Rgba, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let bounds = Rc::new(std::cell::Cell::new(Bounds::default()));
         let measured = bounds.clone();
-        let key = format!("{submenu:?}-{}", args.first().map(Value::to_string).unwrap_or_default());
+        let key = format!("{submenu:?}-{}", args.key());
         self.command_icon(icon, &title, foreground)
             .id(gpui::SharedString::from(format!("submenu-button-{key}")))
             .debug_selector(move || format!("submenu-button-{submenu:?}"))
@@ -1442,7 +1559,9 @@ impl Workbench {
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 let actions = crate::menus::menu_actions(&workbench.menus, submenu, &context);
-                workbench.show_context_menu_actions(actions, &context, bounds.get(), args.clone(), window, cx);
+                if let Some(args) = args.resolve(workbench) {
+                    workbench.show_context_menu_actions(actions, &context, bounds.get(), args, window, cx);
+                }
             }))
             .child(gpui::canvas(move |element_bounds, _, _| measured.set(element_bounds), |_, _, _, _| {}).absolute().size_full())
             .child(self.hover_target(gpui::SharedString::from(format!("submenu-button-hover-{key}")), HoverContent::Text(title), HoverOptions::action_item()))
@@ -1454,16 +1573,22 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn command_button_with_icon(&self, id: &str, icon: Option<&crate::menus::CommandIcon>, title: String, args: Vec<Value>, foreground: Rgba, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        self.command_button_with_args(id, icon, title, ActionArgs::Values(args), foreground, cx)
+    }
+
+    pub(super) fn command_button_with_args(&self, id: &str, icon: Option<&crate::menus::CommandIcon>, title: String, args: ActionArgs, foreground: Rgba, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let icon = self.command_icon(icon, &title, foreground);
         let command = id.to_string();
-        icon.id(gpui::SharedString::from(format!("command-button-{id}-{}", args.first().map(Value::to_string).unwrap_or_default())))
+        icon.id(gpui::SharedString::from(format!("command-button-{id}-{}", args.key())))
             .rounded(px(4.))
             .cursor_pointer()
             .hover(|icon| icon.bg(self.color("toolbar.hoverBackground")))
             .on_mouse_down(MouseButton::Left, stop_action_mouse_down)
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                drop(workbench.execute_command(&command, args.clone(), window, cx));
+                if let Some(args) = args.resolve(workbench) {
+                    drop(workbench.execute_command(&command, args, window, cx));
+                }
             }))
             .child(self.hover_target(gpui::SharedString::from(format!("command-button-hover-{id}")), HoverContent::Text(title), HoverOptions::action_item()))
     }

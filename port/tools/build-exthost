@@ -8,6 +8,13 @@ import { lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync 
 import { join, resolve } from 'node:path';
 import { vscodeSrc } from './vscode-src.ts';
 
+// Older Bun builds can shadow imported API constructors with TypeScript
+// namespaces (WorkspaceEdit.from then throws on every workspace.applyEdit).
+// Keep the build tool aligned with .github/workflows/ci.yml.
+if (Bun.version !== '1.4.5') {
+	throw new Error('Build the JDE extension host with Bun 1.4.5. Found ' + Bun.version);
+}
+
 process.chdir(join(import.meta.dir, '../..'));
 const build = 'out-exthost/build';
 rmSync('out-exthost', { recursive: true, force: true });

@@ -67,15 +67,31 @@ fn an_ad_hoc_signed_app_verifies_no_update() {
 }
 
 #[test]
-fn a_vsrustium_install_accepts_only_its_rscode_successor_from_the_same_team() {
-    let requirement = r#"identifier "com.rokartur.vsrustium" and anchor apple generic and certificate leaf[subject.OU] = TEAM"#;
-    let renamed = accepted_identity("com.rokartur.vsrustium", requirement, "com.rokartur.rscode");
-    assert_eq!(renamed, ("com.rokartur.rscode".to_owned(), r#"identifier "com.rokartur.rscode" and anchor apple generic and certificate leaf[subject.OU] = TEAM"#.to_owned()));
-    let same = ("com.rokartur.vsrustium".to_owned(), requirement.to_owned());
-    assert_eq!(accepted_identity("com.rokartur.vsrustium", requirement, "com.rokartur.vsrustium"), same);
-    assert_eq!(accepted_identity("com.rokartur.vsrustium", requirement, "com.example.other"), same);
-    let rscode = r#"identifier "com.rokartur.rscode" and anchor apple generic"#;
-    assert_eq!(accepted_identity("com.rokartur.rscode", rscode, "com.rokartur.vsrustium"), ("com.rokartur.rscode".to_owned(), rscode.to_owned()));
+fn updates_are_exclusive_to_jde() {
+    let jde = crate::policy::BUNDLE_IDENTIFIER;
+    check_identity(jde, jde).unwrap();
+    for other in ["com.rokartur.vsrustium", "com.rokartur.rscode", "com.example.other"] {
+        assert!(check_identity(jde, other).is_err());
+        assert!(check_identity(other, jde).is_err());
+        assert!(check_identity(other, other).is_err());
+    }
+}
+
+#[test]
+fn existing_rollback_is_preserved_and_can_be_reinstated() {
+    let dir = scratch("rollback");
+    let installed = app_with(&dir, "JDE.app", "N");
+    let previous = app_with(&dir, ".previous.app", "N-1");
+    let next = app_with(&dir, "new.app", "N+1");
+    assert!(replace(&next, &installed, &previous).is_err());
+    assert_eq!(marker(&previous), "N-1");
+    assert_eq!(marker(&installed), "N");
+    let backup = dir.join(".backup.app");
+    replace(&next, &installed, &backup).unwrap();
+    assert_eq!(marker(&installed), "N+1");
+    replace(&backup, &installed, &next).unwrap();
+    assert_eq!(marker(&installed), "N");
+    assert_eq!(marker(&next), "N+1");
 }
 
 #[cfg(target_os = "macos")]

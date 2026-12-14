@@ -1,5 +1,5 @@
 //! The native app: the workbench, themed from the built-in theme files, over the running extension host.
-//! Usage: rscode [folder or .code-workspace file [file]] [--theme <settings id>] [--user-data-dir <dir>] [--screenshot <png>]
+//! Usage: jde [folder or .code-workspace file [file]] [--theme <settings id>] [--user-data-dir <dir>] [--screenshot <png>]
 //! [--screenshot-keys "<keystroke> ..."] [--screenshot-input <steps>] [--node] [--export-default-keybindings [<folder>]]
 //!   [--extensionDevelopmentPath=<dir> [--extensionTestsPath=<path>]]: the app exits with the test runner's code.
 // A GUI binary as Electron's, so a start from Explorer opens no console; cli::route_stdio_to_console finds the terminal's.
@@ -263,8 +263,7 @@ fn main() -> anyhow::Result<()> {
         flag_value("--export-default-keybindings").filter(|folder| !folder.starts_with("--")).map_or_else(|| app_root.join("doc"), |folder| working_dir.join(folder))
     });
     // Before any scan: the display language decides the manifests' messages.
-    let home = home_dir().unwrap_or_default();
-    let locale = nls::user_locale(flag_value("--locale").as_deref(), &output::log_levels::argv_file(&home));
+    let locale = nls::user_locale(flag_value("--locale").as_deref(), &output::log_levels::argv_file(&user_data));
     perf::mark("code/willGenerateNls");
     let resolved = exthost::language_packs::resolve_nls(&user_data, &locale);
     nls::init(&resolved);
@@ -273,7 +272,7 @@ fn main() -> anyhow::Result<()> {
     perf::mark("code/willLoadExtensions");
     let builtins = scan_system_extensions(&app_root)?;
     perf::mark("code/didScanExtensions");
-    // Artur: user extensions live in ~/.rscode/extensions, the default user data dir's extensions folder.
+    // User extensions live in ~/.jde/extensions, the default user data dir's extensions folder.
     let extensions_folder = flag_value("--extensions-dir").map_or_else(|| user_data.join("extensions"), PathBuf::from);
     configure_unc_access(&user_data, &extensions_folder);
     // code/electron-main/main.ts `initServices` makes the extensions folder; the extensions watcher watches it.
@@ -283,7 +282,7 @@ fn main() -> anyhow::Result<()> {
     let extension_tests = development.as_ref().is_some_and(|development| development.tests_path.is_some());
     let shared_storage = match extension_tests {
         true => Arc::new(Mutex::new(storage::Storage::in_memory())),
-        false => Arc::new(Mutex::new(open_shared_storage(flag_value("--shared-data-dir").map(PathBuf::from))?)),
+        false => Arc::new(Mutex::new(open_shared_storage(&user_data, flag_value("--shared-data-dir").map(PathBuf::from))?)),
     };
     let cli_profile = CliProfile::from_args(&args, std::env::var("VSCODE_CLI").is_ok_and(|cli| cli == "1"));
     // app.ts: a start with a forced profile opens only its new empty window.
@@ -321,6 +320,11 @@ fn main() -> anyhow::Result<()> {
             ui.minimized &= exact_restore.is_some();
         }
         let opens_startup = !opens_documents && (!no_cli_paths || restored.is_empty());
+        // Only startup may claim an orphaned hot-exit backup. File > New Window must get its own id.
+        let mut startup = startup;
+        if opens_startup && restores && no_cli_paths && startup.workspace.is_none() {
+            startup.backup_folder = backups::empty_window_backups(&app.user_data).into_iter().next().map(|id| app.user_data.join("Backups").join(id));
+        }
         cx.spawn(async move |cx| {
             let mut opened_urls = futures::StreamExt::chain(futures::stream::iter(launch_urls), urls);
             while let Some(opened) = futures::StreamExt::next(&mut opened_urls).await {
@@ -457,10 +461,17 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     );
     proposed_api.update_enabled_api_proposals(&mut extensions);
     let extension_tests = development.as_ref().is_some_and(|development| development.tests_path.is_some());
+    // windowsMainService.ts `toWorkspaceIdentifier(backupPath, false)`: use the same empty-window id
+    // for the workspace mementos, window state, and hot-exit recovery, even when there are no dirty files.
+    let backup_folder = if workspace.is_none() && development.is_none() {
+        Some(Workbench::empty_window_folder(&user_data, backup_folder.as_deref()))
+    } else {
+        backup_folder
+    };
     perf::mark("code/willInitStorage");
     let storage = match extension_tests {
         true => MainThreadStorage::in_memory(),
-        false => MainThreadStorage::open(&SessionPaths { app_root: &app_root, user_data: &user_data, workspace: workspace.as_ref() }, &profile.current.global_storage_home)?,
+        false => MainThreadStorage::open(&SessionPaths { app_root: &app_root, user_data: &user_data, workspace: workspace.as_ref() }, &profile.current.global_storage_home, backup_folder.as_deref())?,
     };
     let application_storage = match extension_tests || profile.current.is_default {
         true => storage.profile.clone(),
@@ -584,8 +595,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 workbench.apply_proxy_settings();
                 let window_logs = exthost::session::window_logs_path(&user_data);
                 workbench.register_window_log(window_logs.join("renderer.log"));
-                let home = home_dir().unwrap_or_default();
-                workbench.start_logs(output::log_levels::argv_file(&home), window_logs.parent().expect("a session folder").to_path_buf(), cx);
+                workbench.start_logs(output::log_levels::argv_file(&user_data), window_logs.parent().expect("a session folder").to_path_buf(), cx);
                 workbench.skip_dialogs = development.as_ref().is_some_and(|development| development.tests_path.is_some());
                 workbench.refresh_keyboard_mapper();
                 workbench.extension_development = development.is_some();
@@ -899,13 +909,9 @@ fn a_folder_is_remembered_by_its_uri() {
     assert_eq!(recently_opened::load(&mut shared).workspaces, [serde_json::json!({ "folderUri": uri })]);
 }
 
-/// The APPLICATION_SHARED storage, `sharedStorage/state.vscdb` in `--shared-data-dir`, else in
-/// `~/.vscode-gpui-shared` as the reference keeps it in `~/<sharedDataFolderName>`.
-fn open_shared_storage(shared_data: Option<PathBuf>) -> anyhow::Result<storage::Storage> {
-    let shared_data = match shared_data {
-        Some(dir) => dir,
-        None => home_dir().context("HOME or USERPROFILE is not set")?.join(".vscode-gpui-shared"),
-    };
+/// Keep trust decisions inside this instance's data directory unless explicitly shared.
+fn open_shared_storage(user_data: &Path, shared_data: Option<PathBuf>) -> anyhow::Result<storage::Storage> {
+    let shared_data = shared_data.unwrap_or_else(|| user_data.join("shared"));
     let dir = shared_data.join("sharedStorage");
     std::fs::create_dir_all(&dir)?;
     Ok(storage::Storage::open(&dir.join("state.vscdb")))
@@ -979,34 +985,23 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
 }
 
+/// The product overlay is compiled in before the bundle or user configuration is loaded.
+/// JDE never migrates or moves data from another editor on startup.
 fn default_user_data() -> anyhow::Result<PathBuf> {
-    let home = home_dir().ok_or_else(|| anyhow::anyhow!("HOME or USERPROFILE is not set"))?;
-    // Artur: all user data lives in ~/.rscode, product.json `dataFolderName`.
-    let dir = home.join(".rscode");
-    move_legacy_user_data(&home.join(".vsrustium"), &dir)?;
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-/// The data folder of VSRustium, the port's name before RSCode, becomes RSCode's on its first start.
-fn move_legacy_user_data(legacy: &Path, dir: &Path) -> anyhow::Result<()> {
-    if dir.exists() || !legacy.is_dir() {
-        return Ok(());
-    }
-    std::fs::rename(legacy, dir).with_context(|| format!("moving {} to {}", legacy.display(), dir.display()))
+    let home = home_dir().context("HOME or USERPROFILE is not set")?;
+    Ok(home.join(product::get("dataFolderName").as_str().context("missing product dataFolderName")?))
 }
 
 #[test]
-fn the_vsrustium_data_folder_moves_once_and_never_over_rscode_data() {
-    let home = std::env::temp_dir().join(format!("rscode-legacy-data-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&home);
-    let (legacy, dir) = (home.join(".vsrustium"), home.join(".rscode"));
-    std::fs::create_dir_all(legacy.join("User")).unwrap();
-    std::fs::write(legacy.join("User/settings.json"), "{}").unwrap();
-    move_legacy_user_data(&legacy, &dir).unwrap();
-    assert!(dir.join("User/settings.json").is_file() && !legacy.exists());
-    std::fs::create_dir_all(&legacy).unwrap();
-    move_legacy_user_data(&legacy, &dir).unwrap();
-    assert!(legacy.is_dir() && dir.join("User/settings.json").is_file());
-    std::fs::remove_dir_all(&home).unwrap();
+fn separate_user_data_directories_keep_trust_and_argv_separate() {
+    let base = std::env::temp_dir().join(format!("jde-shared-test-{}", std::process::id()));
+    let (a, b) = (base.join("first"), base.join("second"));
+    let first = open_shared_storage(&a, None).unwrap();
+    let second = open_shared_storage(&b, None).unwrap();
+    for dir in [&a, &b] {
+        assert!(dir.join("shared/sharedStorage/state.vscdb").is_file());
+        assert_eq!(output::log_levels::argv_file(dir), dir.join("argv.json"));
+    }
+    drop((first, second));
+    std::fs::remove_dir_all(base).unwrap();
 }

@@ -183,6 +183,13 @@ impl StreamDecoder {
     }
 }
 
+/// A save must never silently substitute a question mark or collapse a legacy mapping.
+/// Unicode encodings can represent every Rust scalar and need no second pass.
+pub fn encode_lossless(text: &str, encoding: &str, add_bom: bool) -> Option<Vec<u8>> {
+    let bytes = encode(text, encoding, add_bom);
+    (matches!(encoding, UTF8 | UTF8_WITH_BOM | UTF16LE | UTF16BE) || decode(&bytes, encoding) == text).then_some(bytes)
+}
+
 /// `toEncodeReadable`: `text` in the encoding, the BOM first when `add_bom` and the encoding has one. A character the
 /// encoding cannot map becomes `?`, as in iconv-lite. An unknown encoding encodes as UTF-8.
 pub fn encode(text: &str, encoding: &str, add_bom: bool) -> Vec<u8> {
@@ -460,6 +467,18 @@ mod tests {
         assert_eq!(detect(&fixture("utf16_le_nobom.txt")), Detected { encoding: Some(UTF16LE), seems_binary: false });
         assert_eq!(detect(&fixture("utf16_be_nobom.txt")), Detected { encoding: Some(UTF16BE), seems_binary: false });
         assert!(detect(&[0, 0, 0, b'H', b'e', 0]).seems_binary);
+    }
+
+    #[test]
+    fn saving_legacy_encodings_refuses_loss_and_accepts_literal_question_marks() {
+        for encoding in ["windows1251", "windows1252", "cp437", "cp950"] {
+            assert_eq!(encode_lossless("Café Привет 🦀", encoding, false), None);
+            assert_eq!(encode_lossless("?", encoding, false), Some(vec![b'?']));
+        }
+        for (text, encoding) in [("Привет", "windows1251"), ("Café", "windows1252"), ("🦀", UTF8), ("🦀", UTF16LE)] {
+            let bytes = encode_lossless(text, encoding, has_bom(encoding)).unwrap();
+            assert_eq!(decode(&bytes, encoding), text);
+        }
     }
 
     #[test]

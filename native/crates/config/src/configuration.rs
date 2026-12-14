@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
@@ -31,6 +32,7 @@ pub struct Configuration {
     pub(crate) context_keys: RefCell<Option<HashMap<String, Value>>>,
     /// Precomputed `config.*` context keys for `defaults` when all override layers are empty.
     pub(crate) default_context_keys: Option<Arc<HashMap<String, Value>>>,
+    pub(crate) revision: u64,
 }
 
 type FolderAndLanguage = (Option<PathBuf>, Option<String>);
@@ -81,8 +83,15 @@ impl Configuration {
 
     /// Drops the merged models after a layer changed.
     pub fn layers_changed(&mut self) {
+        static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
+        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
         self.consolidated.get_mut().clear();
         *self.context_keys.get_mut() = None;
+    }
+
+    /// Cache identity across layer edits, profile switches and replacement settings.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// contextKeyService.ts `ConfigAwareContextValuesContainer`: `config.<setting>` is the setting's value, one key per

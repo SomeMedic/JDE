@@ -2,13 +2,15 @@
 //! extensions' providers, run in feature terminals (shell and process) or extension pseudoterminals (custom
 //! executions), their dependencies, and problem matchers feeding the markers.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use exthost::session::ForwardedRequest;
 use futures::channel::oneshot;
-use futures::future::join_all;
+use futures::future::{FutureExt, Shared, join_all};
 use gpui::{AsyncWindowContext, Context, WeakEntity, Window};
 use serde_json::{Value, json};
 
@@ -79,8 +81,6 @@ pub struct TaskService {
     pub(super) matchers: Registry,
     /// `UUIDMap`: custom task ids by folder and label, stable across reads.
     uuids: HashMap<(PathBuf, String), String>,
-    /// Tasks the host referred to by id (`$executeTask` with a DTO), for `$getTaskExecution`.
-    known: HashMap<String, Task>,
     pub(super) active: Vec<ActiveTask>,
     /// The last task a user ran, for `reRunTask`.
     pub(super) last: Option<Task>,
@@ -96,8 +96,8 @@ pub struct TaskService {
     /// `_sameTaskTerminals`: the terminals of ended `dedicated` tasks by task key.
     same_terminals: HashMap<String, u32>,
     /// debugTaskRunner.ts `inactivePromise` by task id: told `false` when the task goes inactive, `true` when its
-    /// process ends without an exit code; dropped when it ends with one.
-    inactive_waiters: HashMap<String, Vec<oneshot::Sender<bool>>>,
+    /// run is cancelled or fails before becoming ready.
+    inactive_waiters: HashMap<(String, Option<PathBuf>), Vec<oneshot::Sender<bool>>>,
     /// mainThreadTask.ts `_requestedExecutions`: the executions `$executeTask` asked for whose run has not settled, by
     /// task id; true once `$terminateTask` asked to end one before it was active.
     requested: HashMap<String, bool>,
@@ -150,7 +150,7 @@ pub(super) struct ActiveTask {
     /// `getMapKey`: the id and the instance number, the count of runs of the task when it started.
     key: String,
     terminal: u32,
-    /// `startId` of a custom execution (`reserveCustomExecution`).
+    /// `startId` of a custom execution or a concurrent instance.
     start_id: Option<String>,
     collector: Option<ProblemCollector>,
     /// Who waits for the task's end (`run` and the tasks depending on it), with its exit code.
@@ -231,7 +231,7 @@ impl Workbench {
     }
 
     pub(super) fn task_terminal(&self, task: &Task) -> Option<u32> {
-        self.tasks.active.iter().find(|active| active.task.id == task.id).map(|active| active.terminal)
+        self.tasks.active.iter().find(|active| same_task(&active.task, task)).map(|active| active.terminal)
     }
 
     pub fn handle_task_request(&mut self, request: ForwardedRequest, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
@@ -270,6 +270,7 @@ impl Workbench {
                 if value["id"].is_string() && !value["workspaceFolder"].is_null() {
                     let id = value["id"].as_str().unwrap_or_default().to_owned();
                     let task_type = value["type"].as_str().map(str::to_owned);
+                    let folder = value["workspaceFolder"]["path"].as_str().map(PathBuf::from);
                     let fetched = self.fetch_tasks(task_type, cx);
                     // Tracked before the task is found, since a termination can arrive meanwhile.
                     if execute {
@@ -278,8 +279,16 @@ impl Workbench {
                     let (reply, receiver) = oneshot::channel();
                     cx.spawn_in(window, async move |workbench, cx| {
                         let tasks = fetched.await.unwrap_or_default();
-                        let Some(task) = tasks.into_iter().find(|task| task.id == id) else {
-                            let _ = workbench.update(cx, |workbench, _| workbench.tasks.requested.remove(&id));
+                        let Some(task) = tasks.into_iter().find(|task| task.id == id && (task.is_user() || task.source["scope"].is_number() || folder.is_none() || task.workspace_folder == folder)) else {
+                            // The provider may disappear between $getTaskExecution and $executeTask.
+                            let _ = workbench.update(cx, |workbench, _| {
+                                if execute {
+                                    workbench.tasks.requested.remove(&id);
+                                    if !workbench.tasks.active.iter().any(|active| active.task.id == id) {
+                                        workbench.send_task_end(json!({ "id": id }), None);
+                                    }
+                                }
+                            });
                             let _ = reply.send(Err(crate::commands::error_value("Task not found")));
                             return;
                         };
@@ -294,7 +303,6 @@ impl Workbench {
                 }
                 let Some(task) = self.task_from_dto(&value) else { return Outcome::error("Task could not be created from DTO") };
                 let result = json!({ "id": task.id, "task": task.to_dto() });
-                self.tasks.known.insert(task.id.clone(), task.clone());
                 if execute {
                     let id = task.id.clone();
                     self.tasks.requested.insert(id.clone(), false);
@@ -465,6 +473,10 @@ impl Workbench {
 
     /// `run`: dependencies first, then the task; the receiver gets its exit code once it ends.
     pub(super) fn run_task(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) -> oneshot::Receiver<Option<i32>> {
+        self.run_task_in_graph(task, None, window, cx)
+    }
+
+    fn run_task_in_graph(&mut self, task: Task, graph: Option<(Rc<TaskGraph>, usize)>, window: &mut Window, cx: &mut Context<Self>) -> oneshot::Receiver<Option<i32>> {
         let (reply, receiver) = oneshot::channel();
         // `CustomExecutionAccepted` (`reserveCustomExecution`): the host keeps a custom execution's callback from
         // the moment the run is accepted, before its dependencies, until `$OnDidEndTask` with the start id.
@@ -477,24 +489,63 @@ impl Workbench {
             self.start_task(task, start_id, reply, window, cx);
             return receiver;
         }
-        let fetched = self.fetch_tasks(None, cx);
+        let fetched = graph.is_none().then(|| self.fetch_tasks(None, cx));
         cx.spawn_in(window, async move |workbench, cx| {
-            let all = fetched.await.unwrap_or_default();
-            let dependencies: Vec<Task> = task.depends_on.iter().filter_map(|reference| find_task(&all, reference)).collect();
-            let ok = run_dependencies(&workbench, cx, dependencies, task.depends_in_sequence).await;
-            if !ok {
-                // `executeTask` resolves with no exit code when a dependency failed; `CustomExecutionFinished`.
-                if let Some(start_id) = start_id {
-                    let execution = json!({ "id": task.id, "task": task.to_dto() });
-                    let _ = workbench.update(cx, |workbench, _| workbench.host.send("ExtHostTask", "$OnDidEndTask", vec![execution, json!(start_id)]));
+            let (graph, index) = match graph {
+                Some(node) => node,
+                None => {
+                    let tasks = fetched.expect("the root fetches its dependencies").await.unwrap_or_default();
+                    match TaskGraph::new(&task, tasks) {
+                        Ok(graph) => (Rc::new(graph), 0),
+                        Err(message) => {
+                            let _ = workbench.update(cx, |workbench, _| {
+                                workbench.log_task_error(&message);
+                                workbench.notify_error(message);
+                                workbench.finish_unstarted(&task, start_id, reply, None);
+                            });
+                            return;
+                        }
+                    }
                 }
-                let _ = reply.send(None);
-                return;
-            }
-            let _ = workbench.update_in(cx, |workbench, window, cx| workbench.start_task(task, start_id, reply, window, cx));
+            };
+            let ok = run_dependencies(&workbench, cx, &graph, index).await;
+            let _ = workbench.update_in(cx, |workbench, window, cx| {
+                if ok && workbench.tasks.requested.get(&task.id) != Some(&true) {
+                    workbench.start_task(task, start_id, reply, window, cx);
+                } else {
+                    workbench.finish_unstarted(&task, start_id, reply, None);
+                }
+            });
         })
         .detach();
         receiver
+    }
+
+    /// extHostTask.ts uses a JavaScript default parameter for the start id. A JSON null bypasses
+    /// that default and leaves the execution in the host's active map after its process exits.
+    fn send_task_start(&self, execution: Value, terminal: u32, definition: Value, start_id: Option<&str>) {
+        let mut args = vec![execution, json!(terminal), definition];
+        args.extend(start_id.map(|id| Value::String(id.to_owned())));
+        self.host.send("ExtHostTask", "$onDidStartTask", args);
+    }
+
+    fn send_task_end(&self, execution: Value, start_id: Option<String>) {
+        let mut args = vec![execution];
+        args.extend(start_id.map(Value::String));
+        self.host.send("ExtHostTask", "$OnDidEndTask", args);
+    }
+
+    fn finish_unstarted(&mut self, task: &Task, start_id: Option<String>, reply: oneshot::Sender<Option<i32>>, code: Option<i32>) {
+        let running = self.tasks.active.iter().any(|active| same_task(&active.task, task));
+        if !running || start_id.is_some() {
+            self.send_task_end(json!({ "id": task.id, "task": task.to_dto() }), start_id);
+        }
+        if !running {
+            for waiter in self.tasks.inactive_waiters.remove(&task_key(task)).into_iter().flatten() {
+                let _ = waiter.send(code != Some(0));
+            }
+        }
+        let _ = reply.send(code);
     }
 
     /// `_executeCommand`: the task's `${command:...}` and `${input:...}` are asked for first (`_acquireInput`), then it
@@ -516,10 +567,7 @@ impl Workbench {
                     if let Err(message) = outcome {
                         workbench.notify_error(message);
                     }
-                    if let Some(start_id) = start_id {
-                        workbench.host.send("ExtHostTask", "$OnDidEndTask", vec![json!({ "id": task.id, "task": task.to_dto() }), json!(start_id)]);
-                    }
-                    let _ = reply.send(Some(0));
+                    workbench.finish_unstarted(&task, start_id, reply, None);
                 }
             });
         })
@@ -530,20 +578,20 @@ impl Workbench {
     fn launch_task(&mut self, task: Task, start_id: Option<String>, reply: oneshot::Sender<Option<i32>>, window: &mut Window, cx: &mut Context<Self>) {
         // `run`: past `runOptions.instanceLimit` (1 by default) the task does not start again; the caller waits for the
         // newest instance and `_handleInstancePolicy` applies.
-        let instances: Vec<usize> = (0..self.tasks.active.len()).filter(|&index| self.tasks.active[index].task.id == task.id).collect();
-        let limit = task.run_options["instanceLimit"].as_u64().unwrap_or(1) as usize;
+        let instances: Vec<usize> = (0..self.tasks.active.len()).filter(|&index| same_task(&self.tasks.active[index].task, &task)).collect();
+        let limit = task.run_options["instanceLimit"].as_u64().unwrap_or(1).max(1) as usize;
         if task.execution.is_some() && instances.len() >= limit {
             let newest = *instances.last().expect("the limit is at least one instance");
             self.tasks.active[newest].waiters.push(reply);
             if let Some(start_id) = start_id {
-                self.host.send("ExtHostTask", "$OnDidEndTask", vec![json!({ "id": task.id, "task": task.to_dto() }), json!(start_id)]);
+                self.send_task_end(json!({ "id": task.id, "task": task.to_dto() }), Some(start_id));
             }
             self.handle_instance_policy(&task, instances, window, cx);
             return;
         }
         let Some(execution) = task.execution.clone() else {
             // A task with only dependencies ends as soon as they did.
-            let _ = reply.send(Some(0));
+            self.finish_unstarted(&task, start_id, reply, Some(0));
             return;
         };
         let custom = execution["customExecution"] == "customExecution";
@@ -554,10 +602,21 @@ impl Workbench {
                 Ok(resolved) => resolved,
                 Err(message) => {
                     self.notify_error(message);
-                    let _ = reply.send(None);
+                    self.finish_unstarted(&task, start_id, reply, None);
                     return;
                 }
             },
+        };
+        // Resolve the definition before constructing a terminal: a failed custom variable
+        // must not invoke a callback with its raw placeholder.
+        let resolved_definition = match self.resolve_variables(&task.definition, self.task_folder(&task)) {
+            Ok(resolved) => resolved,
+            Err(message) if custom => {
+                self.notify_error(message);
+                self.finish_unstarted(&task, start_id, reply, None);
+                return;
+            }
+            Err(_) => task.definition.clone(),
         };
         let (mut launch, initial_text) = match custom {
             true => {
@@ -574,7 +633,7 @@ impl Workbench {
         let presentation = &task.presentation;
         let panel = presentation["panel"].as_u64().unwrap_or(PANEL_SHARED);
         let group = presentation["group"].as_str().map(str::to_owned);
-        let key = format!("{}|{}", task.id, instances.len());
+        let key = format!("{}|{}|{}", task.workspace_folder.as_deref().unwrap_or(Path::new("")).display(), task.id, instances.len());
         let wait_on_exit = wait_on_exit(presentation, task.is_background);
         let reused = self.tasks.take_terminal_to_reuse(&key, panel, group.as_deref()).filter(|&terminal| self.terminal_view.instance(terminal).is_some());
         let terminal = match reused {
@@ -617,9 +676,9 @@ impl Workbench {
             self.sync_terminals_to_host();
         }
         let execution_dto = json!({ "id": task.id, "task": task.to_dto() });
-        // `resolvedDefinition`: the definition with its variables resolved, as the custom execution callback sees it.
-        let resolved_definition = self.resolve_variables(&task.definition, self.task_folder(&task)).unwrap_or_else(|_| task.definition.clone());
-        self.host.send("ExtHostTask", "$onDidStartTask", vec![execution_dto.clone(), json!(terminal), resolved_definition, json!(start_id)]);
+        // Additional simultaneous instances of a task must not replace the first host entry.
+        let start_id = start_id.or_else(|| self.tasks.active.iter().any(|active| active.task.id == task.id).then(exthost::main_thread_storage::generate_uuid));
+        self.send_task_start(execution_dto.clone(), terminal, resolved_definition, start_id.as_deref());
         let pid = self.terminal_view.instance(terminal).and_then(|instance| instance.pid);
         if let Some(pid) = pid {
             self.host.send("ExtHostTask", "$onDidStartTaskProcess", vec![json!({ "id": task.id, "processId": pid })]);
@@ -640,6 +699,11 @@ impl Workbench {
             instance.add_status(TerminalStatus { id: TASK_STATUS, severity: STATUS_INFO, icon: None, tooltip: None });
         }
         self.task_status_active(terminal, has_collector);
+        // Failed PTY creation has no event stream to report an exit later.
+        if self.terminal_view.instance(terminal).is_some_and(|instance| instance.spawn_error.is_some()) {
+            self.task_ended(self.tasks.active.len() - 1, None, window, cx);
+            return;
+        }
         // terminalTaskSystem.ts `_attachTerminal`: a termination requested before the terminal was attached.
         let id = &self.tasks.active.last().expect("pushed above").task.id;
         if self.tasks.requested.get(id) == Some(&true) {
@@ -793,7 +857,7 @@ impl Workbench {
                 }
                 CollectorEvent::BackgroundProcessingEnds => {
                     self.tasks.active[index].busy = false;
-                    for waiter in self.tasks.inactive_waiters.remove(&self.tasks.active[index].task.id).into_iter().flatten() {
+                    for waiter in self.tasks.inactive_waiters.remove(&task_key(&self.tasks.active[index].task)).into_iter().flatten() {
                         let _ = waiter.send(false);
                     }
                     self.task_status_inactive(terminal, &collector);
@@ -864,7 +928,7 @@ impl Workbench {
         let wait_on_exit = self.tasks.terminals.get(&terminal).map(|data| data.wait_on_exit);
         let Some(index) = self.tasks.active.iter().position(|active| active.terminal == terminal) else { return wait_on_exit };
         let active = &self.tasks.active[index];
-        if active.start_id.is_none() {
+        if !active.task.execution.as_ref().is_some_and(|execution| execution["customExecution"] == "customExecution") {
             let mut event = json!({ "id": active.task.id });
             if let Some(code) = code {
                 event["exitCode"] = json!(code);
@@ -913,31 +977,33 @@ impl Workbench {
             self.show_task_terminal_silently(active.terminal, cx);
         }
         self.task_status_end(active.terminal, code, active.task.is_background, max_severity);
-        self.host.send("ExtHostTask", "$OnDidEndTask", vec![execution, json!(active.start_id)]);
+        self.send_task_end(execution, active.start_id);
         for waiter in active.waiters {
             let _ = waiter.send(code);
         }
-        // `ProcessEnded` without an exit code comes first; a busy run then goes `Inactive`.
-        let inactive_waiters = self.tasks.inactive_waiters.remove(&active.task.id).unwrap_or_default();
-        if code.is_none() || active.busy {
-            for waiter in inactive_waiters {
-                let _ = waiter.send(code.is_none());
-            }
+        // A watcher that exits before reporting readiness must settle its debugger wait too.
+        for waiter in self.tasks.inactive_waiters.remove(&task_key(&active.task)).into_iter().flatten() {
+            let _ = waiter.send(code != Some(0));
         }
     }
 
-    /// debugTaskRunner.ts `runTask` on the task service: a running instance that is not busy needs nothing, a busy
-    /// one is waited for until it goes inactive, else the task runs; a background run is waited for until inactive.
+    /// A foreground task must finish successfully, including one already in progress. A watcher
+    /// can report readiness through its matcher without having to exit.
     pub(super) fn run_task_for_debug(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) -> DebugTaskWait {
-        let running = self.tasks.active.iter().find(|active| active.task.id == task.id).map(|active| active.busy);
-        if running == Some(false) {
-            return DebugTaskWait::Idle;
-        }
-        if running.is_none() && !task.is_background {
+        let running = self.tasks.active.iter_mut().find(|active| same_task(&active.task, &task));
+        if !task.is_background {
+            if let Some(running) = running {
+                let (sender, receiver) = oneshot::channel();
+                running.waiters.push(sender);
+                return DebugTaskWait::Exit(receiver);
+            }
             return DebugTaskWait::Exit(self.run_task(task, window, cx));
         }
+        if running.as_ref().is_some_and(|active| active.started && !active.busy) {
+            return DebugTaskWait::Idle;
+        }
         let (sender, receiver) = oneshot::channel();
-        self.tasks.inactive_waiters.entry(task.id.clone()).or_default().push(sender);
+        self.tasks.inactive_waiters.entry(task_key(&task)).or_default().push(sender);
         if running.is_none() {
             drop(self.run_task(task, window, cx));
         }
@@ -945,8 +1011,8 @@ impl Workbench {
     }
 
     /// Whether a launched task fired `Active` (debugTaskRunner.ts `taskStarted`), `None` before it launched.
-    pub(super) fn debug_task_started(&self, id: &str) -> Option<bool> {
-        self.tasks.active.iter().find(|active| active.task.id == id).map(|active| active.started)
+    pub(super) fn debug_task_started(&self, task: &Task) -> Option<bool> {
+        self.tasks.active.iter().find(|active| same_task(&active.task, task)).map(|active| active.started)
     }
 
     fn apply_marker_changes(&mut self, changes: Vec<MarkerChange>, cx: &mut Context<Self>) {
@@ -997,32 +1063,115 @@ impl Workbench {
     }
 }
 
-async fn run_dependencies(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, dependencies: Vec<Task>, in_sequence: bool) -> bool {
-    if in_sequence {
-        for task in dependencies {
-            let Ok(ended) = workbench.update_in(cx, |workbench, window, cx| workbench.run_task(task, window, cx)) else { return false };
+type DependencyRun = Shared<oneshot::Receiver<Option<i32>>>;
+
+/// Resolve the complete reachable graph against one provider snapshot before any terminal starts.
+/// The same dependency shared by two branches runs once, even with dependsOrder: sequence.
+struct TaskGraph {
+    tasks: Vec<Task>,
+    dependencies: Vec<Vec<usize>>,
+    runs: RefCell<HashMap<usize, DependencyRun>>,
+}
+
+impl TaskGraph {
+    fn new(root: &Task, mut tasks: Vec<Task>) -> Result<Self, String> {
+        tasks.retain(|task| !same_task(task, root));
+        tasks.insert(0, root.clone());
+        let mut dependencies = vec![Vec::new(); tasks.len()];
+        let mut checked = vec![false; tasks.len()];
+        let mut visiting = vec![false; tasks.len()];
+        let mut stack = vec![(0, false)];
+        while let Some((index, leaving)) = stack.pop() {
+            if checked[index] {
+                continue;
+            }
+            if leaving {
+                visiting[index] = false;
+                checked[index] = true;
+                continue;
+            }
+            let task = &tasks[index];
+            let folder = task.workspace_folder.as_deref();
+            let location = folder.map_or_else(|| "workspace".into(), |path| path.display().to_string());
+            if visiting[index] {
+                return Err(format!("Circular dependency on task '{}' in folder '{location}'.", task.label));
+            }
+            visiting[index] = true;
+            stack.push((index, true));
+            for reference in &task.depends_on {
+                let matches = task_candidates(&tasks, reference, folder);
+                let [dependency] = matches.as_slice() else {
+                    let reason = if matches.is_empty() { "Could not find" } else { "Ambiguous" };
+                    let label = reference.as_str().map_or_else(|| reference.to_string(), str::to_owned);
+                    return Err(format!("{reason} dependency '{label}' of task '{}' in folder '{location}'.", task.label));
+                };
+                dependencies[index].push(*dependency);
+                stack.push((*dependency, false));
+            }
+        }
+        Ok(Self { tasks, dependencies, runs: RefCell::default() })
+    }
+
+    fn run(self: &Rc<Self>, index: usize, workbench: &mut Workbench, window: &mut Window, cx: &mut Context<Workbench>) -> DependencyRun {
+        if let Some(run) = self.runs.borrow().get(&index) {
+            return run.clone();
+        }
+        let run = workbench.run_task_in_graph(self.tasks[index].clone(), Some((self.clone(), index)), window, cx).shared();
+        self.runs.borrow_mut().insert(index, run.clone());
+        run
+    }
+}
+
+async fn run_dependencies(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, graph: &Rc<TaskGraph>, index: usize) -> bool {
+    let mut started = Vec::new();
+    for &dependency in &graph.dependencies[index] {
+        let Ok(ended) = workbench.update_in(cx, |workbench, window, cx| graph.run(dependency, workbench, window, cx)) else { return false };
+        if graph.tasks[index].depends_in_sequence {
             if ended.await.ok().flatten() != Some(0) {
                 return false;
             }
+        } else {
+            started.push(ended);
         }
-        return true;
-    }
-    let mut started = Vec::new();
-    for task in dependencies {
-        let Ok(ended) = workbench.update_in(cx, |workbench, window, cx| workbench.run_task(task, window, cx)) else { return false };
-        started.push(ended);
     }
     join_all(started).await.into_iter().all(|code| code.ok().flatten() == Some(0))
 }
 
-/// `getTask`: a label (the configured name or `source: name`) or a task identifier.
-pub(super) fn find_task(tasks: &[Task], reference: &Value) -> Option<Task> {
-    match reference {
-        Value::String(label) => tasks.iter().find(|task| task.label == *label || task.name == *label || task.id == *label).cloned(),
-        Value::Object(identifier) => {
-            let matches = |task: &Task| identifier.iter().all(|(key, value)| key == "_key" || task.definition.get(key) == Some(value));
-            tasks.iter().find(|task| task.configures && matches(task)).or_else(|| tasks.iter().find(|task| matches(task))).cloned()
+fn task_key(task: &Task) -> (String, Option<PathBuf>) {
+    (task.id.clone(), task.workspace_folder.clone())
+}
+
+fn same_task(left: &Task, right: &Task) -> bool {
+    left.id == right.id && left.workspace_folder == right.workspace_folder
+}
+
+/// `getTask` resolves a dependency relative to its owner. Only a user or unscoped task
+/// can stand in for a missing local task. Never fall through to a sibling folder.
+pub(super) fn task_candidates(tasks: &[Task], reference: &Value, folder: Option<&Path>) -> Vec<usize> {
+    let mut matches = Vec::new();
+    let mut fallback = Vec::new();
+    for (index, task) in tasks.iter().enumerate() {
+        let matched = match reference {
+            Value::String(label) => task.label == *label || task.name == *label || task.id == *label,
+            Value::Object(identifier) => identifier.keys().any(|key| key != "_key") && identifier.iter().all(|(key, value)| key == "_key" || task.definition.get(key) == Some(value)),
+            _ => false,
+        };
+        if !matched {
+            continue;
         }
+        if folder.is_some() && (task.is_user() || task.workspace_folder.is_none() || task.source["scope"].is_number()) {
+            fallback.push(index);
+        } else if folder.is_none() || task.workspace_folder.as_deref() == folder {
+            matches.push(index);
+        }
+    }
+    if matches.is_empty() { fallback } else { matches }
+}
+
+/// With no folder context an ambiguous name must open the picker.
+pub(super) fn find_task(tasks: &[Task], reference: &Value) -> Option<Task> {
+    match task_candidates(tasks, reference, None).as_slice() {
+        [only] => Some(tasks[*only].clone()),
         _ => None,
     }
 }
@@ -1056,6 +1205,123 @@ fn shell_command_line(execution: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scoped_task(folder: &str, name: &str, dependencies: &[&str]) -> Task {
+        Task {
+            id: format!("{folder}/{name}"),
+            label: name.into(),
+            name: name.into(),
+            workspace_folder: Some(folder.into()),
+            definition: json!({ "type": "build", "target": name }),
+            depends_on: dependencies.iter().map(|name| json!(name)).collect(),
+            ..Task::default()
+        }
+    }
+
+    #[test]
+    fn preflight_rejects_transitive_missing_tasks_in_both_dependency_orders() {
+        for sequence in [false, true] {
+            let mut root = scoped_task("/second", "run", &["first", "build"]);
+            root.depends_in_sequence = sequence;
+            let tasks = vec![scoped_task("/second", "first", &[]), scoped_task("/second", "build", &["missing"]), scoped_task("/first", "missing", &[])];
+            let message = TaskGraph::new(&root, tasks).err().expect("the entire graph must resolve");
+            assert!(message.contains("missing") && message.contains("build") && message.contains("/second"), "{message}");
+        }
+    }
+
+    #[test]
+    fn preflight_rejects_cycles_but_accepts_shared_dependencies() {
+        let root = scoped_task("/project", "run", &["a", "b"]);
+        let a = scoped_task("/project", "a", &["shared"]);
+        let b = scoped_task("/project", "b", &["shared"]);
+        let cycle = scoped_task("/project", "shared", &["run"]);
+        assert!(TaskGraph::new(&root, vec![a.clone(), b.clone(), cycle]).err().unwrap().contains("Circular dependency"));
+        let graph = TaskGraph::new(&root, vec![a, b, scoped_task("/project", "shared", &[])]).unwrap();
+        assert_eq!(graph.dependencies[1], graph.dependencies[2]);
+    }
+
+    #[test]
+    fn dependency_names_and_identifiers_are_scoped_to_the_owner_folder() {
+        let first = scoped_task("/first", "build", &[]);
+        let second = scoped_task("/second", "build", &[]);
+        let tasks = vec![first, second];
+        assert!(find_task(&tasks, &json!("build")).is_none(), "without a folder the picker must disambiguate");
+        for reference in [json!("build"), json!({ "type": "build", "target": "build" })] {
+            let mut root = scoped_task("/second", "run", &[]);
+            root.depends_on = vec![reference];
+            let graph = TaskGraph::new(&root, tasks.clone()).unwrap();
+            assert_eq!(graph.tasks[graph.dependencies[0][0]].id, "/second/build");
+        }
+    }
+
+    #[gpui::test]
+    fn ordinary_and_custom_runs_end_once_with_the_same_host_start_key(cx: &mut gpui::TestAppContext) {
+        let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+        let theme = crate::theme::load_theme(&[exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
+        let (sender, host) = std::sync::mpsc::channel();
+        let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(sender), cx));
+        for (code, background, custom) in [(Some(0), false, false), (Some(1), false, false), (None, false, false), (Some(1), true, false), (None, true, true)] {
+            let mut exit = workbench.update_in(cx, |workbench, window, cx| {
+                let mut task = scoped_task("/project", "build", &[]);
+                task.is_background = background;
+                task.execution = Some(if custom { json!({ "customExecution": "customExecution" }) } else { json!({ "process": "build" }) });
+                let start_id = custom.then(|| "start-1".to_owned());
+                let (reply, exit) = oneshot::channel();
+                workbench.send_task_start(json!({ "id": task.id, "task": task.to_dto() }), 7, task.definition.clone(), start_id.as_deref());
+                workbench.tasks.active.push(ActiveTask { task, key: "key".into(), terminal: 7, start_id, collector: None, waiters: vec![reply], busy: true, started: true });
+                workbench.task_process_exited(7, code, window, cx);
+                workbench.task_process_exited(7, code, window, cx);
+                assert!(workbench.tasks.active.is_empty());
+                exit
+            });
+            assert_eq!(exit.try_recv(), Ok(Some(code)));
+            let events: Vec<_> = host.try_iter().filter(|message| message.proxy == "ExtHostTask").collect();
+            let start = &events[0];
+            let end = events.last().unwrap();
+            assert_eq!((start.method, end.method), ("$onDidStartTask", "$OnDidEndTask"));
+            assert_eq!(start.args[0]["id"], end.args[0]["id"]);
+            assert_eq!(start.args.get(3), end.args.get(1));
+            if custom {
+                assert_eq!(start.args[3], "start-1");
+                assert_eq!(events.len(), 2);
+            } else {
+                assert_eq!((start.args.len(), end.args.len()), (3, 1), "null does not activate the host's default argument");
+                assert_eq!(events.len(), 3);
+                assert_eq!(events[1].method, "$onDidEndTaskProcess");
+                assert_eq!(events[1].args[0]["exitCode"], json!(code));
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_rejected_dependency_ends_the_requested_run_without_starting_a_terminal(cx: &mut gpui::TestAppContext) {
+        let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+        let theme = crate::theme::load_theme(&[exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
+        let (sender, host) = std::sync::mpsc::channel();
+        let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(sender), cx));
+        let mut exit = workbench.update_in(cx, |workbench, window, cx| {
+            let mut task = scoped_task("/project", "build", &["missing"]);
+            task.execution = Some(json!({ "process": "build" }));
+            workbench.run_task(task, window, cx)
+        });
+        let mut events = Vec::new();
+        for _ in 0..3 {
+            cx.run_until_parked();
+            for message in host.try_iter() {
+                if message.proxy == "ExtHostTask" {
+                    events.push(message);
+                } else if let Some(reply) = message.reply {
+                    let _ = reply.send(Ok(Value::Null));
+                }
+            }
+        }
+        assert_eq!(exit.try_recv(), Ok(Some(None)));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].method, "$OnDidEndTask");
+        assert_eq!(events[0].args[0]["id"], "/project/build");
+        assert_eq!(events[0].args.len(), 1);
+        assert!(workbench.read_with(cx, |workbench, _| workbench.tasks.active.is_empty() && workbench.tasks.terminals.is_empty()));
+    }
 
     #[test]
     fn wait_on_exit_follows_get_wait_on_exit_value() {

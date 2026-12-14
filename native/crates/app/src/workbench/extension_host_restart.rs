@@ -184,9 +184,21 @@ impl Workbench {
         let (start, mut host) = HostStart::new(self.theme.kind, &self.languages);
         host.configuration_scopes = self.host.configuration_scopes;
         host.untitled_names_from_content = self.host.untitled_names_from_content;
+        // set_running_extensions_after_restart prepared the new activation map. The previous
+        // host's already resolved activation promises must not be reused by its replacement.
+        host.activation_events = std::mem::take(&mut self.host.activation_events);
         host.search_tabs = std::mem::take(&mut self.host.search_tabs);
         host.terminal_tabs = std::mem::take(&mut self.host.terminal_tabs);
+        host.webview_tabs = std::mem::take(&mut self.host.webview_tabs);
+        // Editor state belongs to the window. Keep unsaved cells and interactive input on a crash,
+        // but drop the old host's serializers, kernels and its record of already sent documents.
+        host.notebooks.models = std::mem::take(&mut self.host.notebooks.models);
+        host.notebooks.editors = std::mem::take(&mut self.host.notebooks.editors);
+        host.notebooks.interactives = std::mem::take(&mut self.host.notebooks.interactives);
+        host.notebooks.most_recent_repl = self.host.notebooks.most_recent_repl.take();
+        host.notebooks.interactive_window_open = self.host.notebooks.interactive_window_open;
         self.host = host;
+        self.send_notebook_changes();
         self.send_host_changes();
         let development = self.development_without_tests();
         drop(self.spawn_extension_host(start, launch, development, window, cx));
@@ -218,10 +230,26 @@ impl Workbench {
             return;
         }
         self.stop_extension_host(cx);
-        if !self.extension_development {
+        if self.extension_development {
+            _ = self.execute_command("workbench.action.closeWindow", vec![], window, cx);
             return;
         }
-        _ = self.execute_command("workbench.action.closeWindow", vec![], window, cx);
+        // nativeExtensionService.ts _onExtensionHostCrashed: offer recovery without closing the window.
+        // Ask on the first failure so a broken extension cannot cause an automatic restart loop.
+        let reply = self.prompt_notification(crate::notifications::Severity::Error, "Extension host terminated unexpectedly.", &["Restart Extension Host"]);
+        cx.spawn_in(window, async move |workbench, cx| {
+            let Ok(Ok(choice)) = reply.await else { return };
+            if choice.as_u64() == Some(0) {
+                let _ = workbench.update_in(cx, |workbench, window, cx| {
+                    // A manual restart or profile switch may already have replaced the failed host.
+                    if workbench.extension_host_starts == start && workbench.extension_host_stopped == Some(start) {
+                        workbench.start_extension_hosts(window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     /// The extension under development without its tests: a restarted host does not run them again.
@@ -229,17 +257,26 @@ impl Workbench {
         let development = self.development.clone()?;
         Some(ExtensionDevelopment { tests_path: None, ..development })
     }
+
+    // Both queues can still hold registrations or disposals when a replacement host starts.
+    // Old handles are local to the old process and may already have been reused.
+    fn handle_current_host_request(&mut self, start: u32, request: ForwardedRequest, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        if !self.is_current_host(start) {
+            return Outcome::Ready(Err(exthost::main_thread::serialized_error("Canceled")));
+        }
+        self.handle_host_request(request, window, cx)
+    }
 }
 
 /// Answers the host requests the session forwards to the workbench, each on the window's thread.
-pub fn serve_host_requests(mut requests: UnboundedReceiver<ForwardedRequest>, reply_sender: WakingSender<(u32, Result<Value, Value>)>, window: &mut Window, cx: &mut Context<Workbench>) {
+pub fn serve_host_requests(start: u32, mut requests: UnboundedReceiver<ForwardedRequest>, reply_sender: WakingSender<(u32, Result<Value, Value>)>, window: &mut Window, cx: &mut Context<Workbench>) {
     cx.spawn_in(window, async move |workbench, cx| {
         while let Some(request) = requests.next().await {
             let req = request.req;
             // A cancellation answers nothing itself; the request it cancels gets its answer. An observed call
             // was answered by the session.
             let cancel = request.method == "$cancel" || req == exthost::session::OBSERVED_REQ;
-            let Ok(outcome) = workbench.update_in(cx, |workbench, window, cx| workbench.handle_host_request(request, window, cx)) else { break };
+            let Ok(outcome) = workbench.update_in(cx, |workbench, window, cx| workbench.handle_current_host_request(start, request, window, cx)) else { break };
             let result = match outcome {
                 _ if cancel => continue,
                 Outcome::Ready(result) => result,
@@ -261,13 +298,13 @@ pub fn serve_host_requests(mut requests: UnboundedReceiver<ForwardedRequest>, re
 }
 
 /// Runs the MainThread* calls the workbench implements (`WorkbenchMainThread`) on the window's thread.
-pub fn serve_main_thread_requests(mut requests: UnboundedReceiver<HostRequest>, window: &mut Window, cx: &mut Context<Workbench>) {
+pub fn serve_main_thread_requests(start: u32, mut requests: UnboundedReceiver<HostRequest>, window: &mut Window, cx: &mut Context<Workbench>) {
     cx.spawn_in(window, async move |workbench, cx| {
         while let Some(request) = requests.next().await {
             let HostRequest { proxy, method, args, reply } = request;
             // A blocking call's answer goes back through `reply`, never by its `req`.
             let request = ForwardedRequest { req: 0, proxy, method, args };
-            let result = match workbench.update_in(cx, |workbench, window, cx| workbench.handle_host_request(request, window, cx)) {
+            let result = match workbench.update_in(cx, |workbench, window, cx| workbench.handle_current_host_request(start, request, window, cx)) {
                 Ok(Outcome::Ready(result)) => result,
                 // A save waits on its dialogs; the session pumps meanwhile (main_thread.rs `ask_while_pumping`).
                 Ok(Outcome::Pending(pending)) => pending.await.unwrap_or_else(|_| Err(exthost::main_thread::serialized_error("Canceled"))),

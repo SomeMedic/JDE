@@ -14,8 +14,6 @@ pub const STORAGE_KEY: &str = "memento/workbench.editors.files.textFileEditor";
 const MEMENTO_KEY: &str = "textEditorViewState";
 /// The limit `AbstractEditorWithViewState` gives its `EditorMemento`.
 const LIMIT: usize = 100;
-/// The port's one editor group.
-const GROUP_ID: &str = "0";
 const FOLDING_CONTRIBUTION: &str = "editor.contrib.folding";
 
 /// The `LRUCache<resource, MapGroupToMemento>` of an `EditorMemento`, oldest first.
@@ -55,8 +53,12 @@ impl ViewStates {
 
     /// `saveEditorState`: the newest entry, the oldest beyond the limit dropped.
     pub fn save(&mut self, resource: &str, state: Value) {
-        let mut groups = self.take(resource).unwrap_or_else(|| json!({}));
-        groups[GROUP_ID] = state;
+        self.save_in_group(resource, 0, state);
+    }
+
+    pub(crate) fn save_in_group(&mut self, resource: &str, group: u32, state: Value) {
+        let mut groups = self.take(resource).filter(Value::is_object).unwrap_or_else(|| json!({}));
+        groups[group.to_string()] = state;
         self.entries.push((resource.to_owned(), groups));
         if self.entries.len() > LIMIT {
             self.entries.remove(0);
@@ -65,10 +67,28 @@ impl ViewStates {
 
     /// `loadEditorState`, which makes the entry the newest (`Touch.AsNew`).
     pub fn load(&mut self, resource: &str) -> Option<Value> {
+        self.load_in_group(resource, 0)
+    }
+
+    pub(crate) fn load_in_group(&mut self, resource: &str, group: u32) -> Option<Value> {
         let groups = self.take(resource)?;
-        let state = groups.get(GROUP_ID).cloned();
+        let state = groups.get(group.to_string()).cloned();
         self.entries.push((resource.to_owned(), groups));
         state
+    }
+
+    /// A restored grid can allocate different ids, e.g. after the original first group was closed.
+    /// Move every source out first so swapping ids preserves both cursors on the same resource.
+    pub(crate) fn remap_groups(&mut self, ids: impl Iterator<Item = (u32, u32)>) {
+        let moves: Vec<_> = ids.filter(|(old, new)| old != new).map(|(old, new)| (old.to_string(), new.to_string())).collect();
+        if moves.is_empty() {
+            return;
+        }
+        for (_, groups) in &mut self.entries {
+            let Some(groups) = groups.as_object_mut() else { continue };
+            let moved: Vec<_> = moves.iter().filter_map(|(old, new)| groups.remove(old).map(|state| (new.clone(), state))).collect();
+            groups.extend(moved);
+        }
     }
 
     fn take(&mut self, resource: &str) -> Option<Value> {

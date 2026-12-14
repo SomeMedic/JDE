@@ -2,6 +2,15 @@
 
 Decisions, traps and findings that the ledger rows point to. Newest at the end of each section.
 
+## JDE fork
+
+- `port/product.json`, `native/crates/app/src/product.rs` and `native/crates/exthost/src/session.rs` select JDE's identity. No upstream auto-update endpoint. Product folders and URI callbacks use JDE. The Cargo target, built-in extension IDs and compatibility paths within existing repositories retain their historical names.
+- Local development uses `port/tools/jde-local-app`. `port/tools/package-app` requires `port/tools/jde-verify` before notarization and archiving. Signing for distribution needs a separate identity. Use the fork's local workflow in [docs/JDE.md](../docs/JDE.md) instead of the original author's Studio.
+- `native/crates/app/src/workbench/text_files/atomic.rs` and `native/crates/app/src/backups.rs` protect saves and restored drafts. Hard-linked originals require Save As. `native/crates/files/src/encoding.rs` refuses unrepresentable writes without an explicit decision.
+- `native/crates/app/src/workbench/window_zoom.rs` and the vendored GPUI window implement per-window content zoom and input coordinate mapping. `native/crates/exthost/src/session.rs` forwards resource trust decisions while a provider is waiting, retaining editor reply ordering.
+- `native/crates/app/src/workbench/scm_view.rs` keeps staged-file callbacks harmless when no chat sessions exist. A list projection is invalidated on group updates and expansion changes, while folder action arguments are built on demand. `native/crates/exthost/src/session.rs` remembers a closed host even when an inner request receives the disconnect first.
+- The numbered local checks, prerequisites and remaining manual verification are specific to the fork. The historical ledger and historical benchmark below refer to RSCode.
+
 ## Layout
 
 - `native/`: Cargo workspace. `crates/exthost` (framing, RPC, handshake, init data, session dispatcher, `exthost-probe` binary), `crates/app` (`code-gpui`, the GPUI app).

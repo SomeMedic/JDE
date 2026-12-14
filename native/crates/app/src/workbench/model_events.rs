@@ -72,6 +72,7 @@ impl Workbench {
         let model = change.model.borrow();
         let (scheme, path) = (model.document.scheme.clone(), model.document.path.clone());
         drop(model);
+        self.backup_text_changed(&scheme, &path, cx);
         self.search_model_changed(&scheme, &path);
         self.language_detection_content_changed(&scheme, &path, cx);
         self.semantic_tokens_content_changed(&uri_string(&scheme, &path), cx);

@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -25,6 +26,8 @@ pub const UNRESOLVED_SOURCE: &str = "The source of this workspace could not be d
 pub const STARTUP_PROMPT_SHOWN_KEY: &str = "workspace.trust.startupPrompt.shown";
 pub const BANNER_DISMISSED_KEY: &str = "workbench.banner.restrictedMode.dismissed";
 
+type TrustReplies = Vec<oneshot::Sender<Result<Value, Value>>>;
+
 pub struct WorkspaceTrust {
     /// `isWorkspaceTrustEnabled`: the setting and `--disable-workspace-trust`.
     pub enabled: bool,
@@ -42,7 +45,9 @@ pub struct WorkspaceTrust {
     user_data: PathBuf,
     trusted: bool,
     /// WorkspaceTrustRequestService's pending `requestWorkspaceTrust` promise, shared by every caller.
-    pub requests: Vec<oneshot::Sender<Result<Value, Value>>>,
+    pub requests: TrustReplies,
+    /// Only callers asking about the same resource share a decision.
+    pub resource_requests: HashMap<String, TrustReplies>,
     /// The startup prompt is open: the banner waits for its answer, as `updateWorkbenchIndicators` does.
     pub startup_prompt_open: bool,
 }
@@ -62,7 +67,7 @@ pub struct Startup<'a> {
 /// A window whose trust is never asked for, until main hands the workbench the real one.
 impl Default for WorkspaceTrust {
     fn default() -> WorkspaceTrust {
-        WorkspaceTrust { enabled: false, shared: Arc::new(Mutex::new(Storage::in_memory())), entries: Vec::new(), workspace_uris: Vec::new(), single_folder: false, empty_window: true, user_data: PathBuf::new(), trusted: true, requests: Vec::new(), startup_prompt_open: false }
+        WorkspaceTrust { enabled: false, shared: Arc::new(Mutex::new(Storage::in_memory())), entries: Vec::new(), workspace_uris: Vec::new(), single_folder: false, empty_window: true, user_data: PathBuf::new(), trusted: true, requests: Vec::new(), resource_requests: HashMap::new(), startup_prompt_open: false }
     }
 }
 
@@ -72,7 +77,7 @@ impl WorkspaceTrust {
         let user_data = startup.user_data.to_path_buf();
         let (workspace_uris, single_folder) = workspace_uris(startup.workspace, &user_data);
         let empty_window = startup.workspace.is_none();
-        let mut trust = WorkspaceTrust { enabled: startup.enabled, shared, entries, workspace_uris, single_folder, empty_window, user_data, trusted: false, requests: Vec::new(), startup_prompt_open: false };
+        let mut trust = WorkspaceTrust { enabled: startup.enabled, shared, entries, workspace_uris, single_folder, empty_window, user_data, trusted: false, requests: Vec::new(), resource_requests: HashMap::new(), startup_prompt_open: false };
         trust.trusted = trust.calculate(startup.workspace_storage, startup.empty_window_trusted);
         // workspaceTrust.ts `initializeWorkspaceTrust`: written only when `=== undefined`, so a stored `null` stays.
         if trust.enabled && trust.is_empty() && memento(startup.workspace_storage).get("isEmptyWorkspaceTrusted").is_none() {

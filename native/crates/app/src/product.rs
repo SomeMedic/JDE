@@ -7,7 +7,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use serde_json::Value;
 
-/// Where a packaged app keeps its files: RSCode.app/Contents/Resources/app (package-app), or
+/// Where a packaged app keeps its files: JDE.app/Contents/Resources/app (package-app), or
 /// resources/app beside the binary in the Linux and Windows folders (package-linux, package-windows), as VS Code's builds.
 #[cfg(target_os = "macos")]
 pub const BUNDLED_APP: &str = "Contents/Resources/app";
@@ -119,10 +119,13 @@ mod tests {
     #[test]
     fn reads_the_checkout_product() {
         super::load(std::path::Path::new(env!("VSCODE_SRC")), false);
-        assert_eq!(super::name_long(), "RSCode");
-        assert_eq!(super::name_short(), "RSCode");
-        assert_eq!(super::get("urlProtocol"), "rscode");
-        assert_eq!(super::get("darwinBundleIdentifier"), "com.rokartur.rscode");
+        assert_eq!(super::name_long(), "JDE — Just Development Environment");
+        assert_eq!(super::name_short(), "JDE");
+        assert_eq!(super::get("urlProtocol"), exthost::session::URL_PROTOCOL);
+        assert_eq!(super::get("darwinBundleIdentifier"), crate::policy::BUNDLE_IDENTIFIER);
+        assert!(super::get("updateUrl").is_null(), "private builds must not install RSCode updates");
+        assert_eq!(super::get("dataFolderName"), ".jde");
+        assert_eq!(super::get("applicationName"), "jde");
         assert!(super::get("version").as_str().is_some_and(|version| version.starts_with("1.150")));
     }
 

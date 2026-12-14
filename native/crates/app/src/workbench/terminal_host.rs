@@ -387,7 +387,11 @@ impl Workbench {
                     self.host.send("ExtHostTerminalShellIntegration", "$shellExecutionStart", args);
                 }
                 ShellEvent::ExecutionData(data) => {
-                    self.terminal_view.host.reported.entry(id).or_default().output.push_str(&data);
+                    // Only the optional completed-command event needs an accumulated
+                    // transcript. Streaming listeners receive every chunk directly.
+                    if self.terminal_view.host.command_events {
+                        self.terminal_view.host.reported.entry(id).or_default().output.push_str(&data);
+                    }
                     self.host.send("ExtHostTerminalShellIntegration", "$shellExecutionData", vec![json!(id), json!(data)]);
                 }
                 ShellEvent::CommandFinished(command) => {

@@ -137,6 +137,7 @@ impl Workbench {
             ids.push(if index == 0 { self.editors.id } else { self.editors.add_group(false) });
         }
         let root = remap(root, &ids);
+        self.editors.view_states.remap_groups(leaves.iter().zip(&ids).filter_map(|(leaf, id)| Some((leaf["id"].as_u64()? as u32, *id))));
         // The grid goes in first: it tells the groups' part as they activate.
         if ids.len() > 1 || part != MAIN_PART {
             let orientation = if grid["orientation"] == 1 { Orientation::Horizontal } else { Orientation::Vertical };

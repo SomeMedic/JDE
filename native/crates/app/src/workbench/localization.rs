@@ -175,15 +175,14 @@ impl Workbench {
 
     /// `showRestartDialog`.
     fn restart_dialog(&self, language: &str, window: &mut Window, cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<(usize, bool)> {
-        let message = format!("Restart RSCode to switch to {language}?");
-        let detail = format!("To change the display language to {language}, RSCode needs to restart.");
+        let message = format!("Restart JDE to switch to {language}?");
+        let detail = format!("To change the display language to {language}, JDE needs to restart.");
         dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, Some(&detail), &["Restart", "Cancel"], None, cx)
     }
 
     /// `writeLocaleValue` into argv.json.
     fn write_locale(&self, locale: Option<&str>) -> std::io::Result<()> {
-        let home = crate::home_dir().unwrap_or_default();
-        let argv_file = crate::output::log_levels::argv_file(&home);
+        let argv_file = crate::output::log_levels::argv_file(&self.user_data());
         let configuration = self.settings.lock().unwrap().configuration.clone();
         crate::nls::write_argv_locale(&argv_file, locale, |content| config::service::formatting_options(content, &configuration, &argv_file))
     }

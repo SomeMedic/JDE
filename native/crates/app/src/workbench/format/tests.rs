@@ -269,3 +269,47 @@ fn on_type_cancels_pending_edits_when_format_on_type_is_disabled(cx: &mut TestAp
     assert_eq!(complete_on_type(&workbench, &receiver, cx), "const x=1;\nnext");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[gpui::test]
+fn save_as_waits_for_formatting_and_never_commits_a_canceled_or_stale_copy(cx: &mut TestAppContext) {
+    for case in ["success", "failure", "canceled", "new-edit", "no-op"] {
+        let (dir, wb, cx, receiver) = open(&format!("save-as-{case}"), "a=1", r#"{ "editor.formatOnSave": true }"#, cx);
+        register(&wb, DOCUMENT, vec![json!(1), json!("*"), json!({ "value": "a.b" }), json!("B")], cx);
+        run(&wb, "type", vec![json!({"text":"x"})], cx);
+        let source = dir.join("a.txt");
+        let target = dir.join("b.txt");
+        let mut saved = wb.update(cx, |w, cx| w.do_save_as("file", &source, target.clone(), SaveOptions::default(), cx));
+        cx.run_until_parked();
+        assert_eq!(saved.try_recv().unwrap(), None);
+        assert!(!target.exists());
+        let reply = receiver.try_iter().find(|message| message.method == "$provideDocumentFormattingEdits").unwrap().reply.unwrap();
+        if case == "new-edit" {
+            run(&wb, "type", vec![json!({"text":"y"})], cx);
+        }
+        match case {
+            "failure" => { let _ = reply.send(Err(json!({"message":"formatter failed"}))); }
+            "canceled" => drop(reply),
+            "no-op" => { let _ = reply.send(Ok(json!([]))); }
+            _ => { let _ = reply.send(Ok(json!([edit(1, 1, 5, "xa = 1")]))); }
+        }
+        cx.run_until_parked();
+        let success = matches!(case, "success" | "no-op");
+        assert_eq!(saved.try_recv().unwrap(), Some(success), "{case}");
+        assert_eq!(std::fs::read(&source).unwrap(), b"a=1");
+        if success {
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), if case == "success" { "xa = 1" } else { "xa=1" });
+        } else {
+            assert!(!target.exists());
+            assert_eq!(text(&wb, cx), if case == "new-edit" { "xya=1".to_string() } else { "xa=1".into() });
+        }
+        wb.read_with(cx, |w, _| {
+            let active = w.editors.active().unwrap();
+            assert_eq!(active.document().path, if success { target.clone() } else { source.clone() });
+            assert_eq!(active.is_dirty(), !success);
+            if success {
+                assert_eq!(active.selection().head, Position::new(0, 1));
+            }
+        });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

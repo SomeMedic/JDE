@@ -300,6 +300,7 @@ mod workspace_editing;
 mod workspace_trust_editor;
 mod workspace_trust_view;
 mod workspace_watcher;
+mod window_zoom;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -532,6 +533,7 @@ pub struct Workbench {
     /// editorOptions.ts `stopRenderingLineAfter` (10000) of the group's code editor; longLinesHelper.ts clears it.
     stop_rendering_line_after: Option<usize>,
     editor_zoom: crate::editor::zoom::EditorZoom,
+    pending_window_zoom: Option<f32>,
     middle_scroll: Option<middle_scroll::MiddleScroll>,
     drag_scrolling: Option<drag_scrolling::DragScrolling>,
     smooth_scrolling: Option<smooth_scrolling::SmoothScrolling>,
@@ -662,6 +664,9 @@ pub struct Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(zoom) = self.pending_window_zoom.take() && zoom != window.content_zoom() {
+            window.defer(cx, move |window, _| window.set_content_zoom(zoom));
+        }
         // Cursors move and editors switch on many paths; every one of them renders.
         self.forget_painted_hover_targets(window);
         self.close_editor_message_on_cursor_change(cx);
@@ -956,6 +961,7 @@ impl Workbench {
             text_drag: None,
             stop_rendering_line_after: Some(10_000),
             editor_zoom: Default::default(),
+            pending_window_zoom: None,
             middle_scroll: None,
             drag_scrolling: None,
             smooth_scrolling: None,
@@ -1085,6 +1091,7 @@ impl Workbench {
         workbench.register_inspect_tokens_commands();
         workbench.register_word_wrap_commands();
         workbench.register_editor_commands();
+        workbench.register_window_zoom_commands();
         workbench.register_find_commands();
         workbench.register_sticky_scroll_commands();
         workbench.register_context_commands();
@@ -1366,6 +1373,11 @@ impl Workbench {
         self.sync_preferences_editors(cx);
         self.load_search_editor_widget();
         self.find_editor_changed();
+        self.sync_webview_panels();
+        // extHostDocumentsAndEditors.ts must know this model before language feature providers
+        // (including automatic code actions) try to resolve its URI in the extension host.
+        self.send_notebook_changes();
+        self.send_host_changes();
         self.schedule_keybinding_marks(cx);
         self.schedule_unsupported_settings_markers(cx);
         self.update_marker_decorations(None);
@@ -1382,7 +1394,6 @@ impl Workbench {
         self.linked_editing_reinitialize(true, cx);
         self.semantic_tokens_model_changed(cx);
         self.refresh_language_status(cx);
-        self.sync_webview_panels();
         self.auto_lock_group();
         self.sync_editor_insets();
         self.text_files_editors_changed();
@@ -1390,8 +1401,6 @@ impl Workbench {
         self.save_editor_part_state();
         self.close_auxiliary_windows_of_closed_parts(cx);
         self.show_editor_if_hidden(cx);
-        self.send_notebook_changes();
-        self.send_host_changes();
         self.problems_quick_fix_model_opened(cx);
         self.track_locked_scroll_panes();
         cx.notify();

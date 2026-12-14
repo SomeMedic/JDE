@@ -1,32 +1,17 @@
-<p align="center">
-  <img src="port/assets/icon.png" alt="" width="128" height="128">
-</p>
+# JDE — Just Development Environment
 
-<h1 align="center">RSCode</h1>
+Приватный форк [RSCode](https://github.com/rokartur/rscode) с сохранённой историей. Редактор и интерфейс работают на Rust и GPUI. Расширения используют API VS Code 1.150.0 и запускаются в отдельном процессе Bun.
 
-<p align="center">
-  Visual Studio Code, rebuilt in Rust
-</p>
+- [Состояние JDE, локальная сборка и проверки](docs/JDE.md)
+- [Сценарии разработки и восстановления](port/tools/jde-workflows/README.md)
+- [Проверки производительности](port/tools/jde-performance/README.md)
+- [Перенос настроек в новый профиль](port/tools/jde-migrate/README.md)
 
-<p align="center">
-  <a href="https://github.com/rokartur/rscode/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="#benchmark">Benchmark</a>
-  &nbsp;·&nbsp;
-  <a href="#coverage">Coverage</a>
-  &nbsp;·&nbsp;
-  <a href="#translation">Translation</a>
-  &nbsp;·&nbsp;
-  <a href="#build">Build</a>
-</p>
+Локальная сборка для macOS использует отдельный профиль, `jde://` и идентификатор `dev.somemedic.jde`. Автообновление отключено. Подписанного выпуска для распространения пока нет.
 
-![RSCode with the VS Code source open, dark theme](port/assets/screenshot.png)
+## История исходного проекта
 
-VS Code 1.150.0 rebuilt as a native app in Rust on [GPUI](https://www.gpui.rs). The workbench, editor and services are Rust; extensions run unchanged in VS Code's own extension host, on Bun. Same look, keyboard, mouse, settings and extension API, checked part by part against the upstream source. Not a fork: this repository holds the port only, and VS Code is a plain checkout of its release tag that the build reads and never edits.
-
-Extensions come from Open VSX, and more VS Code galleries can be added as stores.
-
-Builds for macOS, Linux and Windows.
+Ниже сохранены материалы RSCode, включая его замеры, сверку с VS Code и команды исходного проекта. Они относятся к состоянию до ответвления. Для JDE используйте [инструкции форка](docs/JDE.md).
 
 ## Benchmark
 
@@ -141,31 +126,9 @@ The port was written by AI agents in 1,997 sessions, coordinators and their suba
 
 Counted from the agent session logs, each call once; cost at OpenRouter list prices per token type, long-prompt tiers and 1-hour cache writes included. Prompt caching does most of the saving: the 17.4 billion cache-read tokens cost $3,452, at full input price they would cost $70,000.
 
-## Download
+## Сборка JDE
 
-[Releases](https://github.com/rokartur/rscode/releases):
-
-- macOS: `darwin-arm64` for Apple silicon, `darwin-x64` for Intel. Signed, notarized, updates itself. Or install with [Homebrew](https://brew.sh): `brew install --cask rscode`.
-- Linux: `linux-x64` and `linux-arm64` archives (`.tar.gz`) and AppImages (`.AppImage`), glibc 2.39 or newer: Ubuntu 24.04, Debian 13, with WebKitGTK 4.1, GTK 3 and OpenSSL 3 installed (Ubuntu, Debian: `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0t64 libssl3t64`; Fedora: `sudo dnf install webkit2gtk4.1 gtk3 'libssl.so.3()(64bit)'`). A preview: webviews in X11 sessions only (WebKitGTK 4.1), no self-update, the rest in the "M23 Linux" rows of [port/ledger.md](port/ledger.md).
-- Windows: `win32-x64` and `win32-arm64` user setups (`RSCodeUserSetup-<arch>-<version>.exe`) and zips. Unsigned, so SmartScreen warns on the first run. The user setup adds `rscode` to PATH and updates itself; the zip links to the download.
-- Nix: [flake.nix](flake.nix) packages the Linux archives and moves to each release once that release builds ([update-flake.yml](.github/workflows/update-flake.yml)). Run it with `nix run github:rokartur/rscode`, or install `packages.<system>.default` from a NixOS or Home Manager configuration.
-
-## Build
-
-Rust (stable) with [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0, [Bun](https://bun.sh) 1.4.5, Node.js 24 and [Zig](https://ziglang.org) 0.17 (it builds the terminal's libghostty-vt):
-
-```sh
-git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream
-(cd upstream && npx -y pnpm@12.16.0 install && npx -y pnpm@12.16.0 run compile)
-cargo install cargo-gc --version 0.2.0 --locked
-bun port/tools/build-exthost
-(cd native && cargo gc build --release -p app)
-native/target/release/rscode
-```
-
-[CI](.github/workflows/ci.yml) runs the ledger, README coverage and license checks, and `cargo test --workspace` on macOS arm64 and Linux x64 and arm64, on every push to main and pull request. Windows runs by hand in [windows.yml](.github/workflows/windows.yml) while it is paused.
-
-`port/tools/package-app` (macOS) and `port/tools/package-linux` make the release app. How the work is tracked and checked: [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md). Community rules: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Условия и команды локальной сборки для Apple Silicon описаны в [docs/JDE.md](docs/JDE.md). Репозиторий использует ветку `master`. [CI](.github/workflows/ci.yml) проверяет код и документацию. Для полноценной проверки приложения на macOS запустите `port/tools/jde-verify` по инструкции. Дистрибутив и локальные отчёты исключены из Git.
 
 ## License
 

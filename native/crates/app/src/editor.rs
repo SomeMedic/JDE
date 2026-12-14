@@ -100,6 +100,9 @@ pub struct TextDocument {
     pub too_large_for_tokenization: bool,
     /// Why the file editor shows the editor placeholder in place of this empty model.
     pub open_error: Option<OpenError>,
+    /// Bytes this document was loaded from, including BOM and original line endings.
+    /// Follows the model across editor groups, workspace edits, renames and hot exit.
+    pub disk_version: Option<[u8; 32]>,
 }
 
 /// The errors textFileEditor.ts `handleSetInputError` turns into an editor placeholder.
@@ -141,6 +144,22 @@ pub fn language_of_path(scheme: &str, path: &Path, languages: &Languages, settin
     Languages::configured_language(&associations, uri_path).or_else(|| languages.guess_language(uri_path, "").map(str::to_string))
 }
 
+pub fn disk_version(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
+}
+
+/// Most files already contain valid UTF-8. Borrow the read buffer until lines have
+/// been built, with the same single-BOM removal as the stream decoder.
+fn decoded_text<'a>(bytes: &'a [u8], id: &str) -> std::borrow::Cow<'a, str> {
+    if matches!(id, encoding::UTF8 | encoding::UTF8_WITH_BOM)
+        && let Ok(text) = std::str::from_utf8(bytes)
+    {
+        return std::borrow::Cow::Borrowed(text.strip_prefix('\u{feff}').unwrap_or(text));
+    }
+    std::borrow::Cow::Owned(encoding::decode(bytes, id))
+}
+
 impl TextDocument {
     /// What the model keeps of its language's configuration, read again when the language or its configuration
     /// changes (`LanguageConfigurationService.onDidChange`).
@@ -165,8 +184,10 @@ impl TextDocument {
         let detected = crate::encoding_guess::detect(bytes, settings, resource, false);
         let language = language_of_path(scheme, path, languages, settings);
         let encoding = encoding::read_encoding(settings, &Overrides { resource, override_identifier: language.as_deref() }, requested, detected.as_deref());
-        let text = encoding::decode(bytes, &encoding);
-        Self::from_text(scheme, path, &text, encoding, None, languages, settings)
+        let text = decoded_text(bytes, &encoding);
+        let mut document = Self::from_text(scheme, path, &text, encoding, None, languages, settings);
+        document.disk_version = resource.map(|_| disk_version(bytes));
+        document
     }
 
     /// An untitled model (untitledTextEditorModel.ts): `language_id` or the language of its name and first line.
@@ -189,7 +210,7 @@ impl TextDocument {
         let eol = found_eol.unwrap_or_else(|| default_eol(settings, path, &language_id));
         let too_large_for_tokenization = too_large_for_tokenization(text, lines.len(), settings, path, &language_id);
         let tokens = languages.tokenization(&language_id, settings, too_large_for_tokenization, &lines);
-        TextDocument { scheme: scheme.to_string(), path: path.to_path_buf(), lines, eol, encoding, language_id, indentation, off_side, folding_markers, word_pattern, block_comment, tokens, too_large_for_tokenization, open_error: None }
+        TextDocument { scheme: scheme.to_string(), path: path.to_path_buf(), lines, eol, encoding, language_id, indentation, off_side, folding_markers, word_pattern, block_comment, tokens, too_large_for_tokenization, open_error: None, disk_version: None }
     }
 
     pub fn uri_string(&self) -> String {
@@ -287,25 +308,23 @@ fn default_eol(settings: &Settings, path: &Path, language_id: &str) -> &'static 
 /// Lines split at `\r\n`, `\r` or `\n`; the EOL is CRLF when most line breaks hold a CR, else LF, and none for a
 /// text without line breaks (PieceTreeTextBufferBuilder `_getEOL`).
 pub(crate) fn split_lines(text: &str) -> (Vec<String>, Option<&'static str>) {
-    let (mut lines, mut line) = (Vec::new(), String::new());
-    let (mut breaks, mut with_cr) = (0, 0);
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                breaks += 1;
-                with_cr += 1;
-                chars.next_if_eq(&'\n');
-                lines.push(std::mem::take(&mut line));
-            }
-            '\n' => {
-                breaks += 1;
-                lines.push(std::mem::take(&mut line));
-            }
-            _ => line.push(c),
-        }
+    // Split on byte delimiters and allocate each line once. A CR immediately
+    // preceding LF belongs to that same break, any other CR starts its own.
+    let mut lines = Vec::new();
+    let mut with_cr = 0usize;
+    let mut parts = text.split('\n').peekable();
+    while let Some(part) = parts.next() {
+        let line = if parts.peek().is_some() && part.ends_with('\r') {
+            with_cr += 1;
+            &part[..part.len() - 1]
+        } else {
+            part
+        };
+        let before = lines.len();
+        lines.extend(line.split('\r').map(str::to_owned));
+        with_cr += lines.len() - before - 1;
     }
-    lines.push(line);
+    let breaks = lines.len() - 1;
     let eol = match breaks {
         0 => None,
         _ if with_cr * 2 > breaks => Some("\r\n"),
@@ -683,7 +702,7 @@ fn too_large_for_tokenization(text: &str, line_count: usize, settings: &Settings
         return false;
     }
     // A UTF-16 length is at most the UTF-8 one, so only a long text needs counting.
-    line_count > LARGE_FILE_LINE_COUNT_THRESHOLD || (text.len() > LARGE_FILE_SIZE_THRESHOLD && text.encode_utf16().count() > LARGE_FILE_SIZE_THRESHOLD)
+    line_count > LARGE_FILE_LINE_COUNT_THRESHOLD || (text.len() > LARGE_FILE_SIZE_THRESHOLD && (text.len() > 3 * LARGE_FILE_SIZE_THRESHOLD || text.encode_utf16().nth(LARGE_FILE_SIZE_THRESHOLD).is_some()))
 }
 
 /// The line as drawn: tabs become spaces up to the next tab stop, control characters a space under their picture;
@@ -731,7 +750,7 @@ pub struct TextModel {
     /// When the extension host last opened this model (`$tryOpenDocument`): it stays open without an editor
     /// for `BoundModelReferenceCollection`'s 3 minutes after that.
     pub host_reference: Option<Instant>,
-    /// The text length when the host last opened it: `BoundModelReferenceCollection` holds 80 MB at most.
+    /// The text length when the host last opened it, used to bound inactive references.
     pub host_reference_length: usize,
     /// An untitled model the host opened for a path (`hasAssociatedFilePath`): dirty from the start, saved to that file.
     pub associated_file: bool,
@@ -845,6 +864,11 @@ impl TextModel {
     pub fn add_host_reference(&mut self, opened: Instant) {
         self.host_reference = Some(opened);
         self.host_reference_length = self.document.lines.iter().map(String::len).sum::<usize>() + self.document.lines.len().saturating_sub(1) * self.document.eol.len();
+    }
+
+    fn host_expiry(&self) -> Option<Instant> {
+        let age = if self.host_reference_length > HOST_REFERENCE_MAX_LENGTH { Duration::from_secs(15) } else { HOST_REFERENCE_AGE };
+        Some(self.host_reference? + age)
     }
 }
 
@@ -1212,6 +1236,9 @@ impl EditorGroup {
     pub fn attach_side_editors(&mut self, input: &mut DiffInput) {
         input.original_editor = self.side_editor(&input.original);
         input.modified_editor = self.side_editor(&input.modified);
+        for side in [&mut input.original_editor, &mut input.modified_editor].into_iter().flatten() {
+            side.word_wrap.diff_side = true;
+        }
     }
 
     /// referencesWidget.ts `_preview.setModel`: `owner`'s peek editor shows the open model `scheme`/`path`, else
@@ -1691,7 +1718,7 @@ impl EditorGroup {
     fn bound_host_references(&mut self, now: Instant) -> Option<Instant> {
         let mut referenced: Vec<Rc<RefCell<TextModel>>> = Vec::new();
         for editor in self.all_editors() {
-            let live = editor.text_model().host_reference.is_some_and(|opened| now.duration_since(opened) < HOST_REFERENCE_AGE);
+            let live = editor.text_model().host_expiry().is_some_and(|expires| now < expires);
             if live && !referenced.iter().any(|model| Rc::ptr_eq(model, &editor.model)) {
                 referenced.push(editor.model.clone());
             }
@@ -1703,11 +1730,13 @@ impl EditorGroup {
         for (index, model) in referenced.iter().enumerate() {
             let mut model = model.borrow_mut();
             length += model.host_reference_length;
-            if index >= keep || length > HOST_REFERENCE_MAX_LENGTH {
+            // Do not evict the document currently being returned by $tryOpenDocument.
+            // Retain at most one oversize reference, briefly, so the host can show it.
+            if index >= keep || (index > 0 && length > HOST_REFERENCE_MAX_LENGTH) {
                 model.host_reference = None;
                 continue;
             }
-            let expiry = model.host_reference.expect("live above") + HOST_REFERENCE_AGE;
+            let expiry = model.host_expiry().expect("live above");
             next_expiry = Some(next_expiry.map_or(expiry, |next| next.min(expiry)));
         }
         next_expiry
@@ -1721,7 +1750,7 @@ impl EditorGroup {
             || self.multi_diffs.values().any(|input| input.shows(model))
             || self.merges.values().any(|merge| [&merge.base, &merge.input1.side, &merge.input2.side, &merge.result].into_iter().any(shows))
             || self.peek_editors.iter().any(|peek| Rc::ptr_eq(&peek.editor.model, &model.model));
-        model.is_dirty() || shown_in_diff || model.text_model().host_reference.is_some_and(|opened| now.duration_since(opened) < HOST_REFERENCE_AGE)
+        model.is_dirty() || shown_in_diff || model.text_model().host_expiry().is_some_and(|expires| now < expires)
     }
 
     /// Forgets the diff, multi diff, merge or side by side editor whose entry was `model_id`.
@@ -1824,7 +1853,7 @@ impl EditorGroup {
     /// `updateEditorViewState` of a file editor (`tracksEditorViewState`: `FileEditorInput` only).
     pub fn save_view_state(&mut self, editor: &OpenEditor) {
         if on_disk(&editor.document().scheme) {
-            self.view_states.save(&editor.document().uri_string(), editor.view_state(self.viewport));
+            self.view_states.save_in_group(&editor.document().uri_string(), self.id, editor.view_state(self.viewport));
         }
     }
 
@@ -1834,7 +1863,7 @@ impl EditorGroup {
             return;
         }
         let uri = editor.document().uri_string();
-        if let Some(state) = self.view_states.load(&uri) {
+        if let Some(state) = self.view_states.load_in_group(&uri, self.id) {
             editor.restore_view_state(&state, self.viewport);
         }
     }
@@ -2013,6 +2042,28 @@ mod tests {
     }
 
     #[test]
+    fn large_file_fast_path_preserves_bom_decoding_and_mixed_line_endings() {
+        for bytes in [&b"hello"[..], b"\xef\xbb\xbfhi", b"\xef\xbb\xbf\xef\xbb\xbf", b"\xffabc", "Код😺".as_bytes()] {
+            for id in [encoding::UTF8, encoding::UTF8_WITH_BOM, encoding::UTF16LE, "windows1251"] {
+                assert_eq!(decoded_text(bytes, id), encoding::decode(bytes, id));
+            }
+        }
+        let bytes = b"\xef\xbb\xbfabc";
+        assert!(matches!(decoded_text(bytes, encoding::UTF8), std::borrow::Cow::Borrowed("abc")));
+        for (text, lines, eol) in [
+            ("", vec![""], None),
+            ("\r\n\r\n", vec!["", "", ""], Some("\r\n")),
+            ("🧑\r\r\nя\n", vec!["🧑", "", "я", ""], Some("\r\n")),
+            ("\n\n\r\r", vec!["", "", "", "", ""], Some("\n")),
+            ("ё\n\r", vec!["ё", "", ""], Some("\n")),
+        ] {
+            let (actual, actual_eol) = split_lines(text);
+            assert_eq!(actual, lines);
+            assert_eq!(actual_eol, eol);
+        }
+    }
+
+    #[test]
     fn splits_lines_and_picks_the_eol_of_most_breaks() {
         assert_eq!(split_lines("a\nb\n"), (vec!["a".into(), "b".into(), "".into()], Some("\n")));
         assert_eq!(split_lines("a\r\nb\r\nc\n"), (vec!["a".into(), "b".into(), "c".into(), "".into()], Some("\r\n")));
@@ -2138,6 +2189,7 @@ mod tests {
             block_comment: None,
             tokens: Tokenization::default(),
             too_large_for_tokenization: false,
+            disk_version: None,
             open_error: None,
         };
         let names = |group: &EditorGroup| group.editors.iter().map(|editor| editor.document().name()).collect::<Vec<_>>();
@@ -2170,6 +2222,7 @@ mod tests {
             block_comment: None,
             tokens: Tokenization::default(),
             too_large_for_tokenization: false,
+            disk_version: None,
             open_error: None,
         };
         // A sticky editor's name ends in `*`.
@@ -2230,6 +2283,7 @@ mod tests {
             block_comment: None,
             tokens: Tokenization::default(),
             too_large_for_tokenization: false,
+            disk_version: None,
             open_error: None,
         };
         group.open(document, false);

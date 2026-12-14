@@ -118,15 +118,15 @@ fn native_menus_show_keybindings_as_key_equivalents_or_in_the_label(cx: &mut Tes
     let menubar = cx.update(|window, cx| workbench.read(cx).menubar(window));
     let (menus, key_equivalents) = cx.update(|_, cx| native_menus(&menubar, cx));
     let names: Vec<&str> = menus.iter().map(|menu| menu.name.as_ref()).collect();
-    assert_eq!(names, ["RSCode", "File", "Edit", "Selection", "View", "Go", "Window", "Help"]);
+    assert_eq!(names, ["JDE", "File", "Edit", "Selection", "View", "Go", "Window", "Help"]);
     let MenuItem::Action { name, .. } = &menus[0].items[0] else { panic!("About first") };
-    assert_eq!(name.as_ref(), "About RSCode");
+    assert_eq!(name.as_ref(), "About JDE");
     let names: Vec<&str> = menus[0].items.iter().filter_map(|item| match item {
         MenuItem::Action { name, .. } => Some(name.as_ref()),
         _ => None,
     }).collect();
-    assert!(names.contains(&"Hide RSCode") && names.contains(&"Quit RSCode"), "{names:?}");
-    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.window_title()), "RSCode", "the empty window's title");
+    assert!(names.contains(&"Hide JDE") && names.contains(&"Quit JDE"), "{names:?}");
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.window_title()), crate::product::name_long(), "the empty window's title");
     let MenuItem::Submenu(preferences) = &menus[0].items[2] else { panic!("Preferences after a separator") };
     let themes = preferences.items.iter().find_map(|item| match item {
         MenuItem::Submenu(menu) if menu.name.as_ref() == "Themes" => Some(menu),
@@ -313,9 +313,9 @@ fn assert_menubar_matches_the_reference(reference: &str, folder: Option<&Path>, 
     assert_eq!(port.join("\n"), expected.join("\n"));
     let labels = |id: &str| reference["keybindings"][id].as_str().map(str::to_string);
     for (id, chords) in &menubar.keybindings {
-        // menubarControl.ts: one chord as its Electron accelerator, a chord sequence as its label.
+        // menubarControl.ts: use the accelerator when available, otherwise the label (including numpad keys).
         let label = match chords.as_slice() {
-            [chord] => chord.user_settings_label().split('+').map(|part| part[..1].to_uppercase() + &part[1..]).collect::<Vec<_>>().join("+"),
+            [chord] if chord.menu_keystroke().is_some() => chord.user_settings_label().split('+').map(|part| part[..1].to_uppercase() + &part[1..]).collect::<Vec<_>>().join("+"),
             _ => crate::keybindings::label(chords),
         };
         assert_eq!(Some(label), labels(id), "{id}");

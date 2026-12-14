@@ -468,6 +468,57 @@ fn the_original_side_draws_its_removed_lines_and_scrolls_both_sides(cx: &mut Tes
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[gpui::test]
+fn a_narrow_diff_side_does_not_reset_the_wide_sides_horizontal_scroll(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, point, px};
+    let (dir, workbench, _receiver, cx) = workbench_in("diff-left", cx);
+    for (name, width) in [("a.txt", 50), ("b.txt", 250)] {
+        std::fs::write(dir.join(name), format!("{}\n{}", "x".repeat(width), "short\n".repeat(149))).unwrap();
+    }
+    let (a, b) = (file_uri(&dir.join("a.txt")), file_uri(&dir.join("b.txt")));
+    workbench.update(cx, |workbench, _| workbench.settings.lock().unwrap().update_value_derived("diffEditor.useInlineViewWhenSpaceIsLimited", Some(&json!(false))).unwrap());
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("_workbench.diff", vec![a, b], window, cx)));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let sides = |workbench: &Workbench| {
+        let diff = workbench.editors.active_diff().unwrap();
+        [diff.original_editor.as_ref().unwrap(), diff.modified_editor.as_ref().unwrap()].map(|editor| (editor.model_id, editor.scroll))
+    };
+    let [original, modified] = workbench.read_with(cx, |workbench, _| sides(workbench)).map(|(id, _)| {
+        let selector: &'static str = format!("text-area-{id}").leak();
+        cx.debug_bounds(selector).unwrap().center()
+    });
+    cx.simulate_event(ScrollEvent { position: modified, delta: ScrollDelta::Pixels(point(px(-4000.), px(0.))), ..Default::default() });
+    cx.run_until_parked();
+    let [(_, narrow), (_, wide)] = workbench.read_with(cx, |workbench, _| sides(workbench));
+    assert!(wide.left > narrow.left);
+    workbench.read_with(cx, |workbench, _| {
+        let editor = workbench.editors.active().unwrap();
+        assert_eq!(wide.left, editor.clamp_scroll_left(f32::MAX, workbench.editors.viewport));
+    });
+    cx.simulate_event(ScrollEvent { position: original, delta: ScrollDelta::Pixels(point(px(0.), px(-100.))), ..Default::default() });
+    cx.run_until_parked();
+    let [(_, left), (_, right)] = workbench.read_with(cx, |workbench, _| sides(workbench));
+    assert!(left.top > 0.);
+    assert_eq!(left.top, right.top);
+    assert_eq!(right.left, wide.left);
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("editor.action.toggleWordWrap", vec![], window, cx)));
+    cx.run_until_parked();
+    workbench.read_with(cx, |workbench, _| {
+        let diff = workbench.editors.active_diff().unwrap();
+        let original = diff.original_editor.as_ref().unwrap();
+        let modified = diff.modified_editor.as_ref().unwrap();
+        assert!(original.wraps() && modified.wraps());
+        assert_eq!(modified.scroll.left, 0.);
+        assert!(modified.last_view_line(0) > original.last_view_line(0));
+        assert_eq!(modified.segment(modified.last_view_line(0)).end, 250);
+        let viewport = workbench.editors.viewport;
+        assert_eq!(original.line_top(original.view_line(1), viewport), modified.line_top(modified.view_line(1), viewport));
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// diffEditorEditors.ts `_adjustOptionsForSubEditor` keeps the `scrollbar` options: both sides read
 /// `editor.scrollbar.verticalScrollbarSize` and `horizontalScrollbarSize`.
 #[gpui::test]

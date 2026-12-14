@@ -467,3 +467,129 @@ fn a_folder_registers_its_backups_by_its_uri(cx: &mut TestAppContext) {
     assert_eq!(home, user_data.join("Backups").join(exthost::session::workspace_id(&config::workspace::Workspace::open_uri(vfs))));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[gpui::test]
+fn restored_draft_retains_the_original_disk_version_across_external_changes(cx: &mut TestAppContext) {
+    for (before_backup, external) in [(true, "z"), (false, "longer-external")] {
+        let dir = scratch();
+        let file = dir.join("folder/a.txt");
+        let (first, vcx) = open(cx, &dir, "{}");
+        type_x(&first, vcx);
+        if before_backup {
+            std::fs::write(&file, external).unwrap();
+        }
+        vcx.executor().advance_clock(TEXT_BACKUP_DELAY);
+        vcx.run_until_parked();
+        let backup = backups::resolve(&backups_of(&first, vcx)[0]).unwrap();
+        assert_eq!(backup.meta.unwrap()["jdeBase"], json!(crate::editor::disk_version(b"a")));
+        if !before_backup {
+            std::fs::write(&file, external).unwrap();
+        }
+        let (restored, vcx) = open(cx, &dir, "{}");
+        restored.update_in(vcx, |w, window, cx| _ = w.execute_command("workbench.action.files.save", vec![], window, cx));
+        vcx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
+        restored.read_with(vcx, |w, _| {
+            let model = w.editors.model("file", &file).unwrap();
+            assert!(model.is_dirty());
+            assert_eq!(model.document().lines.join(""), "xa");
+            assert!(w.notifications.model.items.iter().any(|item| item.primary.iter().any(|action| action.label == "Compare")));
+        });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[gpui::test]
+fn continuous_typing_does_not_postpone_the_first_or_subsequent_snapshots(cx: &mut TestAppContext) {
+    let dir = scratch();
+    let (wb, cx) = open(cx, &dir, "{}");
+    for i in 1..=12 {
+        type_x(&wb, cx);
+        cx.executor().advance_clock(TEXT_BACKUP_DELAY / 4);
+        cx.run_until_parked();
+        if i % 4 == 0 {
+            let backup = backups::resolve(&backups_of(&wb, cx)[0]).unwrap();
+            assert_eq!(backup.content, format!("{}a", "x".repeat(i)).as_bytes());
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn user_settings_and_hidden_dirty_files_have_recoverable_backups(cx: &mut TestAppContext) {
+    let dir = scratch();
+    let path = dir.join("user/User/settings.json");
+    let (wb, vcx) = open(cx, &dir, "{}");
+    wb.update_in(vcx, |w, window, cx| w.open_disk_resource(files::user_data::SCHEME, path.clone(), true, window, cx));
+    type_x(&wb, vcx);
+    let hidden = dir.join("folder/hidden.txt");
+    std::fs::write(&hidden, "first").unwrap();
+    wb.update(vcx, |w, cx| {
+        let document = w.read_document("file", &hidden).unwrap();
+        w.editors.open_model(document);
+        w.update_model("file", &hidden, "draft", false, cx);
+    });
+    vcx.run_until_parked();
+    vcx.executor().advance_clock(TEXT_BACKUP_DELAY);
+    vcx.run_until_parked();
+    assert_eq!(backups_of(&wb, vcx).len(), 2);
+    let (restored, vcx) = open(cx, &dir, "{}");
+    restored.read_with(vcx, |w, _| {
+        for (scheme, path, text) in [(files::user_data::SCHEME, &path, "x{}"), ("file", &hidden, "draft")] {
+            let model = w.editors.model(scheme, path).unwrap();
+            assert_eq!(model.document().lines.join(""), text);
+            assert!(model.is_dirty());
+        }
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn an_unbacked_virtual_document_requires_confirmation_even_without_a_tab(cx: &mut TestAppContext) {
+    let dir = scratch();
+    let (wb, cx) = open(cx, &dir, "{}");
+    wb.update(cx, |w, cx| {
+        let path = Path::new("/virtual.txt");
+        let document = TextDocument::from_text("memfs", path, "before", "utf8".into(), None, &w.languages, &w.settings.lock().unwrap());
+        w.editors.open_model(document);
+        w.update_model("memfs", path, "after", false, cx);
+        assert!(w.editors.model("memfs", path).unwrap().is_dirty());
+        assert!(!w.backs_up_on_shutdown(ShutdownReason::Quit, cx));
+        assert!(!w.backup_before_shutdown());
+        assert_eq!(w.working_copy_restart_blocker(), Some("workingCopy.backupPending"));
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn a_failed_backup_does_not_count_as_a_safe_shutdown(cx: &mut TestAppContext) {
+    let dir = scratch();
+    let (wb, cx) = open(cx, &dir, "{}");
+    type_x(&wb, cx);
+    let blocked = dir.join("not-a-directory");
+    std::fs::write(&blocked, "untouched").unwrap();
+    wb.update(cx, |w, _| {
+        w.lifecycle.backups.home = Some(blocked.clone());
+        assert!(!w.backup_before_shutdown());
+        assert!(!w.shutdown_backups_current());
+        assert!(w.editors.active().unwrap().is_dirty());
+        assert!(w.notifications.model.items.iter().any(|item| item.message.text().contains("Could not back up")));
+    });
+    assert_eq!(std::fs::read(&blocked).unwrap(), b"untouched");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn old_backups_cannot_overwrite_existing_files_without_an_explicit_choice(cx: &mut TestAppContext) {
+    let dir = scratch();
+    let path = dir.join("folder/a.txt");
+    let (wb, vcx) = open(cx, &dir, "{}");
+    let home = wb.read_with(vcx, |w, _| w.lifecycle.backups.home.clone().unwrap());
+    backups::write(&home, &Uri::file(&path.to_string_lossy()), "", None, b"draft").unwrap();
+    let (restored, vcx) = open(cx, &dir, "{}");
+    let mut result = restored.update(vcx, |w, cx| w.save_model("file".into(), path.clone(), super::super::auto_save::SaveReason::Explicit, cx));
+    assert_eq!(result.try_recv().unwrap(), Some(false));
+    assert_eq!(std::fs::read(&path).unwrap(), b"a");
+    assert!(restored.read_with(vcx, |w, _| w.editors.model("file", &path).unwrap().is_dirty()));
+    std::fs::remove_dir_all(dir).unwrap();
+}

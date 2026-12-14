@@ -172,13 +172,24 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     allow_https_scheme_handler();
     // SAFETY: `mtm` proves the main thread, where WebKit objects are made.
     let configuration = unsafe { WKWebViewConfiguration::new(mtm) };
-    let handler = SchemeHandler::new(mtm, SchemeState { resources: resources.clone(), tasks: RefCell::default(), session: OnceLock::new() });
+    let desktop = url.starts_with("vscode-webview://");
+    let url = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&url)).expect("host page URL");
+    let desktop_host = desktop.then(|| url.host().expect("host page has a hash").to_string());
+    let handler = SchemeHandler::new(mtm, SchemeState { resources: resources.clone(), desktop_host, tasks: RefCell::default(), session: OnceLock::new() });
     // SAFETY: allow_https_scheme_handler ran, so WebKit takes a handler for https instead of raising; the configuration retains `handler`.
     unsafe { configuration.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&*handler)), &NSString::from_str("https")) };
+    if desktop {
+        // SAFETY: vscode-webview is a custom scheme registered once on this fresh configuration, which retains the handler.
+        unsafe { configuration.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&*handler)), &NSString::from_str("vscode-webview")) };
+    }
     // SAFETY: WKProcessPoolPrivate.h, macOS 10.13+. HTTP_LOOPBACK_ONLY_RULES keep http to loopback.
     unsafe {
         let pool: *mut objc2::runtime::AnyObject = msg_send![&*configuration, processPool];
         let _: () = msg_send![pool, _registerURLSchemeAsSecure: &*NSString::from_str("http")];
+        if desktop {
+            // pre/index.html requires crypto.subtle to verify the parent origin before opening its message port.
+            let _: () = msg_send![pool, _registerURLSchemeAsSecure: &*NSString::from_str("vscode-webview")];
+        }
     }
     // A frame goes fullscreen only with its `allow=fullscreen` (`WebviewOptions.allowFullscreen`, index.html), as in
     // Electron, where element fullscreen is on; WebKit's default is off.
@@ -204,7 +215,6 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
         view.setInspectable(true);
     }
 
-    let url = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&url)).expect("host page URL");
     let request = objc2_foundation::NSURLRequest::requestWithURL(&url);
     let loading = view.clone();
     let loaded = RcBlock::new(move |rules: *mut WKContentRuleList, error: *mut NSError| {
@@ -239,7 +249,23 @@ impl Drop for Native {
 }
 
 /// Shows `view` over `bounds`, in GPUI window coordinates.
-pub fn place(view: &NSView, window: &Window, bounds: Bounds<Pixels>, _cx: &mut App) {
+pub fn place(view: &WKWebView, window: &Window, bounds: Bounds<Pixels>, _cx: &mut App) {
+    apply_zoom(view, window);
+    place_view(view, window, bounds);
+}
+
+fn apply_zoom(view: &WKWebView, window: &Window) {
+    let zoom = f64::from(window.content_zoom());
+    // SAFETY: prepaint runs on the main thread with a live WKWebView and a positive, finite zoom.
+    unsafe {
+        if view.pageZoom() != zoom {
+            view.setPageZoom(zoom);
+        }
+    }
+}
+
+fn place_view(view: &NSView, window: &Window, bounds: Bounds<Pixels>) {
+    let bounds = bounds.map(|pixel| pixel * window.content_zoom());
     let parent = gpui_view(window);
     let (x, width, height) = (f64::from(f32::from(bounds.origin.x)), f64::from(f32::from(bounds.size.width)), f64::from(f32::from(bounds.size.height)));
     let top = f64::from(f32::from(bounds.origin.y));
@@ -316,14 +342,16 @@ impl ClipView {
 
     /// Shows the clip over `bounds` in GPUI window coordinates, its webview at `webview` (relative to the clip's
     /// origin, as `hit_rects` are).
-    pub fn place(&self, webview: &WKWebView, window: &Window, bounds: Bounds<Pixels>, webview_frame: Bounds<Pixels>, hit_rects: Vec<Bounds<Pixels>>, hole: Option<Bounds<Pixels>>, cx: &mut App) {
-        place(self, window, bounds, cx);
-        let frame = ns_rect(webview_frame);
+    pub fn place(&self, webview: &WKWebView, window: &Window, bounds: Bounds<Pixels>, webview_frame: Bounds<Pixels>, hit_rects: Vec<Bounds<Pixels>>, hole: Option<Bounds<Pixels>>, _cx: &mut App) {
+        apply_zoom(webview, window);
+        place_view(self, window, bounds);
+        let zoomed_rect = |bounds: Bounds<Pixels>| ns_rect(bounds.map(|pixel| pixel * window.content_zoom()));
+        let frame = zoomed_rect(webview_frame);
         if webview.frame() != frame {
             webview.setFrame(frame);
         }
-        *self.ivars().hit_rects.borrow_mut() = hit_rects.into_iter().map(ns_rect).collect();
-        self.set_hole(hole.map(|hole| (ns_rect(hole), self.frame().size)));
+        *self.ivars().hit_rects.borrow_mut() = hit_rects.into_iter().map(zoomed_rect).collect();
+        self.set_hole(hole.map(|hole| (zoomed_rect(hole), self.frame().size)));
     }
 
     /// Masks the clip's layer to all of it but `hole`: the part above the hole's bottom left and right of it, and the
@@ -425,6 +453,7 @@ impl MessageHandler {
 
 struct SchemeState {
     resources: Rc<Resources>,
+    desktop_host: Option<String>,
     /// Loads in flight; a task WebKit stopped is dropped here and must get no more callbacks.
     tasks: RefCell<HashMap<usize, Retained<ProtocolObject<dyn WKURLSchemeTask>>>>,
     session: OnceLock<Retained<NSURLSession>>,
@@ -467,6 +496,15 @@ impl SchemeHandler {
         let Some(url) = request.URL() else { return respond(task, (404, Vec::new(), Vec::new())) };
         let host = url.host().map(|host| host.to_string().to_ascii_lowercase()).unwrap_or_default();
         let path = url.path().map(|path| path.to_string()).unwrap_or_default();
+        // Only this panel's host assets are available on the desktop scheme. Never pass a request
+        // on it to the network or to extension resource handlers. HTTPS still enforces localResourceRoots.
+        if url.scheme().is_some_and(|scheme| scheme.to_string() == "vscode-webview") {
+            let state = self.ivars();
+            if state.desktop_host.as_deref() != Some(&host) {
+                return respond(task, (404, Vec::new(), Vec::new()));
+            }
+            return respond(task, state.resources.host_page_response(&path));
+        }
         let query = url.query().map(|query| crate::uri::percent_decode(&query.to_string())).unwrap_or_default();
         let range = request.valueForHTTPHeaderField(&NSString::from_str("Range")).map(|range| range.to_string());
         let state = self.ivars();

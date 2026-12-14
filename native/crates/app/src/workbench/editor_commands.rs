@@ -95,6 +95,17 @@ impl Workbench {
                 workbench.run_on_active_editor(command, cx)
             });
         }
+        // coreCommands.ts CursorMoveBasedCommand resolves the page against the active pane on every invocation.
+        for id in ["cursorPageUp", "cursorPageDown", "cursorPageUpSelect", "cursorPageDownSelect"] {
+            self.commands.register(id, move |workbench, args, _, cx| {
+                let count = args.first().and_then(|args| args["pageSize"].as_u64()).and_then(|size| usize::try_from(size).ok())
+                    .filter(|&size| size > 0).unwrap_or_else(|| workbench.editors.viewport.page_size());
+                workbench.run_on_active_editor(|editor| {
+                    editor.move_vertically_in_view(id.starts_with("cursorPageDown"), id.ends_with("Select"), count);
+                    None
+                }, cx)
+            });
+        }
         self.commands.register("deleteLeft", |workbench, _, _, cx| {
             if workbench.edit_blocked(true, cx) {
                 return Outcome::done();
@@ -137,19 +148,22 @@ impl Workbench {
                     }),
             });
         }
-        self.commands.register("type", |workbench, args, window, cx| {
-            let Some(text) = args.first().and_then(|args| args["text"].as_str()).map(str::to_owned) else { return Outcome::done() };
-            if !workbench.editor_focus.is_focused(window) || workbench.edit_blocked(true, cx) {
-                return Outcome::done();
-            }
-            workbench.suggest_will_type(&text, window, cx);
-            let overtype = workbench.overtype;
-            let outcome = workbench.run_indenting(|editor, auto| editor.type_keyboard(&text, auto, overtype), cx);
-            workbench.suggest_typed(cx);
-            workbench.parameter_hints_typed(&text, cx);
-            workbench.format_on_type(&text, cx);
-            outcome
-        });
+        // coreCommands.ts registerOverwritableCommand: the default bypasses a later "type" override.
+        for id in ["type", "default:type"] {
+            self.commands.register(id, |workbench, args, window, cx| {
+                let Some(text) = args.first().and_then(|args| args["text"].as_str()).map(str::to_owned) else { return Outcome::done() };
+                if !workbench.editor_focus.is_focused(window) || workbench.edit_blocked(true, cx) {
+                    return Outcome::done();
+                }
+                workbench.suggest_will_type(&text, window, cx);
+                let overtype = workbench.overtype;
+                let outcome = workbench.run_indenting(|editor, auto| editor.type_keyboard(&text, auto, overtype), cx);
+                workbench.suggest_typed(cx);
+                workbench.parameter_hints_typed(&text, cx);
+                workbench.format_on_type(&text, cx);
+                outcome
+            });
+        }
         for &id in commands::IDS {
             // multicursor.ts FocusNextCursor/FocusPreviousCursor do nothing in a read-only editor.
             let writes = matches!(id, "editor.action.focusNextCursor" | "editor.action.focusPreviousCursor");

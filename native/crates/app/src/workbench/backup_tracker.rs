@@ -1,5 +1,5 @@
 //! The working copy backup tracker (workingCopyBackupTracker.ts, browser and electron-browser): dirty text files and
-//! untitled editors are backed up a second after each change, the backup goes once they are saved or reverted, a
+//! untitled editors are backed up on a bounded timer, the backup goes once they are saved or reverted, a
 //! shutdown backs them all up for hot exit (`files.hotExit`), and the backups of the last session open as dirty
 //! editors in the background.
 
@@ -23,6 +23,22 @@ use crate::uri::Uri;
 
 /// `BACKUP_SCHEDULE_DELAYS[AutoSaveMode.OFF]`.
 const BACKUP_DELAY: Duration = Duration::from_millis(1000);
+/// From the first change in the interval, even when input never stops or a window is occluded.
+const TEXT_BACKUP_DELAY: Duration = Duration::from_millis(250);
+
+struct TextBackup {
+    home: PathBuf,
+    resource: Uri,
+    meta: Value,
+    content: String,
+    version: u32,
+}
+
+impl TextBackup {
+    fn stage(self) -> std::io::Result<backups::StagedBackup> {
+        backups::stage(&self.home, &self.resource, "", Some(&self.meta), self.content.as_bytes())
+    }
+}
 
 #[derive(Default)]
 pub struct BackupTracker {
@@ -30,8 +46,11 @@ pub struct BackupTracker {
     pub(super) home: Option<PathBuf>,
     /// The alternative version each backed up model had when its backup was written.
     backed_up: HashMap<(String, PathBuf), u32>,
-    /// The pending backup of each model and the version it is for.
-    pending: HashMap<(String, PathBuf), (u32, Task<()>)>,
+    /// Do not issue another notification every frame after a disk error. A new edit
+    /// and the final shutdown flush both retry the write.
+    failed: HashMap<(String, PathBuf), u32>,
+    /// At most one timer for each model, always taking the latest version when it fires.
+    pending: HashMap<(String, PathBuf), Task<()>>,
     /// `suspendBackupOperations` while the shutdown handles modified working copies.
     suspended: bool,
     custom: DocumentBackups,
@@ -80,9 +99,8 @@ impl BackupTracker {
 pub(super) enum BackupWorkspace<'a> {
     Workspace { id: &'a str, config: &'a Path },
     Folder { id: &'a str, folder: &'a Uri },
-    /// An empty window takes its restored backup folder, else the first empty window backup of the last session,
-    /// else a new folder.
-    Empty(Option<String>),
+    /// An empty window shares its id with workspace storage.
+    Empty(String),
 }
 
 /// `registerWorkspaceBackup`, `registerFolderBackup` and `registerEmptyWindowBackup`: the backup folder of the
@@ -92,15 +110,7 @@ pub(super) fn backup_home(user_data: &Path, workspace: BackupWorkspace) -> PathB
         BackupWorkspace::Workspace { id, config } => ("rootURIWorkspaces", json!({ "workspace": { "id": id, "configURIPath": file_uri(config) } }), id.to_owned()),
         // backupMainService.ts `storeWorkspacesMetadata`: `folderUri.toString()`, any scheme.
         BackupWorkspace::Folder { id, folder } => ("folders", json!({ "folderUri": folder.to_string(false) }), id.to_owned()),
-        BackupWorkspace::Empty(restored) => {
-            // `createEmptyWorkspaceIdentifier`: `Date.now()` plus up to a second at random.
-            let new_id = || {
-                let millis = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis());
-                (millis + u128::from(rand_below_1000())).to_string()
-            };
-            let folder = restored.or_else(|| backups::empty_window_backups(user_data).into_iter().next()).unwrap_or_else(new_id);
-            ("emptyWindows", json!({ "backupFolder": folder }), folder)
-        }
+        BackupWorkspace::Empty(folder) => ("emptyWindows", json!({ "backupFolder": folder }), folder),
     };
     backups::register(user_data, key, entry);
     user_data.join("Backups").join(folder)
@@ -115,6 +125,21 @@ fn file_uri(path: &Path) -> String {
 }
 
 impl Workbench {
+    pub(crate) fn empty_window_folder(user_data: &Path, restored: Option<&Path>) -> PathBuf {
+        let home = user_data.join("Backups");
+        if let Some(id) = restored.and_then(Path::file_name) {
+            return home.join(id);
+        }
+        // createEmptyWorkspaceIdentifier: Date.now() plus up to a second at random. Keep ids distinct
+        // when several windows are created in the same millisecond.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let millis = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
+        let candidate = millis + u64::from(rand_below_1000());
+        let previous = LAST.update(Ordering::Relaxed, Ordering::Relaxed, |last| candidate.max(last + 1));
+        home.join(candidate.max(previous + 1).to_string())
+    }
+
     /// Starts tracking with the window's backup folder in `user_data` (none while developing an extension, as
     /// `doOpenInBrowserWindow` registers none) and opens the backups the last session left in it.
     pub fn start_backups(&mut self, user_data: &Path, restored_folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
@@ -127,7 +152,10 @@ impl Workbench {
                 Some(config) => BackupWorkspace::Workspace { id, config },
                 None => BackupWorkspace::Folder { id, folder: workspace.folders[0].uri() },
             },
-            _ => BackupWorkspace::Empty(restored_folder.and_then(|folder| folder.file_name().map(|name| name.to_string_lossy().into_owned()))),
+            _ => {
+                let folder = Self::empty_window_folder(user_data, restored_folder.as_deref());
+                BackupWorkspace::Empty(folder.file_name().expect("empty window id").to_string_lossy().into_owned())
+            }
         };
         self.lifecycle.backups.home = Some(backup_home(user_data, backup_workspace));
         self.restore_backups(window, cx);
@@ -182,10 +210,29 @@ impl Workbench {
                     self.editors.open(document, false);
                 }
             }
-            self.update_model(&scheme, &model_path, &String::from_utf8_lossy(&backup.content), false, cx);
-            if scheme == "file" && backup.meta.as_ref().is_some_and(|meta| meta["orphaned"] == true) {
-                self.text_files.orphaned.insert(model_path.clone());
+            let Ok(content) = std::str::from_utf8(&backup.content) else {
+                self.notify_error(format!("Cannot restore a damaged backup for '{}'.", model_path.display()));
+                continue;
+            };
+            let meta = backup.meta.as_ref();
+            let editor = self.editors.model_mut(&scheme, &model_path).expect("just opened");
+            if crate::editor::on_disk(&scheme) {
+                // A fresh read at startup is not the base of this draft. Legacy backups without a
+                // digest must also prompt before replacing an existing file.
+                let base = meta.and_then(|m| serde_json::from_value::<[u8; 32]>(m["jdeBase"].clone()).ok());
+                let mut document = editor.document_mut();
+                document.disk_version = base;
+                document.open_error = None;
+                if meta.is_some_and(|meta| meta["orphaned"] == true) {
+                    self.text_files.orphaned.insert(model_path.clone());
+                }
+            } else if scheme == "untitled" && meta.is_some_and(|m| m["associatedFile"] == true) {
+                editor.text_model_mut().associated_file = true;
             }
+            if let Some(encoding) = meta.and_then(|m| m["encoding"].as_str()) {
+                editor.document_mut().encoding = encoding.to_owned();
+            }
+            self.update_model(&scheme, &model_path, content, false, cx);
             let version = self.editors.model(&scheme, &model_path).expect("just opened").alternative_version_id();
             self.lifecycle.backups.backed_up.insert((scheme, model_path), version);
             restored = true;
@@ -207,33 +254,62 @@ impl Workbench {
         if self.lifecycle.backups.home.is_none() || self.lifecycle.backups.suspended {
             return;
         }
-        let mut dirty = Vec::new();
-        for model in self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty()) {
+        let mut dirty = HashMap::new();
+        for model in self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty() && !self.text_files.save_as_targets.contains_key(&model.model_id)) {
             let document = model.document();
-            dirty.push(((document.scheme.clone(), document.path.clone()), model.alternative_version_id()));
+            dirty.insert((document.scheme.clone(), document.path.clone()), model.alternative_version_id());
         }
         let tracker = &mut self.lifecycle.backups;
-        let gone: Vec<(String, PathBuf)> = tracker.backed_up.keys().chain(tracker.pending.keys()).filter(|key| !dirty.iter().any(|(dirty, _)| dirty == *key)).cloned().collect();
+        let gone: Vec<(String, PathBuf)> = tracker.backed_up.keys().chain(tracker.pending.keys()).chain(tracker.failed.keys()).filter(|key| !dirty.contains_key(*key)).cloned().collect();
         for key in gone {
             self.discard_backup(&key);
         }
         for (key, version) in dirty {
-            let tracker = &self.lifecycle.backups;
-            if tracker.backed_up.get(&key) == Some(&version) || tracker.pending.get(&key).is_some_and(|(pending, _)| *pending == version) {
-                continue;
-            }
-            let scheduled = key.clone();
-            let task = cx.spawn(async move |workbench, cx| {
-                cx.background_executor().timer(BACKUP_DELAY).await;
-                let _ = workbench.update(cx, |workbench, _| {
-                    workbench.lifecycle.backups.pending.remove(&scheduled);
-                    workbench.backup_model(&scheduled);
-                });
-            });
-            self.lifecycle.backups.pending.insert(key, (version, task));
+            self.schedule_text_backup(key, version, cx);
         }
         self.backup_documents_changed(DocumentKind::Custom, cx);
         self.backup_documents_changed(DocumentKind::Notebook, cx);
+    }
+
+    /// Workspace edits, including hidden models, must not wait for a rendered frame.
+    pub(super) fn backup_text_changed(&mut self, scheme: &str, path: &Path, cx: &mut Context<Self>) {
+        if self.lifecycle.backups.home.is_none() || self.lifecycle.backups.suspended {
+            return;
+        }
+        let Some(model) = self.editors.model(scheme, path).filter(|model| tracked(model) && !self.text_files.save_as_targets.contains_key(&model.model_id)) else { return };
+        let key = (scheme.to_owned(), path.to_owned());
+        if model.is_dirty() {
+            self.schedule_text_backup(key, model.alternative_version_id(), cx);
+        } else if self.lifecycle.backups.backed_up.contains_key(&key) || self.lifecycle.backups.pending.contains_key(&key) {
+            self.discard_backup(&key);
+        }
+    }
+
+    fn schedule_text_backup(&mut self, key: (String, PathBuf), version: u32, cx: &mut Context<Self>) {
+        let tracker = &self.lifecycle.backups;
+        if tracker.backed_up.get(&key) == Some(&version) || tracker.failed.get(&key) == Some(&version) || tracker.pending.contains_key(&key) {
+            return;
+        }
+        let scheduled = key.clone();
+        let task = cx.spawn(async move |workbench, cx| {
+            cx.background_executor().timer(TEXT_BACKUP_DELAY).await;
+            let Ok(Some(snapshot)) = workbench.update(cx, |workbench, _| workbench.text_snapshot(&scheduled)) else {
+                let _ = workbench.update(cx, |workbench, _| { workbench.lifecycle.backups.pending.remove(&scheduled); });
+                return;
+            };
+            let version = snapshot.version;
+            let staged = cx.background_executor().spawn(async move { snapshot.stage() }).await;
+            let _ = workbench.update(cx, |workbench, cx| {
+                workbench.lifecycle.backups.pending.remove(&scheduled);
+                let Some(model) = workbench.editors.model(&scheduled.0, &scheduled.1).filter(|model| model.is_dirty()) else { return };
+                let latest = model.alternative_version_id();
+                workbench.commit_text_backup(&scheduled, version, staged);
+                if latest != version {
+                    workbench.schedule_text_backup(scheduled, latest, cx);
+                }
+            });
+        });
+        self.lifecycle.backups.pending.insert(key, task);
     }
 
     /// The same for custom documents and notebooks: a dirty one backs up a second after its last change, a clean
@@ -300,6 +376,38 @@ impl Workbench {
         })
     }
 
+    /// Verify that the backup we intend to restore still exists and identifies the right resource.
+    fn document_backup_present(&self, kind: DocumentKind, key: &(String, String)) -> bool {
+        let Some(home) = &self.lifecycle.backups.home else { return false };
+        let Ok(uri) = serde_json::from_str::<Value>(&key.0) else { return false };
+        let (resource, type_id) = match kind {
+            DocumentKind::Custom => (super::custom_documents::working_copy_uri(&uri, &key.1), String::new()),
+            DocumentKind::Notebook => {
+                let Some(model) = self.host.notebooks.model(&crate::notebook::uri_string(&uri)) else { return false };
+                let type_id = if model.repl_working_copy { crate::notebook::repl_working_copy_type_id(&key.1) } else { crate::notebook::working_copy_type_id(&key.1) };
+                (Uri::from_json(&uri), type_id)
+            }
+        };
+        let Ok(resource) = resource else { return false };
+        let Some(backup) = backups::resolve(&backups::backup_path(home, &resource, &type_id)) else { return false };
+        backup.resource == resource && backup.type_id == type_id && match kind {
+            DocumentKind::Custom => backup.meta.is_some_and(|meta| meta["backupId"].as_str().is_some_and(|id| !id.is_empty()) && meta["editorResource"] == uri),
+            DocumentKind::Notebook => true,
+        }
+    }
+
+    /// Check again after awaiting extension serializers. An edit made while they ran must veto shutdown.
+    pub(super) fn shutdown_backups_current(&self) -> bool {
+        let tracker = &self.lifecycle.backups;
+        let text = self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty() && !self.text_files.save_as_targets.contains_key(&model.model_id)).all(|model| {
+            let document = model.document();
+            tracker.backed_up.get(&(document.scheme.clone(), document.path.clone())) == Some(&model.alternative_version_id())
+        });
+        text && !self.has_untracked_changes() && [(DocumentKind::Notebook, &tracker.notebooks), (DocumentKind::Custom, &tracker.custom)].into_iter().all(|(kind, documents)| {
+            self.dirty_documents(kind).into_iter().all(|(key, version)| documents.backed_up.get(&key) == Some(&version) && self.document_backup_present(kind, &key))
+        })
+    }
+
     /// `backupBeforeShutdown` of the custom documents and notebooks not backed up at their version: answers whether
     /// each worked.
     pub(super) fn backup_documents_before_shutdown(&mut self, cx: &mut Context<Self>) -> Vec<oneshot::Receiver<Option<u64>>> {
@@ -310,29 +418,51 @@ impl Workbench {
                 continue;
             }
             for (key, version) in self.dirty_documents(kind) {
-                if self.lifecycle.backups.documents(kind).backed_up.get(&key) != Some(&version) {
-                    backups.push(self.backup_document(kind, &key, cx));
+                if self.lifecycle.backups.documents(kind).backed_up.get(&key) != Some(&version) || !self.document_backup_present(kind, &key) {
+                    let backup = self.backup_document(kind, &key, cx);
+                    let (sender, receiver) = oneshot::channel();
+                    cx.spawn(async move |workbench, cx| {
+                        let saved = backup.await.ok().flatten();
+                        if let Some(version) = saved {
+                            let _ = workbench.update(cx, |workbench, _| workbench.lifecycle.backups.documents(kind).backed_up.insert(key, version));
+                        }
+                        let _ = sender.send(saved);
+                    }).detach();
+                    backups.push(receiver);
                 }
             }
         }
         backups
     }
 
-    /// `doBackup` of one model: its text and, for a file, the stat it was read with.
-    fn backup_model(&mut self, key: &(String, PathBuf)) -> bool {
-        let Some(home) = self.lifecycle.backups.home.clone() else { return true };
-        let Some(model) = self.editors.model(&key.0, &key.1).filter(|model| model.is_dirty()) else { return true };
+    /// `doBackup` of one model, sharing the same immutable snapshot for timed and shutdown writes.
+    fn text_snapshot(&self, key: &(String, PathBuf)) -> Option<TextBackup> {
+        let home = self.lifecycle.backups.home.clone()?;
+        let model = self.editors.model(&key.0, &key.1).filter(|model| model.is_dirty())?;
         let resource = model_uri(model);
-        let meta = (key.0 == "file").then(|| file_meta(&key.1, self.text_files.orphaned.contains(&key.1))).flatten();
+        let mut meta = json!({ "encoding": model.document().encoding });
+        if crate::editor::on_disk(&key.0) {
+            meta["jdeBase"] = json!(model.document().disk_version);
+            meta["orphaned"] = json!(self.text_files.orphaned.contains(&key.1));
+        } else {
+            meta["associatedFile"] = json!(model.text_model().associated_file);
+        }
         let content = model.document().lines.join(model.document().eol);
         let version = model.alternative_version_id();
-        match backups::write(&home, &resource, "", meta.as_ref(), content.as_bytes()) {
+        Some(TextBackup { home, resource, meta, content, version })
+    }
+
+    fn commit_text_backup(&mut self, key: &(String, PathBuf), version: u32, staged: std::io::Result<backups::StagedBackup>) -> bool {
+        match staged.and_then(backups::StagedBackup::commit) {
             Ok(()) => {
+                self.lifecycle.backups.failed.remove(key);
                 self.lifecycle.backups.backed_up.insert(key.clone(), version);
                 true
             }
             Err(error) => {
-                eprintln!("[backup tracker] backing up {}: {error}", key.1.display());
+                if self.lifecycle.backups.failed.insert(key.clone(), version).is_none() {
+                    self.notify_error(format!("Could not back up '{}': {error}", key.1.display()));
+                }
                 false
             }
         }
@@ -341,6 +471,7 @@ impl Workbench {
     fn discard_backup(&mut self, key: &(String, PathBuf)) {
         let tracker = &mut self.lifecycle.backups;
         tracker.pending.remove(key);
+        tracker.failed.remove(key);
         tracker.backed_up.remove(key);
         if let (Some(home), Ok(resource)) = (&tracker.home, Uri::new(&key.0, "", &key.1.to_string_lossy(), "", "")) {
             backups::discard(home, &resource, "");
@@ -356,8 +487,8 @@ impl Workbench {
         if hot_exit == "off" {
             return false;
         }
-        if self.extension_development {
-            return true;
+        if self.lifecycle.backups.home.is_none() || self.has_untracked_changes() {
+            return false;
         }
         let in_workspace = self.workspace().is_some();
         match reason {
@@ -368,18 +499,23 @@ impl Workbench {
         }
     }
 
+    fn has_untracked_changes(&self) -> bool {
+        self.editors.all_editors().any(|model| model.is_dirty() && !tracked(model) && model.document().scheme != super::webview_panels::WEBVIEW_PANEL_SCHEME)
+    }
+
     /// `backupBeforeShutdown`: every modified editor backed up now, pending timers cancelled; false when one failed.
     pub(super) fn backup_before_shutdown(&mut self) -> bool {
         let tracker = &mut self.lifecycle.backups;
         tracker.pending.clear();
-        if tracker.home.is_none() {
-            return true;
+        if tracker.home.is_none() || self.has_untracked_changes() {
+            return false;
         }
-        let dirty: Vec<(String, PathBuf)> = self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty()).map(|model| (model.document().scheme.clone(), model.document().path.clone())).collect();
+        let dirty: std::collections::HashSet<_> = self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty() && !self.text_files.save_as_targets.contains_key(&model.model_id)).map(|model| (model.document().scheme.clone(), model.document().path.clone())).collect();
         let mut all = true;
         for key in dirty {
-            if self.lifecycle.backups.backed_up.get(&key) != self.editors.model(&key.0, &key.1).map(OpenEditor::alternative_version_id).as_ref() {
-                all &= self.backup_model(&key);
+            // Recreate even a previously recorded backup: its file may have gone away.
+            if let Some(snapshot) = self.text_snapshot(&key) {
+                all &= self.commit_text_backup(&key, snapshot.version, snapshot.stage());
             }
         }
         all
@@ -388,6 +524,9 @@ impl Workbench {
     /// workingCopyBackupTracker.ts `getUnattendedRestartBlocker`: a modified working copy that a shutdown would ask
     /// about, save, or lose.
     pub(super) fn working_copy_restart_blocker(&self) -> Option<&'static str> {
+        if self.has_untracked_changes() {
+            return Some("workingCopy.backupPending");
+        }
         let models: Vec<&OpenEditor> = self.editors.all_editors().filter(|model| tracked(model) && model.is_dirty()).collect();
         let custom = self.dirty_documents(DocumentKind::Custom);
         let notebooks = self.dirty_documents(DocumentKind::Notebook);
@@ -425,6 +564,7 @@ impl Workbench {
         let tracker = &mut self.lifecycle.backups;
         tracker.pending.clear();
         tracker.backed_up.clear();
+        tracker.failed.clear();
         tracker.custom = DocumentBackups::default();
         tracker.notebooks = DocumentBackups::default();
         if let Some(home) = &tracker.home {
@@ -451,7 +591,7 @@ fn document_key(resource: &Value, view_type: &str) -> (String, String) {
 
 /// The text working copies the port backs up: text files and untitled editors.
 fn tracked(model: &OpenEditor) -> bool {
-    matches!(model.document().scheme.as_str(), "file" | "untitled")
+    crate::editor::on_disk(&model.document().scheme) || model.document().scheme == "untitled"
 }
 
 fn model_uri(model: &OpenEditor) -> Uri {

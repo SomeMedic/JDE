@@ -228,6 +228,9 @@ impl Chord {
     /// menubarControl.ts `getElectronMenuAccelerator` as the native menu's key equivalent: a key whose key code
     /// depends on the macOS layout is the character it types there (`cmd-+` for `cmd+=` on Portuguese).
     pub fn menu_keystroke(&self) -> Option<String> {
+        // AppKit would render a keypad accelerator as the ordinary number key.
+        // Leave the shortcut in the item's label, retaining keyboard dispatch.
+        electron_key(self.key)?;
         match keyboard_mapper::current() {
             Some(mapper) => self.menu_keystroke_in(&mapper),
             None => self.gpui_keystroke(),

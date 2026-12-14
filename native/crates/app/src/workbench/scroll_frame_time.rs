@@ -314,3 +314,85 @@ fn terminal_typing_frame_time() {
     eprintln!("Terminal typing: median {median:.2} ms, p95 {p95:.2} ms, max {max:.2} ms");
     assert!(p95 < 16., "terminal typing: p95 {p95:.2} ms, the gate is 16 ms");
 }
+
+/// JDE worklist 29. Keep model ingestion, a one-record update and the resulting GPUI
+/// draw separate. This uses the same headless window and text system as the scroll gates.
+#[test]
+#[ignore]
+fn jde_large_list_frames() {
+    let mut over_budget = Vec::new();
+    for count in [100usize, 1_000, 10_000] {
+        for scm in [true, false] {
+            let surface = if scm { "scm-list" } else { "problems-tree" };
+            let mut f = fixture(&format!("jde-{surface}-{count}"), r#"{"scm.defaultViewMode":"tree"}"#);
+            let uri = "file:///w/repo/src/file.ts";
+            let resource = |i, status| json!([i, {"scheme": "file", "path": format!("/w/repo/src/file{i:05}.ts")}, [null, null], status, false, false, "", null, null, null]);
+            let marker = |line, message| json!({"severity": 8, "message": message, "startLineNumber": line, "startColumn": 1, "endLineNumber": line, "endColumn": 2});
+            let prepare = f.window.update(&mut f.cx, |workbench, window, cx| {
+                if scm {
+                    let records: Vec<_> = (1..=count).map(|i| resource(i, "Modified")).collect();
+                    let register = [json!(0), Value::Null, json!("git"), json!("Git"), json!({"scheme": "file", "path": "/w/repo"}), Value::Null, json!({"scheme": "vscode-scm", "path": "git/scm0/input"})];
+                    let groups = [json!(0), json!([[2, "workingTree", "Changes", {}, false]]), json!([[2, [[0, 0, records]]]])];
+                    let start = Instant::now();
+                    drop(workbench.handle_scm_request("$registerSourceControl", &register, window, cx));
+                    drop(workbench.handle_scm_request("$registerGroups", &groups, window, cx));
+                    start.elapsed()
+                } else {
+                    let markers: Vec<_> = (2..=count).map(|i| marker(i, "diagnostic")).collect();
+                    let start = Instant::now();
+                    workbench.diagnostics.service.change_one("batch", uri, &markers, false);
+                    workbench.diagnostics.service.change_one("single", uri, &[marker(1, "before")], false);
+                    start.elapsed()
+                }
+            }).unwrap();
+            f.run(if scm { "workbench.view.scm" } else { "workbench.actions.view.problems" }, Vec::new());
+            f.frame(None);
+            let position = f.window.update(&mut f.cx, |workbench, _, _| workbench.scrollable_handle(surface).bounds().center()).unwrap();
+            let mut times: Vec<_> = (0..40).map(|_| f.frame(Some(position))).collect();
+            let moved = f.window.update(&mut f.cx, |workbench, _, _| f32::from(-workbench.scrollable_handle(surface).offset().y)).unwrap();
+            assert!(moved > 100., "{surface} {count} did not scroll");
+            times.sort_by(f64::total_cmp);
+
+            f.window.update(&mut f.cx, |workbench, _, cx| {
+                if scm {
+                    workbench.scm.selected = Some((0, 2, Some(1)));
+                    workbench.scm.set_folder_collapsed((0, 2, PathBuf::from("src")), true);
+                } else {
+                    workbench.problems.collapsed.insert(uri.into());
+                }
+                cx.notify();
+            }).unwrap();
+            let collapse = f.frame(None);
+            f.window.update(&mut f.cx, |workbench, _, cx| {
+                if scm {
+                    workbench.scm.set_folder_collapsed((0, 2, PathBuf::from("src")), false);
+                } else {
+                    workbench.problems.collapsed.clear();
+                }
+                cx.notify();
+            }).unwrap();
+            let expand = f.frame(None);
+            let update = f.window.update(&mut f.cx, |workbench, window, cx| {
+                let start = Instant::now();
+                if scm {
+                    drop(workbench.handle_scm_request("$spliceResourceStates", &[json!(0), json!([[2, [[0, 1, [resource(1, "Added")]]]]])], window, cx));
+                    let group = &workbench.scm.model.provider(0).unwrap().groups[0];
+                    assert_eq!(group.resources.len(), count);
+                    assert_eq!(group.resources[0].tooltip, "Added");
+                } else {
+                    workbench.diagnostics.service.change_one("single", uri, &[marker(1, "after")], false);
+                    cx.notify();
+                }
+                start.elapsed()
+            }).unwrap();
+            let update_frame = f.frame(None);
+            let p95 = times[37];
+            eprintln!("JDE {surface} {count}: prepare {prepare:.2?}, median {:.2} ms, p95 {p95:.2} ms, collapse {collapse:.2} ms, expand {expand:.2} ms, update {update:.2?}, update draw {update_frame:.2} ms", times[20]);
+            if p95 > 16.7 {
+                over_budget.push((surface, count, p95));
+            }
+            std::fs::remove_dir_all(&f.dir).unwrap();
+        }
+    }
+    assert!(cfg!(debug_assertions) || over_budget.is_empty(), "60 Hz target exceeded: {over_budget:?}");
+}

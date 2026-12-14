@@ -294,9 +294,14 @@ impl Workbench {
                     let space = if focused { self.editors.viewport.top_whitespace } else { self.code_editor_viewport(editor.model_id).top_whitespace };
                     (side_by_side && space > 0.).then_some((0, space))
                 };
-                let modified_zones = additional_heights(modified_editor.view_zones_after_lines().chain(find_space(modified_editor, !input.original_focused)));
+                let heights = |editor: &OpenEditor, focused| {
+                    let rows = editor.extra_wrapped_rows();
+                    let wraps = rows.iter().map(|&(line, extra)| (line, extra as f32 * line_height));
+                    additional_heights(editor.view_zones_after_lines().chain(find_space(editor, focused)).chain(wraps))
+                };
+                let modified_zones = heights(modified_editor, !input.original_focused);
                 let original_zones = match side_by_side {
-                    true => additional_heights(original_editor.view_zones_after_lines().chain(find_space(original_editor, input.original_focused))),
+                    true => heights(original_editor, input.original_focused),
                     false => Vec::new(),
                 };
                 let alignments = range_alignment(&computed.diff, &original.document().lines, side_by_side, &original_zones, &modified_zones, line_height);
@@ -331,13 +336,29 @@ impl Workbench {
         self.editors.diffs.insert(id, input);
     }
 
-    /// diffEditorViewZones.ts: the zones align both sides' lines, so either side's scroll is the other's too.
+    /// diffEditorViewZones.ts: mirror changes per axis. Remember the receiver's clamped position so a
+    /// short line on that side cannot pull the wider editor back on the next frame.
     fn sync_diff_scroll(&mut self, input: &mut DiffInput) {
+        let (Some(original), Some(modified)) = (input.original_editor.as_ref(), self.editors.diff_modified(input)) else { return };
+        let [before_original, before_modified] = input.synced_scroll;
+        if original.scroll == before_original && modified.scroll == before_modified {
+            return;
+        }
+        let top = if original.scroll.top != before_original.top { original.scroll.top } else { modified.scroll.top };
+        let viewport = |editor: &OpenEditor, focused| if focused { self.editors.viewport } else { self.code_editor_viewport(editor.model_id) };
+        let (original_left, modified_left) = if original.scroll.left != before_original.left {
+            (original.scroll.left, modified.clamp_scroll_left(original.scroll.left, viewport(modified, !input.original_focused)))
+        } else if modified.scroll.left != before_modified.left {
+            (original.clamp_scroll_left(modified.scroll.left, viewport(original, input.original_focused)), modified.scroll.left)
+        } else {
+            (original.scroll.left, modified.scroll.left)
+        };
         let (Some(original), Some(modified)) = (input.original_editor.as_mut(), self.editors.diff_modified_mut(&mut input.modified_editor, &input.modified)) else { return };
-        let scroll = if original.scroll != input.synced_scroll { original.scroll } else { modified.scroll };
-        original.scroll = scroll;
-        modified.scroll = scroll;
-        input.synced_scroll = scroll;
+        original.scroll.top = top;
+        modified.scroll.top = top;
+        original.scroll.left = original_left;
+        modified.scroll.left = modified_left;
+        input.synced_scroll = [original.scroll, modified.scroll];
     }
 
     /// diffEditorOptions.ts `renderSideBySide` with `useInlineViewWhenSpaceIsLimited` below the 900px breakpoint.

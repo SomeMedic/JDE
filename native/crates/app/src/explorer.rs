@@ -63,11 +63,9 @@ pub struct FileTree {
     provider_reads: RefCell<Vec<(PathBuf, files::Resource)>>,
 }
 
-#[derive(PartialEq)]
 struct EntriesKey {
     mtime: SystemTime,
-    sorter: FileSorter,
-    nesting: [Value; 2],
+    settings_revision: u64,
     filter: FilterKey,
 }
 
@@ -655,6 +653,7 @@ impl FileTree {
 
     fn rows_toward(&self, toward: Option<&Path>) -> Vec<Row> {
         let mut rows = Vec::new();
+        let compact = self.compact_folders();
         if !self.shows_roots() {
             let folder = &self.workspace.folders[0];
             // explorerViewer.ts `getChildren`: a single folder that fails to resolve shows a file item of its own resource.
@@ -662,7 +661,7 @@ impl FileTree {
                 rows.push(Row { path: folder.fs_path().to_path_buf(), name: folder.name.clone(), depth: 1, is_dir: false, has_nests: false, expanded: false, is_new: false, compressed: Vec::new() });
                 return rows;
             }
-            self.push_children(folder.fs_path(), 1, toward, &mut rows);
+            self.push_children(folder.fs_path(), 1, toward, compact, &mut rows);
             return rows;
         }
         for folder in &self.workspace.folders {
@@ -672,14 +671,13 @@ impl FileTree {
             let expanded = self.expanded.contains(folder.fs_path());
             rows.push(Row { path: folder.fs_path().to_path_buf(), name: folder.name.clone(), depth: 1, is_dir: true, has_nests: false, expanded, is_new: false, compressed: Vec::new() });
             if expanded && toward.is_none_or(|path| path.starts_with(folder.fs_path())) {
-                self.push_children(folder.fs_path(), 2, toward, &mut rows);
+                self.push_children(folder.fs_path(), 2, toward, compact, &mut rows);
             }
         }
         rows
     }
 
-    fn push_children(&self, folder: &Path, depth: usize, toward: Option<&Path>, rows: &mut Vec<Row>) {
-        let compact = self.compact_folders();
+    fn push_children(&self, folder: &Path, depth: usize, toward: Option<&Path>, compact: bool, rows: &mut Vec<Row>) {
         for entry in self.entries(folder).iter() {
             // Toward a path: the items on its way, all of its own, and the file it is nested under.
             if let Some(toward) = toward
@@ -709,7 +707,7 @@ impl FileTree {
             };
             rows.push(Row { path: path.clone(), name, depth, is_dir, has_nests, expanded, is_new: false, compressed });
             if expanded && is_dir && toward.is_none_or(|toward| toward.starts_with(&path)) {
-                self.push_children(&path, depth + 1, toward, rows);
+                self.push_children(&path, depth + 1, toward, compact, rows);
             }
             if expanded && has_nests {
                 rows.extend(nested.into_iter().filter(|child| !self.is_filtered_out(&child.path)).map(|Child { path, name, .. }| Row { path, name, depth: depth + 1, is_dir: false, has_nests: false, expanded: false, is_new: false, compressed: Vec::new() }));
@@ -748,22 +746,29 @@ impl FileTree {
     /// mtime granularity may hide a second change (git's racy entries). A sub-second mtime (APFS keeps nanoseconds)
     /// shows a fine granularity, so there 100 ms is enough. `modified` order reads every file's mtime.
     fn entries(&self, folder: &Path) -> Arc<Vec<Entry>> {
-        let sorter = self.file_sorter();
-        if self.provider_resource(folder).is_some() {
-            return Arc::new(self.read_entries(folder, sorter, &self.filter_key(folder)));
+        if self.provider_resource(folder).is_some() || self.new_item.as_ref().is_some_and(|item| item.parent == folder) {
+            return Arc::new(self.read_entries(folder, self.file_sorter(), &self.filter_key(folder)));
         }
-        let settled = settled_mtime(folder);
-        let cacheable = sorter.order != "modified" && self.new_item.as_ref().is_none_or(|item| item.parent != folder);
-        let filter = self.filter_key(folder);
-        let Some(mtime) = settled.filter(|_| cacheable) else { return Arc::new(self.read_entries(folder, sorter, &filter)) };
-        let nesting = ["explorer.fileNesting.enabled", "explorer.fileNesting.patterns"].map(|key| self.nesting_setting(folder, key));
-        let key = EntriesKey { mtime, sorter, nesting, filter };
+        let Some(mtime) = settled_mtime(folder) else {
+            return Arc::new(self.read_entries(folder, self.file_sorter(), &self.filter_key(folder)));
+        };
+        // The configuration revision covers sorting, nesting and exclude settings.
+        // Gitignore files can change independently of this folder and its settings.
+        let settings_revision = self.settings.lock().unwrap().configuration.revision();
         if let Some((cached, entries)) = self.entries_cache.borrow().get(folder)
-            && *cached == key
+            && cached.mtime == mtime
+            && cached.settings_revision == settings_revision
+            && (!cached.filter.watches_gitignores() || cached.filter == self.filter_key(folder))
         {
             return entries.clone();
         }
-        let entries = Arc::new(self.read_entries(folder, key.sorter.clone(), &key.filter));
+        let sorter = self.file_sorter();
+        let cacheable = sorter.order != "modified";
+        let key = EntriesKey { mtime, settings_revision, filter: self.filter_key(folder) };
+        let entries = Arc::new(self.read_entries(folder, sorter, &key.filter));
+        if !cacheable {
+            return entries;
+        }
         self.entries_cache.borrow_mut().insert(folder.to_path_buf(), (key, entries.clone()));
         entries
     }
@@ -1351,6 +1356,29 @@ mod tests {
         assert_eq!(tree.selected, [PathBuf::from("/w/out/src/lib/a.ts"), PathBuf::from("/w/srcfile")], "a name that only starts with the folder's stays");
         assert!(tree.expanded.contains(Path::new("/w/out/src")) && tree.expanded.contains(Path::new("/w/out/src/lib")));
         assert!(!tree.expanded.iter().any(|path| path.starts_with("/w/src")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settled_entries_follow_setting_changes_without_a_directory_change() {
+        let root = std::env::temp_dir().join(format!("explorer-settings-cache-{}", std::process::id()));
+        let user = root.with_extension("user");
+        std::fs::create_dir_all(&root).unwrap();
+        for file in ["a.ts", "b.ts"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        std::fs::File::open(&root).unwrap().set_modified(SystemTime::now() - Duration::from_secs(10)).unwrap();
+        let settings = Arc::new(Mutex::new(Settings::load(config::registry::Registry::with_extensions(&[]), user.clone(), None)));
+        let tree = FileTree::new(Workspace::folder(root.clone()), settings.clone());
+        let before = tree.entries(&root);
+        assert!(Arc::ptr_eq(&before, &tree.entries(&root)));
+        assert_eq!(before[0].child.name, "a.ts");
+        settings.lock().unwrap().update_value_derived("explorer.sortOrderReverse", Some(&json!(true))).unwrap();
+        let after = tree.entries(&root);
+        assert_eq!(after[0].child.name, "b.ts");
+        assert!(Arc::ptr_eq(&after, &tree.entries(&root)));
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(user).unwrap();
     }
 
     #[test]

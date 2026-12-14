@@ -980,6 +980,19 @@ fn replace_all_past_the_matches_limit_is_one_edit_keeping_the_selection() {
     assert_eq!(t.editor.document().lines.join("\n"), initial);
 }
 
+#[test]
+fn dense_unicode_replace_all_is_one_undo_step() {
+    let mut t = Test::new();
+    let initial = format!("💡{}\n{}\n末", "ё😺".repeat(12_000), "a😺".repeat(12_000));
+    t.set_value(&initial);
+    t.change(NewFindState { search_string: Some("(😺)".into()), replace_string: Some("$1Ж".into()), is_regex: Some(true), ..Default::default() }, false);
+    t.bind();
+    t.replace_all();
+    assert_eq!(t.editor.document().lines.join("\n"), initial.replace('😺', "😺Ж"));
+    assert!(t.editor.undo().is_some());
+    assert_eq!(t.editor.document().lines.join("\n"), initial);
+}
+
 /// issue #19740 Find and replace capture group/backreference inserts `undefined` instead of empty string
 #[test]
 fn issue_19740_find_and_replace_capture_group_backreference_inserts_undefined_instead_of_empty_string() {

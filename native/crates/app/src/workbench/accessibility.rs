@@ -215,7 +215,10 @@ impl Workbench {
         match settings.update_value(key, Some(&value), config::service::Target::User, None, &[]) {
             Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
             Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+            Err(error) => {
+                drop(settings);
+                self.notify_error(format!("Could not save {key}. {error}"));
+            }
         }
     }
 

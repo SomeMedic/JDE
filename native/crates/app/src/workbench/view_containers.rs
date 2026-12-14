@@ -368,7 +368,7 @@ impl Workbench {
             context.insert(format!("viewContainer.{}.enabled", container.id), json!(enabled));
         }
         for view in &self.tree_views.views {
-            if view.when.as_ref().is_none_or(|when| when.evaluate(&self.context_keys)) {
+            if view.enabled(self) {
                 context.insert(format!("{}.active", view.id), json!(true));
             }
         }

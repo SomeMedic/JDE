@@ -336,10 +336,12 @@ impl Workbench {
                 revived.push(panel.handle.clone());
             }
             // GPUI draws what it paints later over an element's view (macOS): only a native view placed over GPUI hides.
-            panel.covered = !panel.has_element() && (covered || modal.as_ref().is_some_and(|modal| !panel.covers(modal)));
+            let element = panel.has_element();
+            panel.covered = !element && (covered || modal.as_ref().is_some_and(|modal| !panel.covers(modal)));
+            let handoff = panel.release_on_focus_change(shown, gpui_focused, element);
             match (&panel.webview, shown) {
                 (Some(webview), true) if panel.covered => webview.hide(),
-                (Some(webview), true) if gpui_focused => webview.release_keyboard(),
+                (Some(webview), true) if handoff => webview.release_keyboard(),
                 (Some(webview), false) if panel.retain_context_when_hidden => webview.hide(),
                 (Some(_), false) => panel.webview = None,
                 _ => {}
@@ -441,6 +443,7 @@ impl Workbench {
             let shown = visible_editors.iter().any(|visible| panel.covers(visible));
             if panel.scheme != WEBVIEW_VIEW_SCHEME && !shown && !panel.retain_context_when_hidden {
                 panel.webview = None;
+                panel.focused = false;
             }
         }
     }
@@ -538,22 +541,10 @@ impl Workbench {
             }
             "did-blur" => panel.focused = false,
             "did-focus" => {
-                panel.focused = true;
                 // The right click that opened this webview's menu focused the page; the host page polls its focus
                 // every 250ms (pre/index.html `trackFocus`), so this comes after the menu took the focus, which it keeps.
-                if its_menu_open {
-                    return;
-                }
-                // An element's view has the keyboard while its focus handle is focused, which the press into it or
-                // `focus_webview_panel` moved there; blurring GPUI would take the keyboard back.
-                if panel.has_element() {
-                    return;
-                }
-                // The webview has the keyboard; GPUI's elements lose the focus, as the iframe's focus blurs them.
-                if let Some(webview) = &panel.webview {
-                    webview.take_keyboard();
-                }
-                window.blur(cx);
+                // A late event from the previous view must never steal a new editor's keyboard.
+                panel.did_focus(!its_menu_open && panel.owns_keyboard(window, cx), window, cx);
             }
             "did-keydown" => {
                 // An element's view leaves GPUI each key its page did not prevent, and GPUI dispatches that from the
@@ -561,8 +552,21 @@ impl Workbench {
                 let element = panel.has_element();
                 // Deferred: the keystroke interceptors update the workbench, which this handler is updating.
                 if let Some(keystroke) = keystroke(&data).filter(|_| !element || prevented_by_host_page(&data)) {
+                    if its_menu_open || !panel.owns_keyboard(window, cx) {
+                        return;
+                    }
+                    // A shortcut can be the first event after the click, before the next focus poll.
+                    if !element && !panel.focused {
+                        panel.focused = true;
+                        window.blur(cx);
+                    }
+                    let workbench = cx.entity().downgrade();
                     window.defer(cx, move |window, cx| {
-                        webview::dispatch_page_keystroke(window, keystroke, cx);
+                        let Some(workbench) = workbench.upgrade() else { return };
+                        let panels = &workbench.read(cx).webview_panels.panels;
+                        if panels.iter().any(|panel| panel.handle == event.id && panel.owns_keyboard(window, cx)) {
+                            webview::dispatch_page_keystroke(window, keystroke, cx);
+                        }
                     });
                 }
             }
@@ -634,8 +638,11 @@ impl Workbench {
             Some(focus) => window.focus(&focus, cx),
             None => window.blur(cx),
         }
-        if let Some(webview) = self.webview_panel_mut(handle).and_then(|panel| panel.webview.as_mut()) {
+        if let Some(panel) = self.webview_panel_mut(handle)
+            && let Some(webview) = &mut panel.webview
+        {
             webview.focus();
+            panel.focused = webview.has_keyboard();
         }
     }
 
@@ -865,6 +872,34 @@ impl Workbench {
 }
 
 impl WebviewPanel {
+    pub(super) fn did_focus(&mut self, owns_keyboard: bool, window: &mut Window, cx: &mut gpui::App) {
+        if !owns_keyboard {
+            return;
+        }
+        self.focused = true;
+        // GPUI's own element must keep its focus handle. A separate native view blurs GPUI instead.
+        if !self.has_element() {
+            window.blur(cx);
+        }
+    }
+
+    /// pre/index.html polls focus every 250ms. During that gap a press in a native subview already
+    /// owns the keyboard even though GPUI still shows its previous focus. Repaints while streaming
+    /// must leave the keyboard there. GPUI controls the focus of element views itself.
+    fn release_on_focus_change(&mut self, shown: bool, gpui_focused: bool, element: bool) -> bool {
+        let handoff = self.focused && gpui_focused && !element;
+        if !shown || self.covered || handoff {
+            self.focused = false;
+        }
+        handoff
+    }
+
+    fn owns_keyboard(&self, window: &Window, cx: &gpui::App) -> bool {
+        !self.covered && self.webview.as_ref().is_some_and(|webview| {
+            webview.has_keyboard() && webview.focus_handle(cx).is_none_or(|focus| focus.is_focused(window))
+        })
+    }
+
     /// The webview is an element of GPUI's content (macOS), not a native view over it.
     fn has_element(&self) -> bool {
         self.webview.as_ref().is_some_and(|webview| webview.element().is_some())
@@ -995,6 +1030,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn streaming_repaints_do_not_steal_a_native_panels_keyboard_before_the_focus_poll() {
+        let mut panel = WebviewPanel::new("h".into(), WEBVIEW_PANEL_SCHEME.into(), "chat".into(), "chat", "Chat".into(), &json!({ "id": "test" }), json!({}), true, None);
+        for _ in 0..30 {
+            assert!(!panel.release_on_focus_change(true, true, false), "the previous GPUI focus is still visible");
+        }
+        panel.focused = true;
+        assert!(!panel.release_on_focus_change(true, false, false), "the panel has the keyboard");
+        assert!(panel.release_on_focus_change(true, true, false), "the editor took the focus");
+        assert!(!panel.release_on_focus_change(true, true, false), "release only once");
+        panel.focused = true;
+        assert!(!panel.release_on_focus_change(true, true, true), "native elements have their own GPUI focus handle");
+        assert!(panel.focused);
+        assert!(!panel.release_on_focus_change(false, true, true));
+        assert!(!panel.focused);
+    }
+
+    #[test]
     fn maps_forwarded_key_events_to_keystrokes() {
         let event = |key: &str, code: &str, meta: bool, shift: bool| json!({ "key": key, "code": code, "metaKey": meta, "shiftKey": shift });
         let parsed = |data: Value| keystroke(&data).map(|keystroke| keystroke.unparse(crate::host_os()));
@@ -1040,6 +1092,12 @@ mod tests {
         // Beside with preserveFocus adds a group and leaves the source's group active.
         request("$createWebviewPanel", vec![json!({ "id": "ext" }), json!("h1"), json!("preview"), init, json!({ "viewColumn": SIDE_GROUP, "preserveFocus": true })], cx);
         assert_eq!(states(cx), (2, json!({ "h1": { "visible": true, "active": false, "position": 1 } })));
+
+        workbench.update_in(cx, |workbench, window, cx| {
+            window.focus(&workbench.editor_focus, cx);
+            workbench.handle_webview_event(WebviewEvent { id: "h1".into(), channel: "did-focus".into(), data: Value::Null, read: None }, window, cx);
+            assert!(workbench.editor_focus.is_focused(window), "a late focus message from a detached webview must not blur the editor");
+        });
 
         // A message posted before the first webview is made waits for it.
         let posted = workbench.update_in(cx, |workbench, window, cx| workbench.handle_webview_request("$postMessage", &[json!("h1"), json!("{}")], window, cx));

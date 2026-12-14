@@ -112,7 +112,7 @@ impl Task {
             depends_on: Vec::new(),
             depends_in_sequence: false,
             run_options: dto["runOptions"].clone(),
-            workspace_folder: workspace_folder.map(Path::to_path_buf),
+            workspace_folder: source["scope"]["path"].as_str().map(PathBuf::from).or_else(|| workspace_folder.map(Path::to_path_buf)),
             configures: false,
         })
     }
@@ -155,7 +155,7 @@ impl Task {
 
     /// `ConfiguringTask` matching: same type and the configuration's key equals the provided task's.
     pub fn configures_task(&self, provided: &Task) -> bool {
-        self.configures && self.definition["_key"] == provided.definition["_key"]
+        self.configures && (self.is_user() || self.workspace_folder == provided.workspace_folder) && self.definition["_key"] == provided.definition["_key"]
     }
 }
 
@@ -213,6 +213,7 @@ pub fn parse_tasks_json(config: &Value, folder: &Path, folder_uri: &Value, defin
             execution: None,
             source,
             configures: true,
+            workspace_folder: Some(folder.to_path_buf()),
             ..common
         });
     }
@@ -361,6 +362,21 @@ mod tests {
         assert_eq!(errors.len(), 2);
         assert!(errors[0].starts_with("Error: there is no registered task type 'grunt'"));
         assert!(errors[1].starts_with("Error: a task must provide a label property."));
+    }
+
+    #[test]
+    fn provider_scope_wins_over_the_first_folder_and_limits_customizations() {
+        let dto = json!({
+            "name": "build", "definition": { "type": "npm", "script": "build" },
+            "source": { "label": "npm", "extensionId": "vscode.npm", "scope": { "scheme": "file", "path": "/second" } },
+            "execution": { "commandLine": "npm run build" }
+        });
+        let task = Task::from_dto(&dto, None, Some(Path::new("/first"))).unwrap();
+        assert_eq!(task.workspace_folder.as_deref(), Some(Path::new("/second")));
+        let mut configuration = Task { configures: true, definition: task.definition.clone(), workspace_folder: Some("/first".into()), ..Task::default() };
+        assert!(!configuration.configures_task(&task));
+        configuration.workspace_folder = Some("/second".into());
+        assert!(configuration.configures_task(&task));
     }
 
     #[test]

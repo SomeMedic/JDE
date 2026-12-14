@@ -89,10 +89,15 @@ fn restart_silent_host(workbench: &gpui::Entity<Workbench>, cx: &mut gpui::Visua
 #[gpui::test]
 fn a_host_restart_starts_the_host_as_the_window_did(cx: &mut TestAppContext) {
     let (workbench, cx, host_opened, dir) = silent_host_window(cx, "start");
+    workbench.update(cx, |workbench, _| {
+        let emmet = scan_extension(&Path::new(env!("VSCODE_SRC")).join("extensions/emmet"), true).unwrap();
+        workbench.extensions_viewlet.builtins = vec![emmet];
+    });
     let (init, peer) = restart_silent_host(&workbench, cx, &host_opened);
     drop(peer);
     assert_eq!(init["environment"]["globalStorageHome"], exthost::scan::file_uri(&dir.join("user-data/User/globalStorage")));
     assert_eq!(workbench.read_with(cx, |workbench, _| workbench.extension_host_starts), 1);
+    workbench.read_with(cx, |workbench, _| assert!(workbench.host.activation_events.contains("onCommand:emmet.expandAbbreviation")));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -101,6 +106,11 @@ fn a_host_restart_starts_the_host_as_the_window_did(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_hosts_commands_go_with_it(cx: &mut TestAppContext) {
     let (workbench, cx, host_opened, dir) = silent_host_window(cx, "failed");
+    workbench.update_in(cx, |workbench, window, cx| {
+        drop(workbench.execute_command("workbench.action.files.newUntitledFile", vec![], window, cx));
+        window.focus(&workbench.editor_focus, cx);
+        drop(workbench.execute_command("default:type", vec![json!({ "text": "unsaved draft" })], window, cx));
+    });
     let (_, peer) = restart_silent_host(&workbench, cx, &host_opened);
     workbench.update_in(cx, |workbench, window, cx| {
         let register = exthost::session::ForwardedRequest { req: 1, proxy: "MainThreadCommands", method: "$registerCommand".into(), args: vec![json!("ext.cmd")] };
@@ -117,6 +127,23 @@ fn a_failed_hosts_commands_go_with_it(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();
     }
+    workbench.update_in(cx, |workbench, window, cx| {
+        assert_eq!(workbench.extension_host_starts, 1);
+        let notification = workbench.notifications.model.items.iter().find(|item| item.primary.first().is_some_and(|action| action.label == "Restart Extension Host")).expect("offer to restart");
+        workbench.run_notification_action(notification.key, 0, window, cx);
+    });
+    cx.run_until_parked();
+    let (_, replacement) = host_opened.recv_timeout(Duration::from_secs(10)).expect("replacement host starts");
+    workbench.update_in(cx, |workbench, window, cx| {
+        workbench.extension_host_exited(1, window, cx);
+        assert!(workbench.is_current_host(2));
+        let stale = exthost::session::ForwardedRequest { req: 2, proxy: "MainThreadCommands", method: "$registerCommand".into(), args: vec![json!("ext.cmd")] };
+        assert!(matches!(workbench.handle_current_host_request(1, stale, window, cx), crate::commands::Outcome::Ready(Err(_))));
+        assert!(workbench.commands.get("ext.cmd").is_none());
+        assert_eq!(workbench.editors.active().unwrap().document().lines[0], "unsaved draft");
+        assert!(!workbench.notifications.model.items.iter().any(|item| item.primary.first().is_some_and(|action| action.label == "Restart Extension Host")));
+    });
+    drop(replacement);
     let _ = std::fs::remove_dir_all(dir);
 }
 

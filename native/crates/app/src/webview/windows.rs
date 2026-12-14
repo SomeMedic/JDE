@@ -63,22 +63,22 @@ pub struct Host {
     hwnd: HWND,
     controller: RefCell<Option<ICoreWebView2Controller>>,
     webview: RefCell<Option<ICoreWebView2>>,
-    /// The frame last set, in the parent's physical pixels.
-    frame: Cell<Option<RECT>>,
+    /// The frame last set, in the parent's physical pixels, and the page's logical zoom.
+    frame: Cell<Option<(RECT, f32)>>,
     /// The webview was dropped: a controller arriving later is closed at once.
     closed: Cell<bool>,
 }
 
 impl Host {
-    fn move_to(&self, frame: RECT) {
-        if self.frame.get() == Some(frame) {
+    fn move_to(&self, frame: RECT, zoom: f32) {
+        if self.frame.get() == Some((frame, zoom)) {
             return;
         }
-        self.frame.set(Some(frame));
+        self.frame.set(Some((frame, zoom)));
         // SAFETY: the child window is this host's, alive until the webview drops.
         let _ = unsafe { SetWindowPos(self.hwnd, None, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, SWP_NOACTIVATE | SWP_NOZORDER) };
         if let Some(controller) = &*self.controller.borrow() {
-            fit(controller, frame);
+            fit(controller, frame, zoom);
         }
     }
 
@@ -98,10 +98,11 @@ impl Host {
 }
 
 /// The controller over all of its host, whose origin `frame` is.
-fn fit(controller: &ICoreWebView2Controller, frame: RECT) {
+fn fit(controller: &ICoreWebView2Controller, frame: RECT, zoom: f32) {
     // SAFETY: a live controller on its thread.
     unsafe {
-        let _ = controller.SetBounds(RECT { left: 0, top: 0, right: frame.right - frame.left, bottom: frame.bottom - frame.top });
+        let bounds = RECT { left: 0, top: 0, right: frame.right - frame.left, bottom: frame.bottom - frame.top };
+        let _ = controller.SetBoundsAndZoomFactor(bounds, f64::from(zoom));
         let _ = controller.NotifyParentWindowPositionChanged();
     }
 }
@@ -319,8 +320,8 @@ fn attach(host: &Host, environment: &ICoreWebView2Environment, controller: ICore
         }));
         webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(bridge_script()), &added)?;
 
-        if let Some(frame) = host.frame.get() {
-            fit(&controller, frame);
+        if let Some((frame, zoom)) = host.frame.get() {
+            fit(&controller, frame, zoom);
         }
         controller.SetIsVisible(IsWindowVisible(host.hwnd).as_bool())?;
         *host.webview.borrow_mut() = Some(webview);
@@ -374,7 +375,7 @@ fn respond(environment: &ICoreWebView2Environment, args: &ICoreWebView2WebResour
 
 /// Shows `view` over `bounds`, in GPUI window coordinates.
 pub fn place(view: &View, window: &Window, bounds: Bounds<Pixels>, _cx: &mut gpui::App) {
-    view.move_to(physical(window, bounds));
+    view.move_to(physical(window, bounds), window.content_zoom());
     view.set_visible(true);
 }
 
@@ -428,7 +429,7 @@ impl ClipView {
             let _ = SetWindowPos(self.hwnd, None, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, SWP_NOACTIVATE | SWP_NOZORDER);
             let _ = ShowWindow(self.hwnd, SW_SHOWNA);
         }
-        webview.move_to(physical(window, webview_frame));
+        webview.move_to(physical(window, webview_frame), window.content_zoom());
         let rects: Vec<RECT> = hit_rects.into_iter().map(|rect| physical(window, rect)).collect();
         let hole = hole.map(|hole| physical(window, hole));
         if self.shape.borrow().as_ref() != Some(&(rects.clone(), hole)) {
@@ -468,7 +469,7 @@ fn physical(window: &Window, bounds: Bounds<Pixels>) -> RECT {
 /// A hidden child window of `parent`.
 fn child_window(parent: HWND) -> HWND {
     static REGISTER: Once = Once::new();
-    let class = w!("RSCodeWebviewHost");
+    let class = w!("JDEWebviewHost");
     // SAFETY: this module's window class with DefWindowProcW; GPUI's window is alive.
     unsafe {
         let instance = GetModuleHandleW(None).expect("the executable's module").into();

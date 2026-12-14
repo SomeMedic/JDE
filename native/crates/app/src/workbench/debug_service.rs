@@ -1427,6 +1427,7 @@ impl Workbench {
         self.update_breakpoints_hint(cx);
         self.remove_run_to_cursor_breakpoint(cx);
         let post_debug_task = session.configuration["postDebugTask"].clone();
+        let task_folder = session.folder_uri.as_ref().and_then(crate::debug::configuration_folder);
         let (waiters, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.debug.end_waiters).into_iter().partition(|(id, _)| id == session_id);
         self.debug.end_waiters = others;
         let tell_waiters = |waiters: Vec<(String, oneshot::Sender<()>)>| waiters.into_iter().for_each(|(_, waiter)| {
@@ -1436,7 +1437,7 @@ impl Workbench {
             true => tell_waiters(waiters),
             false => cx
                 .spawn_in(window, async move |this, cx| {
-                    if let Err(message) = run_task(&this, cx, &post_debug_task).await {
+                    if let Err(message) = run_task(&this, cx, &post_debug_task, task_folder.as_deref()).await {
                         let _ = on_workbench(&this, cx, |workbench, _, _| workbench.notify_error(message));
                     }
                     tell_waiters(waiters);
@@ -1644,23 +1645,72 @@ async fn save_all_before_debug_start(this: &WeakEntity<Workbench>, cx: &mut Asyn
     on_workbench(this, cx, |workbench, _, cx| workbench.reload_changed_settings_files(cx))
 }
 
-/// A compound: each named configuration of the same launch.json, a success only when all start.
+/// debugService.ts `startDebugging`: an explicit folder is its workspace name. Unqualified
+/// members prefer their own launch, then a unique configuration elsewhere.
+fn compound_candidates(launches: &[(String, PathBuf, Launch)], owner: Option<&std::path::Path>, member: &Value) -> Vec<usize> {
+    let name = member.as_str().or(member["name"].as_str()).unwrap_or_default();
+    let mut candidates = Vec::new();
+    for (index, (folder_name, path, launch)) in launches.iter().enumerate() {
+        if member.get("folder").is_some() && member["folder"].as_str() != Some(folder_name.as_str()) {
+            continue;
+        }
+        if launch.configurations.iter().any(|configuration| configuration["name"] == name) {
+            if member.get("folder").is_none() && owner == Some(path.as_path()) {
+                return vec![index];
+            }
+            candidates.push(index);
+        }
+    }
+    candidates
+}
+
+/// Resolve every member before starting the first pre-launch task. A dismissed picker
+/// or invalid folder must not leave a partially launched compound.
 async fn start_compound(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, folder: Option<PathBuf>, launch: Launch, compound: Value, options: Value) -> Result<bool, String> {
     let Some(names) = compound["configurations"].as_array() else {
         return Err("Compound must have \"configurations\" attribute set in order to start multiple configurations.".into());
     };
-    if !run_task_and_check_errors(this, cx, &compound["preLaunchTask"]).await? {
+    let mut launches = on_workbench(this, cx, |workbench, _, _| {
+        workbench.workspace().into_iter().flat_map(|workspace| &workspace.folders).filter_map(|root| {
+            let path = root.local_path()?;
+            Some((root.name.clone(), path.to_path_buf(), workbench.folder_launch(path)))
+        }).collect::<Vec<_>>()
+    })?;
+    if let Some(path) = &folder && !launches.iter().any(|(_, root, _)| root == path) {
+        launches.push((path.display().to_string(), path.clone(), launch));
+    }
+    let mut resolved = Vec::new();
+    for member in names {
+        let name = member.as_str().or(member["name"].as_str()).unwrap_or_default();
+        if Some(name) == compound["name"].as_str() {
+            return Ok(false);
+        }
+        let candidates = compound_candidates(&launches, folder.as_deref(), member);
+        let index = match candidates.as_slice() {
+            [] => return Err(match member["folder"].as_str() {
+                Some(folder) => format!("Could not find launch configuration '{name}' in folder '{folder}'."),
+                None => format!("Could not find launch configuration '{name}' in the workspace."),
+            }),
+            [only] => *only,
+            _ => {
+                let entries = candidates.iter().map(|&index| {
+                    let (folder_name, path, _) = &launches[index];
+                    Entry::Item(Item { handle: index as i64, label: folder_name.clone(), description: Some(path.display().to_string()), ..Item::default() })
+                }).collect();
+                let picked = on_workbench(this, cx, |workbench, window, cx| workbench.debug_pick(&format!("Select a folder for '{name}'"), entries, window, cx))?;
+                let Some(index) = picked.await.ok().flatten().and_then(|handle| handle.parse::<usize>().ok()).filter(|index| candidates.contains(index)) else { return Ok(false) };
+                index
+            }
+        };
+        let (_, path, launch) = &launches[index];
+        resolved.push((path.clone(), launch.configuration(name), launch.inputs.clone()));
+    }
+    if !run_task_and_check_errors(this, cx, &compound["preLaunchTask"], folder.as_deref()).await? {
         return Ok(false);
     }
     let mut all = true;
-    for name in names {
-        let name = name.as_str().or(name["name"].as_str()).unwrap_or_default();
-        if Some(name) == compound["name"].as_str() {
-            all = false;
-            continue;
-        }
-        let Some(config) = launch.configuration(name) else { return Err(format!("Could not find launch configuration '{name}' in the workspace.")) };
-        all &= Box::pin(create_session(this, cx, folder.clone(), Some(config), options.clone(), launch.inputs.clone(), DebugTasks::PreLaunch)).await?;
+    for (path, config, inputs) in resolved {
+        all &= Box::pin(create_session(this, cx, Some(path), config, options.clone(), inputs, DebugTasks::PreLaunch)).await?;
     }
     Ok(all)
 }
@@ -1924,7 +1974,7 @@ async fn finish_session(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContex
     let debug_type = config["type"].as_str().unwrap_or_default().to_owned();
     let registered = on_workbench(this, cx, |workbench, _, _| workbench.debug.adapter_types.contains(&debug_type))?;
     let Some(mut config) = substitute_variables(this, cx, &folder_uri, config, &inputs).await? else { return Ok(false) };
-    if !run_debug_tasks(this, cx, tasks, &config).await? {
+    if !run_debug_tasks(this, cx, tasks, &config, folder.as_deref()).await? {
         return Ok(false);
     }
     let Some(resolved) = resolve_with_substituted_variables(this, cx, &folder_uri, config).await? else { return Ok(false) };
@@ -2011,9 +2061,12 @@ async fn restart_flow(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext,
     })?;
     let tasks = if restart_data.is_some() { DebugTasks::None } else { DebugTasks::Restart };
     // An extension host session reloads its development window instead.
-    let extension_host = on_workbench(this, cx, |workbench, _, _| Some((workbench.extension_host_debug_session(session_id)?.id.clone(), workbench.debug.session(session_id)?.configuration.clone())))?;
-    if let Some((extension_session_id, configuration)) = extension_host {
-        if run_debug_tasks(this, cx, tasks, &configuration).await? {
+    let extension_host = on_workbench(this, cx, |workbench, _, _| {
+        let session = workbench.debug.session(session_id)?;
+        Some((workbench.extension_host_debug_session(session_id)?.id.clone(), session.configuration.clone(), session.folder_uri.as_ref().and_then(crate::debug::configuration_folder)))
+    })?;
+    if let Some((extension_session_id, configuration, folder)) = extension_host {
+        if run_debug_tasks(this, cx, tasks, &configuration, folder.as_deref()).await? {
             on_workbench(this, cx, |_, _, cx| super::host::run_in_extension_development_host(&extension_session_id, "workbench.action.reloadWindow", cx))?;
         }
         return Ok(());
@@ -2023,8 +2076,9 @@ async fn restart_flow(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext,
         Some((session.folder_uri.clone(), session.configuration.clone(), session.unresolved_configuration.clone(), session.capabilities["supportsRestartRequest"] == true))
     })?;
     let Some((folder_uri, configuration, unresolved_before, supports_restart)) = found else { return Ok(()) };
-    let launch = match folder_uri.as_ref().and_then(crate::debug::configuration_folder) {
-        Some(folder) => Some(on_workbench(this, cx, |workbench, _, _| workbench.folder_launch(&folder))?),
+    let folder = folder_uri.as_ref().and_then(crate::debug::configuration_folder);
+    let launch = match &folder {
+        Some(folder) => Some(on_workbench(this, cx, |workbench, _, _| workbench.folder_launch(folder))?),
         None => None,
     };
     // launch.json changed since the start: its configuration is resolved again, else the one in memory stays.
@@ -2063,7 +2117,7 @@ async fn restart_flow(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext,
     })?;
     let Some(configuration) = configuration else { return Ok(()) };
     if supports_restart {
-        if run_debug_tasks(this, cx, tasks, &configuration).await? {
+        if run_debug_tasks(this, cx, tasks, &configuration, folder.as_deref()).await? {
             let reply = on_workbench(this, cx, |workbench, _, _| workbench.restart_request(session_id))?;
             answer(reply).await?;
         }
@@ -2077,7 +2131,7 @@ async fn restart_flow(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext,
     })?;
     let _ = stop.await;
     cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
-    if !run_debug_tasks(this, cx, tasks, &configuration).await? || resolved.is_none() {
+    if !run_debug_tasks(this, cx, tasks, &configuration, folder.as_deref()).await? || resolved.is_none() {
         return Ok(());
     }
     on_workbench(this, cx, |workbench, window, cx| workbench.relaunch_session(session_id, window, cx))?;
@@ -2159,6 +2213,17 @@ async fn launch_or_attach(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowCont
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compound_members_resolve_workspace_aliases_and_prefer_the_owning_launch() {
+        let launch = |target: &str| Launch { configurations: vec![json!({ "name": "Run", "program": target })], inputs: vec![json!({ "id": target })], ..Launch::default() };
+        let launches = vec![("client".into(), PathBuf::from("/apps/first"), launch("client-build")), ("api".into(), PathBuf::from("/apps/second"), launch("api-build"))];
+        let owner = Some(launches[0].1.as_path());
+        assert_eq!(compound_candidates(&launches, owner, &json!("Run")), [0]);
+        assert_eq!(compound_candidates(&launches, owner, &json!({ "name": "Run", "folder": "api" })), [1]);
+        assert_eq!(compound_candidates(&launches, None, &json!("Run")), [0, 1], "the picker must choose an owner");
+        assert!(compound_candidates(&launches, owner, &json!({ "name": "Run", "folder": "unknown" })).is_empty());
+    }
 
     fn rows(entries: &[Entry]) -> Vec<String> {
         entries.iter().map(|entry| match entry {

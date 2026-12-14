@@ -242,6 +242,9 @@ impl Workbench {
         }
         if let Some(bytes) = bytes {
             self.replace_model_text(scheme, path, encoding::decode(&bytes, &resolved), true, cx);
+            if on_disk(scheme) && let Some(editor) = self.editors.model_mut(scheme, path) {
+                editor.document_mut().disk_version = Some(crate::editor::disk_version(&bytes));
+            }
         }
         Ok(())
     }
@@ -403,7 +406,7 @@ impl Workbench {
         let Some(model) = self.editors.model_mut(scheme, path) else { return Ok(saved_already(false)) };
         // textFileService.ts `save`: an untitled model saves as its associated file, or as the path the save dialog picks.
         if scheme == "untitled" && model.text_model().associated_file && (self.skip_dialogs || !path.exists()) {
-            return Ok(saved_already(self.do_save_as(scheme, path, path.clone(), Default::default(), cx)));
+            return Ok(self.do_save_as(scheme, path, path.clone(), Default::default(), cx));
         }
         Ok(self.save_model(scheme.to_string(), path.clone(), SaveReason::Explicit, cx))
     }
@@ -416,7 +419,11 @@ impl Workbench {
             Some(model) if !model.is_dirty() => return Ok(json!(true)),
             Some(_) => self.run_save_participants(scheme, path, SaveReason::Explicit, super::text_input::SavePhase::All, cx),
         }
-        Ok(json!(self.editors.model(scheme, path).expect("participants keep the model").saved_bytes()))
+        let Some(bytes) = self.editors.model(scheme, path).expect("participants keep the model").saved_bytes() else {
+            self.warn_lossy_save(scheme, path, false);
+            return Ok(json!(false));
+        };
+        Ok(json!(bytes))
     }
 
     /// Second half: the provider wrote the bytes, so the model is clean.

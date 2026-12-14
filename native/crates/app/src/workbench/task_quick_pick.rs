@@ -234,7 +234,10 @@ impl Workbench {
         let multi_root = self.workspace().is_some_and(|workspace| workspace.folders.len() > 1);
         let description = match task.is_user() {
             true => Some("User".to_owned()),
-            false => multi_root.then(|| task.workspace_folder.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned())).flatten(),
+            false if multi_root => task.workspace_folder.as_deref().map(|path| {
+                self.workspace().and_then(|workspace| workspace.folders.iter().find(|folder| folder.local_path() == Some(path))).map_or_else(|| path.display().to_string(), |folder| folder.name.clone())
+            }),
+            false => None,
         };
         let detail = (self.setting("task.quickOpen.detail") != false).then(|| task.detail.clone()).flatten();
         Item { label: task.label.clone(), description, detail, buttons: vec![configure], ..Item::default() }
@@ -423,7 +426,7 @@ impl Workbench {
         let fetched = self.fetch_tasks(task.definition["type"].as_str().map(str::to_owned), cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let tasks = fetched.await.unwrap_or_default();
-            let resolved = tasks.into_iter().find(|candidate| candidate.definition["_key"] == task.definition["_key"]);
+            let resolved = tasks.into_iter().find(|candidate| task.configures_task(candidate));
             let _ = workbench.update_in(cx, |workbench, window, cx| match resolved {
                 Some(resolved) => workbench.run_attaching_problem_matcher(resolved, window, cx),
                 None => workbench.notify_error(format!("There is no task provider registered for tasks of type \"{}\".", task.definition["type"].as_str().unwrap_or_default())),
@@ -546,17 +549,7 @@ impl Workbench {
     }
 
     fn active_task_matching(&self, argument: &Value) -> Option<Task> {
-        match argument {
-            Value::Null => None,
-            reference => {
-                let running = self.running_tasks();
-                running.iter().find(|task| match reference {
-                    Value::String(label) => task.label == *label || task.name == *label,
-                    Value::Object(identifier) => identifier.iter().all(|(key, value)| key == "_key" || task.definition.get(key) == Some(value)),
-                    _ => false,
-                }).cloned()
-            }
-        }
+        super::task_service::find_task(&self.running_tasks(), argument)
     }
 
     pub(super) fn terminate_task(&mut self, task: &Task, window: &mut Window, cx: &mut Context<Self>) {

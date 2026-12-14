@@ -96,7 +96,7 @@ impl Webview {
     /// A hidden webview over `window` loading the host page; `origin` is the webview's `this.origin`, the salt of its host name.
     pub fn new(window: &gpui::Window, id: &str, origin: &str, extension_id: &str, pre_dir: PathBuf, roots: Vec<files::Resource>, events: UnboundedSender<WebviewEvent>) -> Self {
         let resources = Rc::new(Resources { id: id.to_string(), pre_dir, roots: RefCell::new(roots), events });
-        let native = Native::new(window, resources.clone(), host_page_url(id, origin, extension_id));
+        let native = Native::new(window, resources.clone(), host_page_url(id, origin, extension_id, false));
         Webview { native, resources, pending: Some(Vec::new()) }
     }
 
@@ -105,7 +105,7 @@ impl Webview {
     #[allow(clippy::too_many_arguments, reason = "new's inputs and the App the element is made in")]
     pub fn new_element(window: &mut gpui::Window, cx: &mut gpui::App, id: &str, origin: &str, extension_id: &str, pre_dir: PathBuf, roots: Vec<files::Resource>, events: UnboundedSender<WebviewEvent>) -> Self {
         let resources = Rc::new(Resources { id: id.to_string(), pre_dir, roots: RefCell::new(roots), events });
-        let url = host_page_url(id, origin, extension_id);
+        let url = host_page_url(id, origin, extension_id, cfg!(target_os = "macos"));
         #[cfg(target_os = "macos")]
         let native = Native::element(window, cx, resources.clone(), url);
         #[cfg(not(target_os = "macos"))]
@@ -248,20 +248,24 @@ impl Resources {
         }
     }
 
+    fn host_page_response(&self, path: &str) -> Response {
+        let name = path.trim_start_matches('/');
+        // `join` puts a drive (`C:/`) or UNC path in place of pre_dir: only plain names stay inside it.
+        let inside = Path::new(name).components().all(|component| matches!(component, Component::Normal(_)));
+        let file = self.pre_dir.join(name);
+        match inside.then(|| std::fs::read(&file)) {
+            Some(Ok(bytes)) => (200, vec![("Content-Type", mime_type(&file).to_string())], bytes),
+            _ => (404, Vec::new(), Vec::new()),
+        }
+    }
+
     /// What the service worker answers upstream for an `https` request: the host page's files, and resources as
     /// webviewElement.ts `loadResource` with resourceLoading.ts `loadLocalResource` read them, a `file` one here,
     /// another scheme's through the workbench's file service, where extension file system providers answer. `respond`
     /// gets the answer now or once the file service read it; `false` for another host, which goes to the network.
     fn serve(&self, host: &str, path: &str, query: &str, range: Option<String>, respond: impl FnOnce(Response) + 'static) -> bool {
         if is_subdomain(host, HOST_SITE) {
-            let name = path.trim_start_matches('/');
-            // `join` puts a drive (`C:/`) or UNC path in place of pre_dir: only plain names stay inside it.
-            let inside = Path::new(name).components().all(|component| matches!(component, Component::Normal(_)));
-            let file = self.pre_dir.join(name);
-            respond(match inside.then(|| std::fs::read(&file)) {
-                Some(Ok(bytes)) => (200, vec![("Content-Type", mime_type(&file).to_string())], bytes),
-                _ => (404, Vec::new(), Vec::new()),
-            });
+            respond(self.host_page_response(path));
             return true;
         }
         if !is_subdomain(host, RESOURCE_AUTHORITY) {
@@ -473,7 +477,7 @@ pub fn mime_type(path: &Path) -> &'static str {
 }
 
 /// The host page's URL, with the query webviewElement.ts `_initElement` gives the iframe.
-fn host_page_url(id: &str, origin: &str, extension_id: &str) -> String {
+fn host_page_url(id: &str, origin: &str, extension_id: &str, desktop_scheme: bool) -> String {
     let params = [
         ("id", id),
         ("parentId", "1"),
@@ -487,7 +491,11 @@ fn host_page_url(id: &str, origin: &str, extension_id: &str) -> String {
         ("disableServiceWorker", "true"),
     ];
     let query: Vec<String> = params.iter().map(|(key, value)| format!("{key}={}", query_escape(value))).collect();
-    format!("https://{}.{HOST_SITE}/index.html?{}", parent_origin_hash(PARENT_ORIGIN, origin), query.join("&"))
+    // electron-browser/webviewElement.ts: embedded applications can restrict frame-ancestors to
+    // vscode-webview:. Keep the same per-extension, per-view salt checked by pre/index.html.
+    let hash = parent_origin_hash(PARENT_ORIGIN, origin);
+    let endpoint = if desktop_scheme { format!("vscode-webview://{hash}") } else { format!("https://{hash}.{HOST_SITE}") };
+    format!("{endpoint}/index.html?{}", query.join("&"))
 }
 
 /// A `{ channel, data }` the bridge script posted to the native message handler, as the event of webview `id`.
@@ -875,6 +883,18 @@ const FIND_SCRIPT: &str = r#"(theme, icons) => {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_webview_origin_is_isolated_and_matches_the_host_page_hash() {
+        let first = host_page_url("a", "abc", "demo.ext", true);
+        let second = host_page_url("b", "other", "demo.ext", true);
+        let reopened = host_page_url("c", "abc", "demo.ext", true);
+        let endpoint = |url: &str| url.split_once("/index.html?").unwrap().0.to_owned();
+        assert_eq!(endpoint(&first), format!("vscode-webview://{}", parent_origin_hash(PARENT_ORIGIN, "abc")));
+        assert_ne!(endpoint(&first), endpoint(&second));
+        assert_eq!(endpoint(&first), endpoint(&reopened));
+        assert!(host_page_url("a", "abc", "demo.ext", false).starts_with("https://"));
+    }
 
     #[test]
     fn hashes_the_parent_origin_as_index_html_checks_it() {

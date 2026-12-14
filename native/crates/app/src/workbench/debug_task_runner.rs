@@ -1,6 +1,7 @@
 //! debugTaskRunner.ts: the tasks around a debug session (`preLaunchTask`, `postDebugTask`), the prompts after a
 //! failed task and the notification for a slow one.
 
+use std::path::Path;
 use std::time::Duration;
 
 use futures::channel::oneshot;
@@ -11,7 +12,8 @@ use serde_json::{Map, Value, json};
 use super::Workbench;
 use super::debug_service::on_workbench;
 use super::problems_view::MARKERS_VIEW_ID;
-use super::task_service::{DebugTaskWait, find_task};
+use super::task_service::{DebugTaskWait, task_candidates};
+use crate::quick_input::{Entry, Item};
 use crate::commands::Outcome;
 use crate::markers::{ERROR, ReadOptions};
 use crate::notifications::{Action, Notification, Progress, Run, Severity};
@@ -40,27 +42,27 @@ pub(crate) enum DebugTasks {
 }
 
 /// The tasks of `tasks` from the configuration: whether the session may start.
-pub(super) async fn run_debug_tasks(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, tasks: DebugTasks, config: &Value) -> Result<bool, String> {
+pub(super) async fn run_debug_tasks(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, tasks: DebugTasks, config: &Value, folder: Option<&Path>) -> Result<bool, String> {
     match tasks {
         DebugTasks::None => Ok(true),
-        DebugTasks::PreLaunch => run_task_and_check_errors(this, cx, &config["preLaunchTask"]).await,
+        DebugTasks::PreLaunch => run_task_and_check_errors(this, cx, &config["preLaunchTask"], folder).await,
         DebugTasks::Restart => {
-            run_task(this, cx, &config["preRestartTask"]).await?;
-            run_task(this, cx, &config["postDebugTask"]).await?;
-            if !run_task_and_check_errors(this, cx, &config["preLaunchTask"]).await? {
-                return Ok(false);
+            for phase in ["preRestartTask", "postDebugTask", "preLaunchTask", "postRestartTask"] {
+                if !run_task_and_check_errors(this, cx, &config[phase], folder).await? {
+                    return Ok(false);
+                }
             }
-            run_task_and_check_errors(this, cx, &config["postRestartTask"]).await
+            Ok(true)
         }
     }
 }
 
 /// `runTaskAndCheckErrors`: whether the session may start (`TaskRunResult.Success`).
-pub(super) async fn run_task_and_check_errors(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, task_id: &Value) -> Result<bool, String> {
+pub(super) async fn run_task_and_check_errors(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, task_id: &Value, folder: Option<&Path>) -> Result<bool, String> {
     if no_task(task_id) {
         return Ok(true);
     }
-    let summary = match run_task(this, cx, task_id).await {
+    let summary = match run_task(this, cx, task_id, folder).await {
         Ok(summary) => summary,
         Err(message) => return task_error_choice(this, cx, message).await,
     };
@@ -135,26 +137,41 @@ async fn task_error_choice(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowCon
 
 /// `runTask`: the summary of the task's run, `None` with no task or when it did not need to run; an error for a
 /// task that cannot be found or a background task that never reports its start.
-pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, task_id: &Value) -> Result<Option<TaskSummary>, String> {
+pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, task_id: &Value, folder: Option<&Path>) -> Result<Option<TaskSummary>, String> {
     if no_task(task_id) {
         return Ok(None);
     }
     let fetched = on_workbench(this, cx, |workbench, _, cx| workbench.fetch_tasks(None, cx))?;
     let tasks = fetched.await.unwrap_or_default();
-    let Some(task) = find_task(&tasks, task_id) else {
-        return Err(match task_id.as_str() {
-            Some(name) => format!("Could not find the task '{name}'."),
-            None => "Could not find the specified task.".into(),
-        });
+    let candidates = task_candidates(&tasks, task_id, folder);
+    let task = match candidates.as_slice() {
+        [] => {
+            return Err(match task_id.as_str() {
+                Some(name) => format!("Could not find the task '{name}'."),
+                None => "Could not find the specified task.".into(),
+            });
+        }
+        [only] => &tasks[*only],
+        _ => {
+            let picked = on_workbench(this, cx, |workbench, window, cx| {
+                let entries = candidates.iter().map(|&index| {
+                    let task = &tasks[index];
+                    Entry::Item(Item { handle: index as i64, label: task.label.clone(), description: task.workspace_folder.as_deref().map(|path| path.display().to_string()), ..Item::default() })
+                }).collect();
+                workbench.debug_pick("Select the task to run", entries, window, cx)
+            })?;
+            let Some(task) = picked.await.ok().flatten().and_then(|handle| handle.parse::<usize>().ok()).and_then(|index| tasks.get(index)) else { return Ok(Some(CANCELLED)) };
+            task
+        }
     };
-    // `ITaskService.run` asks for workspace trust first and, refused, resolves with no summary.
+    // Refusing trust cancels the launch too: no build was performed.
     let trust = on_workbench(this, cx, |workbench, window, cx| workbench.with_task_trust(window, cx, |_, _, _| Outcome::Ready(Ok(json!(true)))))?;
     let trusted = match trust {
         Outcome::Ready(answer) => answer == Ok(json!(true)),
         Outcome::Pending(answer) => answer.await == Ok(Ok(json!(true))),
     };
     if !trusted {
-        return Ok(None);
+        return Ok(Some(CANCELLED));
     }
     let (wait, mut cancelled) = on_workbench(this, cx, |workbench, window, cx| {
         let (cancel, cancelled) = oneshot::channel();
@@ -168,9 +185,7 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
             DebugTaskWait::Exit(ended) => Some(TaskSummary { exit_code: ended.await.ok().flatten(), cancelled: false }),
             DebugTaskWait::Inactive(inactive) => match inactive.await {
                 Ok(false) => None,
-                Ok(true) => Some(TaskSummary { exit_code: None, cancelled: false }),
-                // A background task that ended with an exit code and never went inactive: upstream waits on.
-                Err(_) => std::future::pending().await,
+                Ok(true) | Err(_) => Some(CANCELLED),
             },
         }
     }
@@ -185,9 +200,9 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
     let mut slow_notification = None;
     let terminate = |this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, configure: bool| {
         on_workbench(this, cx, |workbench, window, cx| {
-            workbench.terminate_task(&task, window, cx);
+            workbench.terminate_task(task, window, cx);
             if configure {
-                workbench.open_task_entry(&task, window, cx);
+                workbench.open_task_entry(task, window, cx);
             }
         })
     };
@@ -198,17 +213,17 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
                 terminate(this, cx, false)?;
                 break Ok(Some(CANCELLED));
             }
-            _ = not_tracked => match on_workbench(this, cx, |workbench, _, _| workbench.debug_task_started(&task.id))? {
+            _ = not_tracked => match on_workbench(this, cx, |workbench, _, _| workbench.debug_task_started(task))? {
                 Some(true) => {}
                 Some(false) => break Err(format!("The task '{}' has not exited and doesn't have a 'problemMatcher' defined. Make sure to define a problem matcher for watch tasks.", task_label(task_id))),
                 None => not_tracked = timer(cx, wait_time),
             },
             _ = slow => {
-                let (launched, hide) = on_workbench(this, cx, |workbench, _, _| (workbench.debug_task_started(&task.id).is_some(), workbench.setting("debug.hideSlowPreLaunchWarning") == true))?;
+                let (launched, hide) = on_workbench(this, cx, |workbench, _, _| (workbench.debug_task_started(task).is_some(), workbench.setting("debug.hideSlowPreLaunchWarning") == true))?;
                 if !launched {
                     slow = timer(cx, 10);
                 } else if !hide {
-                    let can_configure = !super::task_configure::is_contributed(&task);
+                    let can_configure = !super::task_configure::is_contributed(task);
                     let (key, choice) = on_workbench(this, cx, |workbench, _, cx| workbench.show_slow_task_notification(&task.name, can_configure, cx))?;
                     slow_notification = key;
                     slow_choice = choice.fuse();
@@ -217,7 +232,7 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
             choice = slow_choice => match choice.ok().and_then(Result::ok).and_then(|choice| choice.as_u64()) {
                 Some(0) => break Ok(Some(TaskSummary { exit_code: Some(0), cancelled: false })),
                 Some(choice) => {
-                    let can_configure = !super::task_configure::is_contributed(&task);
+                    let can_configure = !super::task_configure::is_contributed(task);
                     terminate(this, cx, can_configure && choice == 1)?;
                     break Ok(Some(CANCELLED));
                 }
@@ -277,7 +292,6 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::mpsc::Receiver;
 
     use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -289,6 +303,10 @@ mod tests {
     const PAST_THE_TASKS: &str = "Configured debug type 'mock' is not supported.";
 
     fn start_with_pre_launch_task(cx: &mut TestAppContext) -> (Entity<Workbench>, &mut VisualTestContext, Receiver<HostMessage>) {
+        start_with_task_variable(cx, "build", false)
+    }
+
+    fn start_with_task_variable<'a>(cx: &'a mut TestAppContext, variable: &str, background: bool) -> (Entity<Workbench>, &'a mut VisualTestContext, Receiver<HostMessage>) {
         let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
         let themes = exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
         let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
@@ -300,10 +318,11 @@ mod tests {
         workbench.update_in(cx, |workbench, window, cx| {
             workbench.tasks.matchers = crate::tasks::problem_matcher::Registry::new(&[]);
             workbench.tasks.providers.push((1, "gulp".into()));
+            workbench.commands.register("test.cancelInput", |_, _, _, _| Outcome::done());
             let config = json!({ "type": "mock", "request": "launch", "name": "Mock", "preLaunchTask": "gulp: build" });
             drop(workbench.start_debugging(None, config, json!({}), DebugTasks::PreLaunch, window, cx));
         });
-        let dto = json!({ "_id": "gulp-build", "name": "build", "definition": { "type": "gulp", "task": "build" }, "source": { "label": "gulp" }, "execution": { "customExecution": "customExecution" }, "problemMatchers": [] });
+        let dto = json!({ "_id": "gulp-build", "name": "build", "definition": { "type": "gulp", "task": variable }, "isBackground": background, "source": { "label": "gulp" }, "execution": { "customExecution": "customExecution" }, "problemMatchers": [] });
         for _ in 0..4 {
             cx.run_until_parked();
             for message in receiver.try_iter().filter(|message| message.method == "$provideTasks") {
@@ -325,6 +344,30 @@ mod tests {
             workbench.task_process_exited(terminal, Some(code), window, cx);
         });
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn cancelled_input_does_not_pass_the_pre_launch_task(cx: &mut TestAppContext) {
+        let (workbench, cx, _host) = start_with_task_variable(cx, "${command:test.cancelInput}", false);
+        assert!(workbench.read_with(cx, |workbench, _| workbench.running_tasks().is_empty() && !workbench.debug.initializing));
+        assert!(!notifications(&workbench, cx).contains(&PAST_THE_TASKS.to_owned()));
+    }
+
+    #[gpui::test]
+    fn missing_input_cancels_a_background_pre_launch_task_without_hanging(cx: &mut TestAppContext) {
+        let (workbench, cx, _host) = start_with_task_variable(cx, "${input:notDefined}", true);
+        let messages = notifications(&workbench, cx);
+        assert!(messages.iter().any(|message| message.contains("notDefined")), "{messages:?}");
+        assert!(!messages.contains(&PAST_THE_TASKS.to_owned()));
+        assert!(workbench.read_with(cx, |workbench, _| workbench.running_tasks().is_empty() && !workbench.debug.initializing));
+    }
+
+    #[gpui::test]
+    fn failed_watcher_exit_settles_and_blocks_pre_launch(cx: &mut TestAppContext) {
+        let (workbench, cx, _host) = start_with_task_variable(cx, "build", true);
+        end_task(&workbench, cx, 1);
+        assert!(!notifications(&workbench, cx).contains(&PAST_THE_TASKS.to_owned()));
+        assert!(!workbench.read_with(cx, |workbench, _| workbench.debug.initializing));
     }
 
     #[gpui::test]

@@ -1285,7 +1285,11 @@ mod tests {
             })
         };
 
-        post(cx, "did-focus");
+        // The GPUI test window has no native first responder. Supply that positive observation
+        // explicitly, since a raw did-focus from a detached page is discarded as stale.
+        workbench.update_in(cx, |workbench, window, cx| {
+            workbench.webview_panel_mut("webview-view-1").unwrap().did_focus(true, window, cx);
+        });
         assert_eq!(state(cx), (None, json!("test.web")));
         run(cx, "editor.action.accessibilityHelp", Vec::new());
         let (provider, lines) = state(cx).0.expect("the help shows");

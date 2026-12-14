@@ -33,7 +33,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use futures::channel::mpsc::{UnboundedReceiver, unbounded};
+use futures::channel::mpsc::{Receiver, channel};
 use ghostty_vt::{Column, Config, DefaultColors, Line, Point, Rgb, Scroll, SelectionType, Side, Term, TermMode};
 use serde_json::json;
 
@@ -184,7 +184,7 @@ pub struct Processed {
 const ERROR_LAUNCH_THRESHOLD: Duration = Duration::from_millis(500);
 
 impl TerminalInstance {
-    pub fn new(id: u32, launch: ShellLaunchConfig, cols: u16, rows: u16, config: Config) -> (Self, Option<UnboundedReceiver<PtyEvent>>) {
+    pub fn new(id: u32, launch: ShellLaunchConfig, cols: u16, rows: u16, config: Config) -> (Self, Option<Receiver<PtyEvent>>) {
         let term = Term::new(cols, rows, config);
         // terminalInstance.ts `_updateTitleProperties`: on Windows `path.win32.parse(title).name`, without `.exe`.
         let name = if cfg!(windows) { launch.executable.file_stem() } else { launch.executable.file_name() };
@@ -239,11 +239,11 @@ impl TerminalInstance {
     }
 
     /// The launch's process in a PTY; an extension pty has none.
-    fn spawn(&mut self, cols: u16, rows: u16, conpty_inherit_cursor: bool) -> Option<UnboundedReceiver<PtyEvent>> {
+    fn spawn(&mut self, cols: u16, rows: u16, conpty_inherit_cursor: bool) -> Option<Receiver<PtyEvent>> {
         if self.launch.extension_pty {
             return None;
         }
-        let (sender, receiver) = unbounded();
+        let (sender, receiver) = channel(pty::QUEUE_CAPACITY);
         let launch = &self.launch;
         match Pty::spawn(&launch.executable, &launch.args, &launch.cwd, &launch.env, cols, rows, conpty_inherit_cursor, sender) {
             Ok(pty) => {
@@ -263,7 +263,7 @@ impl TerminalInstance {
 
     /// terminalInstance.ts `reuseTerminal`: the next process starts on a new line after `initial_text`, with input on
     /// again; the tab keeps its title and icon (`_staticTitle`, `_icon`) and shell integration its nonce.
-    pub fn reuse(&mut self, launch: ShellLaunchConfig, initial_text: &str, colors: &colors::TerminalColors) -> Option<UnboundedReceiver<PtyEvent>> {
+    pub fn reuse(&mut self, launch: ShellLaunchConfig, initial_text: &str, colors: &colors::TerminalColors) -> Option<Receiver<PtyEvent>> {
         self.process(b"\n\x1b[G", colors);
         self.process(initial_text.as_bytes(), colors);
         self.waiting_on_exit = false;

@@ -3,8 +3,8 @@
 //! source, code and position, its related information below. A click opens the marker's location. The filter box
 //! and its menu (markersViewActions.ts, markersFilterOptions.ts) pick what shows.
 
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,7 +34,14 @@ const FILTER_PLACEHOLDER: &str = "Filter (e.g. text, **/*.ts, !**/node_modules/*
 /// HistoryInputBox's `HistoryNavigator` limit.
 const FILTER_HISTORY_LIMIT: usize = 100;
 
+struct ResourceSnapshot {
+    markers: Vec<Arc<Marker>>,
+    active: Option<Option<String>>,
+    resources: Rc<Vec<ResourceMarkers>>,
+}
+
 pub struct ProblemsView {
+    snapshot: RefCell<Option<ResourceSnapshot>>,
     /// Resources whose markers are hidden, by `URI.toString()`.
     pub collapsed: HashSet<String>,
     /// Markers whose related information is hidden, by resource and index.
@@ -73,7 +80,7 @@ pub struct ProblemsView {
 
 /// A row of the tree: a resource by `URI.toString()`, a marker by resource and index, or a marker's related
 /// information by its index.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Row {
     Resource(String),
     Marker(String, usize),
@@ -83,6 +90,7 @@ enum Row {
 impl ProblemsView {
     pub fn new(cx: &mut gpui::App) -> ProblemsView {
         ProblemsView {
+            snapshot: RefCell::default(),
             collapsed: HashSet::new(),
             collapsed_markers: HashSet::new(),
             toggled_lines: HashSet::new(),
@@ -259,14 +267,14 @@ pub struct ResourceMarkers {
 pub fn resource_markers(mut markers: Vec<Arc<Marker>>) -> Vec<ResourceMarkers> {
     markers.sort_by(|a, b| b.severity.cmp(&a.severity).then((a.start_line, a.start_column, a.end_line, a.end_column).cmp(&(b.start_line, b.start_column, b.end_line, b.end_column))));
     let mut resources: Vec<ResourceMarkers> = Vec::new();
-    for marker in markers {
-        match resources.iter_mut().find(|resource| resource.resource == marker.resource) {
-            Some(resource) => resource.markers.push(marker),
-            None => {
-                let path = crate::editor_history::file_path(&marker.resource).unwrap_or_else(|| PathBuf::from(&marker.resource));
-                resources.push(ResourceMarkers { resource: marker.resource.clone(), path, markers: vec![marker] });
-            }
-        }
+    let mut by_resource: HashMap<&str, usize> = HashMap::new();
+    for marker in &markers {
+        let index = *by_resource.entry(&marker.resource).or_insert_with(|| {
+            let path = crate::editor_history::file_path(&marker.resource).unwrap_or_else(|| PathBuf::from(&marker.resource));
+            resources.push(ResourceMarkers { resource: marker.resource.clone(), path, markers: Vec::new() });
+            resources.len() - 1
+        });
+        resources[index].markers.push(marker.clone());
     }
     resources.sort_by(|a, b| b.markers[0].severity.cmp(&a.markers[0].severity).then_with(|| a.path.cmp(&b.path)));
     resources
@@ -393,7 +401,7 @@ impl Workbench {
         });
         self.commands.register("problems.action.copyRelatedInformationMessage", |workbench, _, _, cx| {
             let Some(Row::Related(uri, index, related)) = workbench.problems.selected.clone() else { return Outcome::done() };
-            let marker = workbench.problems_resources().into_iter().find(|resource| resource.resource == uri).and_then(|resource| resource.markers.get(index).cloned());
+            let marker = workbench.problems_resources().iter().find(|resource| resource.resource == uri).and_then(|resource| resource.markers.get(index).cloned());
             if let Some(message) = marker.as_ref().and_then(|marker| related_information(marker).get(related)).and_then(|related| related["message"].as_str()) {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(message.to_owned()));
             }
@@ -572,7 +580,7 @@ impl Workbench {
 
     fn problems_row_marker(&self, row: &Row) -> Option<Arc<Marker>> {
         let Row::Marker(uri, index) = row else { return None };
-        self.problems_resources().into_iter().find(|resource| resource.resource == *uri).and_then(|resource| resource.markers.get(*index).cloned())
+        self.problems_resources().iter().find(|resource| resource.resource == *uri).and_then(|resource| resource.markers.get(*index).cloned())
     }
 
     /// `getSelectedMarkers` over `getFocusedSelectedElements`: the selection when it holds the focused row, else the
@@ -720,20 +728,33 @@ impl Workbench {
         FilterOptions::new(&view.text, exclude, view.show_warnings, view.show_errors, view.show_infos)
     }
 
-    /// `getResourceMarkers`: every resource, or only the active editor's with "Show Active File Only".
-    fn problems_resources(&self) -> Vec<ResourceMarkers> {
-        let mut resources = resource_markers(self.diagnostics.service.read(ReadOptions::default()));
-        if self.problems.active_file {
-            let active = self.editors.active().map(|editor| editor.document().uri_string());
-            resources.retain(|resource| Some(&resource.resource) == active.as_ref());
+    /// Share sorted resources between the filter badge, tree and successive scroll frames.
+    /// Markers are immutable, so a change of even one Arc invalidates the snapshot.
+    fn displayed_resources(&self) -> (usize, Rc<Vec<ResourceMarkers>>) {
+        let markers = self.diagnostics.service.read(ReadOptions::default());
+        let total = markers.len();
+        let active = self.problems.active_file.then(|| self.editors.active().map(|editor| editor.document().uri_string()));
+        let mut snapshot = self.problems.snapshot.borrow_mut();
+        if let Some(previous) = snapshot.as_ref()
+            && previous.active == active
+            && previous.markers.len() == total
+            && previous.markers.iter().zip(&markers).all(|(a, b)| Arc::ptr_eq(a, b))
+        {
+            return (total, previous.resources.clone());
         }
-        resources
+        let visible = markers.iter().filter(|marker| active.as_ref().is_none_or(|uri| uri.as_ref() == Some(&marker.resource))).cloned().collect();
+        let resources = Rc::new(resource_markers(visible));
+        *snapshot = Some(ResourceSnapshot { markers, active, resources: resources.clone() });
+        (total, resources)
+    }
+
+    fn problems_resources(&self) -> Rc<Vec<ResourceMarkers>> {
+        self.displayed_resources().1
     }
 
     /// `getFilterStats`: every marker, and the markers the filter shows.
     fn problems_counts(&self) -> (usize, usize) {
-        let total = self.diagnostics.service.read(ReadOptions::default()).len();
-        let resources = self.problems_resources();
+        let (total, resources) = self.displayed_resources();
         let shown = match self.problems_table_mode() {
             true => self.problems_table_items(&resources).len(),
             false => filter_resources(&resources, &self.problems_filter_options()).iter().map(|resource| resource.markers.len()).sum(),
@@ -753,16 +774,15 @@ impl Workbench {
     }
 
     fn problems_body(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let resources = self.problems_resources();
-        let shown = filter_resources(&resources, &self.problems_filter_options());
+        let (total, resources) = self.displayed_resources();
         let focused = self.problems_focus.is_focused(window);
         let list = div()
             .id("problems-tree")
             .track_focus(&self.problems_focus)
             .on_key_down(cx.listener(|workbench, event: &KeyDownEvent, window, cx| workbench.problems_tree_key_down(event, window, cx)))
             .flex().flex_col().text_size(px(13.));
-        let total = self.diagnostics.service.read(ReadOptions::default()).len();
         let table = self.problems_table_mode().then(|| self.problems_table_items(&resources));
+        let shown = if table.is_some() { Vec::new() } else { filter_resources(&resources, &self.problems_filter_options()) };
         let filtered = match &table {
             Some(items) => items.len(),
             None => shown.iter().map(|resource| resource.markers.len()).sum(),
@@ -774,7 +794,8 @@ impl Workbench {
         if let Some(items) = table {
             return div().flex_1().min_h_0().flex().flex_col().child(self.problems_table(&items, list, window, cx));
         }
-        let selected = |row: Row| self.problems.selection.contains(&row);
+        let selected_rows = (self.problems.selection.len() > 8).then(|| self.problems.selection.iter().collect::<HashSet<_>>());
+        let selected = |row: &Row| selected_rows.as_ref().map_or_else(|| self.problems.selection.contains(row), |rows| rows.contains(row));
         let is_focus = |row: &Row| self.problems.selected.as_ref() == Some(row);
         // listView.ts renders only the rows in view: one built per marker made a frame of 3000 markers take 27 ms.
         let view = self.list_view_range("problems-tree", window);
@@ -789,8 +810,8 @@ impl Workbench {
         for resource in &shown {
             let collapsed = self.problems.collapsed.contains(&resource.resource.resource);
             let row = Row::Resource(resource.resource.resource.clone());
-            let element = in_view(ROW_HEIGHT).then(|| self.list_row_selection(self.problems_resource_row(resource, collapsed, cx), selected(row.clone()), is_focus(&row), focused).into_any_element());
-            rows.push((element, ROW_HEIGHT, 1, selected(row)));
+            let element = in_view(ROW_HEIGHT).then(|| self.list_row_selection(self.problems_resource_row(resource, collapsed, cx), selected(&row), is_focus(&row), focused).into_any_element());
+            rows.push((element, ROW_HEIGHT, 1, selected(&row)));
             if collapsed {
                 continue;
             }
@@ -798,15 +819,15 @@ impl Workbench {
                 let key = (marker.marker.resource.clone(), marker.index);
                 let related_collapsed = self.problems.collapsed_markers.contains(&key);
                 let row = Row::Marker(key.0.clone(), key.1);
-                let lines = if self.problems.shows_all_lines(&key) { marker_lines(&marker.marker.message).len() } else { 1 };
+                let lines = if self.problems.shows_all_lines(&key) && marker.marker.message.contains(['\r', '\n']) { marker_lines(&marker.marker.message).len() } else { 1 };
                 let height = ROW_HEIGHT * lines as f32;
-                let element = in_view(height).then(|| self.list_row_selection(self.problems_marker_row(marker, related_collapsed, focused, cx), selected(row.clone()), is_focus(&row), focused).into_any_element());
-                rows.push((element, height, 2, selected(row)));
+                let element = in_view(height).then(|| self.list_row_selection(self.problems_marker_row(marker, related_collapsed, focused, cx), selected(&row), is_focus(&row), focused).into_any_element());
+                rows.push((element, height, 2, selected(&row)));
                 if !related_collapsed {
                     for (index, (related, highlights)) in marker.related.iter().enumerate() {
                         let row = Row::Related(key.0.clone(), key.1, index);
-                        let element = in_view(ROW_HEIGHT).then(|| self.list_row_selection(self.problems_related_row(&key, index, related, highlights, cx), selected(row.clone()), is_focus(&row), focused).into_any_element());
-                        rows.push((element, ROW_HEIGHT, 3, selected(row)));
+                        let element = in_view(ROW_HEIGHT).then(|| self.list_row_selection(self.problems_related_row(&key, index, related, highlights, cx), selected(&row), is_focus(&row), focused).into_any_element());
+                        rows.push((element, ROW_HEIGHT, 3, selected(&row)));
                     }
                 }
             }
@@ -1225,6 +1246,25 @@ mod tests {
         let outline = cx.debug_bounds("list-focus-outline").expect("the focused row's outline");
         assert_eq!(f32::from(outline.origin.y - resource_row.origin.y), 22., "the unselected first marker has the focus");
         assert!(cx.debug_bounds("tree-guide").is_some());
+    }
+
+    #[gpui::test]
+    fn replacing_one_marker_invalidates_the_sorted_snapshot(cx: &mut gpui::TestAppContext) {
+        use crate::workbench::goto_symbol::tests::open;
+        let (workbench, cx, _, _) = open(cx, "problems-refresh", "line\n");
+        workbench.update(cx, |workbench, _| {
+            let uri = workbench.editors.active().unwrap().document().uri_string();
+            let data = |message| json!({"severity": ERROR, "message": message, "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 2});
+            workbench.diagnostics.service.change_one("test", &uri, &[data("before")], false);
+            let before = workbench.problems_resources();
+            assert!(Rc::ptr_eq(&before, &workbench.problems_resources()));
+            workbench.diagnostics.service.change_one("test", &uri, &[data("after")], false);
+            let after = workbench.problems_resources();
+            assert_eq!(after[0].markers[0].message, "after");
+            assert!(Rc::ptr_eq(&after, &workbench.problems_resources()));
+            workbench.diagnostics.service.change_one("test", &uri, &[], false);
+            assert!(workbench.problems_resources().is_empty());
+        });
     }
 
     #[gpui::test]

@@ -912,6 +912,7 @@ mod tests {
             word_pattern: None,
             block_comment: None,
             too_large_for_tokenization: false,
+            disk_version: None,
             open_error: None,
             tokens: Default::default(),
         }
@@ -1133,7 +1134,7 @@ mod tests {
 
         let was_dirty = group.active().unwrap().is_dirty();
         let editor = group.active_mut().unwrap();
-        std::fs::write(&editor.document().path, editor.saved_bytes()).unwrap();
+        std::fs::write(&editor.document().path, editor.saved_bytes().unwrap()).unwrap();
         editor.mark_saved();
         sync.send_saved(&group, group.active().unwrap(), was_dirty);
         forward(&mut session);

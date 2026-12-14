@@ -1,4 +1,4 @@
-// The app folder of a packaged RSCode, the same on every OS (port/tools/package-linux, port/tools/package-app):
+// The app folder of a packaged JDE, the same on every OS (port/tools/package-linux, port/tools/package-app):
 // package.json, the extension host bundle, the upstream media the workbench reads,
 // the shipped built-in extensions (port/tools/shipped-files.ts, with port/patches/extensions-*.patch applied) with the
 // packages they and the host resolve, the licenses; and the update feed entries of port/notes.md "Update feed".
@@ -56,7 +56,7 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	const gypIntermediates = /[/\\]build[/\\]Release[/\\](obj\.target|\.deps)([/\\]|$)/;
 	// node-gyp-build's prebuilds of other targets, which package-windows refuses as foreign binaries.
 	const otherPrebuild = new RegExp(`[/\\\\]prebuilds[/\\\\](?!${platform}-${arch}([/\\\\]|$))[^/\\\\]+`);
-	const shipped = (source: string) => !otherPlatform.test(source) && !gypIntermediates.test(source) && (platform !== 'win32' || !otherPrebuild.test(source));
+	const shipped = (source: string) => !otherPlatform.test(source) && !gypIntermediates.test(source) && ((platform !== 'win32' && !source.includes('node-pty')) || !otherPrebuild.test(source));
 	// The packages `names` resolved from `source` and their dependencies, reachable from `root`'s node_modules;
 	// returns name -> copied path.
 	const install = (source: string, names: string[], root: string) => {
@@ -133,7 +133,8 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	install(extensionsDir, ['typescript'], join(app, 'extensions'));
 	// The extension host bundle keeps its packages external; codicons and ripgrep are read by the workbench and search,
 	// vscode-languagedetection by the language detection worker.
-	const hostPackages = ['@vscode/proxy-agent', '@vscode/ripgrep-universal', '@vscode/spdlog', 'http-proxy-agent', 'https-proxy-agent', 'kerberos', 'minimist', 'undici', 'vscode-regexpp', '@vscode/codicons', '@vscode/vscode-languagedetection'];
+	// Swift's VS Code extension resolves node-pty from the host, as in Code OSS.
+	const hostPackages = ['node-pty', '@vscode/proxy-agent', '@vscode/ripgrep-universal', '@vscode/spdlog', 'http-proxy-agent', 'https-proxy-agent', 'kerberos', 'minimist', 'undici', 'vscode-regexpp', '@vscode/codicons', '@vscode/vscode-languagedetection'];
 	install(vscodeSrc, hostPackages, app);
 	// The encoding guess worker (encoding_guess/worker.mjs, embedded in the binary) loads these from the app's
 	// node_modules; upstream's notices come from its build, so their licenses are appended to the shipped copy.
@@ -264,6 +265,7 @@ export function displayVersion(product: { version: string; release: number }) {
 // The update archive's feed entries (port/notes.md "Update feed"), written next to `archive`: the archive goes on the
 // release tagged TAG (default v<display version>), the entries on the feeds the GitHub release channels read.
 export async function writeFeedEntries(archive: string, product: { version: string; release: number; commit: string; date: string; quality: string; updateUrl: string }, platform: string, arch: string) {
+	if (!product.updateUrl) return; // Local JDE builds have no publishing channel.
 	const dir = dirname(archive);
 	const prerelease = product.quality !== 'stable';
 	const sha256hash = new Bun.CryptoHasher('sha256').update(await Bun.file(archive).arrayBuffer()).digest('hex');

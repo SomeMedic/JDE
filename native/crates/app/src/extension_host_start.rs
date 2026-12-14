@@ -115,8 +115,8 @@ impl Workbench {
                 let _ = session_ended.send(());
             })
             .expect("spawn exthost session thread");
-        serve_host_requests(requests, reply_sender, window, cx);
-        serve_main_thread_requests(main_thread_requests, window, cx);
+        serve_host_requests(start, requests, reply_sender, window, cx);
+        serve_main_thread_requests(start, main_thread_requests, window, cx);
         let (activated_sender, activated) = oneshot::channel();
         let mut activated_sender = Some(activated_sender);
         cx.spawn_in(window, async move |workbench, cx| {
@@ -128,13 +128,21 @@ impl Workbench {
                     std::process::exit(code.parse().expect("an exit code"));
                 }
                 eprintln!("{line}");
-                // A session that fails after the handshake has lost the host as an exit has (its drop kills the process).
-                if line == EXITED_LINE || (handshake_done && line.starts_with(FAILED_PREFIX)) {
-                    let _ = workbench.update_in(cx, |workbench, window, cx| workbench.extension_host_exited(start, window, cx));
+                // A regular window can retry a failed launch too. An extension development window
+                // closes only if its process had actually started.
+                if line == EXITED_LINE || line.starts_with(FAILED_PREFIX) {
+                    let _ = workbench.update_in(cx, |workbench, window, cx| {
+                        if line == EXITED_LINE || handshake_done || !workbench.extension_development {
+                            workbench.extension_host_exited(start, window, cx);
+                        }
+                    });
                 }
                 if line.starts_with(HANDSHAKE_PREFIX) {
                     handshake_done = true;
                     let _ = workbench.update(cx, |workbench, _| {
+                        if !workbench.is_current_host(start) {
+                            return;
+                        }
                         workbench.host.installed_extensions_registered = true;
                         workbench.store_custom_editors_memento();
                     });

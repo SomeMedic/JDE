@@ -438,6 +438,11 @@ impl UnattendedRestart {
             State::Ready { update, .. } => Some(update.version.clone()),
             _ => None,
         };
+        // Integration tests simulate a screen lock while the developer may be on battery.
+        // Battery and thermal blockers are tested separately against the scheduler.
+        #[cfg(test)]
+        let checks = Checks { readiness: readiness(blockers), idle_state: "locked", on_battery: false, thermal_state: "nominal" };
+        #[cfg(not(test))]
         let checks = Checks { readiness: readiness(blockers), idle_state: crate::power::system_idle_state(60), on_battery: crate::power::on_battery_power(), thermal_state: crate::power::thermal_state() };
         let step = self.scheduler.evaluate(Instant::now(), update.as_deref(), enabled, checks);
         self.follow(step, cx);

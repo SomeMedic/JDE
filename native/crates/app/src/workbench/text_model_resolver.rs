@@ -129,6 +129,20 @@ mod tests {
         assert!(text(&group, "file", "/path/10.txt").is_some());
     }
 
+    #[test]
+    fn one_oversize_document_survives_the_open_reply_but_expires_promptly() {
+        let start = Instant::now();
+        let mut group = EditorGroup::default();
+        referenced(&mut group, document("file", "/small", "old"), start);
+        referenced(&mut group, document("file", "/large", "new"), start + std::time::Duration::from_secs(1));
+        group.models[1].text_model_mut().host_reference_length = 100 * 1024 * 1024;
+        group.release_models(start + std::time::Duration::from_secs(2));
+        assert_eq!(text(&group, "file", "/small"), None);
+        assert_eq!(text(&group, "file", "/large").as_deref(), Some("new"));
+        group.release_models(start + std::time::Duration::from_secs(17));
+        assert_eq!(text(&group, "file", "/large"), None);
+    }
+
     // mainThreadDocuments.test.ts "max size", with the default 80 MB.
     #[test]
     fn host_references_over_80_mb_drop_the_oldest() {

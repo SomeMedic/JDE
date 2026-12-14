@@ -41,8 +41,28 @@ pub(super) struct ContributedView {
     pub webview: bool,
 }
 
+impl ContributedView {
+    /// viewDescriptorService.ts: use the same live trust keys as menus. Building the entire
+    /// key context here would recurse through the enabled states of the containers themselves.
+    pub(super) fn enabled(&self, workbench: &Workbench) -> bool {
+        struct ViewContext<'a>(&'a Workbench);
+        impl crate::contextkey::Context for ViewContext<'_> {
+            fn value(&self, key: &str) -> Option<&Value> {
+                let value = match key {
+                    "isWorkspaceTrusted" => self.0.workspace_trust.is_trusted(),
+                    "isWorkspaceTrustEnabled" => self.0.workspace_trust.enabled,
+                    _ => return self.0.context_keys.get(key),
+                };
+                Some(if value { &Value::Bool(true) } else { &Value::Bool(false) })
+            }
+        }
+        self.when.as_ref().is_none_or(|when| when.evaluate(&ViewContext(workbench)))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct TreeViews {
+    pub customizations: std::cell::RefCell<Option<(String, std::rc::Rc<Value>)>>,
     pub views: Vec<ContributedView>,
     pub containers: Vec<super::view_containers::ViewContainer>,
     trees: HashMap<String, CustomTree>,
@@ -266,7 +286,7 @@ impl Workbench {
     /// viewContainerModel.ts `visibleViewDescriptors`: the container's contributed views whose `when` holds and
     /// that are not hidden.
     pub(super) fn shown_views_of(&self, container: &str) -> Vec<&'static str> {
-        let views = self.tree_views.views.iter().filter(|view| view.container == container && view.when.as_ref().is_none_or(|when| when.evaluate(&self.context_keys)) && !self.view_hidden(container, view.id));
+        let views = self.tree_views.views.iter().filter(|view| view.container == container && view.enabled(self) && !self.view_hidden(container, view.id));
         views.map(|view| view.id).collect()
     }
 

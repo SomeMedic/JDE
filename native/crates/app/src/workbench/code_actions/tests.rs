@@ -129,6 +129,18 @@ fn edit_action(title: &str, text: &str) -> Value {
 }
 
 #[gpui::test]
+fn automatic_code_actions_follow_the_document_added_delta(cx: &mut TestAppContext) {
+    let (_workbench, _cx, receiver) = open("let x\n", cx);
+    let messages: Vec<_> = receiver.try_iter().collect();
+    let first = messages.iter().position(|message| message.method == "$provideCodeActions").expect("automatic code action request");
+    let uri = &messages[first].args[1];
+    assert!(messages[..first].iter().any(|message| {
+        message.method == "$acceptDocumentsAndEditorsDelta"
+            && message.args[0]["addedDocuments"].as_array().is_some_and(|documents| documents.iter().any(|document| &document["uri"] == uri))
+    }), "the extension host must already have the requested document {uri}");
+}
+
+#[gpui::test]
 fn an_automatic_request_shows_the_light_bulb_and_cmd_period_applies_from_the_menu(cx: &mut TestAppContext) {
     let (workbench, cx, receiver) = open("let x\n", cx);
     let contexts = answer(&receiver, json!([edit_action("Add a", "a"), edit_action("Add b", "b")]), cx);

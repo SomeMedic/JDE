@@ -7,3 +7,8 @@
 /node_modules
 /port/results/raw
 /result
+
+# Private JDE builds, test outputs and local indexes
+/output/
+/.codegraph/
+/port/tools/**/__pycache__/

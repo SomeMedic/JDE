@@ -64,8 +64,8 @@ pub struct DiffInput {
     /// Side by side, the original editor's diff zones and unchanged region placeholders as placed in it.
     pub placed_original_zones: Vec<(u32, DiffZone)>,
     pub placed_original_unchanged: Vec<(u32, usize)>,
-    /// The scroll both side editors had after the last sync: the side that differs from it scrolled.
-    pub synced_scroll: crate::editor::Scroll,
+    /// The actual positions after the last sync, original then modified. Each side has its own horizontal limit.
+    pub synced_scroll: [crate::editor::Scroll; 2],
     /// The custom editor showing the diff in place of the text diff editor (customEditors.ts `createDiffEditorInput`).
     pub custom: Option<CustomDiff>,
     /// A diff widget a view embeds with fixed options (testResultsOutput.ts `diffEditorOptions`), not a diff editor.
@@ -89,7 +89,7 @@ pub struct ComputedDiff {
 
 impl DiffInput {
     pub fn new(original: Side, modified: Side, label: Option<String>) -> Self {
-        DiffInput { original, modified, label, diff: None, inline_now: false, zones: Vec::new(), placed_zones: Vec::new(), unchanged: Vec::new(), unchanged_key: None, placed_unchanged: Vec::new(), unchanged_cursors: Vec::new(), unchanged_drag: None, symbols: Vec::new(), symbols_version: None, modified_editor: None, original_editor: None, original_focused: false, placed_original_zones: Vec::new(), placed_original_unchanged: Vec::new(), synced_scroll: crate::editor::Scroll::default(), custom: None, embedded: false }
+        DiffInput { original, modified, label, diff: None, inline_now: false, zones: Vec::new(), placed_zones: Vec::new(), unchanged: Vec::new(), unchanged_key: None, placed_unchanged: Vec::new(), unchanged_cursors: Vec::new(), unchanged_drag: None, symbols: Vec::new(), symbols_version: None, modified_editor: None, original_editor: None, original_focused: false, placed_original_zones: Vec::new(), placed_original_unchanged: Vec::new(), synced_scroll: [crate::editor::Scroll::default(); 2], custom: None, embedded: false }
     }
 
     /// `computeLabels` name: the preferred label, else `original ↔ modified`; customEditorDiffInput.ts `getName`
@@ -193,7 +193,7 @@ pub struct Alignment {
     pub changed: bool,
 }
 
-/// `getAdditionalLineHeights` without wrapped lines: the other view zones' heights by the 1-based line they follow
+/// `getAdditionalLineHeights`: wrapping and other view zones' heights by the 1-based line they follow
 /// (0 above the first line), sorted, the zones of one line together.
 pub fn additional_heights(zones: impl Iterator<Item = (usize, f32)>) -> Vec<(usize, f32)> {
     let mut zones: Vec<(usize, f32)> = zones.collect();
@@ -208,7 +208,7 @@ pub fn additional_heights(zones: impl Iterator<Item = (usize, f32)>) -> Vec<(usi
     joined
 }
 
-/// `computeRangeAlignment` without wrapped lines: per change, the stretches the inner changes break it into when
+/// `computeRangeAlignment`: per change, the stretches the inner changes break it into when
 /// `inner_hunk_alignment` (side by side), else the whole change; outside the changes, one line of each side per other
 /// view zone (`additional_heights`), so the zones of one side leave room in the other.
 pub fn range_alignment(diff: &LinesDiff, original_lines: &[String], inner_hunk_alignment: bool, original_zones: &[(usize, f32)], modified_zones: &[(usize, f32)], line_height: f32) -> Vec<Alignment> {

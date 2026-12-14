@@ -64,10 +64,9 @@ impl MainThreadWorkspace {
         !cancellation.is_cancelled() && limit_hit == Ok(true)
     }
 
-    /// The methods this module answers; other MainThreadWorkspace calls keep their default reply.
+    /// Trust requests must reach the window's WorkspaceTrust service, including in folder windows.
     pub fn serves(method: &str) -> bool {
-        matches!(method, "$startFileSearch" | "$startTextSearch")
-            || is_trust_request(method)
+        matches!(method, "$startFileSearch" | "$startTextSearch" | "$checkExists")
     }
 
     /// Starts request `req`; its reply comes later from `take_outgoing`.
@@ -76,14 +75,38 @@ impl MainThreadWorkspace {
             Some(Arg::Json(value)) => value.clone(),
             _ => Value::Null,
         };
-        if is_trust_request(method) {
-            let _ = self.sender.send((req, Outgoing::Reply(Message::ReplyOk { req, value: Reply::Json(json!(true)) })));
-            return;
-        }
         let cancellation = Arc::new(Cancellation::default());
         self.searches.insert(req, cancellation.clone());
         let sender = self.sender.clone();
         let rg = self.rg.clone();
+        if method == "$checkExists" {
+            // mainThreadWorkspace.ts / workspaceContains.ts: only the requested workspace roots,
+            // stop on the first match. The host owns the seven second cancellation token.
+            let roots = self.file_folders();
+            let folders: Vec<_> = json(0).as_array().into_iter().flatten()
+                .filter(|uri| uri["scheme"] == "file")
+                .flat_map(|uri| self.search_folders(uri))
+                .filter(|path| roots.contains(path))
+                .collect();
+            let mut includes: Vec<String> = serde_json::from_value(json(1)).unwrap_or_default();
+            includes.retain(|pattern| !pattern.is_empty());
+            if includes.is_empty() || folders.is_empty() {
+                let _ = sender.send((req, Outgoing::Reply(Message::ReplyOk { req, value: Reply::Json(json!(false)) })));
+                return;
+            }
+            let options = json!({ "includePattern": includes, "exists": true });
+            let query = search::query::file_query(&folders, &options, &|folder, key| self.setting(folder, key));
+            std::thread::spawn(move || {
+                let result = search::file_search::search(&query, &rg, &cancellation, &mut |_, _| {});
+                let answer = if cancellation.is_cancelled() {
+                    Message::ReplyOk { req, value: Reply::Json(json!(false)) }
+                } else {
+                    reply(req, &cancellation, result.map(Value::Bool))
+                };
+                let _ = sender.send((req, Outgoing::Reply(answer)));
+            });
+            return;
+        }
         if method == "$startFileSearch" {
             let query = search::query::file_query(&self.search_folders(&json(0)), &json(1), &|folder, key| self.setting(folder, key));
             std::thread::spawn(move || {
@@ -149,17 +172,47 @@ fn reply(req: u32, cancellation: &Cancellation, result: Result<Value, String>) -
     }
 }
 
-/// The port has no workspace trust: workspaceTrust.ts with `security.workspace.trust.enabled` off answers every
-/// trust request with true (git's openRepository registers no repository without it).
-fn is_trust_request(method: &str) -> bool {
-    matches!(method, "$requestResourceTrust" | "$requestWorkspaceTrust" | "$isResourceTrusted")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use config::registry::Registry;
     use config::uri::Uri;
+
+    #[test]
+    fn trust_decisions_always_reach_the_workbench() {
+        for method in ["$requestResourceTrust", "$requestWorkspaceTrust", "$isResourceTrusted"] {
+            assert!(!MainThreadWorkspace::serves(method));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_contains_checks_the_requested_local_roots() {
+        assert!(MainThreadWorkspace::serves("$checkExists"));
+        let (mut workspace, log, local) = workspace_with_logging_rg("mtw-check-exists");
+        let folder = file_uri(&local);
+        let outside = file_uri(&local.with_file_name("vfs"));
+        let vfs = workspace.folders[0].uri().to_json();
+        let patterns = Arg::Json(json!(["**/marker.json"]));
+        workspace.start(1, "$checkExists", &[Arg::Json(json!([vfs, outside])), patterns.clone()]);
+        assert_eq!(reply_of(&mut workspace, 1), false);
+        assert!(searched_folders(&log).is_empty());
+        workspace.start(2, "$checkExists", &[Arg::Json(json!([folder])), patterns.clone()]);
+        assert_eq!(reply_of(&mut workspace, 2), true);
+        assert_eq!(searched_folders(&log), [std::fs::canonicalize(&local).unwrap()]);
+        std::fs::remove_file(local.join("marker.json")).unwrap();
+        workspace.start(3, "$checkExists", &[Arg::Json(json!([folder])), patterns.clone()]);
+        assert_eq!(reply_of(&mut workspace, 3), false);
+        let second = local.with_file_name("second");
+        std::fs::create_dir(&second).unwrap();
+        std::fs::write(second.join("marker.json"), "{}").unwrap();
+        workspace.set_folders(vec![WorkspaceFolder::file(local.clone(), "local".into()), WorkspaceFolder::file(second.clone(), "second".into())]);
+        workspace.start(4, "$checkExists", &[Arg::Json(json!([folder, file_uri(&second)])), patterns.clone()]);
+        assert_eq!(reply_of(&mut workspace, 4), true, "the second root contains the only match");
+        workspace.start(5, "$checkExists", &[Arg::Json(json!([folder])), patterns]);
+        assert_eq!(reply_of(&mut workspace, 5), false, "an omitted root cannot activate the extension");
+        std::fs::remove_dir_all(log.parent().unwrap()).unwrap();
+    }
 
     #[test]
     fn only_file_folders_are_searched() {
@@ -194,7 +247,7 @@ mod tests {
         }
         let rg = search::ripgrep::rg_path(&app);
         std::fs::create_dir_all(rg.parent().unwrap()).unwrap();
-        std::fs::write(&rg, format!("#!/bin/sh\npwd >> '{}'\n[ -e marker.json ] && echo marker.json\nexit 0\n", log.display())).unwrap();
+        std::fs::write(&rg, format!("#!/bin/sh\npwd >> '{}'\n[ -e marker.json ] || exit 1\necho marker.json\n", log.display())).unwrap();
         std::fs::set_permissions(&rg, std::fs::Permissions::from_mode(0o755)).unwrap();
         let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), dir.join("User"), None)));
         let vfs = Uri::new("vscode-vfs", "github", &Uri::file(&vfs_root.to_string_lossy()).path, "", "").unwrap();

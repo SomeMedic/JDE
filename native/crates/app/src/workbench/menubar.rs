@@ -484,7 +484,7 @@ fn native_menus(menubar: &Menubar, cx: &App) -> (Vec<Menu>, Vec<KeyBinding>) {
         KeyBinding::new("cmd-h", Hide, Some(MENU_KEY_EQUIVALENT)),
         KeyBinding::new("alt-cmd-h", HideOthers, Some(MENU_KEY_EQUIVALENT)),
     ];
-    let name = crate::product::name_long();
+    let name = crate::product::name_short();
     let mut app_items = vec![native_command("workbench.action.showAboutDialog", &main_label("mAbout", "About {0}").replace("{0}", name), true, false, menubar, &mut key_equivalents, cx)];
     if let Some((title, id, enabled)) = &menubar.update_item {
         app_items.push(native_command(id, title, *enabled, false, menubar, &mut key_equivalents, cx));

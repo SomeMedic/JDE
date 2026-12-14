@@ -31,6 +31,26 @@ fn settings_editor_window(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, 
     (workbench, cx)
 }
 
+#[gpui::test]
+fn unreadable_settings_report_the_error_and_allow_retry(cx: &mut TestAppContext) {
+    let (workbench, cx) = settings_editor_window(cx);
+    workbench.update(cx, |workbench, cx| {
+        let path = workbench.settings.lock().unwrap().user_files().settings.clone();
+        let original = b"{\"previous\":\"\xff\"}";
+        std::fs::write(&path, original).unwrap();
+        let index = workbench.settings_editor.model.index_of("editor.fontSize").unwrap();
+        workbench.write_setting_value(index, Some(json!(27)), false, cx);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let error = workbench.notifications.model.items.iter().find(|item| item.message.raw.contains("editor.fontSize")).expect("a visible write error");
+        assert!(error.message.raw.contains("settings.json"));
+        assert_eq!(error.primary[0].id, "workbench.action.openSettingsJson");
+        std::fs::write(&path, r#"{"previous":true}"#).unwrap();
+        workbench.write_setting_value(index, Some(json!(27)), false, cx);
+        let updated: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(updated, json!({"previous": true, "editor.fontSize": 27}));
+    });
+}
+
 /// listView.ts measures a dynamic row with `offsetHeight`: the next row starts a whole pixel count below.
 #[gpui::test]
 fn rows_advance_by_their_rounded_heights(cx: &mut TestAppContext) {

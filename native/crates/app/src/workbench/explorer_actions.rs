@@ -461,7 +461,10 @@ impl Workbench {
         match settings.update_value_derived(key, Some(&value)) {
             Ok(change) if !change.is_empty() => self.host.send_configuration_change(&settings, &change),
             Ok(_) => {}
-            Err(error) => eprintln!("writing {key}: {error}"),
+            Err(error) => {
+                drop(settings);
+                self.notify_error(format!("Could not save {key}. {error}"));
+            }
         }
     }
 

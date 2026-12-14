@@ -2,6 +2,8 @@
 //! moved it to, with the containers generated for views moved to a new entry (`workbench.views.service.<location>.<uuid>`),
 //! and layoutActions.ts Move View, Move Focused View and Reset Focused View Location.
 
+use std::rc::Rc;
+
 use gpui::{ClickEvent, Context, Div, InteractiveElement, ParentElement, PromptLevel, Stateful, StatefulInteractiveElement, Styled, Window};
 use serde_json::{Value, json};
 
@@ -83,14 +85,29 @@ enum Destination {
 impl Workbench {
     /// `views.customizations` with its three maps, as `getStoredViewCustomizationsValue` parses it.
     pub(super) fn view_customizations(&self) -> Value {
-        let stored: Option<Value> = self.profile_storage.lock().unwrap().get(VIEWS_CUSTOMIZATIONS_KEY).and_then(|stored| serde_json::from_str(stored).ok());
-        let mut customizations = stored.filter(Value::is_object).unwrap_or_else(|| json!({}));
+        self.cached_customizations().as_ref().clone()
+    }
+
+    /// A frame looks up every view several times. Compare the stored text on each read
+    /// so a different window or a profile switch also invalidates the parsed maps.
+    fn cached_customizations(&self) -> Rc<Value> {
+        let storage = self.profile_storage.lock().unwrap();
+        let stored = storage.get(VIEWS_CUSTOMIZATIONS_KEY).unwrap_or_default();
+        let mut cache = self.tree_views.customizations.borrow_mut();
+        if let Some((source, value)) = cache.as_ref()
+            && source == stored
+        {
+            return value.clone();
+        }
+        let mut customizations = serde_json::from_str(stored).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
         for key in ["viewContainerLocations", "viewLocations", "viewContainerBadgeEnablementStates"] {
             if !customizations[key].is_object() {
                 customizations[key] = json!({});
             }
         }
-        customizations
+        let parsed = Rc::new(customizations);
+        *cache = Some((stored.to_string(), parsed.clone()));
+        parsed
     }
 
     pub(super) fn save_view_customizations(&self, customizations: &Value) {
@@ -166,7 +183,7 @@ impl Workbench {
 
     /// `getViewContainerByViewId`: the stored container while it exists, else the default one.
     pub(super) fn view_container(&self, view: &MovableView) -> &'static str {
-        let customizations = self.view_customizations();
+        let customizations = self.cached_customizations();
         let Some(stored) = customizations["viewLocations"][view.id].as_str() else { return view.default_container };
         if is_generated_container(stored) {
             return match customizations["viewContainerLocations"][stored].is_u64() {
@@ -196,7 +213,7 @@ impl Workbench {
     }
 
     fn generated_containers(&self) -> Vec<&'static str> {
-        let customizations = self.view_customizations();
+        let customizations = self.cached_customizations();
         customizations["viewContainerLocations"].as_object().into_iter().flatten().map(|(id, _)| id.as_str()).filter(|id| is_generated_container(id)).map(static_id).collect()
     }
 
@@ -211,7 +228,7 @@ impl Workbench {
 
     /// `getViewContainerLocation`: the stored location, else the default one.
     pub(super) fn container_location(&self, container: &str) -> Part {
-        match self.view_customizations()["viewContainerLocations"][container].as_u64() {
+        match self.cached_customizations()["viewContainerLocations"][container].as_u64() {
             Some(code) => location_of_code(code),
             None if is_generated_container(container) => Part::SideBar,
             None => self.default_container_location(container),
@@ -636,7 +653,7 @@ impl Workbench {
             VARIABLES_VIEW | WATCH_VIEW | CALL_STACK_VIEW | LOADED_SCRIPTS_VIEW | BREAKPOINTS_VIEW | NOTEBOOK_VARIABLES_VIEW => self.debug_views().iter().any(|(id, _)| *id == view.id),
             id => match (self.panel.views.iter().find(|panel_view| panel_view.view_id == id), self.tree_views.views.iter().find(|tree_view| tree_view.id == id)) {
                 (Some(panel_view), _) => (panel_view.visible)(self),
-                (None, Some(tree_view)) => tree_view.when.as_ref().is_none_or(|when| when.evaluate(&self.context_keys)) && !self.view_hidden(container, id),
+                (None, Some(tree_view)) => tree_view.enabled(self) && !self.view_hidden(container, id),
                 (None, None) => true,
             },
         }

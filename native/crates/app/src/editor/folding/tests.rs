@@ -695,3 +695,14 @@ fn a_hyphen_next_to_a_class_escape_is_literal() {
     assert_eq!(pattern.find("  background-color: red;"), Some((2, 18)));
     assert_eq!(marker_regex(r"[a\d-z]", "").unwrap().find("-"), Some((0, 1)));
 }
+
+/// golang.go's wordPattern excludes square brackets but only escapes the closing one.
+#[test]
+fn an_opening_bracket_in_a_javascript_character_class_is_literal() {
+    let go = r#"(-?\d*\.\d\w*)|([^`~!@#%^&*()\-=+[{\]}\\|;:'",.<>/?\s]+)"#;
+    let pattern = marker_regex(go, "g").unwrap();
+    assert_eq!(pattern.find("[item_id]"), Some((1, 8)));
+    assert_eq!(pattern.find("[]{}"), None);
+    assert_eq!(marker_regex(r"[\[\]]+", "").unwrap().find("[]"), Some((0, 2)));
+    assert_eq!(marker_regex(r"\[[a-z]+\]", "").unwrap().find("[item]"), Some((0, 6)));
+}

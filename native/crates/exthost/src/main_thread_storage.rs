@@ -7,7 +7,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use config::workspace::Workspace;
 use serde_json::{Value, json};
 use storage::Storage;
 use storage::state::FileStorage;
@@ -26,12 +25,12 @@ pub struct MainThreadStorage {
 
 impl MainThreadStorage {
     /// Opens `state.vscdb` in the profile's `global` storage folder (`User/globalStorage` in the default profile)
-    /// and `User/workspaceStorage/<id>/state.vscdb`, creating the folders. A window without a folder keeps its
-    /// workspace state in memory.
-    pub fn open(paths: &SessionPaths, global: &Path) -> std::io::Result<Self> {
+    /// and `User/workspaceStorage/<id>/state.vscdb`. An empty window uses the basename of its backup path.
+    pub fn open(paths: &SessionPaths, global: &Path, backup_folder: Option<&Path>) -> std::io::Result<Self> {
         std::fs::create_dir_all(global)?;
-        let workspace = match paths.workspace {
-            Some(workspace) => Storage::open(&workspace_storage(paths.user_data, workspace)?),
+        let id = paths.workspace.map(workspace_id);
+        let workspace = match id.as_deref().or_else(|| backup_folder?.file_name()?.to_str()) {
+            Some(id) => Storage::open(&workspace_storage(paths.user_data, id)?),
             None => Storage::in_memory(),
         };
         let workspace = Arc::new(Mutex::new(workspace));
@@ -123,8 +122,23 @@ pub fn generate_uuid() -> String {
 
 /// Upstream also writes `workspace.json` next to the database for its cleanup of stale workspace storage,
 /// which the port does not have.
-fn workspace_storage(user_data: &Path, workspace: &Workspace) -> std::io::Result<std::path::PathBuf> {
-    let dir = user_data.join("User/workspaceStorage").join(workspace_id(workspace));
+fn workspace_storage(user_data: &Path, id: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = user_data.join("User/workspaceStorage").join(id);
     std::fs::create_dir_all(&dir)?;
     Ok(dir.join("state.vscdb"))
+}
+
+#[test]
+fn restored_empty_windows_keep_separate_layouts_without_backup_files() {
+    let user_data = std::env::temp_dir().join(format!("empty-window-{}", generate_uuid()));
+    let paths = SessionPaths { app_root: &user_data, user_data: &user_data, workspace: None };
+    let open = |folder: &str| MainThreadStorage::open(&paths, &user_data.join("User/globalStorage"), Some(Path::new(folder))).unwrap();
+    let key = "memento/workbench.parts.editor";
+    open("Backups/123").workspace.lock().unwrap().set(key, "first".into());
+    assert_eq!(open("Backups/456").workspace.lock().unwrap().get(key), None);
+    open("Backups/456").workspace.lock().unwrap().set(key, "second".into());
+    assert_eq!(open("Backups/123").workspace.lock().unwrap().get(key), Some("first"));
+    assert_eq!(open("Backups/456").workspace.lock().unwrap().get(key), Some("second"));
+    assert!(!user_data.join("Backups").exists());
+    std::fs::remove_dir_all(user_data).unwrap();
 }

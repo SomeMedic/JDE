@@ -21,6 +21,17 @@ fn long_text() -> String {
 }
 
 #[test]
+fn restored_group_ids_can_swap_without_replacing_the_other_cursor() {
+    let mut saved = ViewStates::default();
+    saved.save_in_group("file:///a", 0, json!({"column": 5}));
+    saved.save_in_group("file:///a", 1, json!({"column": 17}));
+    let mut restored = ViewStates::from_memento(&saved.to_memento());
+    restored.remap_groups([(0, 1), (1, 0)].into_iter());
+    assert_eq!(restored.load_in_group("file:///a", 0), Some(json!({"column": 17})));
+    assert_eq!(restored.load_in_group("file:///a", 1), Some(json!({"column": 5})));
+}
+
+#[test]
 fn a_reopened_file_takes_back_its_cursors_folds_and_scroll() {
     let mut group = EditorGroup::default();
     group.viewport = Viewport { width: 800., height: 200., char_width: 8., ..Viewport::default() };

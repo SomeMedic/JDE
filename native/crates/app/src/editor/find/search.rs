@@ -133,6 +133,9 @@ pub fn is_multiline_regex_source(search_string: &str) -> bool {
 
 /// `TextModelSearch.findMatches`.
 pub fn find_matches(lines: &[String], params: &SearchParams, search_range: Range<Position>, capture_matches: bool, limit: usize) -> Vec<FindMatch> {
+    if limit == 0 {
+        return Vec::new();
+    }
     let Some(data) = params.parse_search_request() else { return Vec::new() };
     let mut result = Vec::new();
     if data.multiline {
@@ -174,10 +177,11 @@ pub fn find_matches_in_ranges(lines: &[String], params: &SearchParams, mut range
 
 /// `_doFindMatchesMultiline`: matches in the range's text, lines joined by "\n".
 fn find_matches_multiline(lines: &[String], search_range: Range<Position>, data: &SearchData, capture_matches: bool, limit: usize, result: &mut Vec<FindMatch>) {
-    let text = MultilineText::new(lines, search_range.start, search_range.end);
+    let text = crate::editor::text_between(lines, search_range.start, search_range.end);
+    let mut cursor = MatchCursor::new(search_range.start);
     let mut searcher = Searcher::new(data, 0);
-    while let Some(region) = searcher.next(&text.text) {
-        result.push(text.find_match(&region, capture_matches));
+    while let Some(region) = searcher.next(&text) {
+        result.push(cursor.find_match(&text, &region, capture_matches, true));
         if result.len() >= limit {
             return;
         }
@@ -186,13 +190,15 @@ fn find_matches_multiline(lines: &[String], search_range: Range<Position>, data:
 
 /// `_findMatchesInLine`: `text` is the part of `line` from char column `delta`.
 fn find_matches_in_line(data: &SearchData, text: &str, line: usize, delta: usize, capture_matches: bool, limit: usize, result: &mut Vec<FindMatch>) {
+    let mut cursor = MatchCursor::new(Position::new(line, delta));
     if let Some(search) = data.simple_search.as_deref().filter(|_| !capture_matches) {
+        let width = search.chars().count();
         let mut from = 0;
         while let Some(found) = text[from..].find(search).map(|index| index + from) {
             from = found + search.len();
             if data.word_separators.as_deref().is_none_or(|separators| is_valid_match(separators, text, found, from)) {
-                let start = delta + text[..found].chars().count();
-                let range = Position::new(line, start)..Position::new(line, start + search.chars().count());
+                let start = cursor.advance(text, found, false);
+                let range = start..Position::new(line, start.column + width);
                 result.push(FindMatch { range, matches: None });
                 if result.len() >= limit {
                     return;
@@ -203,7 +209,7 @@ fn find_matches_in_line(data: &SearchData, text: &str, line: usize, delta: usize
     }
     let mut searcher = Searcher::new(data, 0);
     while let Some(region) = searcher.next(text) {
-        result.push(line_match(text, line, delta, &region, capture_matches));
+        result.push(cursor.find_match(text, &region, capture_matches, false));
         if result.len() >= limit {
             return;
         }
@@ -230,10 +236,11 @@ pub fn find_next_match(lines: &[String], params: &SearchParams, start: Position,
 }
 
 fn find_next_match_multiline(lines: &[String], start: Position, data: &SearchData, capture_matches: bool) -> Option<FindMatch> {
-    let text = MultilineText::new(lines, Position::new(start.line, 0), last_position(lines));
+    let origin = Position::new(start.line, 0);
+    let text = crate::editor::text_between(lines, origin, last_position(lines));
     let mut searcher = Searcher::new(data, byte_offset(&lines[start.line], start.column));
-    if let Some(region) = searcher.next(&text.text) {
-        return Some(text.find_match(&region, capture_matches));
+    if let Some(region) = searcher.next(&text) {
+        return Some(MatchCursor::new(origin).find_match(&text, &region, capture_matches, true));
     }
     if start != Position::default() {
         return find_next_match_multiline(lines, Position::default(), data, capture_matches);
@@ -245,7 +252,7 @@ fn find_next_match_multiline(lines: &[String], start: Position, data: &SearchDat
 fn first_match_in_line(data: &SearchData, text: &str, line: usize, from_column: usize, capture_matches: bool) -> Option<FindMatch> {
     let mut searcher = Searcher::new(data, byte_offset(text, from_column));
     let region = searcher.next(text)?;
-    Some(line_match(text, line, 0, &region, capture_matches))
+    Some(MatchCursor::new(Position::new(line, 0)).find_match(text, &region, capture_matches, false))
 }
 
 /// `TextModelSearch.findPreviousMatch`: the last match ending at or before `start`, wrapping around the start.
@@ -286,16 +293,9 @@ fn last_match_in_line(data: &SearchData, text: &str, line: usize, capture_matche
     let mut searcher = Searcher::new(data, 0);
     let mut best = None;
     while let Some(region) = searcher.next(text) {
-        best = Some(line_match(text, line, 0, &region, capture_matches));
+        best = Some(region);
     }
-    best
-}
-
-fn line_match(text: &str, line: usize, delta: usize, region: &Region, capture_matches: bool) -> FindMatch {
-    let (start, end) = region.pos(0).expect("group 0 of a match");
-    let start_column = delta + text[..start].chars().count();
-    let range = Position::new(line, start_column)..Position::new(line, start_column + text[start..end].chars().count());
-    FindMatch { range, matches: capture_matches.then(|| captured(text, region)) }
+    best.map(|region| MatchCursor::new(Position::new(line, 0)).find_match(text, &region, capture_matches, false))
 }
 
 /// `createFindMatch`'s match array, an unmatched group as "".
@@ -303,33 +303,36 @@ fn captured(text: &str, region: &Region) -> Vec<String> {
     (0..region.len()).map(|group| region.pos(group).map_or(String::new(), |(start, end)| text[start..end].to_string())).collect()
 }
 
-/// The lines from `start` to `end` joined by "\n", and the line start of each to map a match back.
-struct MultilineText {
-    text: String,
-    start: Position,
-    /// Byte offsets in `text` where each line after the first starts.
-    line_starts: Vec<usize>,
+/// Both search engines report ordered, non-overlapping byte offsets. Count only the
+/// intervening characters, including the gap after a rejected or empty match.
+struct MatchCursor {
+    byte: usize,
+    position: Position,
 }
 
-impl MultilineText {
-    fn new(lines: &[String], start: Position, end: Position) -> Self {
-        let text = crate::editor::text_between(lines, start, end);
-        let line_starts = text.match_indices('\n').map(|(index, _)| index + 1).collect();
-        MultilineText { text, start, line_starts }
+impl MatchCursor {
+    fn new(position: Position) -> Self {
+        Self { byte: 0, position }
     }
 
-    fn position_at(&self, offset: usize) -> Position {
-        let breaks = self.line_starts.partition_point(|&line_start| line_start <= offset);
-        if breaks == 0 {
-            return Position::new(self.start.line, self.start.column + self.text[..offset].chars().count());
+    fn advance(&mut self, text: &str, offset: usize, multiline: bool) -> Position {
+        let mut intervening = &text[self.byte..offset];
+        if multiline {
+            while let Some((_, rest)) = intervening.split_once('\n') {
+                self.position.line += 1;
+                self.position.column = 0;
+                intervening = rest;
+            }
         }
-        let line_start = self.line_starts[breaks - 1];
-        Position::new(self.start.line + breaks, self.text[line_start..offset].chars().count())
+        self.position.column += intervening.chars().count();
+        self.byte = offset;
+        self.position
     }
 
-    fn find_match(&self, region: &Region, capture_matches: bool) -> FindMatch {
+    fn find_match(&mut self, text: &str, region: &Region, capture_matches: bool, multiline: bool) -> FindMatch {
         let (start, end) = region.pos(0).expect("group 0 of a match");
-        FindMatch { range: self.position_at(start)..self.position_at(end), matches: capture_matches.then(|| captured(&self.text, region)) }
+        let range = self.advance(text, start, multiline)..self.advance(text, end, multiline);
+        FindMatch { range, matches: capture_matches.then(|| captured(text, region)) }
     }
 }
 

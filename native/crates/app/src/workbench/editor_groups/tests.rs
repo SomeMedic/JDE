@@ -243,6 +243,51 @@ fn the_grid_and_its_editors_come_back_from_workspace_storage(cx: &mut TestAppCon
     assert_eq!(active, "b.txt");
 }
 
+#[gpui::test]
+fn an_empty_window_reopens_both_groups_with_their_own_cursors(cx: &mut TestAppContext) {
+    use exthost::main_thread_storage::MainThreadStorage;
+    use exthost::session::SessionPaths;
+    let (dir, workbench, first) = workbench_with("empty-window-storage", &[], cx);
+    let backup = Workbench::empty_window_folder(&dir, None);
+    assert_ne!(Workbench::empty_window_folder(&dir, None), backup);
+    let storage = |backup: &Path| {
+        let paths = SessionPaths { app_root: &dir, user_data: &dir, workspace: None };
+        MainThreadStorage::open(&paths, &dir.join("User/globalStorage"), Some(backup)).unwrap().workspace
+    };
+    workbench.update_in(first, |workbench, window, cx| {
+        workbench.restore_workspace_state(storage(&backup));
+        for name in ["a.txt", "b.txt"] {
+            let path = dir.join(name);
+            std::fs::write(&path, "first line\nsecond line").unwrap();
+            workbench.open_file(path, true, window, cx);
+        }
+        workbench.editors.active_mut().unwrap().move_to(Position::new(0, 3), false);
+    });
+    run(&workbench, "workbench.action.splitEditor", first);
+    workbench.update(first, |workbench, _| {
+        workbench.editors.active_mut().unwrap().move_to(Position::new(1, 5), false);
+        workbench.store_editor_view_states();
+        workbench.will_save_state();
+        workbench.workspace_storage = MainThreadStorage::in_memory().workspace;
+    });
+    let before = groups(&workbench, first);
+    let (other, restored, second) = workbench_with("empty-window-restored", &[], cx);
+    restored.update(second, |workbench, _| {
+        let folder = Workbench::empty_window_folder(&dir, Some(&backup));
+        workbench.restore_workspace_state(storage(&folder));
+    });
+    assert_eq!(groups(&restored, second), before);
+    restored.update(second, |workbench, _| {
+        let positions: Vec<_> = workbench.groups_in_grid_order().into_iter()
+            .map(|group| workbench.editors.group_active(group).unwrap().0.selection().head)
+            .collect();
+        assert_eq!(positions, [Position::new(0, 3), Position::new(1, 5)]);
+        workbench.workspace_storage = MainThreadStorage::in_memory().workspace;
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(other).unwrap();
+}
+
 /// editorCommands.ts `moveEditorToRightGroup` (the tab menu's Split & Move > Move Right): a new group when there is
 /// none that way, the existing one after.
 #[gpui::test]
@@ -534,6 +579,73 @@ fn the_workspace_watermark_fills_up_from_the_other_entries(cx: &mut TestAppConte
     let registered = workbench.read_with(cx, |workbench, _| OTHER_ENTRIES.iter().filter(|entry| workbench.commands.get(entry.1).is_some()).count());
     assert_eq!(registered, 5, "every other entry's command is registered");
     assert!(OTHER_ENTRIES.contains(&("Start Debugging", "workbench.action.debug.start", "run")));
+}
+
+fn drag_first_tab_to(position: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    let start = cx.debug_bounds("tab-name-0").unwrap().center();
+    let none = gpui::Modifiers::none();
+    cx.simulate_mouse_down(start, gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(start + gpui::point(gpui::px(10.), gpui::px(10.)), gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(position, gpui::MouseButton::Left, none);
+    cx.update(|window, cx| drop(window.draw(cx)));
+    cx.simulate_mouse_up(position, gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tab_drops_follow_the_hovered_half_and_the_free_strip_space(cx: &mut TestAppContext) {
+    use gpui::{point, px};
+    let (dir, workbench, cx) = workbench_with("drop-halves", &["a.txt", "b.txt", "c.txt"], cx);
+    cx.update(|window, cx| drop(window.draw(cx)));
+    let second = cx.debug_bounds("editor-tab-1").unwrap();
+    drag_first_tab_to(second.left_center() + point(px(4.), px(0.)), cx);
+    assert_eq!(groups(&workbench, cx).0[0], ["a.txt", "b.txt", "c.txt"]);
+    drag_first_tab_to(second.right_center() - point(px(4.), px(0.)), cx);
+    assert_eq!(groups(&workbench, cx).0[0], ["b.txt", "a.txt", "c.txt"]);
+    let third = cx.debug_bounds("editor-tab-2").unwrap();
+    drag_first_tab_to(third.right_center() + point(px(50.), px(0.)), cx);
+    assert_eq!(groups(&workbench, cx).0[0], ["a.txt", "c.txt", "b.txt"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn dragging_after_the_last_tab_of_another_group_preserves_the_dirty_buffer_and_undo(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_with("group-drop-end", &["a.txt", "b.txt", "c.txt"], cx);
+    workbench.update(cx, |workbench, _| workbench.editors.editors[0].type_text("unsaved "));
+    run(&workbench, "workbench.action.moveEditorToRightGroup", cx);
+    workbench.update_in(cx, |workbench, window, cx| {
+        let groups = workbench.groups_in_grid_order();
+        let dragged = workbench.dragged_tab(groups[0], 0, cx);
+        workbench.drop_tab_at_end(&dragged, groups[1], window, cx);
+        // A delayed second drop must not move the tab that now occupies the source index.
+        workbench.drop_tab_at_end(&dragged, groups[1], window, cx);
+        let moved = workbench.editors.active_mut().unwrap();
+        assert!(moved.is_dirty());
+        assert_eq!(moved.document().lines[0], "unsaved hello world");
+        assert!(moved.undo().is_some());
+        assert_eq!(moved.document().lines[0], "hello world");
+    });
+    assert_eq!(groups(&workbench, cx).0, [vec!["b.txt"], vec!["c.txt", "a.txt"]]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn dropping_on_the_scrollbar_uses_the_visible_split_overlay(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_with("drop-over-scrollbar", &["a.txt", "b.txt"], cx);
+    workbench.update(cx, |workbench, _| workbench.editors.editors[0].type_text("unsaved "));
+    cx.update(|window, cx| drop(window.draw(cx)));
+    let strip = cx.debug_bounds("editor-tab-strip").unwrap();
+    let lines = cx.debug_bounds("editor-view-lines").unwrap();
+    drag_first_tab_to(gpui::point(strip.right() - gpui::px(4.), lines.center().y), cx);
+    assert_eq!(groups(&workbench, cx).0, [vec!["b.txt"], vec!["a.txt"]]);
+    workbench.update(cx, |workbench, _| {
+        let moved = workbench.editors.active_mut().unwrap();
+        assert!(moved.is_dirty());
+        assert_eq!(moved.document().lines[0], "unsaved hello world");
+        assert!(moved.undo().is_some());
+        assert_eq!(moved.document().lines[0], "hello world");
+    });
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// editorDropTarget.ts `dropIntoPromptElement`: a drag over the middle of a group with a code editor says how to drop

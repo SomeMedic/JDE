@@ -24,9 +24,9 @@ impl DefaultLogLevels {
     }
 }
 
-/// environmentService.argvResource: `<home>/<product dataFolderName>/argv.json`.
-pub fn argv_file(home: &Path) -> PathBuf {
-    home.join(".rscode/argv.json")
+/// Keep locale and log levels with the active user data, including CLI overrides.
+pub fn argv_file(user_data: &Path) -> PathBuf {
+    user_data.join("argv.json")
 }
 
 /// log.ts `parseLogLevel`.

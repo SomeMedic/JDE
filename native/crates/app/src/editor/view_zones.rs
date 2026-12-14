@@ -55,7 +55,8 @@ impl OpenEditor {
     /// (`showInHiddenAreas` false), `None`.
     fn zone_view_position(&self, zone: &ViewZone) -> Option<usize> {
         let Some(anchor) = zone.anchor else { return Some(0) };
-        let view_line = self.view_line(anchor.line);
+        // A zone after a model line goes below its last continuation.
+        let view_line = if zone.before { self.view_line(anchor.line) } else { self.last_view_line(anchor.line) };
         (self.model_line(view_line) == anchor.line).then_some(view_line + usize::from(!zone.before))
     }
 

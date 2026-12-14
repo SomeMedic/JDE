@@ -40,6 +40,7 @@ pub(super) struct DraggedTab {
     workbench: gpui::EntityId,
     pub(super) group: u32,
     pub(super) index: usize,
+    model_id: u32,
     resource: Option<PathBuf>,
     pub(super) offset: gpui::Point<Pixels>,
     label: SharedString,
@@ -1047,7 +1048,7 @@ impl Workbench {
 
     /// multieditortabscontrol.ts: a tab drags to another place in its group, another group's tabs, or a group's
     /// drop area; over a tab the `tab.dragAndDropBorder` line marks where it goes.
-    /// A tab of `group` (a tab strip's, or an Open Editors row): dragged, and the drop before it.
+    /// multiEditorTabsControl.ts `getTabDropDirection`: each half owns its insertion point and feedback.
     pub(super) fn tab_drag_and_drop(&self, tab: Stateful<Div>, group: u32, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let dragged = self.dragged_tab(group, index, cx);
         let border = self.theme.color("tab.dragAndDropBorder").unwrap_or(self.foreground_or("tab.activeForeground"));
@@ -1057,18 +1058,33 @@ impl Workbench {
             let _ = workbench.update(cx, |workbench, _| workbench.editor_groups.dragged_tab = Some(dragged.clone()));
             cx.new(|_| dragged)
         })
-            .drag_over::<DraggedTab>(move |style, _, _, _| style.border_l_2().border_color(border))
-            .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| {
-                workbench.editor_groups.drop_target = None;
-                workbench.move_dragged_tab(dragged, group, Some(index), window, cx);
-            }))
+            .when(cx.has_active_drag(), |tab| {
+                tab.children([false, true].map(|after| {
+                    div().absolute().top_0().bottom_0().w(gpui::relative(0.5))
+                        .map(|half| if after { half.right_0() } else { half.left_0() })
+                        .drag_over::<DraggedTab>(move |style, _, _, _| {
+                            let style = if after { style.border_r_2() } else { style.border_l_2() };
+                            style.border_color(border)
+                        })
+                        .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| {
+                            workbench.insert_dragged_tab(dragged, group, index + usize::from(after), window, cx);
+                        }))
+                }))
+            })
     }
 
-    /// multiEditorTabsControl.ts: a tab dropped on the add tab button goes after the last tab.
-    pub(super) fn drop_tab_at_end(&mut self, dragged: &DraggedTab, group: u32, window: &mut Window, cx: &mut Context<Self>) {
+    /// multiEditorTabsControl.ts `onDrop`: removing the source shifts later insertion points one slot left.
+    fn insert_dragged_tab(&mut self, dragged: &DraggedTab, group: u32, mut index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.editor_groups.drop_target = None;
-        let count = self.with_group(group, |workbench| workbench.editors.editors.len());
-        self.move_dragged_tab(dragged, group, Some(count), window, cx);
+        if dragged.group == group && dragged.index < index {
+            index -= 1;
+        }
+        self.move_dragged_tab(dragged, group, Some(index), window, cx);
+    }
+
+    /// multiEditorTabsControl.ts: the add tab button and free strip space append to the group.
+    pub(super) fn drop_tab_at_end(&mut self, dragged: &DraggedTab, group: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_dragged_tab(dragged, group, self.editors.group_tabs(group).0.len(), window, cx);
     }
 
     pub(super) fn dragged_tab(&self, group: u32, index: usize, cx: &Context<Self>) -> DraggedTab {
@@ -1077,6 +1093,7 @@ impl Workbench {
             workbench: cx.entity_id(),
             group,
             index,
+            model_id: tab.model_id,
             resource: Some(tab.document()).filter(|document| document.scheme == "file").map(|document| document.path.clone()),
             offset: gpui::Point::default(),
             label: self.editor_name(&self.editors.group_tabs(group).0[index]).into(),
@@ -1123,8 +1140,10 @@ impl Workbench {
             true => fill.flex().items_center().justify_center().child(self.drop_into_prompt()),
             false => fill,
         };
+        // editorDropTarget.ts DropOverlay receives the release above the scrollbar's blocking hitbox.
         let overlay = self.drop_overlay(("group-drop-overlay", group as usize).into(), rect, fill).map(|overlay| {
-            div().absolute().left_0().right_0().bottom_0().top(px(title_height)).child(overlay)
+            let overlay = div().absolute().left_0().right_0().bottom_0().top(px(title_height)).child(overlay);
+            self.group_drop_handlers(group, overlay, cx)
         });
         body.id(("group-drop", group as usize))
             .on_drag_move::<DraggedTab>(cx.listener(move |workbench, event: &DragMoveEvent<DraggedTab>, _, cx| {
@@ -1140,7 +1159,18 @@ impl Workbench {
                     workbench.drag_over_group(group, event.bounds, event.event.position, title_height, prefer_vertical, cx);
                 }
             }))
+            .map(|body| self.group_drop_handlers(group, body, cx))
+            .children(overlay)
+    }
+
+    fn group_drop_handlers<E: InteractiveElement>(&self, group: u32, element: E, cx: &mut Context<Self>) -> E {
+        element
             .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| {
+                if !workbench.dragged_tab_exists(dragged, cx) {
+                    workbench.editor_groups.drop_target = None;
+                    workbench.editor_groups.dragged_tab = None;
+                    return;
+                }
                 let Some(target) = workbench.drop_target_group(group) else { return };
                 workbench.move_dragged_tab(dragged, target, None, window, cx);
             }))
@@ -1149,7 +1179,6 @@ impl Workbench {
                 let Some(target) = workbench.drop_target_group(group) else { return };
                 workbench.drop_external_paths(paths.paths().to_vec(), target, window, cx);
             }))
-            .children(overlay)
     }
 
     /// editorDropTarget.ts `enableDropIntoEditor`: `editor.dropIntoEditor.enabled` and a code editor active in the group.
@@ -1284,9 +1313,18 @@ impl Workbench {
         self.move_terminal_to_editor(dragged.id, super::terminal_editor::EditorTarget::SameGroup, window, cx);
     }
 
+    // The source may have closed or moved while dragging. Never move its replacement or split an empty group.
+    fn dragged_tab_exists(&self, dragged: &DraggedTab, cx: &Context<Self>) -> bool {
+        !dragged.is_from(cx.entity_id()) || (dragged.group == self.editors.id || self.editors.group(dragged.group).is_some())
+            && self.editors.group_tabs(dragged.group).0.get(dragged.index).is_some_and(|tab| tab.model_id == dragged.model_id)
+    }
+
     /// `moveEditor` / `doMoveEditorAcrossGroups` of a dropped tab, to `index` or after the target's active editor.
     pub(super) fn move_dragged_tab(&mut self, dragged: &DraggedTab, target: u32, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.editor_groups.dragged_tab = None;
+        if !self.dragged_tab_exists(dragged, cx) {
+            return;
+        }
         // A tab of another window's workbench is a resource drop there (dnd.ts `ResourcesDropHandler`): its file opens.
         if !dragged.is_from(cx.entity_id()) {
             return self.drop_external_paths(dragged.resource.iter().cloned().collect(), target, window, cx);

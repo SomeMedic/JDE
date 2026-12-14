@@ -143,7 +143,7 @@ fn compare_opens_the_save_conflict_editor(cx: &mut TestAppContext) {
     assert_eq!(messages(cx), [help.clone()], "the help replaces the save error of the same model");
     workbench.update_in(cx, |workbench, window, cx| {
         let diff = workbench.editors.active_diff().expect("the conflict editor");
-        assert_eq!(diff.label.as_deref(), Some("a.txt (in file) \u{2194} a.txt (in RSCode) - Resolve save conflict"));
+        assert_eq!(diff.label.as_deref(), Some("a.txt (in file) \u{2194} a.txt (in JDE — Just Development Environment) - Resolve save conflict"));
         assert_eq!((diff.original.scheme.as_str(), diff.modified.scheme.as_str()), ("conflictResolution", "file"));
         let original = workbench.editors.model("conflictResolution", &file).unwrap();
         assert_eq!(original.document().lines.join("\n"), "changed elsewhere");
@@ -316,4 +316,162 @@ fn user_data_models_save_and_follow_their_file(cx: &mut TestAppContext) {
     workbench.update(cx, |workbench, cx| workbench.files_changed(vec![Change { path: file.clone(), kind: ChangeType::Updated }], cx));
     assert_eq!(active_text(&workbench, cx), ("{ \"a\": 1 }".to_string(), false));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn local_guard_binary_never_overwrites_the_source(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("guard-binary", "{}", cx);
+    let path = dir.join("fixture.bin");
+    let bytes = (0..=255u8).cycle().take(4096).collect::<Vec<_>>();
+    std::fs::write(&path, &bytes).unwrap();
+    open(&wb, &path, cx);
+    assert!(wb.read_with(cx, |w, _| matches!(w.editors.active().unwrap().document().open_error, Some(crate::editor::OpenError::Binary(_)))));
+    for command in ["workbench.action.files.save", "workbench.action.files.saveWithoutFormatting", "workbench.action.files.saveAll"] {
+        run(&wb, command, Vec::new(), cx);
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(after.len(), bytes.len(), "{command}");
+        assert_eq!(after, bytes);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn local_guard_save_as_refuses_unresolved_source_and_target(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("guard-copy", "{}", cx);
+    let file = dir.join("a.txt");
+    let binary = dir.join("fixture.bin");
+    let new_file = dir.join("new.txt");
+    std::fs::write(&file, "keep").unwrap();
+    std::fs::write(&binary, [0, 0, 0, 0, 1, 2, 3]).unwrap();
+    open(&wb, &file, cx);
+    open(&wb, &binary, cx);
+    assert!(wb.read_with(cx, |w, _| w.editors.active().unwrap().document().open_error.is_some()));
+    for (from, to) in [(&binary, &file), (&binary, &new_file), (&file, &binary)] {
+        assert_eq!(super::saved_now(wb.update(cx, |w, cx| w.do_save_as("file", from, to.clone(), super::SaveOptions::default(), cx))), Some(false));
+    }
+    assert_eq!(std::fs::read(&binary).unwrap(), [0, 0, 0, 0, 1, 2, 3]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+    assert!(!new_file.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn local_guard_open_errors_block_forced_save_until_resolved(cx: &mut TestAppContext) {
+    use crate::editor::OpenError;
+    let (dir, wb, cx) = workbench_in("guard-other", "{}", cx);
+    let path = dir.join("a.txt");
+    std::fs::write(&path, "original").unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "new ", cx);
+    for error in [OpenError::TooLarge(8), OpenError::NotFound, OpenError::Failed] {
+        wb.update(cx, |w, _| w.editors.active_mut().unwrap().document_mut().open_error = Some(error));
+        let mut saved = wb.update(cx, |w, cx| w.save_editor(0, cx));
+        assert_eq!(saved.try_recv().unwrap(), Some(false));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+        assert!(active_text(&wb, cx).1);
+    }
+    wb.update(cx, |w, _| w.editors.active_mut().unwrap().document_mut().open_error = None);
+    run(&wb, "workbench.action.files.save", Vec::new(), cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new original");
+    assert!(!active_text(&wb, cx).1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn same_length_external_edits_even_with_the_original_timestamp_stop_manual_and_auto_save(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("same-length", "{}", cx);
+    let path = dir.join("a.txt");
+    std::fs::write(&path, "one").unwrap();
+    let stamp = path.metadata().unwrap().modified().unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "x", cx);
+    std::fs::write(&path, "two").unwrap();
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(stamp).unwrap();
+    for reason in [super::SaveReason::Auto, super::SaveReason::Explicit] {
+        let saved = wb.update(cx, |w, cx| w.save_model_with("file".into(), path.clone(), reason, super::SaveOptions::default(), cx));
+        assert_eq!(super::saved_now(saved), Some(false));
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(active_text(&wb, cx), ("xone".into(), true));
+    }
+    assert!(wb.read_with(cx, |w, _| w.notifications.model.items.iter().any(|n| n.primary.iter().any(|a| a.label == "Compare"))));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn rejected_atomic_write_keeps_the_editor_dirty(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("atomic-error", "{}", cx);
+    let path = dir.join("a.txt");
+    std::fs::write(&path, "one").unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "x", cx);
+    std::fs::hard_link(&path, dir.join("also-a")).unwrap();
+    run(&wb, "workbench.action.files.save", vec![], cx);
+    assert_eq!(std::fs::read(&path).unwrap(), b"one");
+    assert_eq!(active_text(&wb, cx), ("xone".into(), true));
+    assert!(wb.read_with(cx, |w, _| w.notifications.model.items.iter().any(|n| n.message.text().contains("hard links"))));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Run only the file installation step as the current test user. No administrator prompt.
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_installer_rechecks_the_disk_after_the_prompt() {
+    use std::fmt::Write;
+    let dir = std::env::temp_dir().join(format!("jde-install-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("test payload");
+    let target = dir.join("a'b.txt");
+    std::fs::write(&source, "mine").unwrap();
+    std::fs::write(&target, "old").unwrap();
+    let mut digest = String::new();
+    for byte in crate::editor::disk_version(b"old") {
+        write!(&mut digest, "{byte:02x}").unwrap();
+    }
+    let install = || {
+        std::process::Command::new("/bin/sh").args(["-eu", "-c", super::ELEVATED_INSTALL, "jde-save"])
+            .arg(&source).arg(&target).arg("0").arg(&digest)
+            .output().unwrap()
+    };
+    assert!(install().status.success());
+    assert_eq!(std::fs::read(&target).unwrap(), b"mine");
+    std::fs::write(&target, "other").unwrap();
+    let changed = install();
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("JDE_FILE_CHANGED"));
+    assert_eq!(std::fs::read(&target).unwrap(), b"other");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn legacy_saves_offer_a_lossless_retry_or_cancel_without_modifying_either_file(cx: &mut TestAppContext) {
+    for encoding in ["windows1251", "windows1252"] {
+        let (dir, wb, cx) = workbench_in(encoding, "{}", cx);
+        let source = dir.join("a.txt");
+        let target = dir.join("b.txt");
+        std::fs::write(&source, "a").unwrap();
+        std::fs::write(&target, "b").unwrap();
+        open(&wb, &source, cx);
+        wb.update(cx, |w, _| w.editors.active_mut().unwrap().document_mut().encoding = encoding.into());
+        type_text(&wb, "Café Привет 🦀", cx);
+        let uri = wb.read_with(cx, |w, _| w.editors.active().unwrap().document().uri());
+        for copy in [true, false] {
+            let mut result = wb.update(cx, |w, cx| if copy {
+                w.do_save_as("file", &source, target.clone(), super::SaveOptions::default(), cx)
+            } else {
+                w.save_editor(0, cx)
+            });
+            assert_eq!(result.try_recv().unwrap(), Some(false));
+            assert!(wb.read_with(cx, |w, _| w.notifications.model.items.iter().any(|n| n.primary.iter().any(|a| a.label.contains("UTF-8")) && n.primary.iter().any(|a| a.label == "Cancel"))));
+            run(&wb, "workbench.files.action.cancelEncodingSave", vec![uri.clone()], cx);
+            assert_eq!(std::fs::read(&source).unwrap(), b"a");
+            assert_eq!(std::fs::read(&target).unwrap(), b"b");
+            assert_eq!(active_text(&wb, cx), ("Café Привет 🦀a".into(), true));
+        }
+        run(&wb, "workbench.files.action.saveUtf8", vec![uri], cx);
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "Café Привет 🦀a");
+        assert!(!active_text(&wb, cx).1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

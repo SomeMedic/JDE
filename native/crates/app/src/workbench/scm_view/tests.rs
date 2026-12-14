@@ -533,6 +533,69 @@ fn the_active_editor_reveals_its_scm_resource(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// A scroll reuses the sorted projection. Folder actions bind the current resources at invocation.
+#[gpui::test]
+fn scm_projections_follow_splices_expansion_and_view_settings(cx: &mut TestAppContext) {
+    use std::rc::Rc;
+
+    let (workbench, _receiver, cx) = workbench_in("scm-group-cache", cx);
+    let resource = |handle: u64, name: &str| json!([handle, {"scheme": "file", "path": format!("/w/repo/{name}")}, [null, null], "Modified", false, false, "", null, null, null]);
+    let projection = |workbench: &Workbench, index: usize| {
+        let provider = workbench.scm.model.provider(0).unwrap();
+        workbench.scm_group_rows(provider, &provider.groups[index])
+    };
+    workbench.update_in(cx, |workbench, window, cx| {
+        let groups = json!([[2, "workingTree", "Changes", {}, false], [3, "index", "Staged", {}, false]]);
+        let changes = json!([[2, [[0, 0, [resource(1, "src/deep/z.ts"), resource(2, "lib/b.ts")]]]], [3, [[0, 0, [resource(4, "stage.ts")]]]]]);
+        drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/repo"), window, cx));
+        drop(workbench.handle_scm_request("$registerGroups", &[json!(0), groups, changes], window, cx));
+        workbench.workspace_storage.lock().unwrap().set("scm.viewMode", "tree".to_string());
+        workbench.update_setting("scm.compactFolders", json!(true));
+        let tree = projection(workbench, 0);
+        assert!(Rc::ptr_eq(&tree, &projection(workbench, 0)));
+        assert_eq!(tree.rows.len(), 4);
+        let folder = super::ActionArgs::Folder { provider: 0, group: 2, path: "/w/repo/src".into() };
+        assert_eq!(folder.resolve(workbench).unwrap()[0]["handle"], 1);
+
+        workbench.scm.set_folder_collapsed((0, 2, "src/deep".into()), true);
+        let collapsed = projection(workbench, 0);
+        assert_eq!(collapsed.rows.len(), 3);
+        assert!(!collapsed.positions.contains_key(&1));
+        workbench.scm.set_folder_collapsed((0, 2, "src/deep".into()), false);
+        assert_eq!(projection(workbench, 0).rows, tree.rows);
+        workbench.update_setting("scm.compactFolders", json!(false));
+        let expanded = projection(workbench, 0);
+        assert_eq!(expanded.rows.len(), 5);
+        let mut hidden = super::ScmRows { rows: Vec::new(), top: 0., view: 0.0..0.0, reveal: false, base_context: Default::default(), contexts: Default::default() };
+        hidden.skip(&expanded, 2, 0..expanded.rows.len());
+        assert_eq!(hidden.rows.iter().map(|row| row.depth).collect::<Vec<_>>(), [2, 3, 4], "retain the last resource's parent chain");
+        assert_eq!(hidden.rows.iter().map(|row| row.skipped).sum::<usize>(), expanded.rows.len());
+        assert_eq!(hidden.top, 5. * super::ROW_HEIGHT);
+
+        workbench.workspace_storage.lock().unwrap().set("scm.viewMode", "list".to_string());
+        workbench.workspace_storage.lock().unwrap().set("scm.viewSortKey", "path".to_string());
+        let list = projection(workbench, 0);
+        let staged = projection(workbench, 1);
+        assert_eq!(list.positions[&2], 0);
+        let splice = json!([[2, [[0, 1, [resource(9, "src/deep/a.ts")]]]]]);
+        drop(workbench.handle_scm_request("$spliceResourceStates", &[json!(0), splice], window, cx));
+        let replaced = projection(workbench, 0);
+        assert!(!Rc::ptr_eq(&list, &replaced));
+        assert!(Rc::ptr_eq(&staged, &projection(workbench, 1)));
+        assert!(!replaced.positions.contains_key(&1));
+        assert_eq!(replaced.positions[&9], 1);
+        assert_eq!(folder.resolve(workbench).unwrap()[0]["handle"], 9);
+        workbench.workspace_storage.lock().unwrap().set("scm.viewSortKey", "name".to_string());
+        assert_eq!(projection(workbench, 0).positions[&9], 0);
+
+        drop(workbench.handle_scm_request("$unregisterGroup", &[json!(0), json!(2)], window, cx));
+        assert!(folder.resolve(workbench).is_none());
+        assert!(!workbench.scm.group_rows.borrow().contains_key(&(0, 2)));
+        workbench.scm_extension_host_stopping();
+        assert!(workbench.scm.group_rows.borrow().is_empty());
+    });
+}
+
 /// listView.ts renders only the rows in view: of 600 changes the first screen draws the first rows, a scroll to the
 /// end the last ones in their place, and a reveal the selected one.
 #[gpui::test]
@@ -552,12 +615,14 @@ fn the_changes_draw_only_the_rows_in_view(cx: &mut TestAppContext) {
         cx.update(|window, cx| drop(window.draw(cx)));
     };
     draw(cx);
+    let cached = workbench.read_with(cx, |workbench, _| workbench.scm.group_rows.borrow()[&(0, 2)].clone());
     assert!(cx.debug_bounds("scm-resource-0-2-1").is_some());
     assert!(cx.debug_bounds("scm-resource-0-2-600").is_none(), "a row far below the view is not drawn");
 
     workbench.update(cx, |workbench, cx| workbench.set_list_scroll(ListId::Scrollable("scm-list"), gpui::point(0., 1e6), cx));
     draw(cx);
     let list = workbench.read_with(cx, |workbench, _| workbench.scrollable_handle("scm-list").bounds());
+    workbench.read_with(cx, |workbench, _| assert!(std::rc::Rc::ptr_eq(&cached, &workbench.scm.group_rows.borrow()[&(0, 2)]), "scroll reuses the group projection"));
     let last = cx.debug_bounds("scm-resource-0-2-600").expect("the last row is drawn");
     assert!(cx.debug_bounds("scm-resource-0-2-1").is_none(), "a row scrolled out of view is not drawn");
     assert_eq!(last.bottom(), list.bottom(), "the rows out of view keep their height");
@@ -571,6 +636,7 @@ fn the_changes_draw_only_the_rows_in_view(cx: &mut TestAppContext) {
     draw(cx);
     draw(cx);
     assert!(cx.debug_bounds("scm-resource-0-2-300").is_some(), "the revealed row is drawn");
+    assert!(cx.debug_bounds("scm-resource-0-2-600").is_none(), "a reveal keeps unrelated rows virtualized");
 }
 
 /// paneCompositePart.css: a compact Activity Bar tab keeps its badge while another view is active.

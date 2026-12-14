@@ -151,6 +151,62 @@ impl Workbench {
         Outcome::Pending(receiver)
     }
 
+    /// mainThreadWorkspace.ts `$requestResourceTrust`: a request about a single URI is not
+    /// consent to trust the workspace. Recheck the resource after an explicit grant.
+    pub(crate) fn request_resource_trust(&mut self, options: &Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        let uri = &options["uri"];
+        match self.is_resource_trusted(uri) {
+            Outcome::Ready(Ok(Value::Bool(false))) => {}
+            answer => return answer,
+        }
+        let uri = Uri::from_json(uri).expect("is_resource_trusted revived the URI");
+        let key = uri.to_string(false);
+        let (sender, receiver) = oneshot::channel();
+        let requests = self.workspace_trust.resource_requests.entry(key.clone()).or_default();
+        requests.push(sender);
+        if requests.len() > 1 {
+            return Outcome::Pending(receiver);
+        }
+        let mut details = vec![format!("`{key}`"), "Trust this resource only if you trust its authors. Files in a trusted folder may execute code.".into()];
+        if let Some(message) = options["message"].as_str() {
+            details.push(message.to_owned());
+        }
+        let dialog = CustomDialog {
+            icon: "shield",
+            message: "Do you trust the authors of this resource?".into(),
+            detail: None,
+            details,
+            inputs: Vec::new(),
+            checkbox: None,
+            checkbox_checked: false,
+            buttons: vec![DialogButton { label: "Trust Resource".into(), detail: None }, DialogButton { label: "Cancel".into(), detail: None }],
+            cancel: Some(1),
+        };
+        let answer = self.show_custom_dialog(dialog, cx);
+        cx.spawn_in(window, async move |workbench, cx| {
+            let grant = matches!(answer.await, Ok(DialogResult { button: 0, .. }));
+            let _ = workbench.update_in(cx, |workbench, window, cx| {
+                let Some(requests) = workbench.workspace_trust.resource_requests.remove(&key) else { return };
+                let target = TrustUri::of(&uri);
+                if grant && !workbench.workspace_trust.is_uri_trusted(&target) {
+                    let empty_window_trusted = workbench.setting("security.workspace.trust.emptyWindow") == true;
+                    let changed = workbench.workspace_trust.set_uris_trust(std::slice::from_ref(&target), true, &mut workbench.workspace_storage.lock().unwrap(), empty_window_trusted);
+                    match changed {
+                        Ok(true) => workbench.workspace_trust_changed(window, cx),
+                        Ok(false) => cx.notify(),
+                        Err(error) => workbench.notify_error(error),
+                    }
+                }
+                let trusted = grant && workbench.workspace_trust.is_uri_trusted(&target);
+                for request in requests {
+                    let _ = request.send(Ok(json!(trusted)));
+                }
+            });
+        })
+        .detach();
+        Outcome::Pending(receiver)
+    }
+
     /// mainThreadWorkspace.ts `$isResourceTrusted`: `getUriTrustInfo` of the revived URI, any scheme.
     pub(crate) fn is_resource_trusted(&self, uri: &Value) -> Outcome {
         if !self.workspace_trust.enabled {
@@ -232,8 +288,11 @@ impl Workbench {
                 drop(self.run_extension_jobs(vec![Job::Delta(to_add, Vec::new())], None, cx, |error| error));
             }
         } else {
-            self.restart_extension_host("Changing workspace trust", window, cx);
+            // Trust was already revoked. A veto of an ordinary restart must not keep the
+            // previous host running with workspace.isTrusted or its unrestricted providers.
+            self.stop_extension_host(cx);
             self.configuration_changed(&change, before, cx);
+            self.start_extension_hosts(window, cx);
         }
         self.schedule_unsupported_settings_markers(cx);
         if trusted {

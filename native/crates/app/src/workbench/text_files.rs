@@ -10,7 +10,6 @@ use std::time::{Duration, SystemTime};
 use config::configuration::Overrides;
 use exthost::main_thread_files::resource;
 use files::encoding;
-use files::user_data::FileUserDataProvider;
 use files::watcher::{Change, ChangeType, Watcher};
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -26,11 +25,12 @@ use super::text_input::SavePhase;
 use crate::commands::Outcome;
 use crate::editor::model_service::compute_edits;
 use crate::editor::view_state::{self, ViewStates};
-use crate::editor::{EditReason, OpenEditor, OpenError, TextDocument, on_disk, uri_string};
+use crate::editor::{EditReason, OpenEditor, OpenError, TextDocument, disk_version, on_disk, uri_string};
 use crate::host_sync::FileJob;
 use crate::languages::{BINARY_TEXT_FILE_MODE, PLAINTEXT};
 use crate::notifications::{Action, Notification, Run, Severity};
 
+mod atomic;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -47,6 +47,10 @@ pub(super) struct SaveOptions {
     pub ignore_modified_since: bool,
     pub unlock: bool,
     pub elevated: bool,
+    /// Explicit conversion chosen in the encoding warning, only for the destination.
+    pub utf8_copy: bool,
+    /// Only this save may write the temporary target while its participants are running.
+    pub save_as_target: Option<u32>,
 }
 
 /// Why a write failed: the `FileOperationResult` the save error message depends on, or another error's message.
@@ -59,12 +63,10 @@ pub(super) enum SaveError {
     Other(String),
 }
 
-/// `IFileStat` of a model's file as last read or written: its modification time and size (the etag's parts).
-type Stat = (SystemTime, u64);
-
 #[derive(Default)]
 pub(super) struct TextFiles {
-    stats: HashMap<(String, PathBuf), Stat>,
+    /// Target model -> source model and version. Do not auto-save a partially formatted copy.
+    pub(super) save_as_targets: HashMap<u32, (u32, u32)>,
     /// textFileEditorModel.ts `preferredLanguageId`: models whose language was picked, which `files.associations`
     /// leaves alone.
     pub preferred_languages: HashSet<(String, PathBuf)>,
@@ -110,6 +112,25 @@ impl Workbench {
         // The actions of the save error message, on the model of the URI they carry.
         self.commands.register("workbench.files.action.saveModel", |workbench, args, _, cx| {
             workbench.run_on_model(&args, cx, |workbench, scheme, path, cx| workbench.save_model_with(scheme, path, SaveReason::Explicit, SaveOptions { force: true, ..SaveOptions::default() }, cx))
+        });
+        self.commands.register("workbench.files.action.saveUtf8", |workbench, args, _, cx| {
+            workbench.run_on_model(&args, cx, |workbench, scheme, path, cx| {
+                let model = workbench.editors.model_mut(&scheme, &path).expect("run_on_model");
+                model.document_mut().encoding = encoding::UTF8.into();
+                workbench.host.send("ExtHostDocuments", "$acceptEncodingChanged", vec![model.document().uri(), json!(encoding::UTF8)]);
+                workbench.save_model_with(scheme, path, SaveReason::Explicit, SaveOptions { force: true, ..SaveOptions::default() }, cx)
+            })
+        });
+        self.commands.register("workbench.files.action.saveUtf8Copy", |workbench, args, _, cx| {
+            workbench.run_on_model(&args, cx, |workbench, scheme, path, cx| {
+                workbench.save_as(scheme, path, SaveOptions { force: true, utf8_copy: true, ..SaveOptions::default() }, cx)
+            })
+        });
+        self.commands.register("workbench.files.action.cancelEncodingSave", |workbench, args, _, cx| {
+            if let Some((scheme, path)) = args.first().and_then(|uri| uri_parts(uri).ok()) {
+                workbench.close_save_error(&uri_string(scheme, &path), cx);
+            }
+            Outcome::done()
         });
         self.commands.register("workbench.files.action.saveIgnoreModifiedSince", |workbench, args, _, cx| {
             let options = SaveOptions { force: true, ignore_modified_since: true, ..SaveOptions::default() };
@@ -171,9 +192,6 @@ impl Workbench {
     pub(super) fn read_document(&mut self, scheme: &str, path: &Path) -> std::io::Result<TextDocument> {
         files::unc::check_unc_access(path)?;
         let bytes = std::fs::read(path)?;
-        if let Some(stat) = stat(path) {
-            self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
-        }
         Ok(TextDocument::from_bytes(scheme, path, &bytes, None, &self.languages, &self.settings.lock().unwrap()))
     }
 
@@ -203,21 +221,34 @@ impl Workbench {
         if !as_text && encoding::detect(&bytes).seems_binary {
             return empty(OpenError::Binary(bytes.len() as u64));
         }
-        if let Some(stat) = stat(path) {
-            self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
-        }
         let document = TextDocument::from_bytes(scheme, path, &bytes, None, &self.languages, &settings);
         match as_text {
             // binaryFileEditor.ts `setPreferredLanguageId(BINARY_TEXT_FILE_MODE)`.
-            true => TextDocument::from_text(scheme, path, &encoding::decode(&bytes, &document.encoding), document.encoding, Some(BINARY_TEXT_FILE_MODE), &self.languages, &settings),
+            true => TextDocument { disk_version: document.disk_version, ..TextDocument::from_text(scheme, path, &encoding::decode(&bytes, &document.encoding), document.encoding, Some(BINARY_TEXT_FILE_MODE), &self.languages, &settings) },
             false => document,
         }
+    }
+
+    /// Like textFileEditorModel.ts save() for an unresolved model. A placeholder's
+    /// empty text never represents the contents of the underlying resource.
+    fn reject_unresolved_save(&mut self, scheme: &str, path: &Path) -> bool {
+        if !self.editors.model(scheme, path).is_some_and(|model| model.document().open_error.is_some()) {
+            return false;
+        }
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        self.notify(Notification::new(Severity::Warning, format!("Cannot save '{name}' because it was not opened successfully. No file was written.")));
+        true
     }
 
     /// `textFileService.save` of a model: an untitled one asks for a path (Save As), a read-only one is not saved, a
     /// clean one is written only with `force`; save participants run first unless skipped. The receiver answers
     /// whether the model was saved.
     pub(super) fn save_model_with(&mut self, scheme: String, path: PathBuf, reason: SaveReason, options: SaveOptions, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+        if self.reject_unresolved_save(&scheme, &path) {
+            let (sender, receiver) = oneshot::channel();
+            let _ = sender.send(false);
+            return receiver;
+        }
         if scheme == SEARCH_EDITOR_SCHEME {
             return self.save_search_editor(path, cx);
         }
@@ -231,6 +262,18 @@ impl Workbench {
             return self.save_custom_document(&path, cx);
         }
         let (sender, receiver) = oneshot::channel();
+        if let Some(target) = self.editors.model(&scheme, &path) {
+            let staged = self.text_files.save_as_targets.get(&target.model_id);
+            let valid = match (staged, options.save_as_target) {
+                (Some(&(source, version)), Some(id)) if target.model_id == id => self.editors.all_editors().any(|m| m.model_id == source && m.text_model().version_id == version),
+                (None, None) => true,
+                _ => false,
+            };
+            if !valid {
+                let _ = sender.send(false);
+                return receiver;
+            }
+        }
         let Some(model) = self.editors.model_mut(&scheme, &path) else {
             let _ = sender.send(false);
             return receiver;
@@ -258,17 +301,30 @@ impl Workbench {
         }
         let editor = self.editors.model(&scheme, &path).expect("participants keep the model");
         let version = editor.alternative_version_id();
-        let bytes = editor.saved_bytes();
+        let Some(bytes) = editor.saved_bytes() else {
+            self.warn_lossy_save(&scheme, &path, false);
+            cx.notify();
+            let _ = sender.send(false);
+            return receiver;
+        };
         if scheme == "file" && options.elevated {
+            let version_written = disk_version(&bytes);
+            let expected = editor.document().disk_version;
+            let model_id = editor.model_id;
             let write = cx.background_executor().spawn({
                 let path = path.clone();
-                async move { write_elevated(&path, &bytes, options.unlock) }
+                async move {
+                    if !options.ignore_modified_since {
+                        atomic::check_version(&path, expected)?;
+                    }
+                    write_elevated(&path, &bytes, options.unlock, expected)
+                }
             });
             cx.spawn(async move |workbench, cx| {
                 let written = write.await;
                 let saved = workbench.update(cx, |workbench, cx| {
-                    if let Some(stat) = written.is_ok().then(|| stat(&path)).flatten() {
-                        workbench.text_files.stats.insert((scheme.clone(), path.clone()), stat);
+                    if written.is_ok() && let Some(model) = workbench.editors.model_mut(&scheme, &path).filter(|model| model.model_id == model_id) {
+                        model.document_mut().disk_version = Some(version_written);
                     }
                     let saved = workbench.finish_save(&scheme, &path, version, written, cx);
                     workbench.save_signal(saved, reason);
@@ -304,36 +360,24 @@ impl Workbench {
         receiver
     }
 
-    /// fileService.ts `validateWriteFile` with the model's last stat as `mtime` and `etag`, then the write: a file
-    /// changed on disk since (newer, and of another size) fails with `FILE_MODIFIED_SINCE` unless
-    /// `files.saveConflictResolution` is `overwriteFileOnDisk`.
+    /// fileService.ts `validateWriteFile`: compare actual bytes even when size and mtime match.
     fn write_text_file(&mut self, scheme: &str, path: &Path, language_id: &str, bytes: &[u8], options: SaveOptions) -> Result<(), SaveError> {
+        files::unc::check_unc_access(path).map_err(|error| SaveError::Other(files::unc::provider_message(&error)))?;
         let overrides = Overrides { resource: Some(path), override_identifier: Some(language_id) };
         let resolution = self.settings.lock().unwrap().get_value(Some("files.saveConflictResolution"), &overrides);
-        let prevent_conflicts = resolution != Some(json!("overwriteFileOnDisk"));
-        if let (true, false, Some(&(mtime, size)), Some((disk_mtime, disk_size))) = (prevent_conflicts, options.ignore_modified_since, self.text_files.stats.get(&(scheme.to_string(), path.to_path_buf())), stat(path))
-            && mtime < disk_mtime
-            && size != disk_size
-        {
-            return Err(SaveError::ModifiedSince);
-        }
-        files::unc::check_unc_access(path).map_err(|error| SaveError::Other(files::unc::provider_message(&error)))?;
+        let protect = !options.ignore_modified_since && resolution != Some(json!("overwriteFileOnDisk"));
+        let expected = self.editors.model(scheme, path).and_then(|model| model.document().disk_version);
         if options.unlock {
-            // diskFileSystemProvider.ts `open` with `unlock`: the owner's write bit, errors logged only.
-            if let Err(error) = unlock(path) {
-                eprintln!("unlocking {}: {error}", path.display());
+            if protect {
+                atomic::check_version(path, expected)?;
             }
+            unlock(path).map_err(|error| write_error(path, error, true))?;
         }
-        let user_data = scheme == files::user_data::SCHEME
-            && FileUserDataProvider::new(self.settings.lock().unwrap().user_home()).enforce_atomic_write_file(&resource(&crate::editor::uri_value(scheme, path)));
-        let written = match user_data {
-            true => config::service::write_user_data_file(path, bytes),
-            false => std::fs::write(path, bytes),
-        };
-        written.map_err(|error| write_error(path, error, options.unlock))?;
-        if let Some(stat) = stat(path) {
-            self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
+        if scheme == files::user_data::SCHEME && let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| write_error(path, error, options.unlock))?;
         }
+        atomic::write(path, bytes, |target| if protect { atomic::check_version(target, expected) } else { Ok(()) }, options.unlock)?;
+        self.editors.model_mut(scheme, path).expect("the model being saved").document_mut().disk_version = Some(disk_version(bytes));
         Ok(())
     }
 
@@ -361,6 +405,26 @@ impl Workbench {
         }
         cx.notify();
         true
+    }
+
+    /// Keep a failed save dirty. A Save As retry picks the destination again, so a delayed
+    /// response cannot silently replace a file changed since the original dialog.
+    pub(super) fn warn_lossy_save(&mut self, scheme: &str, path: &Path, copy: bool) {
+        let Some(editor) = self.editors.model(scheme, path) else { return };
+        let document = editor.document();
+        let uri = document.uri_string();
+        let args = vec![document.uri()];
+        let action = |id: &str, label: &str| Action { id: id.into(), label: label.into(), run: Run::Command(id.into(), args.clone()) };
+        let mut notification = Notification::new(Severity::Warning, format!("Some characters in '{}' cannot be represented in {}. No file was written.", document.name(), document.encoding));
+        notification.primary = vec![
+            if copy { action("workbench.files.action.saveUtf8Copy", "Save a UTF-8 Copy...") } else { action("workbench.files.action.saveUtf8", "Save as UTF-8") },
+            action("workbench.files.action.cancelEncodingSave", "Cancel"),
+        ];
+        notification.id = Some(uri.clone());
+        drop(document);
+        if let Some(key) = self.notify(notification) {
+            self.text_files.save_errors.insert(uri, key);
+        }
     }
 
     /// textFileSaveErrorHandler.ts `onSaveError`: one message per model, with the actions that resolve it.
@@ -444,6 +508,11 @@ impl Workbench {
 
     /// `saveAs` without a target: the save dialog at `suggestSavePath`, then the save to the picked path.
     pub(super) fn save_as(&mut self, scheme: String, path: PathBuf, options: SaveOptions, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+        if self.reject_unresolved_save(&scheme, &path) {
+            let (sender, receiver) = oneshot::channel();
+            let _ = sender.send(false);
+            return receiver;
+        }
         if scheme == super::webview_panels::WEBVIEW_PANEL_SCHEME {
             return self.save_custom_document_as(&path, cx);
         }
@@ -470,6 +539,9 @@ impl Workbench {
     /// exists asks to be replaced (#67946); the source's own file saves in place.
     fn save_as_to(&mut self, scheme: String, path: PathBuf, target: PathBuf, options: SaveOptions, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
         if on_disk(&scheme) && path == target {
+            if options.utf8_copy && let Some(model) = self.editors.model_mut(&scheme, &path) {
+                model.document_mut().encoding = encoding::UTF8.into();
+            }
             return self.save_model_with(scheme, path, SaveReason::Explicit, SaveOptions { force: true, ..options }, cx);
         }
         let readonly = self.readonly("file", &target).is_some();
@@ -506,7 +578,11 @@ impl Workbench {
                         }
                         workbench.do_save_as(&scheme, &path, target, options, cx)
                     });
-                    let _ = sender.send(saved.unwrap_or(false));
+                    let result = match saved {
+                        Ok(saved) => saved.await.unwrap_or(false),
+                        Err(_) => false,
+                    };
+                    let _ = sender.send(result);
                 })
                 .detach();
         });
@@ -516,25 +592,60 @@ impl Workbench {
     /// `doSaveAsTextFile` and `editorService.saveAs`: the target's model takes the source's text, encoding, more
     /// specific language, indentation and EOL and is saved; then the source reverts and the target's editor
     /// takes the source editor's place with its cursors and scroll.
-    pub(super) fn do_save_as(&mut self, scheme: &str, path: &Path, target: PathBuf, options: SaveOptions, cx: &mut Context<Self>) -> bool {
-        let Some(source) = self.editors.model(scheme, path) else { return false };
+    pub(super) fn do_save_as(&mut self, scheme: &str, path: &Path, target: PathBuf, options: SaveOptions, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+        let (sender, receiver) = oneshot::channel();
+        let reject = |sender: oneshot::Sender<bool>, receiver| {
+            let _ = sender.send(false);
+            receiver
+        };
+        if self.reject_unresolved_save(scheme, path) || self.reject_unresolved_save("file", &target) {
+            return reject(sender, receiver);
+        }
+        let Some(source) = self.editors.model(scheme, path) else { return reject(sender, receiver) };
+        let source_key = (source.model_id, source.text_model().version_id);
         let text = source.document().lines.join(source.document().eol);
-        let (encoding, language, indentation, eol) = (source.document().encoding.clone(), source.document().language_id.clone(), source.document().indentation, source.document().eol);
+        let encoding = if options.utf8_copy { encoding::UTF8.to_owned() } else { source.document().encoding.clone() };
+        if !matches!(encoding.as_str(), encoding::UTF8 | encoding::UTF8_WITH_BOM | encoding::UTF16LE | encoding::UTF16BE)
+            && encoding::encode_lossless(&text, &encoding, false).is_none()
+        {
+            self.warn_lossy_save(scheme, path, true);
+            return reject(sender, receiver);
+        }
+        let (language, indentation, eol) = (source.document().language_id.clone(), source.document().indentation, source.document().eol);
         let (selections, scroll) = (source.selections.clone(), source.scroll);
-        if self.editors.model("file", &target).is_none() {
-            let document = match target.exists() {
-                true => self.read_document("file", &target),
-                false => Ok(TextDocument::from_text("file", &target, "", encoding.clone(), None, &self.languages, &self.settings.lock().unwrap())),
+        let previous = if let Some(existing) = self.editors.model("file", &target) {
+            if existing.is_dirty() || self.text_files.save_as_targets.contains_key(&existing.model_id) {
+                self.notify_error("The destination has unsaved changes. Save it first or choose another name.");
+                return reject(sender, receiver);
+            }
+            if self.editors.all_tabs().any(|editor| editor.model_id == existing.model_id)
+                && !self.editors.editors.iter().any(|editor| editor.model_id == existing.model_id)
+            {
+                self.notify_error("The destination is open in another group. Close that tab or choose a different name.");
+                return reject(sender, receiver);
+            }
+            let doc = existing.document();
+            Some((doc.lines.join(doc.eol), doc.encoding.clone(), doc.eol, doc.indentation, doc.language_id.clone()))
+        } else {
+            let document = match target.try_exists() {
+                Ok(true) => self.read_document("file", &target),
+                Ok(false) => Ok(TextDocument::from_text("file", &target, "", encoding.clone(), None, &self.languages, &self.settings.lock().unwrap())),
+                Err(error) => Err(error),
             };
             match document {
-                Ok(document) => drop(self.editors.open_model(document)),
+                Ok(document) => {
+                    self.editors.open_model(document);
+                }
                 Err(error) => {
                     self.show_save_error("file", &target, SaveError::Other(error.to_string()));
-                    return false;
+                    return reject(sender, receiver);
                 }
             }
             self.editors_changed(cx);
-        }
+            None
+        };
+        let target_id = self.editors.model("file", &target).expect("opened above").model_id;
+        self.text_files.save_as_targets.insert(target_id, source_key);
         self.update_model("file", &target, &text, false, cx);
         let target_model = self.editors.model_mut("file", &target).expect("opened above");
         target_model.document_mut().encoding = encoding;
@@ -544,30 +655,70 @@ impl Workbench {
         if language != PLAINTEXT && target_language == PLAINTEXT {
             self.set_model_language("file", &target, &language, cx);
         }
-        let saved = self.save_model_with("file".into(), target.clone(), SaveReason::Explicit, SaveOptions { force: true, ..options }, cx);
-        if saved_now(saved) != Some(true) {
-            return false;
-        }
-        let source_index = self.editors.editors.iter().position(|editor| editor.document().is(scheme, path));
-        match scheme {
-            "untitled" => {
-                self.revert_untitled(path, cx);
-                self.editors.models.retain(|model| !model.document().is("untitled", path));
-            }
-            _ => {
-                if let Err(error) = self.revert_text_file(scheme, path, cx) {
-                    eprintln!("reverting {}: {error}", path.display());
+        let options = SaveOptions { force: true, save_as_target: Some(target_id), ..options };
+        let mut saved = self.save_model_with("file".into(), target.clone(), SaveReason::Explicit, options, cx);
+        let target_version = self.editors.model("file", &target).map(|editor| editor.text_model().version_id);
+        let (scheme, path) = (scheme.to_owned(), path.to_owned());
+        let finish = move |workbench: &mut Self, success: bool, cx: &mut Context<Self>| {
+            workbench.text_files.save_as_targets.remove(&target_id);
+            let Some(dest) = workbench.editors.model("file", &target).filter(|m| m.model_id == target_id) else { return false };
+            let current_target_version = dest.text_model().version_id;
+            if !success {
+                if previous.is_none() && !workbench.editors.all_tabs().any(|m| m.model_id == target_id) {
+                    workbench.editors.models.retain(|model| model.model_id != target_id);
+                    workbench.editors_changed(cx);
+                } else if Some(current_target_version) == target_version
+                    && let Some((text, encoding, eol, indentation, language)) = previous
+                {
+                    workbench.update_model("file", &target, &text, true, cx);
+                    let dest = workbench.editors.model_mut("file", &target).expect("same target");
+                    dest.document_mut().encoding = encoding;
+                    dest.document_mut().eol = eol;
+                    dest.set_indentation(indentation);
+                    workbench.set_model_language("file", &target, &language, cx);
                 }
+                return false;
+            }
+            if !workbench.editors.model(&scheme, &path).is_some_and(|m| (m.model_id, m.text_model().version_id) == source_key) {
+                return false;
+            }
+            let source_tab = workbench.editors.group_ids_mru().into_iter().find_map(|group| {
+                workbench.group_editors(group).iter().position(|editor| editor.model_id == source_key.0).map(|index| (group, index))
+            });
+            if scheme == "untitled" {
+                workbench.revert_untitled(&path, cx);
+                workbench.editors.models.retain(|model| !model.document().is("untitled", &path));
+            } else if let Err(error) = workbench.revert_text_file(&scheme, &path, cx) {
+                workbench.notify_error(error);
+                return false;
+            }
+            if let Some((group, source_index)) = source_tab {
+                workbench.with_group(group, |workbench| {
+                    // A formatter may outlive a tab or group switch. Keep that newer focus.
+                    let focused = workbench.editors.active().map(|editor| editor.model_id).filter(|id| *id != source_key.0);
+                    workbench.replace_editor_with_model(source_index, &target);
+                    let editor = workbench.editors.active_mut().expect("just shown");
+                    editor.set_selections(selections);
+                    editor.scroll = scroll;
+                    if let Some(index) = focused.and_then(|id| workbench.editors.editors.iter().position(|editor| editor.model_id == id)) {
+                        workbench.editors.activate(index);
+                    }
+                });
+            }
+            workbench.editors_changed(cx);
+            true
+        };
+        match saved.try_recv() {
+            Ok(None) => cx.spawn(async move |workbench, cx| {
+                let success = saved.await.unwrap_or(false);
+                let result = workbench.update(cx, |workbench, cx| finish(workbench, success, cx));
+                let _ = sender.send(result.unwrap_or(false));
+            }).detach(),
+            result => {
+                let _ = sender.send(finish(self, matches!(result, Ok(Some(true))), cx));
             }
         }
-        if let Some(source_index) = source_index {
-            self.replace_editor_with_model(source_index, &target);
-            let editor = self.editors.active_mut().expect("just shown");
-            editor.set_selections(selections);
-            editor.scroll = scroll;
-        }
-        self.editors_changed(cx);
-        true
+        receiver
     }
 
     /// `replaceEditors`: the editor at `index` closes and `target`'s editor shows in its place, the one already open
@@ -657,9 +808,7 @@ impl Workbench {
         let sent = match files::unc::check_unc_access(path).and_then(|()| std::fs::read(path)) {
             Ok(bytes) => {
                 let sent = self.update_model(scheme, path, &encoding::decode(&bytes, &encoding), true, cx);
-                if let Some(stat) = stat(path) {
-                    self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
-                }
+                self.editors.model_mut(scheme, path).expect("found above").document_mut().disk_version = Some(disk_version(&bytes));
                 sent
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
@@ -721,7 +870,6 @@ impl Workbench {
     pub(super) fn text_files_editors_changed(&mut self) {
         self.host.untitled_names_from_content = self.untitled_names_from_content();
         let models: HashSet<(String, PathBuf)> = self.editors.all_editors().map(|model| (model.document().scheme.clone(), model.document().path.clone())).collect();
-        self.text_files.stats.retain(|key, _| models.contains(key));
         self.text_files.orphaned.retain(|path| models.iter().any(|(scheme, open)| on_disk(scheme) && open == path));
         self.text_files.preferred_languages.retain(|key| models.contains(key));
         self.watch_visible_file();
@@ -862,18 +1010,16 @@ impl Workbench {
         cx.notify();
     }
 
-    /// `resolveFromFile` after a change on disk: a file with the stat the model last saw is not read again
-    /// (`FILE_NOT_MODIFIED_SINCE`), else its text replaces the model's as `updateModel` does and the model is clean.
+    /// `resolveFromFile` after a change on disk: compare the bytes before replacing a clean model.
     fn reload_model(&mut self, scheme: &str, path: &Path, cx: &mut Context<Self>) {
-        let Some(disk) = stat(path) else { return };
-        let key = (scheme.to_string(), path.to_path_buf());
-        if self.text_files.stats.get(&key) == Some(&disk) {
+        let Ok(bytes) = files::unc::check_unc_access(path).and_then(|()| std::fs::read(path)) else { return };
+        let disk = disk_version(&bytes);
+        if self.editors.model(scheme, path).and_then(|model| model.document().disk_version) == Some(disk) {
             return;
         }
-        let Ok(bytes) = std::fs::read(path) else { return };
         let encoding = self.editors.model(scheme, path).expect("the caller found the model").document().encoding.clone();
         self.update_model(scheme, path, &encoding::decode(&bytes, &encoding), true, cx);
-        self.text_files.stats.insert(key, disk);
+        self.editors.model_mut(scheme, path).expect("the caller found the model").document_mut().disk_version = Some(disk);
         cx.notify();
     }
 }
@@ -913,32 +1059,75 @@ fn unlock(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// nativeHostMainService.ts `writeElevated`: the bytes go to a temporary file the superuser copies over the
-/// target (with `unlock`, after giving the owner write permission), behind the system's administrator prompt;
-/// sudo-prompt's macOS applet is the same prompt as AppleScript's `with administrator privileges`.
-fn write_elevated(path: &Path, bytes: &[u8], unlock: bool) -> Result<(), SaveError> {
-    let source = std::env::temp_dir().join(format!("code-elevated-{}-{}", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_nanos())));
-    std::fs::write(&source, bytes).map_err(|error| SaveError::Other(error.to_string()))?;
-    let command = match unlock {
-        true => r#"do shell script "chmod u+w " & quoted form of item 2 of argv & "; cat " & quoted form of item 1 of argv & " > " & quoted form of item 2 of argv with administrator privileges"#,
-        false => r#"do shell script "cat " & quoted form of item 1 of argv & " > " & quoted form of item 2 of argv with administrator privileges"#,
+/// nativeHostMainService.ts `writeElevated`: pass data in a private file and paths as quoted
+/// arguments to the existing administrator prompt. Never truncate the destination on error.
+fn write_elevated(path: &Path, bytes: &[u8], unlock: bool, expected: Option<[u8; 32]>) -> Result<(), SaveError> {
+    use std::io::Write;
+    let failure = |error: std::io::Error| SaveError::Other(error.to_string());
+    let target = match std::fs::symlink_metadata(path) {
+        Ok(_) => std::fs::canonicalize(path).map_err(failure)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(error) => return Err(failure(error)),
     };
-    let output = std::process::Command::new("/usr/bin/osascript").args(["-e", "on run argv", "-e", command, "-e", "end run"]).arg(&source).arg(path).output();
-    let _ = std::fs::remove_file(&source);
-    let output = output.map_err(|error| SaveError::Other(error.to_string()))?;
-    match output.status.success() {
-        true => Ok(()),
-        false => Err(SaveError::Other(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+    let source = std::env::temp_dir().join(format!("jde-elevated-{}-{}", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_nanos())));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
+    let mut file = options.open(&source).map_err(failure)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        let command = r#"do shell script "/bin/sh -eu -c " & quoted form of item 1 of argv & " jde-save " & quoted form of item 2 of argv & " " & quoted form of item 3 of argv & " " & quoted form of item 4 of argv & " " & quoted form of item 5 of argv with administrator privileges"#;
+        let mut digest = String::new();
+        if let Some(bytes) = expected {
+            use std::fmt::Write as _;
+            for byte in bytes {
+                write!(&mut digest, "{byte:02x}").expect("writing to a string");
+            }
+        }
+        std::process::Command::new("/usr/bin/osascript").args(["-e", "on run argv", "-e", command, "-e", "end run"]).arg(ELEVATED_INSTALL).arg(&source).arg(&target).arg(if unlock { "1" } else { "0" }).arg(digest).output()
+    })();
+    let _ = std::fs::remove_file(&source);
+    let output = result.map_err(failure)?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&output.stderr);
+    if message.contains("JDE_FILE_CHANGED") { Err(SaveError::ModifiedSince) } else { Err(SaveError::Other(message.trim().to_owned())) }
 }
 
-fn stat(path: &Path) -> Option<Stat> {
-    files::unc::check_unc_access(path).ok()?;
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
-}
+/// The staged file inherits the original's metadata. A missing target must still be missing
+/// when authorization completes. The digest check happens after the user responds.
+const ELEVATED_INSTALL: &str = r#"
+target=$2
+tmp=$(/usr/bin/mktemp "${target%/*}/.jde.XXXXXXXX")
+trap '/bin/rm -f "$tmp"' EXIT
+if [ -L "$target" ]; then echo JDE_FILE_CHANGED >&2; exit 1; fi
+if [ -e "$target" ]; then
+    if [ ! -f "$target" ] || [ "$(/usr/bin/stat -f %l "$target")" != 1 ]; then
+        echo 'Use Save As to preserve existing links.' >&2; exit 1
+    fi
+    /bin/cp -p "$target" "$tmp"
+else
+    /bin/cp -p "$1" "$tmp"
+fi
+if [ "$3" = 1 ]; then /bin/chmod u+w "$tmp"; fi
+/bin/cat "$1" > "$tmp"
+if [ -e "$target" ]; then
+    actual=$(/usr/bin/shasum -a 256 < "$target")
+    if [ "${actual%% *}" != "$4" ]; then echo JDE_FILE_CHANGED >&2; exit 1; fi
+fi
+/bin/mv -f "$tmp" "$target"
+trap - EXIT
+"#;
 
 /// The answer of a save that finished without waiting, as a file save does.
+#[cfg(test)]
 pub(super) fn saved_now(mut saved: oneshot::Receiver<bool>) -> Option<bool> {
     saved.try_recv().ok().flatten()
 }
@@ -954,6 +1143,18 @@ impl Workbench {
 
     /// `saveState` on shutdown: the open file editors' view states, then the memento.
     pub(super) fn store_editor_view_states(&mut self) {
+        // editorPane.ts EditorMemento: each group can have its own cursor, folds and scroll on a shared file.
+        // Record inactive groups first so the active one wins eviction priority in the bounded LRU.
+        for group in &self.editors.other_groups {
+            if crate::editor::is_panel_group(group.id) || self.editors.is_side_group(group.id) {
+                continue;
+            }
+            for editor in &group.editors {
+                if on_disk(&editor.document().scheme) {
+                    self.editors.view_states.save_in_group(&editor.document().uri_string(), group.id, editor.view_state(group.viewport));
+                }
+            }
+        }
         let editors = std::mem::take(&mut self.editors.editors);
         for editor in &editors {
             self.editors.save_view_state(editor);

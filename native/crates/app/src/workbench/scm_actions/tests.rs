@@ -40,6 +40,20 @@ fn input(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext) -> (St
     workbench.read_with(cx, |workbench, _| (workbench.scm.input.value.clone(), workbench.scm.input.selection))
 }
 
+#[gpui::test]
+fn git_can_clear_and_query_contributions_without_edit_telemetry(cx: &mut TestAppContext) {
+    use crate::commands::Outcome;
+    let (workbench, _receiver, cx) = workbench_in("git-contributions", cx);
+    workbench.update_in(cx, |workbench, window, cx| {
+        let files = json!([{ "scheme": "file", "path": "/w/repo/a.txt" }]);
+        let mut call = |id, args| workbench.execute_command(id, args, window, cx);
+        assert!(matches!(call("_aiEdits.hasAiContributions", vec![files.clone(), json!("all")]), Outcome::Ready(Ok(Value::Bool(false)))));
+        assert!(matches!(call("_chat.editSessions.accept", vec![files.clone()]), Outcome::Ready(Ok(Value::Null))));
+        assert!(matches!(call("_aiEdits.clearAiContributions", vec![files]), Outcome::Ready(Ok(Value::Null))));
+        assert!(matches!(call("_aiEdits.clearAllAiContributions", vec![]), Outcome::Ready(Ok(Value::Null))));
+    });
+}
+
 #[test]
 fn the_history_navigator_keeps_unique_values_up_to_its_capacity() {
     let mut history = HistoryNavigator::new(&["a".into(), "b".into(), "a".into()]);

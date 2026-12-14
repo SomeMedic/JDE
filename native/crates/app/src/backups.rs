@@ -2,6 +2,7 @@
 //! working copy, a `<resource> <meta>\n` preamble before the content) and backupMainService.ts (`Backups/workspaces.json`,
 //! the folders, workspaces and empty windows that have a backup folder).
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -64,15 +65,63 @@ pub fn backup_path(home: &Path, resource: &Uri, type_id: &str) -> PathBuf {
 /// `backup`: the preamble with the meta (left out when the preamble would get too long), then the content,
 /// written to a temporary file that replaces the backup.
 pub fn write(home: &Path, resource: &Uri, type_id: &str, meta: Option<&Value>, content: &[u8]) -> std::io::Result<()> {
+    stage(home, resource, type_id, meta, content)?.commit()
+}
+
+/// A canceled timer or shutdown may drop a staged write. Only a live task can publish it.
+pub(crate) struct StagedBackup {
+    temporary: Option<PathBuf>,
+    path: PathBuf,
+}
+
+impl StagedBackup {
+    pub(crate) fn commit(mut self) -> std::io::Result<()> {
+        std::fs::rename(self.temporary.as_ref().expect("uncommitted backup"), &self.path)?;
+        self.temporary = None;
+        Ok(())
+    }
+}
+
+impl Drop for StagedBackup {
+    fn drop(&mut self) {
+        if let Some(temporary) = &self.temporary {
+            let _ = std::fs::remove_file(temporary);
+        }
+    }
+}
+
+pub(crate) fn stage(home: &Path, resource: &Uri, type_id: &str, meta: Option<&Value>, content: &[u8]) -> std::io::Result<StagedBackup> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let path = backup_path(home, resource, type_id);
     let mut preamble = preamble(resource, type_id, meta);
     if preamble.encode_utf16().count() >= PREAMBLE_MAX_LENGTH {
+        if meta.is_some_and(|meta| ["jdeBase", "associatedFile", "backupId"].iter().any(|key| meta.get(*key).is_some())) {
+            return Err(std::io::Error::other("The backup header is too large to preserve the information needed for recovery."));
+        }
         preamble = self::preamble(resource, type_id, None);
     }
     std::fs::create_dir_all(path.parent().expect("a backup has a scheme folder"))?;
-    let temporary = PathBuf::from(format!("{}{TEMP_SUFFIX}", path.display()));
-    std::fs::write(&temporary, [preamble.as_bytes(), content].concat())?;
-    std::fs::rename(&temporary, &path)
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let (temporary, mut file) = loop {
+        let temporary = path.with_file_name(format!(".{}-{}{TEMP_SUFFIX}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        match options.open(&temporary) {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let staged = StagedBackup { temporary: Some(temporary), path };
+    file.write_all(preamble.as_bytes())?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    Ok(staged)
 }
 
 fn preamble(resource: &Uri, type_id: &str, meta: Option<&Value>) -> String {
@@ -83,12 +132,15 @@ fn preamble(resource: &Uri, type_id: &str, meta: Option<&Value>) -> String {
 
 /// `resolve`: `None` for a file without a preamble end (a write cut short) or with a resource that does not parse.
 pub fn resolve(path: &Path) -> Option<Backup> {
-    let bytes = std::fs::read(path).ok()?;
+    let mut bytes = std::fs::read(path).ok()?;
     let end = bytes.iter().position(|byte| *byte == b'\n')?;
     let preamble = std::str::from_utf8(&bytes[..end]).ok()?;
     let (resource, meta) = preamble.split_once(' ').unwrap_or((preamble, ""));
     let (type_id, meta) = parse_meta(meta);
-    Some(Backup { resource: Uri::parse(resource).ok()?, type_id, meta, content: bytes[end + 1..].to_vec() })
+    let resource = Uri::parse(resource).ok()?;
+    bytes.copy_within(end + 1.., 0);
+    bytes.truncate(bytes.len() - end - 1);
+    Some(Backup { resource, type_id, meta, content: bytes })
 }
 
 /// `parsePreambleMeta`: the type id (empty without one) and the JSON without it, `None` when that leaves nothing

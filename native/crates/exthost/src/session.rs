@@ -216,6 +216,8 @@ pub struct SessionLog {
 
 pub struct Session {
     pub host: ExtensionHost,
+    /// A nested request can consume the socket reader's only Closed message.
+    host_closed: bool,
     next_req: u32,
     results: HashMap<u32, CallResult>,
     /// Requests whose reply nobody takes: it is dropped when it arrives, where `results` kept one per edit (issue 116).
@@ -264,6 +266,9 @@ struct Forward {
     replies: std::sync::mpsc::Receiver<(u32, Result<Value, Value>)>,
     /// The ids of `ask_workbench` requests, counted down from `u32::MAX`, below which the host's ids never reach.
     asks: Vec<u32>,
+    /// Resource trust decisions have no editor delta to wait for. A provider we call can itself be
+    /// waiting for the decision (extensions/git/src/fileSystemProvider.ts waits for the initial scan).
+    resource_trust: HashSet<u32>,
     /// Answers that came while the workbench's queue was being sent: they wait for the rest of it.
     held: Vec<(u32, Result<Value, Value>)>,
 }
@@ -272,6 +277,7 @@ impl Session {
     pub fn new(host: ExtensionHost) -> Self {
         Session {
             host,
+            host_closed: false,
             next_req: 0,
             results: HashMap::new(),
             unawaited: HashSet::new(),
@@ -421,7 +427,7 @@ impl Session {
     /// Hands the requests `path_of` gives `Path::Forwarded` to `send` instead of answering them here, and a copy of the
     /// `Path::Observed` ones; `pump` sends the answers that arrive on `replies`.
     pub fn forward(&mut self, path_of: PathOf, send: impl FnMut(ForwardedRequest) + Send + 'static, replies: std::sync::mpsc::Receiver<(u32, Result<Value, Value>)>) {
-        self.forward = Some(Forward { path_of, send: Box::new(send), replies, asks: Vec::new(), held: Vec::new() });
+        self.forward = Some(Forward { path_of, send: Box::new(send), replies, asks: Vec::new(), resource_trust: HashSet::new(), held: Vec::new() });
     }
 
     /// Asks the workbench from this side (`send` with a request no host sent) and waits for the answer while
@@ -575,6 +581,9 @@ impl Session {
 
     /// Handles one incoming message, waiting up to `timeout`. Returns false once the host is gone or the extension tests are done.
     pub fn pump(&mut self, mut timeout: Duration) -> anyhow::Result<bool> {
+        if self.host_closed {
+            return Ok(false);
+        }
         for event in self.files.as_mut().map(MainThreadFiles::take_events).unwrap_or_default() {
             self.notify("ExtHostFileSystemEventService", "$onFileEvent", vec![event]);
         }
@@ -588,6 +597,14 @@ impl Session {
             let mut answered = std::mem::take(&mut forward.held);
             answered.extend(forward.replies.try_iter());
             let asks = forward.asks.clone();
+            // Return the actual workbench decision before a flush can re-enter a provider, and
+            // during that provider's nested pump. The initial Git scan asks once for each root.
+            if !forward.resource_trust.is_empty() {
+                let decisions: Vec<_> = answered.extract_if(.., |(req, _)| forward.resource_trust.remove(req)).collect();
+                for (req, result) in decisions {
+                    self.reply(req, result);
+                }
+            }
             // What the workbench queued before answering reaches the host first (a notebook editor before its id). Inside
             // a flush (a file system call of a queued message pumps) the rest of the queue is not sent yet: the answers wait.
             if self.waiting.busy {
@@ -613,10 +630,17 @@ impl Session {
                 timeout = timeout.min(Duration::from_millis(20));
             }
         }
+        // A flush above can re-enter pump before the outer session goes to sleep.
+        if self.host_closed {
+            return Ok(false);
+        }
         let Some(incoming) = self.host.recv_timeout(timeout) else { return Ok(true) };
         let bytes = match incoming {
             Incoming::Message(bytes) => bytes,
-            Incoming::Closed => return Ok(false),
+            Incoming::Closed => {
+                self.host_closed = true;
+                return Ok(false);
+            }
             Incoming::Wake => return Ok(true),
         };
         match rpc::decode(&bytes)? {
@@ -682,6 +706,9 @@ impl Session {
                 match (forward.path_of)(proxy, &method) {
                     Some(main_thread::Path::Forwarded) => {
                         *self.log.host_calls.entry(format!("{proxy}.{method}")).or_default() += 1;
+                        if proxy == "MainThreadWorkspace" && matches!(method.as_str(), "$requestResourceTrust" | "$isResourceTrusted") {
+                            forward.resource_trust.insert(req);
+                        }
                         if std::env::var_os("EXTHOST_TRACE").is_some() {
                             eprintln!("forward> {proxy}.{method} {args:?}");
                         }
@@ -856,7 +883,7 @@ impl Session {
 }
 
 /// product.json `urlProtocol`.
-pub const URL_PROTOCOL: &str = "rscode";
+pub const URL_PROTOCOL: &str = "jde";
 
 /// urlService.ts `NativeURLService.create`: the uri with the product's scheme.
 pub fn app_uri(uri: &Value) -> Value {
@@ -928,6 +955,19 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn host_exit_during_a_request_also_ends_the_outer_pump() {
+        let inbox = crate::Inbox::default();
+        let waker = inbox.waker();
+        let (host, peer) = ExtensionHost::silent(inbox);
+        let mut session = Session::new(host);
+        drop(peer);
+        let error = session.request("ExtHostExtensionService", "$test_latency", vec![], Some(Duration::from_secs(5))).unwrap_err();
+        assert!(error.to_string().contains("extension host exited"), "{error}");
+        waker.wake();
+        assert!(!session.pump(Duration::ZERO).unwrap());
+    }
+
     /// workspaces.test.ts 'workspace identifiers are stable' (the local workspace file).
     #[test]
     fn workspace_file_identifiers_are_stable() {
@@ -956,7 +996,7 @@ mod tests {
     #[test]
     fn app_uris_take_the_product_scheme() {
         let uri = json!({ "scheme": "vscode", "authority": "pub.ext", "path": "callback", "query": "a=1" });
-        assert_eq!(app_uri(&uri), json!({ "$mid": 1, "scheme": "rscode", "authority": "pub.ext", "path": "/callback", "query": "a=1", "fragment": "" }));
+        assert_eq!(app_uri(&uri), json!({ "$mid": 1, "scheme": "jde", "authority": "pub.ext", "path": "/callback", "query": "a=1", "fragment": "" }));
     }
 
     /// 1.150.0 mainThreadWorkspace.ts: `$initializeWorkspace(data, mode, trusted)`, the mode always `WorkbenchMode.Editor`.
@@ -972,7 +1012,7 @@ mod tests {
         let workspace = Workspace::from_file(file.clone());
         let paths = SessionPaths { app_root: Path::new("/app"), user_data: Path::new("/user"), workspace: Some(&workspace) };
         let init = init_data(&paths, &[], "1.147.0");
-        assert_eq!(init["environment"]["appName"], "RSCode");
+        assert_eq!(init["environment"]["appName"], "JDE — Just Development Environment");
         let name = format!("session-test-{} (Workspace)", std::process::id());
         assert_eq!(init["workspace"]["name"], name);
         assert_eq!(init["workspace"]["configuration"], file_uri(&file));
@@ -1047,6 +1087,31 @@ mod tests {
         let (done, answer) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(session.ask_workbench("workbench", "debugMemory", Vec::new())).unwrap());
         assert_eq!(answer.recv_timeout(std::time::Duration::from_secs(5)).expect("ask_workbench hung"), Some(Ok(json!("answered"))));
+    }
+
+    #[test]
+    fn a_provider_waiting_for_git_initialization_can_receive_resource_trust_during_a_flush() {
+        let inbox = crate::Inbox::default();
+        let incoming = inbox.sender.clone();
+        let (host, _peer) = ExtensionHost::silent(inbox);
+        let mut session = Session::new(host);
+        let (replies, answers) = std::sync::mpsc::channel();
+        session.forward(|_, _| Some(main_thread::Path::Forwarded), move |request| replies.send((request.req, Ok(json!(false)))).unwrap(), answers);
+        session.waiting.busy = true;
+        // The editor id must wait for its delta. A rejection of trust for Git's second root
+        // must get through even though the provider reading the first root is still busy.
+        for (req, proxy, method) in [(1, "MainThreadTextEditors", "$tryShowTextDocument"), (2, "MainThreadWorkspace", "$requestResourceTrust")] {
+            let request = Message::Request { req, rpc_id: proxy_id(proxy), method: method.into(), args: Vec::new(), cancellable: false };
+            incoming.send(Incoming::Message(rpc::encode(&request))).unwrap();
+            assert!(session.pump(Duration::ZERO).unwrap());
+        }
+        assert!(session.pump(Duration::ZERO).unwrap());
+        let forward = session.forward.as_ref().unwrap();
+        assert!(forward.resource_trust.is_empty());
+        assert_eq!(forward.held, vec![(1, Ok(json!(false)))]);
+        session.waiting.busy = false;
+        assert!(session.pump(Duration::ZERO).unwrap());
+        assert!(session.forward.unwrap().held.is_empty());
     }
 
     // Issue 116: the reply to every model change the workbench sent stayed in `results`.

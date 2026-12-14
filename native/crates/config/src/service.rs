@@ -377,7 +377,10 @@ impl Settings {
             _ => self.file_for(editable, "settings.json", resource)?,
         };
         if self.is_workspace_file(Some(&path)) {
-            let content = std::fs::read_to_string(&path).unwrap_or_default();
+            let content = match std::fs::read_to_string(&path) {
+                Ok(content) => content,
+                Err(error) => return Some(Err(read_error(&path, &error))),
+            };
             let parsed = json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() });
             if parsed.is_some_and(|workspace| workspace.get("settings").is_none()) {
                 let options = formatting_options(&content, &self.configuration, &path);
@@ -388,10 +391,13 @@ impl Settings {
             }
             return Some(Ok(path));
         }
-        if !path.exists()
-            && let Err(error) = self.write_settings_file(&path, "{\n}")
-        {
-            return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
+        if let Err(error) = std::fs::metadata(&path) {
+            if !missing_file(&path, &error) {
+                return Some(Err(read_error(&path, &error)));
+            }
+            if let Err(error) = self.write_settings_file(&path, "{\n}") {
+                return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
+            }
         }
         Some(Ok(path))
     }
@@ -673,11 +679,12 @@ impl Settings {
     fn write(&self, path: &Path, operation: &Operation, value: Option<&Value>, editable: Editable) -> Result<(), String> {
         let content = match std::fs::read_to_string(path) {
             Ok(content) => content,
-            Err(_) => {
+            Err(error) if missing_file(path, &error) => {
                 let initial = if operation.standalone == Some("tasks") { TASKS_DEFAULT } else { "{}" };
                 self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
                 initial.to_owned()
             }
+            Err(error) => return Err(read_error(path, &error)),
         };
         let whole_file = operation.standalone.is_some() && operation.json_path.is_empty();
         let mut errors = Vec::new();
@@ -812,6 +819,15 @@ fn read_or_empty(path: &Path) -> String {
 fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
     let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.modified().ok()?, metadata.len()))
+}
+
+// A dangling settings symlink is an existing entry with an unreadable target.
+fn missing_file(path: &Path, error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn read_error(path: &Path, error: &std::io::Error) -> String {
+    format!("Unable to read '{}' ({error}). Restore the file or correct it and try again.", path.display())
 }
 
 fn write_file(path: &Path, content: &str) -> std::io::Result<()> {
@@ -985,6 +1001,23 @@ mod tests {
         assert_eq!(change.keys.len(), 2);
         assert_eq!(fixture.settings.get_value(Some("configurationEditing.service.policyObjectSetting"), &Overrides::default()), Some(json!({ "b": true })));
         fixture.write("configurationEditing.service.policySetting", Some(json!("value")), Target::UserLocal).unwrap();
+    }
+
+    #[test]
+    fn unreadable_settings_are_never_replaced() {
+        let mut fixture = Fixture::new("unreadable", true);
+        for (path, key, target) in [
+            (fixture.user("settings.json"), "configurationEditing.service.testSetting", Target::User),
+            (fixture.folder("settings.json"), "configurationEditing.service.testSetting", Target::Workspace),
+            (fixture.user("tasks.json"), "tasks.version", Target::User),
+        ] {
+            let original = b"{\"previous\":\"\xff\"}";
+            write_file(&path, "{}");
+            std::fs::write(&path, original).unwrap();
+            let error = fixture.write(key, Some(json!("value")), target).unwrap_err();
+            assert!(error.contains(&path.display().to_string()), "{error}");
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+        }
     }
 
     #[test]

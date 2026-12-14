@@ -82,7 +82,7 @@ fn a_background_job_is_a_child_process_of_the_shell() {
     assert!(!has_children_once_started("echo started; read line", "echo started & set /p line="));
 }
 
-fn run_to_exit(instance: &mut TerminalInstance, mut receiver: futures::channel::mpsc::UnboundedReceiver<PtyEvent>, colors: &colors::TerminalColors) {
+fn run_to_exit(instance: &mut TerminalInstance, mut receiver: futures::channel::mpsc::Receiver<PtyEvent>, colors: &colors::TerminalColors) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while instance.exit_code.is_none() && Instant::now() < deadline {
         match receiver.try_recv() {

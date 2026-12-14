@@ -188,6 +188,12 @@ impl Workbench {
     /// One strip behind every tab; the active tab is an editor-colored fill whose bottom shoulders curve
     /// into the strip, so the active tab and the editor below read as one surface.
     fn tab_strip(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let group = self.editors.id;
+        self.tab_strip_contents(window, cx)
+            .on_drop(cx.listener(move |workbench, dragged: &super::editor_groups::DraggedTab, window, cx| workbench.drop_tab_at_end(dragged, group, window, cx)))
+    }
+
+    fn tab_strip_contents(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // multieditortabscontrol.css: .editor-actions is cursor default, its action items pointer (actionbar.css).
         // Centered above the strip's bottom border, as the tabs are.
         let actions = self.editor_title_toolbar(window, cx).map(|actions| actions.cursor_default().h(px(TAB_STRIP_HEIGHT - 1.)).px(px(4.)).gap(px(4.)));
@@ -793,6 +799,7 @@ impl Workbench {
         let trailing = if pill || narrow { 28. } else { 30.5 };
         let tab = div()
             .id(("tab", index))
+            .debug_selector(move || format!("editor-tab-{index}"))
             .relative()
             .h_full()
             .flex_none()

@@ -277,7 +277,7 @@ impl OpenEditor {
     /// `cursorUp`/`cursorDown`: from a selection's start or end, keeping the visible column through short lines.
     pub fn move_vertically(&mut self, down: bool, select: bool) {
         if self.wraps() {
-            return self.move_vertically_in_view(down, select);
+            return self.move_vertically_in_view(down, select, 1);
         }
         let tab_size = self.document().indentation.tab_size;
         let hidden = self.folding.hidden().to_vec();
@@ -841,9 +841,9 @@ impl OpenEditor {
     }
 
     /// The document as saving writes it: its EOL, in its encoding, with the BOM that encoding takes.
-    pub fn saved_bytes(&self) -> Vec<u8> {
+    pub fn saved_bytes(&self) -> Option<Vec<u8>> {
         let document = &self.document();
-        files::encoding::encode(&document.lines.join(document.eol), &document.encoding, files::encoding::has_bom(&document.encoding))
+        files::encoding::encode_lossless(&document.lines.join(document.eol), &document.encoding, files::encoding::has_bom(&document.encoding))
     }
 
     /// `pushEOL`: the model takes the line ending of `EndOfLineSequence` (0 is LF), is dirty, and the change joins
@@ -1574,6 +1574,7 @@ pub(super) mod tests {
             block_comment: None,
             tokens: Default::default(),
             too_large_for_tokenization: false,
+            disk_version: None,
             open_error: None,
         };
         let mut group = EditorGroup::default();
@@ -1650,7 +1651,7 @@ pub(super) mod tests {
         editor.document_mut().encoding = "utf8bom".into();
         editor.move_to(at(0, 1), false);
         editor.enter(no_rules(Strategy::Full));
-        assert_eq!(editor.saved_bytes(), b"\xEF\xBB\xBFa\r\n");
+        assert_eq!(editor.saved_bytes().unwrap(), b"\xEF\xBB\xBFa\r\n");
         editor.mark_saved();
         assert!(!editor.is_dirty());
         editor.undo();

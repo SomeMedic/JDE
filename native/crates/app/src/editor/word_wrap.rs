@@ -353,7 +353,9 @@ pub struct WordWrap {
     options: Option<WrapOptions>,
     classifier: Option<Classifier>,
     breaks: Vec<Option<LineBreaks>>,
-    starts: RefCell<Option<(Vec<Range<usize>>, Rc<Vec<usize>>)>>,
+    starts: RefCell<Option<ViewStarts>>,
+    /// Only diff side editors need a sparse list of continuation heights for alignment.
+    pub(crate) diff_side: bool,
     /// Toggle Word Wrap's state for the model (toggleWordWrap.ts `transientWordWrapState`, `wordWrapOverride2`).
     pub toggled: Option<bool>,
     /// The selections a move left with these cursor heads at the end of the view line before their wrap point
@@ -361,6 +363,14 @@ pub struct WordWrap {
     row_ends: Option<(Vec<Selection>, Vec<Position>)>,
     /// textModel.ts `isDominatedByLongLines` when the editor got the model (codeEditorWidget.ts `_attachModel`).
     pub dominated_by_long_lines: bool,
+}
+
+#[derive(Debug)]
+struct ViewStarts {
+    hidden: Vec<Range<usize>>,
+    starts: Rc<Vec<usize>>,
+    /// Only lines with continuations, for diffEditorViewZones.ts getAdditionalLineHeights.
+    extra_rows: Vec<(usize, usize)>,
 }
 
 /// One view line: model line `line` from char `start` to `end`, drawn after `indent` columns. A view line
@@ -454,23 +464,38 @@ impl OpenEditor {
     /// The first view line of every model line and the view line count last; a hidden line has none.
     pub fn view_starts(&self) -> Rc<Vec<usize>> {
         let hidden = self.folding.hidden();
-        if let Some((cached_hidden, starts)) = &*self.word_wrap.starts.borrow()
-            && cached_hidden == hidden
+        if let Some(cached) = &*self.word_wrap.starts.borrow()
+            && cached.hidden == hidden
         {
-            return starts.clone();
+            return cached.starts.clone();
         }
         let mut starts = Vec::with_capacity(self.document().lines.len() + 1);
+        let mut extra_rows = Vec::new();
         let mut total = 0;
         for line in 0..self.document().lines.len() {
             starts.push(total);
             if folding::hidden_range(hidden, line).is_none() {
-                total += self.word_wrap.view_line_count_of(line);
+                let count = self.word_wrap.view_line_count_of(line);
+                if self.word_wrap.diff_side && count > 1 {
+                    extra_rows.push((line + 1, count - 1));
+                }
+                total += count;
             }
         }
         starts.push(total);
         let starts = Rc::new(starts);
-        *self.word_wrap.starts.borrow_mut() = Some((hidden.to_vec(), starts.clone()));
+        *self.word_wrap.starts.borrow_mut() = Some(ViewStarts { hidden: hidden.to_vec(), starts: starts.clone(), extra_rows });
         starts
+    }
+
+    /// Reuse the projection instead of re-scanning the document on every diff repaint.
+    pub(crate) fn extra_wrapped_rows(&self) -> std::cell::Ref<'_, [(usize, usize)]> {
+        if self.wraps() {
+            self.view_starts();
+        }
+        std::cell::Ref::map(self.word_wrap.starts.borrow(), |starts| {
+            starts.as_ref().map_or(&[][..], |layout| layout.extra_rows.as_slice())
+        })
     }
 
     pub(super) fn wrapped_view_line_count(&self) -> usize {
@@ -618,24 +643,25 @@ impl OpenEditor {
 
     /// `MoveOperations.vertical` over view lines: keeps the visible column of the view line, plus the leftover,
     /// and goes to the document's edge when there is no view line to go to.
-    fn vertical_in_view(&self, position: Position, row_end: bool, leftover: isize, down: bool) -> (Position, isize, bool) {
+    fn vertical_in_view(&self, position: Position, row_end: bool, leftover: isize, down: bool, count: usize) -> (Position, isize, bool) {
         let view_line = self.position_view_line(position, row_end);
         let segment = self.segment(view_line);
         let visible = self.segment_visible_column(segment, position.column).round() as isize + leftover;
         let last = self.last_shown_position();
         let was_at_edge = if down { position == last } else { position == Position::default() };
-        let (moved, moved_end) = match (down, view_line) {
-            (true, line) if line + 1 >= self.view_line_count() => (last, false),
-            (false, 0) => (Position::default(), false),
-            _ => self.segment_column(if down { view_line + 1 } else { view_line - 1 }, visible.max(0) as f32),
+        let target = if down { view_line.checked_add(count) } else { view_line.checked_sub(count) };
+        let (moved, moved_end) = match target {
+            Some(line) if line < self.view_line_count() => self.segment_column(line, visible.max(0) as f32),
+            _ if down => (last, false),
+            _ => (Position::default(), false),
         };
         let moved_view_line = self.position_view_line(moved, moved_end);
         let moved_visible = self.segment_visible_column(self.segment(moved_view_line), moved.column).round() as isize;
         (moved, if was_at_edge { 0 } else { visible - moved_visible }, moved_end)
     }
 
-    /// `cursorUp`/`cursorDown` with wrapped lines.
-    pub(super) fn move_vertically_in_view(&mut self, down: bool, select: bool) {
+    /// Arrow and page moves count displayed rows, skipping folds and counting wraps.
+    pub(crate) fn move_vertically_in_view(&mut self, down: bool, select: bool, count: usize) {
         let mut selections = Vec::new();
         let mut leftovers = Vec::new();
         let mut row_ends = Vec::new();
@@ -646,7 +672,7 @@ impl OpenEditor {
                 (false, false) => (selection.start(), false),
                 (false, true) => (selection.end(), false),
             };
-            let (head, leftover, row_end) = self.vertical_in_view(from, from_end, head_leftover, down);
+            let (head, leftover, row_end) = self.vertical_in_view(from, from_end, head_leftover, down, count);
             if row_end {
                 row_ends.push(head);
             }

@@ -1621,6 +1621,8 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    /// Application zoom, independent of the display's backing scale.
+    content_zoom: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -2640,7 +2642,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| window.dispatch_platform_event(event, cx))
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2678,7 +2680,7 @@ impl Window {
                 // updated, in which case the event stays with GPUI.
                 handle
                     .update(&mut cx, |_, window, _| {
-                        window.hit_test_native_view(position)
+                        window.hit_test_native_view(position / window.content_zoom)
                     })
                     .ok()
                     .flatten()
@@ -2838,6 +2840,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            content_zoom: 1.0,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -3525,16 +3528,16 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
-        let scale_factor = self.platform_window.scale_factor();
+        let scale_factor = self.platform_window.scale_factor() * self.content_zoom;
         if self.scale_factor != scale_factor {
             self.scale_factor = scale_factor;
             if let Some(layout_engine) = self.layout_engine.as_mut() {
                 layout_engine.clear_layout_cache();
             }
         }
-        self.viewport_size = self.platform_window.content_size();
+        self.viewport_size = self.platform_window.content_size().map(|px| px / self.content_zoom);
         cx.sync_window_update_display(self);
-        self.mouse_position = self.platform_window.mouse_position();
+        self.mouse_position = self.platform_window.mouse_position() / self.content_zoom;
 
         self.refresh();
 
@@ -3892,6 +3895,72 @@ impl Window {
     /// be rendered as two pixels on screen.
     pub fn scale_factor(&self) -> f32 {
         self.scale_factor
+    }
+
+    /// The number of platform points occupied by one logical content pixel.
+    pub fn content_zoom(&self) -> f32 {
+        self.content_zoom
+    }
+
+    /// Reflow the window's content while keeping its native frame and display scale intact.
+    pub fn set_content_zoom(&mut self, zoom: f32) {
+        if self.content_zoom == zoom || !zoom.is_finite() || zoom <= 0.0 {
+            return;
+        }
+        self.mouse_position *= self.content_zoom / zoom;
+        self.content_zoom = zoom;
+        self.scale_factor = self.platform_window.scale_factor() * zoom;
+        self.viewport_size = self.platform_window.content_size().map(|px| px / zoom);
+        if let Some(layout_engine) = self.layout_engine.as_mut() {
+            layout_engine.clear_layout_cache();
+        }
+        self.refresh();
+    }
+
+    // Only platform events arrive in native points. GPUI-generated events (including
+    // accessibility clicks and drag updates) are already in logical content pixels.
+    pub(crate) fn dispatch_platform_event(&mut self, mut event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        if self.content_zoom != 1.0 {
+            self.unzoom_input(&mut event);
+        }
+        self.dispatch_event(event, cx)
+    }
+
+    fn unzoom_input(&self, event: &mut PlatformInput) {
+        let factor = self.content_zoom.recip();
+        match event {
+            PlatformInput::MouseMove(e) => e.position *= factor,
+            PlatformInput::MouseDown(e) => e.position *= factor,
+            PlatformInput::MouseUp(e) => e.position *= factor,
+            PlatformInput::MousePressure(e) => e.position *= factor,
+            PlatformInput::MouseExited(e) => e.position *= factor,
+            PlatformInput::Pinch(e) => e.position *= factor,
+            PlatformInput::Scroll(e) => {
+                e.position *= factor;
+                if let crate::ScrollDelta::Pixels(delta) = &mut e.delta {
+                    *delta *= factor;
+                }
+            }
+            PlatformInput::FileDrop(
+                FileDropEvent::Entered { position, .. }
+                | FileDropEvent::Pending { position }
+                | FileDropEvent::Submit { position },
+            ) => *position *= factor,
+            PlatformInput::Touch(e) => {
+                e.position *= factor;
+                e.predicted_position = e.predicted_position.map(|point| point * factor);
+            }
+            PlatformInput::LongPress(e) => {
+                e.position *= factor;
+                e.start_position *= factor;
+            }
+            PlatformInput::TouchDrag(e) => {
+                e.position *= factor;
+                e.start_position *= factor;
+            }
+            PlatformInput::BackGesture(e) => e.start_position *= factor,
+            _ => {}
+        }
     }
 
     /// Overrides the display scale factor for tests.

@@ -36,6 +36,20 @@ fn explorer_panes(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContex
 }
 
 #[gpui::test]
+fn view_cache_tracks_changes_from_another_window(cx: &mut TestAppContext) {
+    let profile = Arc::new(Mutex::new(Storage::in_memory()));
+    let (workbench, cx) = open(profile.clone(), cx);
+    workbench.read_with(cx, |workbench, _| {
+        let first = workbench.cached_customizations();
+        assert!(Rc::ptr_eq(&first, &workbench.cached_customizations()));
+        profile.lock().unwrap().set(VIEWS_CUSTOMIZATIONS_KEY, json!({"viewContainerLocations": {EXPLORER_CONTAINER: 1}}).to_string());
+        assert_eq!(workbench.container_location(EXPLORER_CONTAINER), Part::Panel);
+        profile.lock().unwrap().set(VIEWS_CUSTOMIZATIONS_KEY, "broken".to_string());
+        assert_eq!(workbench.container_location(EXPLORER_CONTAINER), Part::SideBar);
+    });
+}
+
+#[gpui::test]
 fn move_view_lists_only_the_visible_views(cx: &mut TestAppContext) {
     let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
     // layoutActions.ts lists `visibleViewDescriptors`: Open Editors is hidden by default.

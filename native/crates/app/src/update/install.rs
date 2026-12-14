@@ -97,26 +97,21 @@ pub fn verify_signature(candidate: &Path, installed: &Path) -> anyhow::Result<()
         bail!("{} is not signed with a Developer ID, so an update cannot be verified", installed.display());
     };
     let (candidate_identifier, candidate_team) = signing_identity(candidate)?;
-    let (identifier, requirement) = accepted_identity(&identifier, &designated_requirement(installed)?, &candidate_identifier);
+    check_identity(&identifier, &candidate_identifier)?;
+    let requirement = designated_requirement(installed)?;
     run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R"]).arg(format!("={requirement}")).arg(candidate))
         .with_context(|| format!("The update's code signature is not valid or does not satisfy {requirement}"))?;
-    if candidate_identifier != identifier || candidate_team.as_deref() != Some(team.as_str()) {
+    if candidate_team.as_deref() != Some(team.as_str()) {
         bail!("The update is signed as {candidate_identifier} ({}), not as {identifier} ({team})", candidate_team.as_deref().unwrap_or("no Team ID"));
     }
     Ok(())
 }
 
-/// The bundle id the port shipped as VSRustium, and the one it ships as since it was renamed RSCode.
-const RENAMED_BUNDLE_ID: (&str, &str) = ("com.rokartur.vsrustium", "com.rokartur.rscode");
-
-/// The bundle id and designated requirement a candidate must carry: the installed bundle's, except that a
-/// VSRustium install accepts its RSCode successor, still pinned to the same certificate and Team ID.
-fn accepted_identity(identifier: &str, requirement: &str, candidate_identifier: &str) -> (String, String) {
-    let (old, new) = RENAMED_BUNDLE_ID;
-    if identifier != old || candidate_identifier != new {
-        return (identifier.to_owned(), requirement.to_owned());
+fn check_identity(installed: &str, candidate: &str) -> anyhow::Result<()> {
+    if installed != crate::policy::BUNDLE_IDENTIFIER || installed != candidate {
+        bail!("Expected two JDE bundles, found {installed} and {candidate}");
     }
-    (new.to_owned(), requirement.replace(&format!("identifier \"{old}\""), &format!("identifier \"{new}\"")))
+    Ok(())
 }
 
 /// `Identifier` and `TeamIdentifier` of `codesign -dv` (none for "not set").
@@ -133,7 +128,7 @@ fn designated_requirement(bundle: &Path) -> anyhow::Result<String> {
     output.lines().find_map(|line| line.trim_start_matches("# ").strip_prefix("designated => ")).map(str::to_owned).context("codesign printed no designated requirement")
 }
 
-/// The helper's first argument: `rscode --apply-update <pid> <staged .app> <installed .app> [--relaunch <args>...]`.
+/// The helper's first argument: `jde --apply-update <pid> <staged .app> <installed .app> [--relaunch <args>...]`.
 pub const APPLY_UPDATE: &str = "--apply-update";
 
 /// Starts the helper (ShipIt) from this executable, in its own process group so it outlives the app, logging to
@@ -152,14 +147,15 @@ pub fn spawn_helper(staged: &Path, installed: &Path, relaunch: bool) -> anyhow::
 }
 
 /// The helper: waits for the app to exit, verifies the staged bundle against the installed one, swaps them
-/// (`replace`), relaunches, then deletes the old copy. A failed swap leaves the installed app as it was.
+/// (`replace`), relaunches, and leaves the previous version beside the app for manual rollback. A failed swap leaves the installed app as it was.
 pub fn apply_update(args: &[String]) -> anyhow::Result<()> {
     let [pid, staged, installed, rest @ ..] = args else { bail!("usage: {APPLY_UPDATE} <pid> <staged .app> <installed .app> [--relaunch <args>...]") };
     let (staged, installed) = (Path::new(staged), Path::new(installed));
     let relaunch = rest.first().is_some_and(|arg| arg == "--relaunch").then(|| &rest[1..]);
     let log = |message: String| eprintln!("{} [ShipIt] {message}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"));
     wait_for_exit(pid.parse()?)?;
-    let aside = installed.with_file_name(format!(".{}.old", installed.file_name().context("an app path")?.to_string_lossy()));
+    let aside = installed.with_file_name(format!(".{}.previous-{}-{}.app",
+        installed.file_stem().context("an app path")?.to_string_lossy(), chrono::Utc::now().timestamp_millis(), std::process::id()));
     let swapped = verify_signature(staged, installed).and_then(|()| replace(staged, installed, &aside));
     match &swapped {
         Ok(()) => log(format!("installed {} at {}", staged.display(), installed.display())),
@@ -171,7 +167,7 @@ pub fn apply_update(args: &[String]) -> anyhow::Result<()> {
         log(format!("relaunched {}", executable.display()));
     }
     if swapped.is_ok() {
-        std::fs::remove_dir_all(&aside)?;
+        log(format!("previous version retained at {}", aside.display()));
     }
     swapped
 }
@@ -214,7 +210,7 @@ fn wait_for_exit(pid: libc::pid_t) -> anyhow::Result<()> {
     bail!("process {pid} did not exit in 5 minutes")
 }
 
-/// The bundle's `CFBundleExecutable`: an update may rename it (vsrustium to rscode).
+/// The bundle's `CFBundleExecutable`.
 fn bundle_executable(bundle: &Path) -> anyhow::Result<PathBuf> {
     let name = run(Command::new("/usr/bin/plutil").args(["-extract", "CFBundleExecutable", "raw", "-o", "-"]).arg(bundle.join("Contents/Info.plist")))?;
     Ok(bundle.join("Contents/MacOS").join(name.trim()))
@@ -223,7 +219,9 @@ fn bundle_executable(bundle: &Path) -> anyhow::Result<PathBuf> {
 /// Moves `installed` to `aside`, then `new` to `installed` (a copy with ditto across volumes); any failure after the
 /// first move puts the installed app back, so a failed update never leaves a broken install.
 pub fn replace(new: &Path, installed: &Path, aside: &Path) -> anyhow::Result<()> {
-    let _ = std::fs::remove_dir_all(aside);
+    if aside.try_exists()? {
+        bail!("A rollback copy already exists at {}", aside.display());
+    }
     std::fs::rename(installed, aside).with_context(|| format!("Could not move {} aside", installed.display()))?;
     let moved = match std::fs::rename(new, installed) {
         Err(error) if error.raw_os_error() == Some(libc::EXDEV) => run(Command::new("/usr/bin/ditto").arg(new).arg(installed)).map(drop),
