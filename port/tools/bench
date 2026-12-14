@@ -24,6 +24,8 @@
 #   and SETTINGS (a JSON object) as its user settings.json. RUNS (5), IDLE_FROM (60) and IDLE_SECONDS (30) override the
 #   defaults. COLD=1 empties the file cache with `sudo -n purge` before every run (needs passwordless sudo for purge); by
 #   default the cache stays warm.
+#   BENCH_PAIRED=1 reverses every second measured round and requires both editors closed before each launch.
+#   BENCH_TRACE_DIR=<existing directory> records per-scan memory in <app index>-<run>.tsv.
 set -euo pipefail
 
 source "$(dirname "$0")/gui-lock.sh"
@@ -66,12 +68,29 @@ is_extension_host() {
   ps -E -o command= -p "$1" | rg -q 'bootstrap-exthost|VSCODE_ESM_ENTRYPOINT=vs/workbench/api/node/extensionHostProcess'
 }
 
+require_closed() {
+  local status=0
+  pgrep -ix "$1" >/dev/null || status=$?
+  if ((status != 1)); then
+    echo "bench: cannot confirm that $1 is closed" >&2
+    exit 1
+  fi
+}
+
+stop_failed_run() {
+  local child
+  kill -9 "$1" 2>/dev/null || true
+  while read -r child; do
+    kill -9 "$child" 2>/dev/null || true
+  done <<< "$(descendant_pids "$2")"
+}
+
 # Prints "<window s> <ready s> <cpu s> <idle %> <extension host MiB> <quit s>" and the line of bench-memory watch.
 measure_once() {
   local command=$1 dir=$2 start pid sampler shown ready cpu before after memory p mib exthost=0 pids quit_start quit
   [[ -z ${COLD:-} ]] || sudo -n purge
   start=$(now)
-  [[ $command == *'$FOLDER'* ]] ||
+  [[ $command == *"\$FOLDER"* ]] ||
     command+=" --disable-workspace-trust --user-data-dir '$dir/user-data' --extensions-dir '$dir/extensions' '$FOLDER'"
   BENCH_DATA=$dir FOLDER=$FOLDER bash -c "exec $command" >/dev/null 2>&1 &
   pid=$!
@@ -79,11 +98,11 @@ measure_once() {
   sampler=$!
   if ! shown=$("$scratch/bench-window" wait "$pid" 60); then
     echo "bench: $command showed no window in 60 s" >&2
-    kill -9 $sampler $(descendant_pids "$pid") 2>/dev/null || true
+    stop_failed_run "$sampler" "$pid"
     return 1
   fi
   ready=
-  local sample_start quiet_start= quiet_samples=0
+  local sample_start quiet_start='' quiet_samples=0
   after=$(tree_cpu "$pid")
   until [[ -n $ready ]]; do
     before=$after
@@ -102,7 +121,7 @@ measure_once() {
     fi
     if [[ -z $ready ]] && awk -v t="$sample_start" -v s="$start" 'BEGIN { exit !(t - s > 180) }'; then
       echo "bench: CPU of $command did not settle in 180 s" >&2
-      kill -9 $sampler $(descendant_pids "$pid") 2>/dev/null || true
+      stop_failed_run "$sampler" "$pid"
       return 1
     fi
   done
@@ -157,7 +176,14 @@ for i in "${!apps[@]}"; do
   echo "${SETTINGS:-{\}}" > "$scratch/$i/user-data/User/settings.json"
 done
 for ((run = 0; run <= RUNS; run++)); do
-  for i in "${!apps[@]}"; do
+  for index in "${!apps[@]}"; do
+    i=$index
+    if [[ ${BENCH_PAIRED:-0} == 1 ]]; then
+      require_closed jde
+      require_closed Code
+      if ((run > 0 && run % 2 == 0)); then i=$((${#apps[@]} - 1 - index)); fi
+    fi
+    if [[ -n ${BENCH_TRACE_DIR:-} ]]; then export BENCH_TRACE="$BENCH_TRACE_DIR/$i-$run.tsv"; fi
     echo "run $run/$RUNS (0 is the warm-up): ${apps[$i]%%=*}" >&2
     result=$(measure_once "${apps[$i]#*=}" "$scratch/$i")
     read -r -a values <<< "$result"

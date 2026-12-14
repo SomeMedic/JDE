@@ -124,6 +124,14 @@ func mib(_ bytes: UInt64) -> String {
 var stopRequested: sig_atomic_t = 0
 
 func watch(_ root: pid_t) {
+	let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+	var trace: UnsafeMutablePointer<FILE>?
+	if let path = getenv("BENCH_TRACE") {
+		guard let file = fopen(path, "wx") else { perror("BENCH_TRACE"); exit(1) }
+		trace = file
+		fputs("ms\tfootprint_mib\trss_mib\tprocesses\n", file)
+	}
+	defer { if let trace { fclose(trace) } }
 	guard let rootKey = listProcesses().first(where: { $0.key.pid == root })?.key else {
 		fputs("bench-memory: no process \(root)\n", stderr)
 		exit(1)
@@ -141,6 +149,13 @@ func watch(_ root: pid_t) {
 	while true {
 		let stopping = stopRequested != 0
 		peaks.scan(listProcesses()) { readUsage($0.pid) }
+		if let trace {
+			let elapsed = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1_000_000
+			let memory = peaks.settled.values
+			let footprint = memory.reduce(0) { $0 + $1.footprint }
+			let rss = memory.reduce(0) { $0 + $1.resident }
+			fputs("\(elapsed)\t\(mib(footprint))\t\(mib(rss))\t\(memory.count)\n", trace)
+		}
 		pressure = max(pressure, sysctlValue("kern.memorystatus_vm_pressure_level", Int32(0)))
 		compressor = max(compressor, compressorBytes())
 		swap = max(swap, sysctlValue("vm.swapusage", xsw_usage()).xsu_used)

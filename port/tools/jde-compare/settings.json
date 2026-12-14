@@ -1,0 +1,11 @@
+{
+  "workbench.startupEditor": "none",
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "extensions.autoCheckUpdates": false,
+  "extensions.autoUpdate": false,
+  "git.autofetch": false,
+  "chat.disableAIFeatures": true,
+  "window.restoreWindows": "none",
+  "workbench.enableExperiments": false
+}

@@ -10,6 +10,7 @@ Decisions, traps and findings that the ledger rows point to. Newest at the end o
 - `native/crates/app/src/workbench/window_zoom.rs` and the vendored GPUI window implement per-window content zoom and input coordinate mapping. `native/crates/exthost/src/session.rs` forwards resource trust decisions while a provider is waiting, retaining editor reply ordering.
 - `native/crates/app/src/workbench/scm_view.rs` keeps staged-file callbacks harmless when no chat sessions exist. A list projection is invalidated on group updates and expansion changes, while folder action arguments are built on demand. `native/crates/exthost/src/session.rs` remembers a closed host even when an inner request receives the disconnect first.
 - The numbered local checks, prerequisites and remaining manual verification are specific to the fork. The historical ledger and historical benchmark below refer to RSCode.
+- For the local macOS comparison in the JDE README, `port/tools/jde-compare/compare.sh` uses RSCode's `port/tools/bench` process-tree sampler with reversed order on even rounds. The second series follows the open, show, save and findFiles checks in Microsoft's Code-OSS 1.150.0 `extensions/vscode-api-tests/src/singlefolder-tests/editor.test.ts` and `workspace.test.ts`. Both installed products run the same probe. `port/tools/jde-compare/probe.js` validates replies and document contents before a round is counted. API event latency excludes screen presentation.
 
 ## Layout
 

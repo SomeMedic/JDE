@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="556" viewBox="0 0 1040 556" role="img">
+<title>Окно, нагрузка и выход</title><desc>Медианы в секундах   ·   Своя шкала от нуля в каждой паре   ·   Справа — разница с VS Code</desc>
+<rect width="1040" height="556" rx="22" fill="#111722"/>
+<g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" style="font-variant-numeric:tabular-nums">
+<path d="M47 37h26" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
+<path d="M44 47h21" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
+<path d="M41 57h16" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
+<text x="92.0" y="57.0" font-size="32" fill="#f0f3f9" text-anchor="start" font-weight="700">Окно, нагрузка и выход</text>
+<text x="40.0" y="96.0" font-size="20" fill="#abb9cd" text-anchor="start" font-weight="450">Медианы в секундах   ·   Своя шкала от нуля в каждой паре   ·   Справа — разница с VS Code</text>
+<circle cx="785.0" cy="48.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
+<text x="803.0" y="55.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="600">JDE</text>
+<rect x="886.0" y="40.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
+<text x="912.0" y="55.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="600">VS Code</text>
+<path d="M40.0 119.0L1000.0 119.0" stroke="#303b4e" stroke-width="1.5"/>
+<text x="40.0" y="179.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="550">Первое окно</text>
+<rect x="295" y="146" width="446.00" height="18" rx="5" fill="#ff9066"/>
+<text x="756.0" y="162.0" font-size="20" fill="#ff9066" text-anchor="start" font-weight="600">1,455 с</text>
+<rect x="295" y="180" width="165.53" height="18" rx="5" fill="#68bdff"/>
+<text x="475.5" y="196.0" font-size="20" fill="#68bdff" text-anchor="start" font-weight="600">0,54 с</text>
+<text x="998.0" y="180.0" font-size="25" fill="#f0f3f9" text-anchor="end" font-weight="650">+169,4 %</text>
+<path d="M40.0 227.0L1000.0 227.0" stroke="#303b4e" stroke-width="1.5"/>
+<text x="40.0" y="287.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="550">Спад нагрузки CPU</text>
+<rect x="295" y="254" width="202.86" height="18" rx="5" fill="#ff9066"/>
+<text x="512.9" y="270.0" font-size="20" fill="#ff9066" text-anchor="start" font-weight="600">2,04 с</text>
+<rect x="295" y="288" width="446.00" height="18" rx="5" fill="#68bdff"/>
+<text x="756.0" y="304.0" font-size="20" fill="#68bdff" text-anchor="start" font-weight="600">4,485 с</text>
+<text x="998.0" y="288.0" font-size="25" fill="#f0f3f9" text-anchor="end" font-weight="650">−54,5 %</text>
+<path d="M40.0 335.0L1000.0 335.0" stroke="#303b4e" stroke-width="1.5"/>
+<text x="40.0" y="395.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="550">Время CPU до спада</text>
+<rect x="295" y="362" width="62.91" height="18" rx="5" fill="#ff9066"/>
+<text x="372.9" y="378.0" font-size="20" fill="#ff9066" text-anchor="start" font-weight="600">0,725 с</text>
+<rect x="295" y="396" width="446.00" height="18" rx="5" fill="#68bdff"/>
+<text x="756.0" y="412.0" font-size="20" fill="#68bdff" text-anchor="start" font-weight="600">5,14 с</text>
+<text x="998.0" y="396.0" font-size="25" fill="#f0f3f9" text-anchor="end" font-weight="650">−85,9 %</text>
+<path d="M40.0 443.0L1000.0 443.0" stroke="#303b4e" stroke-width="1.5"/>
+<text x="40.0" y="503.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="550">Закрытие</text>
+<rect x="295" y="470" width="227.21" height="18" rx="5" fill="#ff9066"/>
+<text x="537.2" y="486.0" font-size="20" fill="#ff9066" text-anchor="start" font-weight="600">0,135 с</text>
+<rect x="295" y="504" width="446.00" height="18" rx="5" fill="#68bdff"/>
+<text x="756.0" y="520.0" font-size="20" fill="#68bdff" text-anchor="start" font-weight="600">0,265 с</text>
+<text x="998.0" y="504.0" font-size="25" fill="#f0f3f9" text-anchor="end" font-weight="650">−49,1 %</text>
+</g></svg>
