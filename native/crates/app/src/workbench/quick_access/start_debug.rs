@@ -36,7 +36,7 @@ impl Workbench {
         if self.debug.debuggers.is_empty() {
             // pickerQuickAccess.ts: the `noResultsPick` only for a typed filter.
             if !filter.is_empty() {
-                entries.push(Entry::Item(Item { handle: 0, label: "No matching launch configurations".into(), ..Item::default() }));
+                entries.push(Entry::Item(Item { handle: 0, label: crate::nls::tr("No matching launch configurations").into(), ..Item::default() }));
                 accepts.push(Accept::Nothing);
             }
             return (entries, accepts);
@@ -67,7 +67,7 @@ impl Workbench {
                 label: name.clone(),
                 description: multi_root.then(|| folder_name(&folder)),
                 label_highlights,
-                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Configure Launch Configuration".into()), ..Button::default() }],
+                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Configure Launch Configuration").into()), ..Button::default() }],
                 ..Item::default()
             };
             let accept = Accept::Debug(DebugPick::Launch { folder: folder.clone(), name: name.clone() });
@@ -84,17 +84,17 @@ impl Workbench {
             accepts.push(accept);
         }
         if let Some((item, accept)) = most_recent {
-            entries.splice(0..0, [Entry::Separator(Some("Most Recent".into())), Entry::Item(item)]);
+            entries.splice(0..0, [Entry::Separator(Some(crate::nls::tr("Most Recent").into())), Entry::Item(item)]);
             accepts.insert(0, accept);
         }
 
         let dynamic = self.dynamic_providers();
         if !dynamic.is_empty() {
-            entries.push(Entry::Separator(Some("contributed".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("contributed").into())));
         }
         for (name, debug_type) in self.recent_dynamic_configurations() {
             let Some(label_highlights) = matches_fuzzy_separate(filter, &name) else { continue };
-            let button = Button { handle: 0, codicon: Some("trash".into()), tooltip: Some("Remove Launch Configuration".into()), ..Button::default() };
+            let button = Button { handle: 0, codicon: Some("trash".into()), tooltip: Some(crate::nls::tr("Remove Launch Configuration").into()), ..Button::default() };
             entries.push(Entry::Item(Item { handle: 0, label: name.clone(), label_highlights, buttons: vec![button], ..Item::default() }));
             accepts.push(Accept::Debug(DebugPick::RecentDynamic { name, debug_type }));
         }
@@ -104,11 +104,11 @@ impl Workbench {
         }
 
         if !folders.is_empty() {
-            entries.push(Entry::Separator(Some("configure".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("configure").into())));
         }
         for folder in folders {
             let label = match multi_root {
-                true => format!("Add Config ({})...", folder_name(&folder)),
+                true => crate::nls::format("Add Config ({0})...", &[&folder_name(&folder)]),
                 false => "Add Configuration...".to_owned(),
             };
             let label_highlights = matches_fuzzy_separate(filter, &label).unwrap_or_default();
@@ -138,7 +138,7 @@ impl Workbench {
             // `ADD_CONFIGURATION_ID` with the folder's launch.json.
             DebugPick::AddConfiguration(folder) => {
                 let outcome = self.open_folder_launch_json(&folder, window, cx);
-                super::show_failure("Add Configuration...".into(), outcome, window, cx);
+                super::show_failure(crate::nls::tr("Add Configuration...").into(), outcome, window, cx);
             }
             DebugPick::RecentDynamic { name, debug_type } => self.start_recent_dynamic(name, debug_type, window, cx),
             DebugPick::Dynamic(debug_type) => self.pick_dynamic_and_start(debug_type, window, cx),
@@ -151,7 +151,7 @@ impl Workbench {
         match pick {
             DebugPick::Launch { folder, .. } => {
                 let outcome = self.open_folder_launch_json(&folder, window, cx);
-                super::show_failure("Configure Launch Configuration".into(), outcome, window, cx);
+                super::show_failure(crate::nls::tr("Configure Launch Configuration").into(), outcome, window, cx);
             }
             DebugPick::RecentDynamic { name, debug_type } => self.remove_recent_dynamic_configuration(&name, &debug_type),
             DebugPick::AddConfiguration(_) | DebugPick::Dynamic(_) => {}

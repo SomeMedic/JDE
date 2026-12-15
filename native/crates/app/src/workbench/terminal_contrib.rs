@@ -54,8 +54,8 @@ impl Workbench {
         self.commands.register("workbench.action.terminal.writeDataToTerminal", |workbench, _, window, cx| {
             workbench.open_terminal_view(window, cx);
             let mut input = QuickInput::new(0, Kind::InputBox);
-            input.placeholder = Some("Enter data (supports \\n, \\r, \\xAB)".into());
-            input.prompt = Some("Enter data to write directly to the terminal, bypassing the pty".into());
+            input.placeholder = Some(crate::nls::tr("Enter data (supports \\n, \\r, \\xAB)").into());
+            input.prompt = Some(crate::nls::tr("Enter data to write directly to the terminal, bypassing the pty").into());
             let id = workbench.quick_inputs.add(input, Owner::Terminal(TerminalInput::WriteData));
             workbench.show_quick_input(id, window, cx);
             workbench.flush_quick_input_events(window, cx);
@@ -112,7 +112,7 @@ impl Workbench {
     /// The recording's status bar entry: "Recording terminal session..." with a progress spinner.
     pub(crate) fn terminal_recording_status_entry(&self) -> Option<StatusEntry> {
         self.terminal_view.instances.iter().find(|instance| instance.recording.is_some())?;
-        let text = "Recording terminal session...".to_owned();
+        let text = crate::nls::tr("Recording terminal session...").to_owned();
         Some(StatusEntry {
             entry_id: "recordSession".into(),
             extension_id: None,
@@ -169,19 +169,19 @@ impl Workbench {
 
     fn show_send_sequence_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.placeholder = Some("Enter sequence to send (supports \\n, \\r, \\xAB)".into());
-        input.prompt = Some("Enter sequence to send to the terminal".into());
+        input.placeholder = Some(crate::nls::tr("Enter sequence to send (supports \\n, \\r, \\xAB)").into());
+        input.prompt = Some(crate::nls::tr("Enter sequence to send to the terminal").into());
         let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::SendSequence));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
     }
 
     fn show_signal_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut entries: Vec<Entry> = SIGNALS.iter().enumerate().map(|(index, (label, description))| Entry::Item(Item { handle: index as i64, label: (*label).into(), description: Some((*description).into()), ..Item::default() })).collect();
+        let mut entries: Vec<Entry> = SIGNALS.iter().enumerate().map(|(index, (label, description))| Entry::Item(Item { handle: index as i64, label: (*label).into(), description: Some(crate::nls::tr(description).into()), ..Item::default() })).collect();
         entries.push(Entry::Separator(None));
-        entries.push(Entry::Item(Item { handle: SIGNALS.len() as i64, label: MANUAL_SIGNAL.into(), ..Item::default() }));
+        entries.push(Entry::Item(Item { handle: SIGNALS.len() as i64, label: crate::nls::tr(MANUAL_SIGNAL).into(), ..Item::default() }));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select signal to send to terminal process".into());
+        input.placeholder = Some(crate::nls::tr("Select signal to send to terminal process").into());
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::Signal));
         self.show_quick_input(id, window, cx);
@@ -191,7 +191,7 @@ impl Workbench {
     /// `instance.sendSignal`: node-pty `kill(signal)` on the shell process.
     fn send_signal(&mut self, signal: &str) {
         let Some(number) = signal_number(signal) else {
-            self.notify_error(format!("Unknown signal: {signal}"));
+            self.notify_error(crate::nls::format("Unknown signal: {0}", &[signal]));
             return;
         };
         if let Some(instance) = self.terminal_view.active_instance_mut() {
@@ -218,7 +218,7 @@ impl Workbench {
                 Some(index) if index < SIGNALS.len() => self.send_signal(SIGNALS[index].0),
                 Some(_) => {
                     let mut input = QuickInput::new(0, Kind::InputBox);
-                    input.prompt = Some("Enter signal name (e.g., SIGTERM, SIGKILL)".into());
+                    input.prompt = Some(crate::nls::tr("Enter signal name (e.g., SIGTERM, SIGKILL)").into());
                     let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::ManualSignal));
                     self.show_quick_input(id, window, cx);
                     self.flush_quick_input_events(window, cx);

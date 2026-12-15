@@ -57,7 +57,7 @@ impl StackFrame {
     pub fn source_name(&self) -> String {
         match self.source["name"].as_str() {
             Some(name) => name.to_owned(),
-            None => self.source["path"].as_str().and_then(|path| path.rsplit(std::path::is_separator).next()).unwrap_or("Unknown Source").to_owned(),
+            None => self.source["path"].as_str().and_then(|path| path.rsplit(std::path::is_separator).next()).unwrap_or(crate::nls::tr("Unknown Source")).to_owned(),
         }
     }
 
@@ -85,15 +85,24 @@ impl Thread {
     /// callStackView.ts `getThreadLabel` state: "Paused on breakpoint", "Running".
     pub fn state_label(&self) -> String {
         if !self.stopped {
-            return "Running".into();
+            return crate::nls::tr("Running").into();
         }
         let details = &self.stopped_details;
         if let Some(description) = details["description"].as_str() {
             return description.to_owned();
         }
         match details["reason"].as_str() {
-            Some(reason) => format!("Paused on {reason}"),
-            None => "Paused".into(),
+            Some("step") => crate::nls::tr("Paused on step").into(),
+            Some("breakpoint") => crate::nls::tr("Paused on breakpoint").into(),
+            Some("exception") => crate::nls::tr("Paused on exception").into(),
+            Some("pause") => crate::nls::tr("Paused on pause").into(),
+            Some("entry") => crate::nls::tr("Paused on entry").into(),
+            Some("goto") => crate::nls::tr("Paused on goto").into(),
+            Some("function breakpoint") => crate::nls::tr("Paused on function breakpoint").into(),
+            Some("data breakpoint") => crate::nls::tr("Paused on data breakpoint").into(),
+            Some("instruction breakpoint") => crate::nls::tr("Paused on instruction breakpoint").into(),
+            Some(reason) => crate::nls::format("Paused on {0}", &[reason]),
+            None => crate::nls::tr("Paused").into(),
         }
     }
 }
@@ -304,7 +313,7 @@ impl Session {
     /// The adapter is gone: every request still waiting fails (rawDebugSession.ts `cancelPendingRequests`).
     pub fn cancel_pending(&mut self) {
         for (_, reply) in self.pending.drain() {
-            let _ = reply.send(Err(json!({ "message": "Debug adapter process has terminated unexpectedly" })));
+            let _ = reply.send(Err(json!({ "message": crate::nls::tr("Debug adapter process has terminated unexpectedly") })));
         }
     }
 

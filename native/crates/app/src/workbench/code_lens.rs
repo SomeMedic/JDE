@@ -463,7 +463,7 @@ impl Workbench {
                 .line_height(px(height))
                 .text_color(foreground);
             if !shown.iter().any(Option::is_some) {
-                widgets.push(widget.child("no commands").into_any_element());
+                widgets.push(widget.child(crate::nls::tr("no commands")).into_any_element());
                 continue;
             }
             for (index, symbol) in shown.iter().enumerate() {
@@ -569,7 +569,7 @@ impl Workbench {
             return;
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a command".into());
+        input.placeholder = Some(crate::nls::tr("Select a command").into());
         self.show_status_picker(input, rows, window, cx);
     }
 

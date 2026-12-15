@@ -35,23 +35,23 @@ fn workbench_contents(view: &str) -> Vec<ViewContent> {
     let content = |content: String, when: &str, group: Option<&str>| ViewContent { content, when: Some(when.into()), precondition: None, group: group.map(str::to_owned), order: group.map(|_| 1.) };
     match view {
         EXPLORER_EMPTY_VIEW => vec![
-            content("You have not yet added a folder to the workspace.\n[Open Folder](command:workbench.action.addRootFolder)".into(), "workbenchState == 'workspace' && openFolderWorkspaceSupport", Some("2_open")),
+            content(crate::nls::tr("You have not yet added a folder to the workspace.\n[Open Folder](command:workbench.action.addRootFolder)").into(), "workbenchState == 'workspace' && openFolderWorkspaceSupport", Some("2_open")),
             content(
-                "You have not yet opened a folder.\n[Open Folder](command:workbench.action.files.openFolderViaWorkspace)\n[Open Recent](command:workbench.action.openRecent)".into(),
+                crate::nls::tr("You have not yet opened a folder.\n[Open Folder](command:workbench.action.files.openFolderViaWorkspace)\n[Open Recent](command:workbench.action.openRecent)").into(),
                 "workbenchState == 'workspace' && !openFolderWorkspaceSupport",
                 Some("2_open"),
             ),
             content(
-                format!("You have not yet opened a folder.\n{OPEN_FOLDER}\nOpening a folder will close all currently open editors. To keep them open, [add a folder](command:workbench.action.addRootFolder) instead."),
+                crate::nls::format("You have not yet opened a folder.\n{0}\nOpening a folder will close all currently open editors. To keep them open, [add a folder](command:workbench.action.addRootFolder) instead.", &[crate::nls::tr(OPEN_FOLDER)]),
                 "editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)",
                 Some("2_open"),
             ),
-            content(format!("You have not yet opened a folder.\n{OPEN_FOLDER}"), "!editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)", Some("2_open")),
+            content(crate::nls::format("You have not yet opened a folder.\n{0}", &[crate::nls::tr(OPEN_FOLDER)]), "!editorIsOpen && (workbenchState != 'workspace' && remoteName == '' || workbenchState != 'workspace' && isWeb)", Some("2_open")),
         ],
         SCM_VIEW => vec![
-            content("No source control providers registered.".into(), "default", None),
-            content("None of the registered source control providers work in Restricted Mode.".into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
-            content("[Manage Workspace Trust](command:workbench.trust.manage)".into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
+            content(crate::nls::tr("No source control providers registered.").into(), "default", None),
+            content(crate::nls::tr("None of the registered source control providers work in Restricted Mode.").into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
+            content(crate::nls::tr("[Manage Workspace Trust](command:workbench.trust.manage)").into(), "scm.providerCount == 0 && isWorkspaceTrustEnabled && !isWorkspaceTrusted", None),
         ],
         _ => Vec::new(),
     }
@@ -76,7 +76,7 @@ pub fn view_contents(view: &str, extensions: &[ScannedExtension]) -> Vec<ViewCon
         let grouping = proposals.is_some_and(|proposals| proposals.iter().any(|proposal| proposal.as_str().is_some_and(|name| name.split('@').next() == Some("contribViewsWelcome"))));
         for welcome in extension.description["contributes"]["viewsWelcome"].as_array().into_iter().flatten() {
             if crate::contextkey::truthy(welcome.get("group")) && !grouping {
-                let message = format!("The viewsWelcome contribution in '{}' requires 'enabledApiProposals: [\"contribViewsWelcome\"]' in order to use the 'group' proposed property.", extension.id);
+                let message = crate::nls::format("The viewsWelcome contribution in '{0}' requires 'enabledApiProposals: [\"contribViewsWelcome\"]' in order to use the 'group' proposed property.", &[&extension.id]);
                 crate::perf::extension_point_message(&extension.id, crate::notifications::Severity::Warning, message);
             }
             let (Some(target), Some(content)) = (welcome["view"].as_str(), welcome["contents"].as_str()) else { continue };

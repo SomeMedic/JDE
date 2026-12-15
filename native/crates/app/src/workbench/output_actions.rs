@@ -108,7 +108,7 @@ impl Workbench {
         // outputServices.ts `outputLocation` under windowLogsPath; task.contribution.ts registers the Tasks channel in it.
         let output_location = file.parent().expect("a window logs folder").join(format!("output_{}", exthost::utc::logs_folder_name(std::time::SystemTime::now())));
         self.output.register_window_log(file);
-        self.output.register_channel(OutputChannel::new(TASKS_OUTPUT_CHANNEL_ID.into(), "Tasks".into(), output_location.join("tasks.log"), false));
+        self.output.register_channel(OutputChannel::new(TASKS_OUTPUT_CHANNEL_ID.into(), crate::nls::tr("Tasks").into(), output_location.join("tasks.log"), false));
         self.sync_output_channel_commands();
     }
 
@@ -204,7 +204,7 @@ impl Workbench {
             }
             for (level, name, title) in LEVEL_FILTERS {
                 let checked = self.output.filters.level_shown(level);
-                actions.push(MenuAction::Command { id: format!("workbench.actions.{OUTPUT_VIEW_ID}.toggle.{name}"), title: title.into(), enabled: true, checked, alt: None });
+                actions.push(MenuAction::Command { id: format!("workbench.actions.{OUTPUT_VIEW_ID}.toggle.{name}"), title: crate::nls::tr(title).into(), enabled: true, checked, alt: None });
             }
         }
         let context = self.key_context(window);
@@ -218,12 +218,12 @@ impl Workbench {
         let current = self.output.channel_log_level(&id);
         let mut actions: Vec<MenuAction> = LOG_LEVELS
             .iter()
-            .map(|&(level, _, title)| MenuAction::Command { id: format!("workbench.action.output.activeOutputLogLevel.{level}"), title: title.into(), enabled: true, checked: current == Some(level), alt: None })
+            .map(|&(level, _, title)| MenuAction::Command { id: format!("workbench.action.output.activeOutputLogLevel.{level}"), title: crate::nls::tr(title).into(), enabled: true, checked: current == Some(level), alt: None })
             .collect();
         let context = self.key_context(window);
         actions.push(MenuAction::Separator);
         let is_default = context.get("activeLogOutput.levelIsDefault") == Some(&json!(true));
-        actions.push(MenuAction::Command { id: "workbench.action.output.activeOutputLogLevelDefault".into(), title: "Set As Default".into(), enabled: !is_default, checked: false, alt: None });
+        actions.push(MenuAction::Command { id: "workbench.action.output.activeOutputLogLevelDefault".into(), title: crate::nls::tr("Set As Default").into(), enabled: !is_default, checked: false, alt: None });
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
     }
 
@@ -231,11 +231,11 @@ impl Workbench {
     pub(super) fn show_output_more_menu(&mut self, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let command = |id: &str, title: &str| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked: false, alt: None };
         let actions = vec![
-            command("workbench.action.saveActiveLogOutputAs", "Save Output As..."),
-            command("workbench.action.exportLogs", "Export Logs..."),
+            command("workbench.action.saveActiveLogOutputAs", crate::nls::tr("Save Output As...")),
+            command("workbench.action.exportLogs", crate::nls::tr("Export Logs...")),
             MenuAction::Separator,
-            command("workbench.action.output.addCompoundLog", "Add Compound Log..."),
-            command("workbench.action.importLog", "Import Log..."),
+            command("workbench.action.output.addCompoundLog", crate::nls::tr("Add Compound Log...")),
+            command("workbench.action.importLog", crate::nls::tr("Import Log...")),
         ];
         self.show_context_menu_right_aligned(actions, anchor, window, cx);
     }
@@ -262,7 +262,7 @@ impl Workbench {
         for channel in &core {
             picks.push(Item { label: channel.label.clone(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
         }
-        self.show_output_picker("Select Output Channel", picks, &[], window, cx);
+        self.show_output_picker(crate::nls::tr("Select Output Channel"), picks, &[], window, cx);
     }
 
     /// A quick pick whose items run an `OutputPick`; `active` are the handles of its active items.

@@ -113,7 +113,7 @@ impl Workbench {
         let enabled = self.setting("workbench.localHistory.enabled") == json!(true);
         if enabled && !registered {
             self.register_exclude_source_command(LOCAL_HISTORY_SOURCE);
-            self.timeline.model.register(TimelineProvider { id: LOCAL_HISTORY_SOURCE.into(), label: "Local History".into(), schemes: vec!["*".into()] });
+            self.timeline.model.register(TimelineProvider { id: LOCAL_HISTORY_SOURCE.into(), label: crate::nls::tr("Local History").into(), schemes: vec!["*".into()] });
         } else if !enabled && registered && !self.timeline.model.unregister(LOCAL_HISTORY_SOURCE) {
             self.commands.unregister(&format!("timeline.toggleExcludeSource:{LOCAL_HISTORY_SOURCE}"));
         }
@@ -151,7 +151,7 @@ impl Workbench {
             "themeIcon": { "id": "circle-outline" },
             "contextValue": "localHistory:item",
             "resourceUri": self.local_history_entry_uri(file, entry),
-            "command": { "id": "_workbench.diff", "title": "Compare with File", "arguments": self.diff_with_file_arguments(file, entry, Value::Null) },
+            "command": { "id": "_workbench.diff", "title": crate::nls::tr("Compare with File"), "arguments": self.diff_with_file_arguments(file, entry, Value::Null) },
         })
     }
 
@@ -212,8 +212,8 @@ impl Workbench {
     }
 
     fn local_history_document(&self, path: &Path) -> Result<TextDocument, String> {
-        let (location, _) = entry_parts(path).ok_or_else(|| format!("Unable to resolve resource {}", path.display()))?;
-        let bytes = std::fs::read(&location).map_err(|error| format!("Unable to read file '{}' ({error})", location.display()))?;
+        let (location, _) = entry_parts(path).ok_or_else(|| crate::nls::format("Unable to resolve resource {0}", &[&path.to_string_lossy()]))?;
+        let bytes = std::fs::read(&location).map_err(|error| crate::nls::format("Unable to read file '{0}' ({1})", &[&location.to_string_lossy(), &error.to_string()]))?;
         Ok(TextDocument::from_bytes(LOCAL_HISTORY_SCHEME, path, &bytes, None, &self.languages, &self.settings.lock().unwrap()))
     }
 
@@ -222,15 +222,15 @@ impl Workbench {
     fn restore_local_history_entry(&mut self, item: Option<&Value>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((file, entry, _)) = self.find_local_history_entry(item) else { return };
         let name = file.1.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let message = format!("Do you want to restore the contents of '{name}'?");
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some("Restoring will discard any unsaved changes."), &["Restore", "Cancel"], None, cx);
+        let message = crate::nls::format("Do you want to restore the contents of '{0}'?", &[&name]);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(crate::nls::tr("Restoring will discard any unsaved changes.")), &[crate::nls::tr("Restore"), crate::nls::tr("Cancel")], None, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok((0, _)) = answer.await else { return };
             let _ = workbench.update_in(cx, |workbench, window, cx| {
                 let (scheme, path) = (&file.0, &file.1);
                 let location = local_history::entries_folder(&workbench.history_home(), &uri_string(scheme, path)).join(&entry.id);
                 if let Err(error) = std::fs::copy(&location, path) {
-                    drop(dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &format!("Unable to restore '{name}'."), Some(&error.to_string()), &["OK"], None, cx));
+                    drop(dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &crate::nls::format("Unable to restore '{0}'.", &[&name]), Some(&error.to_string()), &[crate::nls::tr("OK")], None, cx));
                     return;
                 }
                 if let Ok(bytes) = std::fs::read(path) {
@@ -266,9 +266,9 @@ impl Workbench {
     fn show_rename_local_history_entry(&mut self, item: Option<&Value>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((file, entry, _)) = self.find_local_history_entry(item) else { return };
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.title = Some("Rename Local History Entry".into());
+        input.title = Some(crate::nls::tr("Rename Local History Entry").into());
         input.ignore_focus_out = true;
-        input.placeholder = Some("Enter the new name of the local history entry".into());
+        input.placeholder = Some(crate::nls::tr("Enter the new name of the local history entry").into());
         input.input_box.set_value(local_history::source_label(entry.source.as_deref()).to_string());
         let id = self.quick_inputs.add(input, Owner::LocalHistoryRename(file, entry.id));
         self.show_quick_input(id, window, cx);
@@ -304,10 +304,10 @@ impl Workbench {
         let entries: Vec<(Resource, HistoryEntry)> = items.iter().filter_map(|item| self.find_local_history_entry(Some(item))).map(|(file, entry, _)| (file, entry)).collect();
         let Some((first_file, first_entry)) = entries.first() else { return };
         let message = match entries.len() {
-            1 => format!("Do you want to delete the local history entry of '{}' from {}?", first_file.1.file_name().unwrap_or_default().to_string_lossy(), local_history::date_label(first_entry.timestamp)),
-            count => format!("Do you want to delete {count} local history entries?"),
+            1 => crate::nls::format("Do you want to delete the local history entry of '{0}' from {1}?", &[&first_file.1.file_name().unwrap_or_default().to_string_lossy(), &local_history::date_label(first_entry.timestamp)]),
+            count => crate::nls::format("Do you want to delete {0} local history entries?", &[&count.to_string()]),
         };
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some("This action is irreversible!"), &["Delete", "Cancel"], None, cx);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(crate::nls::tr("This action is irreversible!")), &[crate::nls::tr("Delete"), crate::nls::tr("Cancel")], None, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok((0, _)) = answer.await else { return };
             let _ = workbench.update_in(cx, |workbench, window, cx| {
@@ -349,7 +349,7 @@ impl Workbench {
             })
         });
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select the file to show local history for".into());
+        input.placeholder = Some(crate::nls::tr("Select the file to show local history for").into());
         input.match_on_label = true;
         input.match_on_description = true;
         input.set_items(items.collect());
@@ -385,7 +385,7 @@ impl Workbench {
             })
         });
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select the local history entry to open".into());
+        input.placeholder = Some(crate::nls::tr("Select the local history entry to open").into());
         input.can_accept_in_background = true;
         input.match_on_label = true;
         input.match_on_description = true;
@@ -443,15 +443,15 @@ impl Workbench {
 
     /// `Delete All`: after the confirmation, every entry of every file.
     fn delete_all_local_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let message = "Do you want to delete all entries of all files in local history?";
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, message, Some("This action is irreversible!"), &["Delete All", "Cancel"], None, cx);
+        let message = crate::nls::tr("Do you want to delete all entries of all files in local history?");
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, message, Some(crate::nls::tr("This action is irreversible!")), &[crate::nls::tr("Delete All"), crate::nls::tr("Cancel")], None, cx);
         let history_home = self.history_home();
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok((0, _)) = answer.await else { return };
             let result = local_history::remove_all(&history_home);
             let _ = workbench.update(cx, |workbench, cx| {
                 if let Err(error) = result {
-                    workbench.notify_error(format!("Unable to delete the local history ({error})"));
+                    workbench.notify_error(crate::nls::format("Unable to delete the local history ({0})", &[&error.to_string()]));
                 }
                 workbench.local_history_changed(cx);
             });
@@ -463,9 +463,9 @@ impl Workbench {
     fn show_create_local_history_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self.editors.active().map(|editor| editor.document()).filter(|document| on_disk(&document.scheme)).map(|document| (document.scheme.clone(), document.path.clone())) else { return };
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.title = Some("Create Local History Entry".into());
+        input.title = Some(crate::nls::tr("Create Local History Entry").into());
         input.ignore_focus_out = true;
-        input.placeholder = Some(format!("Enter the new name of the local history entry for '{}'", file.1.file_name().unwrap_or_default().to_string_lossy()));
+        input.placeholder = Some(crate::nls::format("Enter the new name of the local history entry for '{0}'", &[&file.1.file_name().unwrap_or_default().to_string_lossy()]));
         let id = self.quick_inputs.add(input, Owner::LocalHistoryCreate(file));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -486,7 +486,7 @@ impl Workbench {
                 drop(settings);
                 let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64);
                 if let Err(error) = local_history::add_entry(&self.history_home(), &uri_string(&file.0, &file.1), &file.1, Some(&source), None, timestamp, &limits) {
-                    self.notify_error(format!("Unable to create a local history entry for '{}' ({error})", file.1.display()));
+                    self.notify_error(crate::nls::format("Unable to create a local history entry for '{0}' ({1})", &[&file.1.to_string_lossy(), &error.to_string()]));
                 }
                 self.local_history_changed(cx);
             }

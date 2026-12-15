@@ -922,7 +922,31 @@ pub const TITLE_BAR_TOGGLES: [(&str, &str, f64, &str); 3] = [
 pub fn workbench_menus() -> Vec<MenuItem> {
     static OSS: std::sync::LazyLock<Vec<MenuItem>> = std::sync::LazyLock::new(|| build_workbench_menus(false));
     static STABLE: std::sync::LazyLock<Vec<MenuItem>> = std::sync::LazyLock::new(|| build_workbench_menus(true));
-    if crate::product::is_stable() { STABLE.clone() } else { OSS.clone() }
+    let mut items = if crate::product::is_stable() { STABLE.clone() } else { OSS.clone() };
+    // Only the built-in registry has literal titles. Main menu titles are identifiers
+    // until the native menu is built. Extension contributions are already localized.
+    if crate::nls::is_russian() {
+        for item in &mut items {
+            if item.menu == MenuId::MenubarMainMenu {
+                continue;
+            }
+            let scope = format!("{:?}", item.menu);
+            let localize = |title: &mut String| {
+                let key = crate::command_palette::REFERENCE["nlsKeys"][&scope][title.as_str()].as_str();
+                *title = crate::nls::localize_key(key, title).into_owned();
+            };
+            localize(&mut item.title);
+            if let Entry::Command { alt, toggled, .. } = &mut item.entry {
+                if let Some(alt) = alt {
+                    localize(&mut alt.title);
+                }
+                if let Some(title) = toggled.as_mut().and_then(|state| state.title.as_mut()) {
+                    localize(title);
+                }
+            }
+        }
+    }
+    items
 }
 
 fn build_workbench_menus(stable: bool) -> Vec<MenuItem> {

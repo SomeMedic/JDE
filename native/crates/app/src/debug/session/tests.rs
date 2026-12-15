@@ -6,6 +6,17 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn russian_debug_states_preserve_adapter_text_and_protocol_keys() {
+    let _ru = crate::nls::test_pack::russian();
+    let mut thread = Thread { stopped: true, stopped_details: json!({ "reason": "breakpoint" }), ..Thread::default() };
+    assert_eq!(thread.state_label(), "Остановка на точке останова");
+    assert_eq!(thread.stopped_details["reason"], "breakpoint");
+    thread.stopped_details["description"] = json!("Run");
+    assert_eq!(thread.state_label(), "Run");
+    assert_eq!(State::Stopped.context_value(), "stopped");
+}
+
+#[test]
 fn request_paths_become_uris_and_response_uris_become_paths() {
     let request = json!({ "type": "request", "seq": 1, "command": "setBreakpoints", "arguments": { "source": { "path": "/a/b.js" }, "breakpoints": [{ "line": 2 }] } });
     let converted = to_adapter_paths(&request);

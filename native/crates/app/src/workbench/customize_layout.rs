@@ -136,12 +136,12 @@ impl Workbench {
             return self.dispose_quick_input(id, window, cx);
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("Customize Layout".into());
+        input.title = Some(crate::nls::tr("Customize Layout").into());
         input.ignore_focus_out = true;
         input.hide_input = true;
         input.buttons = vec![
-            Button { handle: RESET_BUTTON, codicon: Some("discard".into()), tooltip: Some("Restore Defaults".into()), always_visible: true, ..Button::default() },
-            Button { handle: CLOSE_BUTTON, codicon: Some("close".into()), tooltip: Some("Close".into()), always_visible: true, ..Button::default() },
+            Button { handle: RESET_BUTTON, codicon: Some("discard".into()), tooltip: Some(crate::nls::tr("Restore Defaults").into()), always_visible: true, ..Button::default() },
+            Button { handle: CLOSE_BUTTON, codicon: Some("close".into()), tooltip: Some(crate::nls::tr("Close").into()), always_visible: true, ..Button::default() },
         ];
         input.set_items(self.customize_layout_entries(window));
         let id = self.quick_inputs.add(input, Owner::CustomizeLayout(CustomizeLayoutPicker { selected: None }));
@@ -160,20 +160,21 @@ impl Workbench {
                 handle += items.len() as i64;
                 continue;
             }
-            entries.push(Entry::Separator(Some((*section).into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr(section).into())));
             for item in *items {
                 let active = holds(item.active);
                 let icon = match item.icon {
                     VisualIcon::Fixed(icon) => icon,
                     VisualIcon::BySideBar { left, right } => if holds(SIDE_BAR_LEFT) { left } else { right },
                 };
+                let title = crate::nls::tr(item.label);
                 let (label, buttons) = match (item.toggle, active) {
                     (true, _) => {
-                        let (eye, aria) = if active { ("eye", "Select to Hide") } else { ("eye-closed", "Select to Show") };
-                        (format!("$({icon}) {}", item.label), vec![Button { handle: 0, codicon: Some(eye.into()), tooltip: Some(format!("{} ({aria})", item.label)), ..Button::default() }])
+                        let (eye, aria) = if active { ("eye", crate::nls::tr("Select to Hide")) } else { ("eye-closed", crate::nls::tr("Select to Show")) };
+                        (format!("$({icon}) {title}"), vec![Button { handle: 0, codicon: Some(eye.into()), tooltip: Some(format!("{title} ({aria})")), ..Button::default() }])
                     }
-                    (false, true) => (format!("$({icon}) {} $(check)", item.label), Vec::new()),
-                    (false, false) => (format!("$({icon}) {}", item.label), Vec::new()),
+                    (false, true) => (format!("$({icon}) {title} $(check)"), Vec::new()),
+                    (false, false) => (format!("$({icon}) {title}"), Vec::new()),
                 };
                 let keybinding = self.keybindings.resolver.lookup_primary_keybinding(item.command, &context);
                 let keybinding = keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default();

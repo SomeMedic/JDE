@@ -233,7 +233,8 @@ pub fn all_files(history_home: &Path) -> Vec<Resource> {
 pub fn date_label(timestamp: i64) -> String {
     use chrono::TimeZone;
     let date = chrono::Local.timestamp_millis_opt(timestamp).single().expect("a local history timestamp is a valid time");
-    date.format("%B %-d, %Y at %-I:%M %p").to_string()
+    let pattern = if crate::nls::is_russian() { "%d.%m.%Y, %H:%M" } else { "%B %-d, %Y at %-I:%M %p" };
+    date.format(pattern).to_string()
 }
 
 fn write_listing(folder: &Path, resource: &str, entries: Vec<Entry>) -> io::Result<()> {
@@ -244,11 +245,11 @@ fn write_listing(folder: &Path, resource: &str, entries: Vec<Entry>) -> io::Resu
 /// SaveSourceRegistry `getSourceLabel`: the label of a registered source, else the source itself.
 pub fn source_label(source: Option<&str>) -> &str {
     match source {
-        None | Some("default.source") => "File Saved",
-        Some("moved.source") => "File Moved",
-        Some("renamed.source") => "File Renamed",
-        Some("localHistoryRestore.source") => "File Restored",
-        Some("undoRedo.source") => "Undo / Redo",
+        None | Some("default.source") => crate::nls::tr("File Saved"),
+        Some("moved.source") => crate::nls::tr("File Moved"),
+        Some("renamed.source") => crate::nls::tr("File Renamed"),
+        Some("localHistoryRestore.source") => crate::nls::tr("File Restored"),
+        Some("undoRedo.source") => crate::nls::tr("Undo / Redo"),
         Some(source) => source,
     }
 }

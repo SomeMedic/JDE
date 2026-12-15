@@ -281,7 +281,7 @@ impl Output {
 
     /// logService.ts: the Window log, `renderer.log` of the window's logs folder.
     pub fn register_window_log(&mut self, file: PathBuf) {
-        let logger = Logger { id: WINDOW_LOG_ID.into(), name: Some("Window".into()), file, hidden: false, extension_id: None, log_level: None };
+        let logger = Logger { id: WINDOW_LOG_ID.into(), name: Some(crate::nls::tr("Window").into()), file, hidden: false, extension_id: None, log_level: None };
         self.register_logger(logger);
     }
 

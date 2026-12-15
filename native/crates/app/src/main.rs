@@ -264,11 +264,10 @@ fn main() -> anyhow::Result<()> {
         flag_value("--export-default-keybindings").filter(|folder| !folder.starts_with("--")).map_or_else(|| app_root.join("doc"), |folder| working_dir.join(folder))
     });
     // Before any scan: the display language decides the manifests' messages.
-    let locale = nls::user_locale(flag_value("--locale").as_deref(), &output::log_levels::argv_file(&user_data));
+    let locale = nls::user_locale(parsed.string("locale"), &output::log_levels::argv_file(&user_data));
     perf::mark("code/willGenerateNls");
-    let resolved = exthost::language_packs::resolve_nls(&user_data, &locale);
-    nls::init(&resolved);
-    exthost::language_packs::set_nls(&user_data, resolved);
+    let resolved = exthost::language_packs::resolve_nls(&locale);
+    exthost::language_packs::set_nls(resolved);
     perf::mark("code/didGenerateNls");
     perf::mark("code/willLoadExtensions");
     // Built-ins need NLS, but neither user extensions nor the desktop event loop.
@@ -509,6 +508,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     let load_settings = |extensions: &[ScannedExtension]| {
         let described: Vec<(&str, &serde_json::Value)> = extensions.iter().map(|extension| (extension.id.as_str(), &*extension.description)).collect();
         let mut settings = Settings::load_with_profile(Registry::with_extensions(&described), user_data.join("User"), user_data_profile::user_files(&profile.current, &default_profile), workspace.clone());
+        settings.set_russian_messages(nls::is_russian());
         settings.set_policy_values(policy::read_native_policies(&settings.registry, policy::BUNDLE_IDENTIFIER));
         settings
     };

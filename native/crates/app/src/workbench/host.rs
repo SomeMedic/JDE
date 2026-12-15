@@ -210,9 +210,9 @@ impl Workbench {
                 active = index as i64 + 1;
             }
             let button = match (dirty, is_current) {
-                (true, _) => Button { codicon: Some("close-dirty".into()), tooltip: Some("Close Window".into()), always_visible: true, ..Button::default() },
-                (false, true) => Button { codicon: Some("window-active".into()), tooltip: Some("Close Active Window".into()), always_visible: true, ..Button::default() },
-                (false, false) => Button { codicon: Some("remove-close".into()), tooltip: Some("Close Window".into()), ..Button::default() },
+                (true, _) => Button { codicon: Some("close-dirty".into()), tooltip: Some(crate::nls::tr("Close Window").into()), always_visible: true, ..Button::default() },
+                (false, true) => Button { codicon: Some("window-active".into()), tooltip: Some(crate::nls::tr("Close Active Window").into()), always_visible: true, ..Button::default() },
+                (false, false) => Button { codicon: Some("remove-close".into()), tooltip: Some(crate::nls::tr("Close Window").into()), ..Button::default() },
             };
             entries.push(Entry::Item(Item {
                 handle: index as i64,
@@ -224,7 +224,7 @@ impl Workbench {
             }));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a window to switch to".into());
+        input.placeholder = Some(crate::nls::tr("Select a window to switch to").into());
         input.set_items(entries);
         input.set_active_items(&[active]);
         let id = self.quick_inputs.add(input, Owner::SwitchWindow(windows));

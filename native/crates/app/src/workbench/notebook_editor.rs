@@ -284,7 +284,7 @@ impl Workbench {
             "content",
             json!({
                 "contents": html,
-                "title": "Notebook webview content",
+                "title": crate::nls::tr("Notebook webview content"),
                 "options": { "allowMultipleAPIAcquire": true, "allowScripts": true, "allowForms": true },
                 "state": null,
                 "cspSource": "'self' https://*.vscode-cdn.net",
@@ -408,9 +408,9 @@ impl Workbench {
                 "notebook-cell-output-line-height": format!("{output_line_height}px"),
                 "notebook-cell-output-max-height": format!("{}px", output_line_height * line_limit + 2.),
                 "notebook-cell-output-font-family": output_font,
-                "notebook-cell-markup-empty-content": "Empty markdown cell, double-click or press enter to edit.",
-                "notebook-cell-renderer-not-found-error": "No renderer found for '$0'",
-                "notebook-cell-renderer-fallbacks-exhausted": "Could not render content for '$0'",
+                "notebook-cell-markup-empty-content": crate::nls::tr("Empty markdown cell, double-click or press enter to edit."),
+                "notebook-cell-renderer-not-found-error": crate::nls::tr("No renderer found for '$0'"),
+                "notebook-cell-renderer-fallbacks-exhausted": crate::nls::tr("Could not render content for '$0'"),
                 "notebook-markup-font-family": self.setting("notebook.markup.fontFamily").as_str().unwrap_or_default(),
             },
             "renderOptions": {
@@ -1163,7 +1163,7 @@ impl Workbench {
         let kernel = self.host.notebooks.kernels.resolve(&model.view_type, &model.uri_string()).map(|kernel| kernel.label.clone());
         let (kernel_icon, kernel_label) = match self.notebook_views.running_sources.get(&model.uri_string()) {
             Some(action) => ("sync~spin", action.clone()),
-            None => ("server-environment", kernel.unwrap_or("Select Kernel".into())),
+            None => ("server-environment", kernel.unwrap_or(crate::nls::tr("Select Kernel").into())),
         };
         let toolbar = div().h(px(TOOLBAR_HEIGHT)).flex_none().px(px(8.)).flex().items_center().gap(px(4.)).text_size(px(13.)).text_color(foreground);
         // The interactive window's and REPL editor's toolbar (`MenuId.InteractiveToolbar`): its `navigation` items on the
@@ -1177,12 +1177,12 @@ impl Workbench {
             let running = execution.as_ref().is_some_and(|(_, _, _, running)| !running.is_empty());
             let interruptible = self.host.notebooks.kernels.resolve(&model.view_type, &model.uri_string()).is_some_and(|kernel| kernel.supports_interrupt);
             let interrupt = match running && interruptible {
-                true => button("notebook-interrupt", "primitive-square", "Interrupt", "notebook.interruptExecution", Vec::new(), cx),
-                false => div().id("notebook-interrupt").h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.)).opacity(0.4).child(self.icon("primitive-square", 16., 16., icon_color)).child("Interrupt"),
+                true => button("notebook-interrupt", "primitive-square", crate::nls::tr("Interrupt"), "notebook.interruptExecution", Vec::new(), cx),
+                false => div().id("notebook-interrupt").h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.)).opacity(0.4).child(self.icon("primitive-square", 16., 16., icon_color)).child(crate::nls::tr("Interrupt")),
             };
             let mut items: Vec<(String, f32, gpui::AnyElement)> = vec![("navigation/execute".into(), 0., interrupt.into_any_element())];
             if running && context.get("activeEditor") == Some(&json!("workbench.editor.interactive")) {
-                items.push(("navigation".into(), 10., self.command_button("notebook.revealRunningCell", "Go to Running Cell".into(), Vec::new(), icon_color, cx).into_any_element()));
+                items.push(("navigation".into(), 10., self.command_button("notebook.revealRunningCell", crate::nls::tr("Go to Running Cell").into(), Vec::new(), icon_color, cx).into_any_element()));
             }
             for item in self.menus.iter().filter(|item| item.menu == crate::menus::MenuId::InteractiveToolbar && item.group.starts_with("navigation") && item.when.as_ref().is_none_or(|when| when.evaluate(&context))) {
                 let crate::menus::Entry::Command { id, .. } = &item.entry else { continue };
@@ -1193,11 +1193,11 @@ impl Workbench {
             return toolbar.child(div().flex_1()).child(button("notebook-kernel", kernel_icon, &kernel_label, "_notebook.selectKernel", Vec::new(), cx));
         }
         toolbar
-            .child(button("notebook-insert-code", "add", "Code", "notebook.cell.insertCodeCellBelowAndFocusContainer", Vec::new(), cx))
+            .child(button("notebook-insert-code", "add", crate::nls::tr("Code"), "notebook.cell.insertCodeCellBelowAndFocusContainer", Vec::new(), cx))
             .child(button("notebook-insert-markdown", "add", "Markdown", "notebook.cell.insertMarkdownCellBelow", Vec::new(), cx))
             // notebookToolbar.css: 8px item margins around the separator, as measured in the reference.
             .child(div().ml(px(4.)).mr(px(2.)).w(px(1.)).h(px(16.)).bg(self.color("menu.separatorBackground")))
-            .child(button("notebook-run-all", "run-all", "Run All", "notebook.execute", Vec::new(), cx))
+            .child(button("notebook-run-all", "run-all", crate::nls::tr("Run All"), "notebook.execute", Vec::new(), cx))
             .children(self.notebook_toolbar_more(window, cx).map(|more| more.ml(px(4.))))
             .child(div().flex_1())
             .child(button("notebook-kernel", kernel_icon, &kernel_label, "_notebook.selectKernel", Vec::new(), cx))
@@ -1422,7 +1422,7 @@ impl Workbench {
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 drop(workbench.execute_command("notebook.cell.execute", vec![json!({ "start": index, "end": index + 1 }), uri.clone()], window, cx));
             }))
-            .child(self.hover_target(("notebook-run-cell-hover", row.handle as usize), HoverContent::Text("Execute Cell".into()), HoverOptions::mouse()));
+            .child(self.hover_target(("notebook-run-cell-hover", row.handle as usize), HoverContent::Text(crate::nls::tr("Execute Cell").into()), HoverOptions::mouse()));
         // The interactive window's and REPL editor's `cellExecuteToolbar` (`MenuId.InteractiveCellExecute`) is empty.
         let composite = self.host.notebooks.interactives.iter().any(|interactive| interactive.notebook == model.uri_string());
         let dropdown_open = self.context_menu.is_some() && self.notebook_views.views.get(&tab).is_some_and(|view| view.run_menu == Some(row.handle));
@@ -1501,7 +1501,7 @@ impl Workbench {
                     .group_hover(group, |style| style.visible())
                     .flex()
                     .gap(px(8.))
-                    .child(button("notebook-insert-code-below", "Code", "notebook.cell.insertCodeCellBelow", cx))
+                    .child(button("notebook-insert-code-below", crate::nls::tr("Code"), "notebook.cell.insertCodeCellBelow", cx))
                     .child(button("notebook-insert-markdown-below", "Markdown", "notebook.cell.insertMarkdownCellBelow", cx)),
             )
     }
@@ -1568,7 +1568,7 @@ impl Workbench {
             Direction::Redo => self.apply_notebook_edits(notebook, redo, cx).map(drop),
             Direction::Undo => undo.iter().try_for_each(|edit| self.apply_notebook_edits(notebook, std::slice::from_ref(edit), cx).map(drop)),
         };
-        applied.map_err(|error| error["message"].as_str().unwrap_or("Error").to_owned())
+        applied.map_err(|error| error["message"].as_str().unwrap_or(crate::nls::tr("Error")).to_owned())
     }
 
     /// notebookUndoRedo.ts over `NotebookViewModel.undo` / `redo`: with the notebook editor focused, the
@@ -1647,19 +1647,19 @@ fn cell_undo_redo_comparison_key(path: &std::path::Path) -> String {
 /// `StackOperation.label`: its one operation's label (cellEdit.ts, notebookTextModel.ts), "edit" for more. `undo`
 /// holds one inverse per pushed operation, so no-op and output edits count for none, as upstream.
 fn cells_undo_label(undo: &[Value]) -> &'static str {
-    let [inverse] = undo else { return "edit" };
+    let [inverse] = undo else { return crate::nls::tr("edit") };
     let inserted = inverse["count"].as_u64().unwrap_or_default();
     let deleted = inverse["cells"].as_array().map_or(0, Vec::len);
     match inverse["editType"].as_u64() {
-        Some(1) if deleted == 0 && inserted > 1 => "Insert Cells",
-        Some(1) if deleted == 0 => "Insert Cell",
-        Some(1) if inserted == 0 && deleted > 1 => "Delete Cells",
-        Some(1) if inserted == 0 => "Delete Cell",
-        Some(1) => "Insert Cell",
-        Some(4) => "Update Cell Language",
-        Some(6) if inverse["length"] == 1 => "Move Cell",
-        Some(6) => "Move Cells",
-        _ => "Update Cell Metadata",
+        Some(1) if deleted == 0 && inserted > 1 => crate::nls::tr("Insert Cells"),
+        Some(1) if deleted == 0 => crate::nls::tr("Insert Cell"),
+        Some(1) if inserted == 0 && deleted > 1 => crate::nls::tr("Delete Cells"),
+        Some(1) if inserted == 0 => crate::nls::tr("Delete Cell"),
+        Some(1) => crate::nls::tr("Insert Cell"),
+        Some(4) => crate::nls::tr("Update Cell Language"),
+        Some(6) if inverse["length"] == 1 => crate::nls::tr("Move Cell"),
+        Some(6) => crate::nls::tr("Move Cells"),
+        _ => crate::nls::tr("Update Cell Metadata"),
     }
 }
 

@@ -394,7 +394,7 @@ impl Workbench {
             .bg(background)
             .text_color(foreground)
             .when_some(self.theme.color("contrastBorder"), |widget, border| widget.border_1().border_color(border))
-            .child("Show Whitespace Differences")
+            .child(crate::nls::tr("Show Whitespace Differences"))
             // The editor under the widget would take the press and move its cursor.
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|workbench, _, _, cx| {
@@ -406,8 +406,8 @@ impl Workbench {
 
     /// diffEditorHelper.ts `hintTimeout`: Remove Limit sets `diffEditor.maxComputationTime` to 0.
     fn prompt_diff_quit_early(&mut self, max_computation_time_ms: u64) {
-        let mut notification = Notification::new(Severity::Warning, format!("The diff algorithm was stopped early (after {max_computation_time_ms} ms.)"));
-        notification.primary = vec![Action { id: REMOVE_DIFF_LIMIT.into(), label: "Remove Limit".into(), run: Run::Command(REMOVE_DIFF_LIMIT.into(), Vec::new()) }];
+        let mut notification = Notification::new(Severity::Warning, crate::nls::format("The diff algorithm was stopped early (after {0} ms.)", &[&max_computation_time_ms.to_string()]));
+        notification.primary = vec![Action { id: REMOVE_DIFF_LIMIT.into(), label: crate::nls::tr("Remove Limit").into(), run: Run::Command(REMOVE_DIFF_LIMIT.into(), Vec::new()) }];
         self.notify(notification);
     }
 
@@ -495,19 +495,19 @@ impl Workbench {
         if input.custom.is_some() {
             // editor.contribution.ts Reopen as Text, when `activeCustomEditorTextDiff`.
             if self.active_custom_editor_text_diff() {
-                actions.push((16., "workbench.action.reopenTextEditor", "file-code", "Reopen as Text", true, false));
+                actions.push((16., "workbench.action.reopenTextEditor", "file-code", crate::nls::tr("Reopen as Text"), true, false));
             }
         } else {
             let has_changes = input.diff.as_ref().is_some_and(|diff| !diff.diff.changes.is_empty());
-            actions.push((10., "workbench.action.compareEditor.previousChange", "arrow-up", "Previous Change", has_changes, false));
-            actions.push((11., "workbench.action.compareEditor.nextChange", "arrow-down", "Next Change", has_changes, false));
+            actions.push((10., "workbench.action.compareEditor.previousChange", "arrow-up", crate::nls::tr("Previous Change"), has_changes, false));
+            actions.push((11., "workbench.action.compareEditor.nextChange", "arrow-down", crate::nls::tr("Next Change"), has_changes, false));
             if self.diff_can_swap(input) {
-                actions.push((15., "workbench.action.compareEditor.swapSides", "arrow-swap", "Swap Left and Right Side", true, false));
+                actions.push((15., "workbench.action.compareEditor.swapSides", "arrow-swap", crate::nls::tr("Swap Left and Right Side"), true, false));
             }
             // editor.contribution.ts: toggled when `config.diffEditor.ignoreTrimWhitespace` is false.
             let shows_whitespace = self.setting("diffEditor.ignoreTrimWhitespace") == json!(false);
-            actions.push((20., "toggle.diff.ignoreTrimWhitespace", "whitespace", "Show Leading/Trailing Whitespace Differences", true, shows_whitespace));
-            actions.push((22., "diffEditor.toggleCollapseUnchangedRegions", "map", "Toggle Collapse Unchanged Regions", true, false));
+            actions.push((20., "toggle.diff.ignoreTrimWhitespace", "whitespace", crate::nls::tr("Show Leading/Trailing Whitespace Differences"), true, shows_whitespace));
+            actions.push((22., "diffEditor.toggleCollapseUnchangedRegions", "map", crate::nls::tr("Toggle Collapse Unchanged Regions"), true, false));
         }
         let icon_color = self.color("icon.foreground");
         let disabled_color = self.color("disabledForeground");

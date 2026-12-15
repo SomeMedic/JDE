@@ -186,7 +186,7 @@ impl Workbench {
                 items.push(json!({
                     "text": "$(dialog-warning)",
                     "command": { "id": "workbench.extensions.search", "arguments": [format!("@tag:{}", cell.language)], "title": "Search Extensions" },
-                    "tooltip": format!("Unknown cell language. Click to search for '{}' extensions", cell.language),
+                    "tooltip": crate::nls::format("Unknown cell language. Click to search for '{0}' extensions", &[&cell.language]),
                     "alignment": 2,
                     "priority": -9007199254740990i64,
                 }));
@@ -266,14 +266,14 @@ impl Workbench {
         }
         main.sort_by(|(a, _), (b, _)| a.description.cmp(&b.description));
         let mut rows = vec![
-            (Entry::Item(label_item("Auto Detect")), StatusPick::CellLanguage { notebook: key.to_owned(), handle, language: None }),
-            (Entry::Separator(Some("languages (identifier)".into())), StatusPick::Nothing),
+            (Entry::Item(label_item(crate::nls::tr("Auto Detect"))), StatusPick::CellLanguage { notebook: key.to_owned(), handle, language: None }),
+            (Entry::Separator(Some(crate::nls::tr("languages (identifier)").into())), StatusPick::Nothing),
         ];
         rows.extend(top);
         rows.push((Entry::Separator(None), StatusPick::Nothing));
         rows.extend(main.into_iter().map(|(item, pick)| (Entry::Item(item), pick)));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Language Mode".into());
+        input.placeholder = Some(crate::nls::tr("Select Language Mode").into());
         self.show_status_picker(input, rows, window, cx);
     }
 

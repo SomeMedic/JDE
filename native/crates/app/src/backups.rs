@@ -97,7 +97,7 @@ pub(crate) fn stage(home: &Path, resource: &Uri, type_id: &str, meta: Option<&Va
     let mut preamble = preamble(resource, type_id, meta);
     if preamble.encode_utf16().count() >= PREAMBLE_MAX_LENGTH {
         if meta.is_some_and(|meta| ["jdeBase", "associatedFile", "backupId"].iter().any(|key| meta.get(*key).is_some())) {
-            return Err(std::io::Error::other("The backup header is too large to preserve the information needed for recovery."));
+            return Err(std::io::Error::other(crate::nls::tr("The backup header is too large to preserve the information needed for recovery.")));
         }
         preamble = self::preamble(resource, type_id, None);
     }

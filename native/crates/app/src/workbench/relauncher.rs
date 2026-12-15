@@ -59,10 +59,10 @@ impl Workbench {
             return;
         }
         let name = crate::product::name_long();
-        let message = "A setting has changed that requires a restart to take effect.".to_owned();
-        let detail = format!("Press the restart button to restart {name} and enable the setting.");
+        let message = crate::nls::tr("A setting has changed that requires a restart to take effect.").to_owned();
+        let detail = crate::nls::tr("Press the restart button to restart {0} and enable the setting.").replace("{0}", name);
         cx.spawn_in(window, async move |workbench, cx| {
-            if confirm(&workbench, cx, PromptLevel::Info, message, Some(detail), "Restart").await {
+            if confirm(&workbench, cx, PromptLevel::Info, message, Some(detail), crate::nls::tr("Restart")).await {
                 let _ = cx.update(|_, cx| relaunch(cx));
             }
         })

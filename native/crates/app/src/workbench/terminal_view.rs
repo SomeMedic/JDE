@@ -374,7 +374,7 @@ impl Workbench {
             // `{ profileName, location? }` creates the named profile from `availableProfiles` (no contributed ones).
             if let Some(name) = args.first().and_then(|args| args.get("profileName")) {
                 let Some(profile) = workbench.terminal_profiles().into_iter().find(|profile| *name == profile.name) else {
-                    return Outcome::error(format!("Could not find terminal profile \"{}\"", name.as_str().unwrap_or_default()));
+                    return Outcome::error(crate::nls::format("Could not find terminal profile \"{0}\"", &[name.as_str().unwrap_or_default()]));
                 };
                 if args[0]["location"] == "editor" {
                     workbench.create_terminal_editor(Some(profile), super::terminal_editor::EditorTarget::Active, window, cx);
@@ -574,7 +574,7 @@ impl Workbench {
         self.register_panel_view(PanelView {
             id: TERMINAL_VIEW_ID,
             view_id: "terminal",
-            title: "Terminal",
+            title: crate::nls::tr("Terminal"),
             open: |workbench, window, cx| drop(workbench.execute_command("workbench.action.terminal.focus", Vec::new(), window, cx)),
             render: |workbench, window, cx| {
                 // terminalView.ts `_initializeTerminal`: the view made visible without terminals creates one.
@@ -653,7 +653,7 @@ impl Workbench {
             entries.push(Entry::Item(Item { handle: index as i64, label, description, file_icon: Some(pair.cwd.clone()), root_folder_icon: true, ..Item::default() }));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select current working directory for new terminal".into());
+        input.placeholder = Some(crate::nls::tr("Select current working directory for new terminal").into());
         input.match_on_description = true;
         input.set_items(entries);
         let picked = self.choose(input, window, cx);
@@ -848,7 +848,7 @@ impl Workbench {
             let Ok(Some(answer)) = workbench.update(cx, |workbench, _| {
                 let registered = workbench.terminal_view.host.profile_providers.iter().any(|(extension, id)| extension.eq_ignore_ascii_case(&profile.extension_id) && *id == profile.id);
                 if !registered {
-                    workbench.notify_error(format!("No terminal profile provider registered for id \"{}\"", profile.id));
+                    workbench.notify_error(crate::nls::format("No terminal profile provider registered for id \"{0}\"", &[&profile.id]));
                     return None;
                 }
                 Some(workbench.host.call("ExtHostTerminalService", "$createContributedProfileTerminal", vec![json!(profile.id), options]))
@@ -1153,7 +1153,7 @@ impl Workbench {
                         handle,
                         label: format!("$({}) {}", profile.icon.as_deref().unwrap_or("terminal"), profile.name),
                         description: Some(profile_description(profile)),
-                        buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Configure Terminal Profile".into()), ..Button::default() }],
+                        buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Configure Terminal Profile").into()), ..Button::default() }],
                         ..Item::default()
                     },
                     // `ThemeIcon.fromString` for `$(id)`, else `fromId`; an id with no icon falls back to `terminal`.
@@ -1167,7 +1167,7 @@ impl Workbench {
             }
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(if set_default { "Select your default terminal profile" } else { "Select the terminal profile to create" }.into());
+        input.placeholder = Some(if set_default { crate::nls::tr("Select your default terminal profile") } else { crate::nls::tr("Select the terminal profile to create") }.into());
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::Profiles { profiles: picks, set_default, in_editor }));
         self.show_quick_input(id, window, cx);
@@ -1177,7 +1177,7 @@ impl Workbench {
     fn show_terminal_rename(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(instance) = self.terminal_view.instance(id) else { return };
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.prompt = Some("Enter terminal name".into());
+        input.prompt = Some(crate::nls::tr("Enter terminal name").into());
         input.set_value(instance.title());
         let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::Rename(id)));
         self.show_quick_input(id, window, cx);
@@ -1189,14 +1189,14 @@ impl Workbench {
         let colors = crate::terminal::colors::standard_colors();
         let mut entries = Vec::new();
         for (handle, key) in colors.iter().enumerate() {
-            let label = format!("$(circle-filled) {}", key.replace("terminal.ansi", ""));
+            let label = format!("$(circle-filled) {}", crate::nls::tr(key.strip_prefix("terminal.ansi").unwrap_or(key)));
             entries.push(Entry::Item(Item { handle: handle as i64, label, description: Some((*key).into()), icon_color: Some((*key).into()), ..Item::default() }));
         }
         entries.push(Entry::Separator(None));
-        entries.push(Entry::Item(Item { handle: colors.len() as i64, label: "Reset to default".into(), ..Item::default() }));
+        entries.push(Entry::Item(Item { handle: colors.len() as i64, label: crate::nls::tr("Reset to default").into(), ..Item::default() }));
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.match_on_description = true;
-        input.placeholder = Some("Select a color for the terminal".into());
+        input.placeholder = Some(crate::nls::tr("Select a color for the terminal").into());
         input.set_items(entries);
         let quick_input = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::Color { instance: id, colors }));
         self.show_quick_input(quick_input, window, cx);
@@ -1206,7 +1206,7 @@ impl Workbench {
     /// terminalInstance.ts `changeIcon`: iconPicker.ts `IconPicker.pickIcons` in a quick widget titled "Change icon".
     fn show_terminal_icon_picker(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::Widget);
-        input.title = Some("Change icon".into());
+        input.title = Some(crate::nls::tr("Change icon").into());
         let quick_input = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::Icon));
         self.show_quick_input(quick_input, window, cx);
         self.show_icon_select_box(super::icon_select_box::IconTarget::Terminal(id), window, cx);
@@ -1253,7 +1253,7 @@ impl Workbench {
                 }
             }
             (Event::ChangeValue(value), TerminalInput::ProfileName { existing, .. }) => {
-                let message = existing.contains(&value).then(|| "A terminal profile already exists with that name".to_owned());
+                let message = existing.contains(&value).then(|| crate::nls::tr("A terminal profile already exists with that name").to_owned());
                 let Some(input) = self.quick_inputs.get_mut(id) else { return };
                 input.severity = if message.is_some() { Severity::Error } else { Severity::Ignore };
                 input.validation_message = message;
@@ -1312,7 +1312,7 @@ impl Workbench {
         let configured = self.setting(&profiles::setting("profiles"));
         let existing: Vec<String> = configured.as_object().map(|profiles| profiles.keys().cloned().collect()).unwrap_or_default();
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.prompt = Some("Enter terminal profile name".into());
+        input.prompt = Some(crate::nls::tr("Enter terminal profile name").into());
         input.set_value(profile.name.clone());
         let id = self.quick_inputs.add(input, Owner::Terminal(TerminalInput::ProfileName { profile, existing }));
         self.show_quick_input(id, window, cx);
@@ -1568,20 +1568,20 @@ impl Workbench {
                     workbench.show_terminal_more_actions(window, cx);
                 }
             }))
-            .child(self.hover_target("terminal-more-actions-hover", super::hover::HoverContent::Text("Views and More Actions...".into()), super::hover::HoverOptions::action_item()))
+            .child(self.hover_target("terminal-more-actions-hover", super::hover::HoverContent::Text(crate::nls::tr("Views and More Actions...").into()), super::hover::HoverOptions::action_item()))
     }
 
     fn show_terminal_more_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let command = |id: &str, title: &str| MenuAction::Command { id: format!("workbench.action.terminal.{id}"), title: title.into(), enabled: true, checked: false, alt: None };
         let actions = vec![
-            command("scrollToPreviousCommand", "Scroll to Previous Command"),
-            command("scrollToNextCommand", "Scroll to Next Command"),
-            command("clear", "Clear Terminal"),
-            command("runActiveFile", "Run Active File"),
-            command("runSelectedText", "Run Selected Text"),
+            command("scrollToPreviousCommand", crate::nls::tr("Scroll to Previous Command")),
+            command("scrollToNextCommand", crate::nls::tr("Scroll to Next Command")),
+            command("clear", crate::nls::tr("Clear Terminal")),
+            command("runActiveFile", crate::nls::tr("Run Active File")),
+            command("runSelectedText", crate::nls::tr("Run Selected Text")),
             MenuAction::Separator,
-            command("goToRecentDirectory", "Go to Recent Directory..."),
-            command("runRecentCommand", "Run Recent Command..."),
+            command("goToRecentDirectory", crate::nls::tr("Go to Recent Directory...")),
+            command("runRecentCommand", crate::nls::tr("Run Recent Command...")),
         ];
         let anchor = self.terminal_view.more_actions_bounds.get();
         self.show_context_menu_right_aligned(actions, anchor, window, cx);
@@ -1656,7 +1656,7 @@ impl Workbench {
             crate::terminal::PasteCheck::Ask { count, preview } => (count, preview),
         };
         let (message, detail) = crate::terminal::paste_prompt(count, &preview);
-        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, gpui::PromptLevel::Warning, &message, Some(&detail), &crate::terminal::PASTE_BUTTONS, Some("Do not ask me again"), cx);
+        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, gpui::PromptLevel::Warning, &message, Some(&detail), &crate::terminal::PASTE_BUTTONS.map(crate::nls::tr), Some(crate::nls::tr("Do not ask me again")), cx);
         let (done, pending) = oneshot::channel();
         cx.spawn_in(window, async move |workbench, cx| {
             let text = match answer.await {
@@ -1687,7 +1687,7 @@ impl Workbench {
             return;
         };
         if !on_disk {
-            return self.notify_warning("Only files on disk can be run in the terminal");
+            return self.notify_warning(crate::nls::tr("Only files on disk can be run in the terminal"));
         }
         self.with_user_env(window, cx, move |workbench, window, cx| {
             let id = workbench.active_or_create_terminal(window, cx);

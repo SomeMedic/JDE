@@ -99,7 +99,7 @@ impl Workbench {
                 id: METERED_STATUS_ID.into(),
                 name: "Metered Connection".into(),
                 text: "$(radio-tower)".into(),
-                tooltip: Some("Metered connection enabled. Some background network activity, including updates, Settings Sync, inline completions, telemetry, and automatic extension updates will be paused or reduced.".into()),
+                tooltip: Some(crate::nls::tr("Metered connection enabled. Some background network activity, including updates, Settings Sync, inline completions, telemetry, and automatic extension updates will be paused or reduced.").into()),
                 command: Some(json!({ "id": "workbench.action.configureMeteredConnection", "title": "Configure" })),
                 color: None,
                 background_color: None,
@@ -118,7 +118,7 @@ impl Workbench {
     fn show_metered_connection_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.setting(METERED_SETTING);
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Metered Connection Mode".into());
+        input.placeholder = Some(crate::nls::tr("Select Metered Connection Mode").into());
         let items = METERED_PICKS.iter().enumerate().map(|(handle, (_, label, description))| Entry::Item(Item { handle: handle as i64, label: (*label).into(), description: Some((*description).into()), ..Item::default() })).collect();
         input.set_items(items);
         if let Some(active) = METERED_PICKS.iter().position(|(value, ..)| current == json!(value)) {

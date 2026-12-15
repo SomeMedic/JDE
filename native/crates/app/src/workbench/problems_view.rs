@@ -280,13 +280,19 @@ pub fn resource_markers(mut markers: Vec<Arc<Marker>>) -> Vec<ResourceMarkers> {
     resources
 }
 
+/// The same location label in the tree, related information and table. Format directly
+/// into a single string for each visible marker.
+pub(super) fn marker_position(line: impl std::fmt::Display, column: impl std::fmt::Display) -> String {
+    format!("[{} {line}, {} {column}]", crate::nls::tr("Ln"), crate::nls::tr("Col"))
+}
+
 impl Workbench {
     /// markers.contribution.ts registers the Problems container in the panel at order 0.
     pub(super) fn register_problems_panel_view(&mut self) {
         self.register_panel_view(PanelView {
             id: MARKERS_CONTAINER_ID,
             view_id: MARKERS_VIEW_ID,
-            title: "Problems",
+            title: crate::nls::tr("Problems"),
             open: |workbench, window, cx| {
                 workbench.open_panel_view(MARKERS_CONTAINER_ID, cx);
                 workbench.focus_problems(window, cx);
@@ -317,7 +323,7 @@ impl Workbench {
             // markersView.ts: the tab counts every marker the view shows.
             badge: |workbench| {
                 let total = workbench.diagnostics.service.read(ReadOptions::default()).len();
-                Some(super::panel::NumberBadge { number: total, description: format!("Total {total} Problems") })
+                Some(super::panel::NumberBadge { number: total, description: crate::nls::format("Total {0} Problems", &[&total.to_string()]) })
             },
         });
         // viewsService.ts `registerOpenViewAction`: a focused view's command hides its part, else it opens focused.
@@ -684,12 +690,12 @@ impl Workbench {
         let view = &self.problems;
         let item = |name: &str, title: &str, checked: bool| MenuAction::Command { id: format!("workbench.actions.{MARKERS_VIEW_ID}.{name}"), title: title.into(), enabled: true, checked, alt: None };
         let actions = vec![
-            item("toggleErrors", "Show Errors", view.show_errors),
-            item("toggleWarnings", "Show Warnings", view.show_warnings),
-            item("toggleInfos", "Show Infos", view.show_infos),
+            item("toggleErrors", crate::nls::tr("Show Errors"), view.show_errors),
+            item("toggleWarnings", crate::nls::tr("Show Warnings"), view.show_warnings),
+            item("toggleInfos", crate::nls::tr("Show Infos"), view.show_infos),
             MenuAction::Separator,
-            item("toggleActiveFile", "Show Active File Only", view.active_file),
-            item("toggleExcludedFiles", "Show Excluded Files", !view.excluded_files),
+            item("toggleActiveFile", crate::nls::tr("Show Active File Only"), view.active_file),
+            item("toggleExcludedFiles", crate::nls::tr("Show Excluded Files"), !view.excluded_files),
         ];
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
@@ -702,9 +708,9 @@ impl Workbench {
                 container: MARKERS_CONTAINER_ID,
                 input: InputId::ProblemsFilter,
                 focused: self.problems.filter_focus.is_focused(window),
-                placeholder: FILTER_PLACEHOLDER,
+                placeholder: crate::nls::tr(FILTER_PLACEHOLDER),
                 more_filters_checked: self.problems.more_filters(),
-                badge: (total != shown && total != 0).then(|| format!("Showing {shown} of {total}")),
+                badge: (total != shown && total != 0).then(|| crate::nls::format("Showing {0} of {1}", &[&shown.to_string(), &total.to_string()])),
                 menu_bounds: self.problems.menu_bounds.clone(),
                 show_menu: Some(Workbench::show_problems_filter_menu),
             },
@@ -866,7 +872,7 @@ impl Workbench {
         };
         if !filtered_out {
             // A block, so the text wraps in a narrow view as the reference's does.
-            let text = if self.problems.active_file { "No problems have been detected in the current file." } else { "No problems have been detected in the workspace." };
+            let text = if self.problems.active_file { crate::nls::tr("No problems have been detected in the current file.") } else { crate::nls::tr("No problems have been detected in the workspace.") };
             return message.child(text);
         }
         let message = message.flex().flex_wrap();
@@ -875,9 +881,9 @@ impl Workbench {
             .ml(px(4.))
             .cursor_pointer()
             .underline()
-            .child("Clear Filters")
+            .child(crate::nls::tr("Clear Filters"))
             .on_click(cx.listener(|workbench, _, window, cx| workbench.clear_problems_filters(window, cx)));
-        message.child("No results found with provided filter criteria.").child(link).child(".")
+        message.child(crate::nls::tr("No results found with provided filter criteria.")).child(link).child(".")
     }
 
     /// `clearFilters`: the text, the excluded files and every severity back to their defaults.
@@ -986,7 +992,7 @@ impl Workbench {
                 details = details.child(div().opacity(0.7).child(self.filter_match(&code, &matches)));
             }
         }
-        details = details.child(div().ml(px(6.)).opacity(0.7).child(format!("[Ln {}, Col {}]", marker.start_line, marker.start_column)));
+        details = details.child(div().ml(px(6.)).opacity(0.7).child(marker_position(marker.start_line, marker.start_column)));
         let toggle_key = key.clone();
         let multiline_toggle = (lines.len() > 1).then(|| {
             self.icon(if all_lines { "chevron-up" } else { "chevron-down" }, 20., 16., foreground)
@@ -1098,7 +1104,7 @@ impl Workbench {
             .cursor_pointer()
             .whitespace_nowrap()
             .child(self.filter_match(&basename, &highlights.uri).flex_none())
-            .child(div().ml(px(4.)).opacity(0.7).flex_none().child(format!("[Ln {}, Col {}]", related["startLineNumber"], related["startColumn"])))
+            .child(div().ml(px(4.)).opacity(0.7).flex_none().child(marker_position(&related["startLineNumber"], &related["startColumn"])))
             .child(div().opacity(0.7).pr(px(4.)).flex_none().child(":"))
             .child(self.filter_match(&message, &highlights.message))
             .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, window, cx| {

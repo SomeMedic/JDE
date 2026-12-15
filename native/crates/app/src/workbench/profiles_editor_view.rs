@@ -204,9 +204,9 @@ impl Workbench {
         let existing = profiles.into_iter().find(|profile| profile.name == name && !profile.is_transient);
         let Some(existing) = existing.filter(|_| !preview) else { return self.create_profile_from_form(None, preview, cx) };
         // `getProfileToImport`: replacing asks first.
-        let message = format!("Profile with name '{name}' already exists. Do you want to replace its contents?");
+        let message = crate::nls::tr("Profile with name '{0}' already exists. Do you want to replace its contents?").replace("{0}", &name);
         cx.spawn_in(window, async move |workbench, cx| {
-            if !super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, "Replace").await {
+            if !super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, crate::nls::tr("Replace")).await {
                 return;
             }
             let _ = workbench.update(cx, |workbench, cx| workbench.create_profile_from_form(Some(existing), false, cx));
@@ -220,15 +220,15 @@ impl Workbench {
         let new_profile = editor.new_profile.as_ref()?;
         let name = editor.name.value.trim();
         if name.is_empty() {
-            return Some("Profile name is required and must be a non-empty value.".into());
+            return Some(crate::nls::tr("Profile name is required and must be a non-empty value.").into());
         }
         let has_source = new_profile.copy_from.is_some() || new_profile.template.is_some();
         let profiles = cx.global::<UserDataProfilesService>().profiles.profiles();
         if !has_source && profiles.iter().any(|profile| profile.name == name) {
-            return Some(format!("Profile with name {name} already exists."));
+            return Some(crate::nls::tr("Profile with name {0} already exists.").replace("{0}", name));
         }
         if ["settings", "keybindings", "tasks", "snippets", "extensions"].iter().all(|resource| new_profile.use_default.contains(resource)) {
-            return Some("The profile should contain at least one configuration.".into());
+            return Some(crate::nls::tr("The profile should contain at least one configuration.").into());
         }
         None
     }
@@ -323,7 +323,7 @@ impl Workbench {
         }
         let profiles = cx.global::<UserDataProfilesService>().profiles.profiles();
         match copy_from.and_then(|id| profiles.iter().find(|profile| profile.id == id)) {
-            Some(profile) => format!("{} (Copy)", profile.name),
+            Some(profile) => crate::nls::tr("{0} (Copy)").replace("{0}", super::user_data_profile::profile_label(profile)),
             None => untitled_name(&profiles),
         }
     }
@@ -401,7 +401,7 @@ impl Workbench {
 
     /// `updateDescription` of a profile that is not the default one.
     fn source_description(&self, bullets: Vec<(String, String)>) -> impl IntoElement + use<> {
-        let mut description = div().flex().flex_col().line_height(px(18.)).opacity(0.9).child("Configure source of contents for this profile");
+        let mut description = div().flex().flex_col().line_height(px(18.)).opacity(0.9).child(crate::nls::tr("Configure source of contents for this profile"));
         for (name, text) in bullets {
             description = description.child(div().pl(px(17.)).flex().child(div().w(px(13.)).child("\u{2022}")).child(div().italic().child(format!("{name}:"))).child(div().ml(px(4.)).child(text)));
         }
@@ -418,8 +418,8 @@ impl Workbench {
             .items_center()
             .bg(self.color("keybindingTable.headerBackground"))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(div().flex_1().pl(px(30.)).child("Contents"))
-            .child(div().flex_1().child("Source"))
+            .child(div().flex_1().pl(px(30.)).child(crate::nls::tr("Contents")))
+            .child(div().flex_1().child(crate::nls::tr("Source")))
             .child(div().w(px(80.)))
     }
 
@@ -533,14 +533,14 @@ impl Workbench {
     /// FileUserDataProfileContentHandler: the template saved to a picked `.code-profile` file.
     fn save_profile_template(&mut self, template: Value, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let file_name = format!("{}.{PROFILE_EXTENSION}", name.replace('/', "-"));
-        let filters = vec![("Profile".to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
-        let picked = self.show_save_dialog(FileDialog { title: Some("Save Profile".into()), filters, default_path: Some(self.default_file_path().join(file_name)), ..FileDialog::default() }, cx);
+        let filters = vec![(crate::nls::tr("Profile").to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
+        let picked = self.show_save_dialog(FileDialog { title: Some(crate::nls::tr("Save Profile").into()), filters, default_path: Some(self.default_file_path().join(file_name)), ..FileDialog::default() }, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Some(path)) = picked.await else { return };
             let written = std::fs::write(&path, template.to_string());
             let _ = workbench.update(cx, |workbench, cx| {
                 match written {
-                    Ok(()) => drop(workbench.prompt_notification(crate::notifications::Severity::Info, format!("Profile '{name}' was exported successfully."), &[])),
+                    Ok(()) => drop(workbench.prompt_notification(crate::notifications::Severity::Info, crate::nls::tr("Profile '{0}' was exported successfully.").replace("{0}", &name), &[])),
                     Err(error) => workbench.notify_error(format!("{}: {error}", path.display())),
                 }
                 cx.notify();
@@ -552,8 +552,8 @@ impl Workbench {
     /// `importProfile`: a quick pick of the typed template URL ("Import from URL") and Select File...
     fn import_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("Import from Profile Template...".into());
-        input.placeholder = Some("Provide Profile Template URL".into());
+        input.title = Some(crate::nls::tr("Import from Profile Template...").into());
+        input.placeholder = Some(crate::nls::tr("Provide Profile Template URL").into());
         input.ignore_focus_out = true;
         input.match_on_label = false;
         input.match_on_description = false;
@@ -604,8 +604,8 @@ impl Workbench {
 
     /// `getProfileUriFromFileSystem`: "Select Profile Template File", then the new profile form with its contents.
     fn import_profile_from_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let filters = vec![("Profile".to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
-        let picked = self.show_open_dialog(FileDialog { title: Some("Select Profile Template File".into()), filters, files: true, ..FileDialog::default() }, cx);
+        let filters = vec![(crate::nls::tr("Profile").to_owned(), vec![PROFILE_EXTENSION.to_owned()])];
+        let picked = self.show_open_dialog(FileDialog { title: Some(crate::nls::tr("Select Profile Template File").into()), filters, files: true, ..FileDialog::default() }, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(paths) = picked.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
@@ -636,12 +636,12 @@ impl Workbench {
     fn show_profile_actions(&mut self, profile: Profile, anchor: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let mut actions = Vec::new();
         let duplicate = profile.id.clone();
-        self.register_row_action(&mut actions, "duplicate", "Duplicate...", move |workbench, window, cx| workbench.start_new_profile(Some(duplicate.clone()), None, window, cx));
+        self.register_row_action(&mut actions, "duplicate", crate::nls::tr("Duplicate..."), move |workbench, window, cx| workbench.start_new_profile(Some(duplicate.clone()), None, window, cx));
         let export = profile.clone();
-        self.register_row_action(&mut actions, "export", "Export...", move |workbench, window, cx| workbench.export_profile(export.clone(), window, cx));
+        self.register_row_action(&mut actions, "export", crate::nls::tr("Export..."), move |workbench, window, cx| workbench.export_profile(export.clone(), window, cx));
         if !profile.is_default {
             actions.push(MenuAction::Separator);
-            self.register_row_action(&mut actions, "delete", "Delete", move |workbench, window, cx| workbench.confirm_remove_profile(profile.clone(), window, cx));
+            self.register_row_action(&mut actions, "delete", crate::nls::tr("Delete"), move |workbench, window, cx| workbench.confirm_remove_profile(profile.clone(), window, cx));
         }
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
@@ -650,7 +650,7 @@ impl Workbench {
     /// The new profile row's `...` action: Export..., while the form copies from a profile.
     fn show_new_profile_actions(&mut self, anchor: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let mut actions = Vec::new();
-        self.register_row_action(&mut actions, "exportNew", "Export...", |workbench, window, cx| workbench.export_new_profile(window, cx));
+        self.register_row_action(&mut actions, "exportNew", crate::nls::tr("Export..."), |workbench, window, cx| workbench.export_new_profile(window, cx));
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
     }
@@ -666,9 +666,9 @@ impl Workbench {
 
     /// `removeProfile`: deletes after the confirmation.
     fn confirm_remove_profile(&mut self, profile: Profile, window: &mut Window, cx: &mut Context<Self>) {
-        let message = format!("Are you sure you want to delete the profile '{}'?", profile.name);
+        let message = crate::nls::tr("Are you sure you want to delete the profile '{0}'?").replace("{0}", &profile.name);
         cx.spawn_in(window, async move |workbench, cx| {
-            if super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, "Delete").await {
+            if super::explorer_actions::confirm(&workbench, cx, gpui::PromptLevel::Info, message, None, crate::nls::tr("Delete")).await {
                 let _ = workbench.update_in(cx, |workbench, window, cx| workbench.remove_profile(&profile, window, cx));
             }
         })
@@ -676,7 +676,7 @@ impl Workbench {
     }
 
     pub(super) fn profiles_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = ModalHeader { icon: "settings", title: "Profiles", json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
+        let header = ModalHeader { icon: "settings", title: crate::nls::tr("Profiles"), json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
         let focus = self.user_data_profiles.editor.focus.clone().expect("the editor is open");
         self.modal_editor_part(header, &focus, window, cx, |workbench, width, height, window, cx| workbench.profiles_editor_pane(width, height, window, cx))
     }
@@ -741,7 +741,7 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(|button| button.bg(self.color("button.hoverBackground")))
                     .on_click(cx.listener(|workbench, _, window, cx| workbench.start_new_profile(None, None, window, cx)))
-                    .child("New Profile"),
+                    .child(crate::nls::tr("New Profile")),
             )
             .child(div().w(px(1.)).my(px(4.)).bg(self.color("button.separator")))
             .child(
@@ -750,7 +750,7 @@ impl Workbench {
                     .cursor_pointer()
                     .on_click(cx.listener(|workbench, event: &gpui::ClickEvent, window, cx| {
                         let id = "_profilesEditor.importProfile".to_owned();
-                        let actions = vec![MenuAction::Command { id, title: "Import Profile...".into(), enabled: true, checked: false, alt: None }];
+                        let actions = vec![MenuAction::Command { id, title: crate::nls::tr("Import Profile...").into(), enabled: true, checked: false, alt: None }];
                         let position = event.position();
                         let anchor = gpui::Bounds::new(position, gpui::size(px(1.), px(1.)));
                         let context = workbench.key_context(window);
@@ -792,7 +792,7 @@ impl Workbench {
                 self.icon("trash", 22., 16., foreground)
                     .id("new-profile-cancel")
                     .cursor_pointer()
-                    .child(self.hover_target("new-profile-cancel-hover", super::hover::HoverContent::Text("Cancel".into()), super::hover::HoverOptions::instant()))
+                    .child(self.hover_target("new-profile-cancel-hover", super::hover::HoverContent::Text(crate::nls::tr("Cancel").into()), super::hover::HoverOptions::instant()))
                     .on_click(cx.listener(|workbench, _, window, cx| workbench.discard_new_profile(window, cx))),
             )
             .when(exportable, |actions| {
@@ -819,7 +819,7 @@ impl Workbench {
 
     fn profile_row(&self, profile: &Profile, active: bool, selected: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let foreground = if selected { self.foreground_or("list.activeSelectionForeground") } else { self.color("foreground") };
-        let description = active.then(|| div().ml(px(2.)).flex().items_center().text_size(px(11.7)).opacity(0.7).child(self.icon("check", 16., 14., foreground)).child("Active"));
+        let description = active.then(|| div().ml(px(2.)).flex().items_center().text_size(px(11.7)).opacity(0.7).child(self.icon("check", 16., 14., foreground)).child(crate::nls::tr("Active")));
         let select = profile.clone();
         let menu_profile = profile.clone();
         let switch_to = profile.clone();
@@ -849,7 +849,7 @@ impl Workbench {
             .when(!selected, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .on_click(cx.listener(move |workbench, _, _, cx| workbench.select_profile(&select, cx)))
             .child(self.icon(super::icon_select_box::profile_icon_file(profile.icon.as_deref()), 22., 16., foreground))
-            .child(div().ml(px(5.)).truncate().child(profile.name.clone()))
+            .child(div().ml(px(5.)).truncate().child(super::user_data_profile::profile_label(profile).to_owned()))
             .children(description)
             // `.profile-tree-item-actions-container` shows on the selected, focused or hovered row only.
             .group("profile-row")
@@ -860,7 +860,7 @@ impl Workbench {
         let editor = &self.user_data_profiles.editor;
         let focused = editor.name_focus.as_ref().is_some_and(|focus| focus.is_focused(window));
         let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or_default() };
-        div().w(px(400.)).h(px(26.)).flex().items_center().px(px(6.)).border_1().border_color(border).bg(self.color("input.background")).child(self.input_text(InputId::ProfileName, InputLook { password: false, placeholder: Some("Profile Name".into()), focused }, cx))
+        div().w(px(400.)).h(px(26.)).flex().items_center().px(px(6.)).border_1().border_color(border).bg(self.color("input.background")).child(self.input_text(InputId::ProfileName, InputLook { password: false, placeholder: Some(crate::nls::tr("Profile Name").into()), focused }, cx))
     }
 
     fn profile_contents(&self, profile: &Profile, current: &Profile, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -871,35 +871,35 @@ impl Workbench {
             .h(px(40.))
             .flex()
             .items_baseline()
-            .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child(profile.name.clone()))
-            .when(profile.is_default, |title| title.child(div().ml(px(10.)).text_size(px(16.)).italic().child("Built-in")));
+            .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child(super::user_data_profile::profile_label(profile).to_owned()))
+            .when(profile.is_default, |title| title.child(div().ml(px(10.)).text_size(px(16.)).italic().child(if crate::nls::is_russian() { "Встроенный" } else { "Built-in" })));
         let use_current = profile.clone();
         let use_for_current = (profile.id != current.id).then(|| {
-            self.profile_row_container("Use for Current Window", self.profile_checkbox("profile-use-current", false, "Use this profile for the current window", cx, move |workbench, window, cx| workbench.switch_profile(&use_current, window, cx)))
+            self.profile_row_container(crate::nls::tr("Use for Current Window"), self.profile_checkbox("profile-use-current", false, crate::nls::tr("Use this profile for the current window"), cx, move |workbench, window, cx| workbench.switch_profile(&use_current, window, cx)))
         });
         let new_window = profile.clone();
         let use_for_new = self.profile_row_container(
-            "Use for New Windows",
-            self.profile_checkbox("profile-use-new", is_new_window, "Use this profile as the default for new windows", cx, move |workbench, _, cx| workbench.toggle_new_window_profile(&new_window, cx)),
+            crate::nls::tr("Use for New Windows"),
+            self.profile_checkbox("profile-use-new", is_new_window, crate::nls::tr("Use this profile as the default for new windows"), cx, move |workbench, _, cx| workbench.toggle_new_window_profile(&new_window, cx)),
         );
         let description = match profile.is_default {
-            true => div().line_height(px(18.)).opacity(0.9).child("Browse contents of this profile").into_any_element(),
+            true => div().line_height(px(18.)).opacity(0.9).child(crate::nls::tr("Browse contents of this profile")).into_any_element(),
             false => self.source_description(Vec::new()).into_any_element(),
         };
-        let contents = self.profile_row_container("Contents", div().flex().flex_col().child(description).child(self.profile_contents_tree(profile, cx)));
+        let contents = self.profile_row_container(crate::nls::tr("Contents"), div().flex().flex_col().child(description).child(self.profile_contents_tree(profile, cx)));
         let workspaces: Vec<String> = profile.workspaces.clone().unwrap_or_default();
-        let description = if workspaces.is_empty() { "No folders or workspaces are using this profile" } else { "Following folders and workspaces are using this profile" };
+        let description = if workspaces.is_empty() { crate::nls::tr("No folders or workspaces are using this profile") } else { crate::nls::tr("Following folders and workspaces are using this profile") };
         let header_background = self.color("keybindingTable.headerBackground");
-        let mut table = div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child("Host")).child(div().child("Path")));
+        let mut table = div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child(crate::nls::tr("Host"))).child(div().child(crate::nls::tr("Path"))));
         for workspace in &workspaces {
             let path = crate::uri::percent_decode(workspace.strip_prefix("file://").unwrap_or(workspace));
-            table = table.child(div().h(px(28.)).flex().items_center().italic().font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child("Local")).child(div().flex_1().truncate().child(path)));
+            table = table.child(div().h(px(28.)).flex().items_center().italic().font_weight(FontWeight::SEMIBOLD).child(div().w(px(155.)).pl(px(35.)).child(crate::nls::tr("Local"))).child(div().flex_1().truncate().child(path)));
         }
         let add_folder_profile = profile.clone();
-        let add_folder = self.text_button("profile-add-folder", "Add Folder", cx, move |workbench, window, cx| workbench.add_profile_folder(add_folder_profile.clone(), window, cx));
-        let folders = self.profile_row_container("Folders & Workspaces", div().flex().flex_col().child(div().line_height(px(18.)).opacity(0.9).child(description)).child(table).child(div().mt(px(8.)).flex().child(add_folder)));
-        let name = (!profile.is_default).then(|| self.profile_row_container("Name", self.profile_name_input(window, cx)));
-        let icon = (!profile.is_default).then(|| self.profile_row_container("Icon", self.profile_icon_row(profile.icon.as_deref(), IconTarget::Profile(profile.id.clone()), self.user_data_profiles.editor.icon_bounds.clone(), cx)));
+        let add_folder = self.text_button("profile-add-folder", crate::nls::tr("Add Folder"), cx, move |workbench, window, cx| workbench.add_profile_folder(add_folder_profile.clone(), window, cx));
+        let folders = self.profile_row_container(crate::nls::tr("Folders & Workspaces"), div().flex().flex_col().child(div().line_height(px(18.)).opacity(0.9).child(description)).child(table).child(div().mt(px(8.)).flex().child(add_folder)));
+        let name = (!profile.is_default).then(|| self.profile_row_container(crate::nls::tr("Name"), self.profile_name_input(window, cx)));
+        let icon = (!profile.is_default).then(|| self.profile_row_container(crate::nls::tr("Icon"), self.profile_icon_row(profile.icon.as_deref(), IconTarget::Profile(profile.id.clone()), self.user_data_profiles.editor.icon_bounds.clone(), cx)));
         let body = div().id("profile-body").child(div().mt(px(15.)).ml(px(28.)).children(name).children(icon).children(use_for_current).child(use_for_new).child(contents).child(folders));
         // userDataProfilesEditor.ts: the `.profile-body` rows are a WorkbenchAsyncDataTree, which scrolls in a list's ScrollableElement.
         div().size_full().flex().flex_col().child(title).child(self.scrollable("profile-body", None, body, cx).flex_1())
@@ -912,8 +912,8 @@ impl Workbench {
         let error = new_profile.error.clone().or_else(|| self.new_profile_error(cx)).map(|error| div().w(px(400.)).px(px(6.)).py(px(4.)).border_1().border_color(self.color("inputValidation.errorBorder")).bg(self.color("inputValidation.errorBackground")).child(error));
         let copy_from_name = match (&new_profile.template, &new_profile.copy_from) {
             (Some(template), _) => template["name"].as_str().unwrap_or_default().to_owned(),
-            (None, Some(id)) => profiles.iter().find(|profile| profile.id == *id).map(|profile| profile.name.clone()).unwrap_or_default(),
-            (None, None) => "None".to_owned(),
+            (None, Some(id)) => profiles.iter().find(|profile| profile.id == *id).map(|profile| super::user_data_profile::profile_label(profile).to_owned()).unwrap_or_default(),
+            (None, None) => crate::nls::tr("None").to_owned(),
         };
         let copy_from = div()
             .id("profile-copy-from")
@@ -937,29 +937,30 @@ impl Workbench {
         // `getCopyFromName`: the Default profile shows as "Default (Copy)".
         let source = (new_profile.copy_from.is_some() || new_profile.template.is_some()).then(|| {
             let is_default = new_profile.copy_from.as_ref().is_some_and(|id| profiles.iter().any(|profile| profile.id == *id && profile.is_default));
-            (if is_default { format!("{copy_from_name} (Copy)") } else { copy_from_name.clone() }, copy_from_name.clone())
+            (if is_default { crate::nls::tr("{0} (Copy)").replace("{0}", &copy_from_name) } else { copy_from_name.clone() }, copy_from_name.clone())
         });
         let mut bullets = Vec::new();
         if let Some((option, name)) = &source {
-            bullets.push((option.clone(), format!("Copy contents from the {name} profile")));
+            bullets.push((option.clone(), crate::nls::tr("Copy contents from the {0} profile").replace("{0}", name)));
         }
-        bullets.push(("Default".to_owned(), "Use contents from the Default profile".to_owned()));
-        bullets.push(("None".to_owned(), "Create empty contents".to_owned()));
+        bullets.push((crate::nls::tr("Default").to_owned(), crate::nls::tr("Use contents from the Default profile").to_owned()));
+        bullets.push((crate::nls::tr("None").to_owned(), crate::nls::tr("Create empty contents").to_owned()));
         let rows = RESOURCES
             .iter()
             .map(|&(resource, title)| {
+                let title = crate::nls::tr(title);
                 let use_default = new_profile.use_default.contains(resource);
                 match &source {
-                    Some((option, _)) => (resource, title, vec![option.clone(), "Default".to_owned(), "None".to_owned()], if new_profile.copy.contains(resource) { 0 } else if use_default { 1 } else { 2 }),
-                    None => (resource, title, vec!["Default".to_owned(), "None".to_owned()], if use_default { 0 } else { 1 }),
+                    Some((option, _)) => (resource, title, vec![option.clone(), crate::nls::tr("Default").to_owned(), crate::nls::tr("None").to_owned()], if new_profile.copy.contains(resource) { 0 } else if use_default { 1 } else { 2 }),
+                    None => (resource, title, vec![crate::nls::tr("Default").to_owned(), crate::nls::tr("None").to_owned()], if use_default { 0 } else { 1 }),
                 }
             })
             .collect();
         let valid = self.new_profile_error(cx).is_none();
         let replaces = new_profile.copy_from.is_some() && profiles.iter().any(|profile| !profile.is_transient && profile.name == editor.name.value.trim());
-        let cancel = self.title_button("profile-cancel", "Cancel", false, true, cx, |workbench, window, cx| workbench.discard_new_profile(window, cx));
-        let preview = self.title_button("profile-preview", "Preview", false, valid && new_profile.preview.is_none(), cx, |workbench, window, cx| workbench.save_new_profile(true, window, cx));
-        let create = self.title_button("profile-create", if replaces { "Replace" } else { "Create" }, true, valid, cx, |workbench, window, cx| workbench.save_new_profile(false, window, cx));
+        let cancel = self.title_button("profile-cancel", crate::nls::tr("Cancel"), false, true, cx, |workbench, window, cx| workbench.discard_new_profile(window, cx));
+        let preview = self.title_button("profile-preview", crate::nls::tr("Preview"), false, valid && new_profile.preview.is_none(), cx, |workbench, window, cx| workbench.save_new_profile(true, window, cx));
+        let create = self.title_button("profile-create", if replaces { crate::nls::tr("Replace") } else { crate::nls::tr("Create") }, true, valid, cx, |workbench, window, cx| workbench.save_new_profile(false, window, cx));
         let icon = self.profile_icon_row(new_profile.icon.as_deref(), IconTarget::NewProfile, editor.icon_bounds.clone(), cx);
         let body = div()
             .id("new-profile-body")
@@ -967,10 +968,10 @@ impl Workbench {
                 div()
                     .mt(px(15.))
                     .ml(px(28.))
-                    .child(self.profile_row_container("Name", div().flex().flex_col().gap(px(4.)).child(name).children(error)))
-                    .child(self.profile_row_container("Icon", icon))
-                    .child(self.profile_row_container("Copy from", div().flex().flex_col().child(div().opacity(0.9).child("Select the profile source from which you want to copy contents")).child(copy_from)))
-                    .child(self.profile_row_container("Contents", self.new_profile_source_contents(bullets, rows, cx))),
+                    .child(self.profile_row_container(crate::nls::tr("Name"), div().flex().flex_col().gap(px(4.)).child(name).children(error)))
+                    .child(self.profile_row_container(crate::nls::tr("Icon"), icon))
+                    .child(self.profile_row_container(crate::nls::tr("Copy from"), div().flex().flex_col().child(div().opacity(0.9).child(crate::nls::tr("Select the profile source from which you want to copy contents"))).child(copy_from)))
+                    .child(self.profile_row_container(crate::nls::tr("Contents"), self.new_profile_source_contents(bullets, rows, cx))),
             );
         // `.profile-button-container`: the secondary buttons, then the primary one, under the scrolling tree.
         let buttons = div().flex_none().mt(px(10.)).ml(px(30.)).py(px(12.)).flex().items_center().child(cancel).child(preview).child(create);
@@ -992,7 +993,7 @@ impl Workbench {
         let mut actions = Vec::new();
         let mut choices: Vec<Option<String>> = vec![None];
         choices.extend(profiles.iter().map(|profile| Some(profile.id.clone())));
-        let names: Vec<String> = std::iter::once("None".to_owned()).chain(profiles.into_iter().map(|profile| profile.name)).collect();
+        let names: Vec<String> = std::iter::once(crate::nls::tr("None").to_owned()).chain(profiles.iter().map(|profile| super::user_data_profile::profile_label(profile).to_owned())).collect();
         for (index, (choice, name)) in choices.into_iter().zip(names).enumerate() {
             let id = format!("_profilesEditor.copyFrom.{index}");
             self.commands.register(id.clone(), move |workbench, _, _, cx| {
@@ -1024,7 +1025,7 @@ impl Workbench {
 
     /// "Add Folder": the picked folders open in the profile (`setProfileForWorkspace`).
     fn add_profile_folder(&mut self, profile: Profile, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = self.show_open_dialog(FileDialog { title: Some("Select Folders To Add".into()), button_label: Some("Add Folder".into()), folders: true, multiple: true, ..FileDialog::default() }, cx);
+        let picked = self.show_open_dialog(FileDialog { title: Some(crate::nls::tr("Select Folders To Add").into()), button_label: Some(crate::nls::tr("Add Folder").into()), folders: true, multiple: true, ..FileDialog::default() }, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(paths) = picked.await else { return };
             let _ = workbench.update(cx, |workbench, cx| {
@@ -1047,10 +1048,11 @@ impl Workbench {
     fn profile_contents_tree(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let expanded = &self.user_data_profiles.editor.expanded;
         let mut tree = match profile.is_default {
-            true => div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().pl(px(30.)).bg(self.color("keybindingTable.headerBackground")).font_weight(FontWeight::SEMIBOLD).child("Contents")),
+            true => div().mt(px(8.)).flex().flex_col().child(div().h(px(30.)).flex().items_center().pl(px(30.)).bg(self.color("keybindingTable.headerBackground")).font_weight(FontWeight::SEMIBOLD).child(crate::nls::tr("Contents"))),
             false => div().flex().flex_col().child(self.contents_header()),
         };
         for (resource, title) in RESOURCES {
+            let title = crate::nls::tr(title);
             let expandable = matches!(resource, "snippets" | "extensions");
             let twistie = expandable.then(|| self.icon(if expanded.contains(resource) { "chevron-down" } else { "chevron-right" }, 16., 16., self.color("foreground")));
             let label = div()
@@ -1071,7 +1073,7 @@ impl Workbench {
                 .child(title);
             let radio = (!profile.is_default).then(|| {
                 let use_default = profile.use_default_flags.as_ref().is_some_and(|flags| flags.get(resource) == Some(&true));
-                let options = vec!["Default".to_owned(), profile.name.clone()];
+                let options = vec![crate::nls::tr("Default").to_owned(), profile.name.clone()];
                 let id = profile.id.clone();
                 self.radio(resource, &options, if use_default { 0 } else { 1 }, cx, move |workbench, index, window, cx| workbench.set_profile_use_default(&id, resource, index == 0, window, cx))
             });
@@ -1180,7 +1182,8 @@ fn copied_template(mut template: Value, copy: &BTreeSet<&'static str>, use_defau
 
 /// `getNewProfileName`: "Untitled" and one past the highest `Untitled <n>` of the profiles.
 fn untitled_name(profiles: &[Profile]) -> String {
-    format!("Untitled {}", name_index(profiles.iter().map(|profile| profile.name.as_str()), "Untitled"))
+    let untitled = crate::nls::tr("Untitled");
+    format!("{untitled} {}", name_index(profiles.iter().map(|profile| profile.name.as_str()), untitled))
 }
 
 /// `getProfileNameIndex`: one past the highest `<n>` of the first `<name>\s(\d+)` in each profile's name.
@@ -1216,9 +1219,9 @@ const IMPORT_URL_HANDLE: i64 = 0;
 fn import_items(value: &str) -> Vec<Entry> {
     let mut items = Vec::new();
     if !value.is_empty() {
-        items.push(Entry::Item(Item { handle: IMPORT_URL_HANDLE, label: value.to_owned(), description: Some("Import from URL".into()), ..Item::default() }));
+        items.push(Entry::Item(Item { handle: IMPORT_URL_HANDLE, label: value.to_owned(), description: Some(crate::nls::tr("Import from URL").into()), ..Item::default() }));
     }
-    items.push(Entry::Item(Item { handle: 1, label: "Select File...".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: 1, label: crate::nls::tr("Select File...").into(), ..Item::default() }));
     items
 }
 

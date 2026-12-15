@@ -23,6 +23,7 @@ use super::find_widget::HISTORY_LIMIT;
 use super::hover::{HoverContent, HoverOptions};
 use super::input_box_view::{InputId, InputLook, InputView};
 use super::keybindings_editor_view::{ModalHeader, SASH_SIZE};
+use crate::nls::tr;
 use crate::commands::Outcome;
 use crate::default_settings::{SettingsGroup, registered_groups};
 use crate::history::HistoryNavigator;
@@ -167,6 +168,13 @@ impl SettingsEditor {
     }
 }
 
+fn filter_title(title: &'static str) -> String {
+    match title {
+        "Preview" => crate::nls::localize_key(Some("vs/jde/settings#previewFilter"), title).into_owned(),
+        _ => tr(title).to_string(),
+    }
+}
+
 /// `filterAction` menu items: the toggles are checked when the query has their word.
 pub fn filter_menu_actions(query: &str) -> Vec<MenuAction> {
     let words: Vec<&str> = query.split(' ').collect();
@@ -177,7 +185,7 @@ pub fn filter_menu_actions(query: &str) -> Vec<MenuAction> {
             continue;
         }
         let checked = !matches!(kind, FilterKind::Append) && words.contains(word);
-        actions.push(MenuAction::Command { id: id.to_string(), title: title.to_string(), enabled: true, checked, alt: None });
+        actions.push(MenuAction::Command { id: id.to_string(), title: filter_title(title), enabled: true, checked, alt: None });
     }
     actions
 }
@@ -209,10 +217,10 @@ pub fn parse_typed_value(schema: &Value, kind: ValueType, text: &str) -> Result<
     if nullable && text.is_empty() {
         return Ok(Value::Null);
     }
-    let number = || js_string_to_number(text).ok_or_else(|| "Value must be a number.".to_string());
+    let number = || js_string_to_number(text).ok_or_else(|| tr("Value must be a number.").to_string());
     match kind {
         ValueType::Integer | ValueType::NullableInteger => Ok(Value::from(number()?.trunc() as i64)),
-        ValueType::Number | ValueType::NullableNumber => serde_json::Number::from_f64(number()?).map(Value::Number).ok_or_else(|| "Value must be a number.".to_string()),
+        ValueType::Number | ValueType::NullableNumber => serde_json::Number::from_f64(number()?).map(Value::Number).ok_or_else(|| tr("Value must be a number.").to_string()),
         _ => Ok(Value::String(text.to_string())),
     }
 }
@@ -379,7 +387,7 @@ impl Workbench {
                 }
                 match &previous {
                     Some(previous) => previous(workbench, args, window, cx),
-                    None => Outcome::error(format!("command '{id}' not found")),
+                    None => Outcome::error(crate::nls::format("command '{0}' not found", &[id])),
                 }
             });
         }
@@ -699,8 +707,8 @@ impl Workbench {
                     Target::Application => "workbench.action.openApplicationSettingsJson",
                     _ => "workbench.action.openSettingsJson",
                 };
-                let mut notification = Notification::new(Severity::Error, format!("Could not save {key}. {error}"));
-                notification.primary.push(Action { id: command.into(), label: "Open Settings (JSON)".into(), run: Run::Command(command.into(), Vec::new()) });
+                let mut notification = Notification::new(Severity::Error, crate::nls::format("Could not save {0}. {1}", &[&key, &crate::nls::text(&error)]));
+                notification.primary.push(Action { id: command.into(), label: tr("Open Settings (JSON)").into(), run: Run::Command(command.into(), Vec::new()) });
                 self.notify(notification);
                 self.settings_editor.value = None;
                 self.settings_editor_configuration_changed(cx);
@@ -843,11 +851,11 @@ impl Workbench {
 
     fn show_setting_context_menu(&mut self, index: usize, anchor: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let actions = vec![
-            MenuAction::Command { id: "settings.resetSetting".into(), title: "Reset Setting".into(), enabled: true, checked: false, alt: None },
+            MenuAction::Command { id: "settings.resetSetting".into(), title: tr("Reset Setting").into(), enabled: true, checked: false, alt: None },
             MenuAction::Separator,
-            MenuAction::Command { id: "settings.copySettingId".into(), title: "Copy Setting ID".into(), enabled: true, checked: false, alt: None },
-            MenuAction::Command { id: "settings.copySettingAsJSON".into(), title: "Copy Setting as JSON".into(), enabled: true, checked: false, alt: None },
-            MenuAction::Command { id: "settings.copySettingAsURL".into(), title: "Copy Setting as URL".into(), enabled: true, checked: false, alt: None },
+            MenuAction::Command { id: "settings.copySettingId".into(), title: tr("Copy Setting ID").into(), enabled: true, checked: false, alt: None },
+            MenuAction::Command { id: "settings.copySettingAsJSON".into(), title: tr("Copy Setting as JSON").into(), enabled: true, checked: false, alt: None },
+            MenuAction::Command { id: "settings.copySettingAsURL".into(), title: tr("Copy Setting as URL").into(), enabled: true, checked: false, alt: None },
         ];
         let context = self.key_context(window);
         let key = self.settings_editor.model.settings[index].key.clone();
@@ -881,7 +889,7 @@ impl Workbench {
     }
 
     pub(super) fn settings_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = ModalHeader { icon: "settings", title: "Settings", json_title: "Open Settings (JSON)", json_command: "workbench.action.openSettingsJson", json_args: Vec::new(), resource: None, args: Vec::new() };
+        let header = ModalHeader { icon: "settings", title: tr("Settings"), json_title: tr("Open Settings (JSON)"), json_command: "workbench.action.openSettingsJson", json_args: Vec::new(), resource: None, args: Vec::new() };
         let focus = self.settings_editor.modal_focus.clone();
         self.modal_editor_part(header, &focus, window, cx, |workbench, width, height, window, cx| workbench.settings_editor_pane(width, height, window, cx))
     }
@@ -892,7 +900,7 @@ impl Workbench {
         let body_width = width.min(1400.);
         let no_results = self.settings_editor.results.as_ref().is_some_and(Vec::is_empty);
         let body = if no_results {
-            div().mt(px(20.)).px(px(24.)).child("No Settings Found").into_any_element()
+            div().mt(px(20.)).px(px(24.)).child(tr("No Settings Found")).into_any_element()
         } else if narrow {
             div().flex_1().min_h_0().flex().mt(px(14.)).child(self.settings_tree(narrow, window, cx)).into_any_element()
         } else {
@@ -937,9 +945,9 @@ impl Workbench {
         let has_value = !editor.search.value.is_empty();
         let foreground = self.foreground_or("icon.foreground");
         let count = editor.results.as_ref().map(|results| match results.len() {
-            0 => "No Settings Found".to_string(),
-            1 => "1 Setting Found".to_string(),
-            count => format!("{count} Settings Found"),
+            0 => tr("No Settings Found").to_string(),
+            1 => tr("1 Setting Found").to_string(),
+            count => crate::nls::format("{0} Settings Found", &[&count.to_string()]),
         });
         // actionbar.css: a disabled codicon action-label takes disabledForeground.
         let clear_color = if has_value { foreground } else { self.color("disabledForeground") };
@@ -954,7 +962,7 @@ impl Workbench {
                     workbench.focus_settings_search(false, window, cx);
                 }))
             })
-            .child(self.action_hover("Clear Settings Search Input", "settings.action.clearSearchResults", super::hover::HoverOptions::mouse()));
+            .child(self.action_hover(tr("Clear Settings Search Input"), "settings.action.clearSearchResults", super::hover::HoverOptions::mouse()));
         let filter = self
             .icon("filter", 16., 16., foreground)
             .id("settings.action.suggestFilters")
@@ -968,7 +976,7 @@ impl Workbench {
                 let anchor = gpui::Bounds { origin: event.position, size: gpui::Size::default() };
                 workbench.show_settings_filter_menu(anchor, window, cx);
             }))
-            .child(self.action_hover("Filter Settings", "settings.action.suggestFilters", super::hover::HoverOptions::mouse()));
+            .child(self.action_hover(tr("Filter Settings"), "settings.action.suggestFilters", super::hover::HoverOptions::mouse()));
         let widgets = div()
             .absolute()
             .top_0()
@@ -993,7 +1001,7 @@ impl Workbench {
             // suggestEnabledInput.ts `getSuggestEnabledInputOptions`: fontSize 13.
             .child(div().flex_1().h(px(20.)).pl(px(6.)).mr(px(160.)).flex().text_size(px(13.)).child(self.input_text(
                 InputId::SettingsSearch,
-                InputLook { password: false, placeholder: Some(SEARCH_BOX_LABEL.into()), focused },
+                InputLook { password: false, placeholder: Some(tr(SEARCH_BOX_LABEL).into()), focused },
                 cx,
             )))
             .child(widgets)
@@ -1033,16 +1041,16 @@ impl Workbench {
         div()
             .mt(px(10.))
             .flex()
-            .child(tab("settings-tab-user", label("User", Target::UserLocal), editor.target == Target::UserLocal).on_click(cx.listener(|workbench, _, _, cx| {
+            .child(tab("settings-tab-user", label(tr("User"), Target::UserLocal), editor.target == Target::UserLocal).on_click(cx.listener(|workbench, _, _, cx| {
                 workbench.set_settings_target(Target::UserLocal, None, cx)
             })))
             .when(has_workspace, |tabs| {
-                tabs.child(tab("settings-tab-workspace", label("Workspace", Target::Workspace), editor.target == Target::Workspace).on_click(cx.listener(|workbench, _, _, cx| {
+                tabs.child(tab("settings-tab-workspace", label(tr("Workspace"), Target::Workspace), editor.target == Target::Workspace).on_click(cx.listener(|workbench, _, _, cx| {
                     workbench.set_settings_target(Target::Workspace, None, cx)
                 })))
             })
             .when(multi_root, |tabs| {
-                tabs.child(tab("settings-tab-folder", label("Folder", Target::WorkspaceFolder), editor.target == Target::WorkspaceFolder).on_mouse_down(
+                tabs.child(tab("settings-tab-folder", label(tr("Folder"), Target::WorkspaceFolder), editor.target == Target::WorkspaceFolder).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
@@ -1333,7 +1341,7 @@ impl Workbench {
                     .w(px(6.))
                     .border_l_2()
                     .border_color(self.color("settings.modifiedItemIndicator"))
-                    .child(self.hover_target(("setting-modified-hover", index), HoverContent::Text("The setting has been configured in the current scope.".into()), HoverOptions::mouse())),
+                    .child(self.hover_target(("setting-modified-hover", index), HoverContent::Text(tr("The setting has been configured in the current scope.").into()), HoverOptions::mouse())),
             );
         }
         if focused || hovered {
@@ -1350,7 +1358,7 @@ impl Workbench {
                         cx.stop_propagation();
                         workbench.show_setting_context_menu(index, gpui::Bounds { origin: event.position, size: gpui::Size::default() }, window, cx);
                     }))
-                    .child(self.action_hover("More Actions...", "settings.action.showContextMenu", super::hover::HoverOptions::mouse())),
+                    .child(self.action_hover(tr("More Actions..."), "settings.action.showContextMenu", super::hover::HoverOptions::mouse())),
             );
         }
         contents = if is_bool {
@@ -1375,7 +1383,7 @@ impl Workbench {
     fn setting_indicators(&self, setting: &crate::default_settings::Setting, inspection: &Inspection) -> Vec<AnyElement> {
         let mut indicators = Vec::new();
         let badge = |label: &'static str| {
-            div().mr(px(4.)).px(px(4.)).pb(px(2.)).rounded(px(4.)).italic().bg(self.color("badge.background")).text_color(self.color("badge.foreground")).child(label).into_any_element()
+            div().mr(px(4.)).px(px(4.)).pb(px(2.)).rounded(px(4.)).italic().bg(self.color("badge.background")).text_color(self.color("badge.foreground")).child(filter_title(label)).into_any_element()
         };
         if model::has_tag(setting, "preview") {
             indicators.push(badge("Preview"));
@@ -1387,10 +1395,10 @@ impl Workbench {
         }
         let mut notes: Vec<AnyElement> = Vec::new();
         if setting.restricted {
-            notes.push(div().child("Requires workspace trust").into_any_element());
+            notes.push(div().child(tr("Requires workspace trust")).into_any_element());
         }
         if inspection.has_policy_value {
-            let hover = HoverContent::Policy("This setting is managed by your organization and its actual value cannot be changed.".into());
+            let hover = HoverContent::Policy(tr("This setting is managed by your organization and its actual value cannot be changed.").into());
             notes.push(
                 div()
                     .debug_selector(|| format!("setting-policy-{}", setting.key))
@@ -1398,18 +1406,18 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .child(self.icon("briefcase", 16., 14., self.foreground_or("foreground")))
-                    .child("\u{a0}Managed by your organization")
+                    .child(format!("\u{a0}{}", tr("Managed by your organization")))
                     // `defaultHoverOptions`: HoverStyle.Pointer below the indicator.
                     .child(div().absolute().inset_0().child(self.hover_target(gpui::ElementId::Name(format!("setting-policy-{}", setting.key).into()), hover, HoverOptions::action_item())))
                     .into_any_element(),
             );
         } else if !inspection.overridden_scopes.is_empty() {
             let scopes: Vec<String> = inspection.overridden_scopes.iter().map(|scope| scope_label(scope)).collect();
-            let prefix = if inspection.is_configured { "Also modified in" } else { "Modified in" };
+            let prefix = if inspection.is_configured { tr("Also modified in") } else { tr("Modified in") };
             notes.push(div().child(format!("{prefix}: {}", scopes.join(", "))).into_any_element());
         }
         if !inspection.overridden_default_languages.is_empty() {
-            notes.push(div().child("Default value changed").into_any_element());
+            notes.push(div().child(tr("Default value changed")).into_any_element());
         }
         // `render`: the parenthesized indicators between "(" and ")", joined by " • ".
         if !notes.is_empty() {
@@ -1587,7 +1595,7 @@ impl Workbench {
             .text_color(self.color("textLink.foreground"))
             .cursor_pointer()
             .hover(|link| link.underline().text_color(self.color("textLink.activeForeground")))
-            .child("Edit in settings.json")
+            .child(tr("Edit in settings.json"))
             .on_click(cx.listener(move |workbench, _, window, cx| {
                 let command = match workbench.settings_editor.target {
                     Target::Workspace => "workbench.action.openWorkspaceSettingsFile",
@@ -1605,7 +1613,7 @@ impl Workbench {
         let setting = &self.settings_editor.model.settings[index];
         let value = &self.settings_editor.inspections[index].value;
         let options = setting.enum_values.clone().unwrap_or_default();
-        let label = text_of(value);
+        let label = enum_label(value, setting.extension_id.is_none());
         let dropdown = self.settings_editor.dropdown.filter(|_| self.settings_editor.focused_setting() == Some(index));
         let disabled = self.settings_editor.inspections[index].has_policy_value;
         let select = div()
@@ -1646,7 +1654,7 @@ impl Workbench {
                 .items_center()
                 .cursor_pointer()
                 .when(active, |item| item.bg(self.color("list.activeSelectionBackground")).text_color(self.foreground_or("list.activeSelectionForeground")))
-                .child(text_of(value))
+                .child(enum_label(value, setting.extension_id.is_none()))
                 // selectBoxCustom.ts `selectList.onMouseOver`: the option under the mouse is the focused one.
                 .on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
                     if *hovered && workbench.settings_editor.dropdown != Some(option) {
@@ -1823,6 +1831,18 @@ fn is_text_control(kind: ValueType) -> bool {
     matches!(kind, ValueType::String | ValueType::MultilineString | ValueType::Integer | ValueType::Number | ValueType::NullableInteger | ValueType::NullableNumber)
 }
 
+/// Keep stored JSON, selector IDs and extension-specific choices in their original form.
+fn enum_label(value: &Value, core: bool) -> String {
+    let original = text_of(value);
+    if core && crate::nls::is_russian() {
+        let key = format!("vs/jde/options#{original}");
+        if let Some(label) = crate::nls::keyed_message(&key) {
+            return label.into();
+        }
+    }
+    original
+}
+
 /// A value as its control shows it: strings bare, null empty, others as JSON.
 fn text_of(value: &Value) -> String {
     match value {
@@ -1840,7 +1860,7 @@ fn is_list_control(kind: ValueType) -> bool {
 /// `getLabel` of an overridden scope: `User`, `Workspace`, or `<language> > <scope>`.
 fn scope_label(scope: &str) -> String {
     let (target, language) = scope.split_once(':').unwrap_or((scope, ""));
-    let target = if target == "workspace" { "Workspace" } else { "User" };
+    let target = if target == "workspace" { tr("Workspace") } else { tr("User") };
     if language.is_empty() { target.to_string() } else { format!("{language} > {target}") }
 }
 

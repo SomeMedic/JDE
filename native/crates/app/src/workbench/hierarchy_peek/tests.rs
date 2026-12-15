@@ -4,6 +4,13 @@ use serde_json::json;
 use super::*;
 use crate::workbench::goto_symbol::tests::{answer, open, run};
 
+#[test]
+fn russian_hierarchy_messages_keep_identifiers_verbatim() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(Direction::CallsFrom.title("fn{0}"), "Вызовы из «fn{0}»");
+    assert_eq!(Direction::Supertypes.empty_message("String"), "Базовых типов «String» не найдено");
+}
+
 fn item(dir: &std::path::Path, name: &str, line: usize) -> Value {
     let range = json!({ "startLineNumber": line, "startColumn": 10, "endLineNumber": line, "endColumn": 14 });
     json!({ "_sessionId": "s1", "_itemId": name, "name": name, "kind": 11, "detail": "", "uri": { "scheme": "file", "path": dir.join("a.txt").to_string_lossy() }, "range": range, "selectionRange": range })

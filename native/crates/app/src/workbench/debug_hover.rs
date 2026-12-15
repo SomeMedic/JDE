@@ -560,7 +560,7 @@ impl Workbench {
             .flex_col()
             .child(caption(div()).border_b_1().border_color(rule).text_color(self.value_color(&shown.value)).child(shown.value.value.clone()))
             .child(tree)
-            .child(caption(div()).border_t_1().border_color(rule).opacity(0.5).child("Hold Option key to switch to editor language hover"))
+            .child(caption(div()).border_t_1().border_color(rule).opacity(0.5).child(crate::nls::tr("Hold Option key to switch to editor language hover")))
             .into_any_element()
     }
 
@@ -746,7 +746,7 @@ impl Workbench {
         let shown = self.debug_hover.shown.as_ref()?;
         let found = self.debug_hover_descendant_matches(&shown.session_id, &shown.value, &query, &mut HashSet::new());
         let any_rows = self.debug.children.get(&(shown.session_id.clone(), shown.value.variables_reference)).is_some_and(|children| !children.is_empty());
-        (!found && any_rows).then(|| "No results found.".to_owned())
+        (!found && any_rows).then(|| crate::nls::tr("No results found.").to_owned())
     }
 
     /// A `VariablesRenderer` row; a click toggles an expandable one without focusing the tree (`mouseSupport: false`).

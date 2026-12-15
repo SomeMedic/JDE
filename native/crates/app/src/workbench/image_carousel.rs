@@ -47,7 +47,7 @@ impl Workbench {
         let images = match images {
             Ok(images) => images,
             Err(_) => {
-                self.notify_error("Could not read folder contents.");
+                self.notify_error(crate::nls::tr("Could not read folder contents."));
                 cx.notify();
                 return;
             }
@@ -131,13 +131,13 @@ impl Workbench {
         let Some(source) = self.webview_panel_mut(handle).and_then(|panel| panel.carousel.as_ref()?.get(message["index"].as_u64()? as usize).cloned()) else { return };
         let name = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let default_path = self.default_file_path().join(&name);
-        let dialog = FileDialog { title: Some("Download".into()), default_path: Some(default_path), ..Default::default() };
+        let dialog = FileDialog { title: Some(crate::nls::tr("Download").into()), default_path: Some(default_path), ..Default::default() };
         let picked = self.show_save_dialog(dialog, cx);
         cx.spawn(async move |workbench, cx| {
             let Some(target) = picked.await.ok().flatten() else { return };
             if let Err(error) = std::fs::copy(&source, &target) {
                 let _ = workbench.update(cx, |workbench, cx| {
-                    workbench.notify_error(format!("Failed to download {name}: {error}"));
+                    workbench.notify_error(crate::nls::format("Failed to download {0}: {1}", &[&name, &error.to_string()]));
                     cx.notify();
                 });
             }

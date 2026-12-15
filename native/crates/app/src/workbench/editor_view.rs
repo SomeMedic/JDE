@@ -468,7 +468,7 @@ impl Workbench {
             }
         });
         let toggle_layout = self.editors.side_group().is_some().then(|| ("workbench.action.toggleSplitEditorInGroupLayout", Vec::new()));
-        for (order, icon, title, action) in [(1., "go-to-file", "Open Settings (UI)", settings_ui), (f64::MAX, "editor-layout", "Toggle Layout", toggle_layout)] {
+        for (order, icon, title, action) in [(1., "go-to-file", crate::nls::tr("Open Settings (UI)"), settings_ui), (f64::MAX, "editor-layout", crate::nls::tr("Toggle Layout"), toggle_layout)] {
             if let Some((command, args)) = action {
                 let button = self.icon(icon, 22., 16., foreground).id(title).debug_selector(move || command.into()).cursor_pointer().on_click(cx.listener(move |workbench, _, window, cx| drop(workbench.execute_command(command, args.clone(), window, cx))));
                 actions.push((order, self.title_action(bar, &actions.len().to_string(), button, cx)));
@@ -776,7 +776,7 @@ impl Workbench {
             .child(action_icon_of(rest_icon).group_hover(action_group.clone(), |icon| icon.invisible()))
             .child(action_icon_of(action_icon).absolute().top_0().left_0().invisible().group_hover(action_group, |icon| icon.visible()))
             // The tab's ActionBar has no hover delegate, so it makes an instant one (actionbar.ts).
-            .when(sticky, |close| close.child(self.hover_target(("tab-unpin-hover", index), super::hover::HoverContent::Text("Unpin Editor".into()), super::hover::HoverOptions::managed())))
+            .when(sticky, |close| close.child(self.hover_target(("tab-unpin-hover", index), super::hover::HoverContent::Text(crate::nls::tr("Unpin Editor").into()), super::hover::HoverOptions::managed())))
             .on_click(cx.listener(move |workbench, _, window, cx| {
                 cx.stop_propagation();
                 match sticky {
@@ -3203,13 +3203,13 @@ impl Workbench {
         // editorStatus.ts `updateColumnSelectionModeElement`, `updateTabFocusModeElement` and `updateInputModeElement`: prominent entries.
         let mut items = Vec::new();
         if self.editors.active().is_some() && self.active_editor_option(&COLUMN_SELECTION) {
-            items.push(("Column Selection".to_string(), "Disable Column Selection Mode", "editor.action.toggleColumnSelection", "status.editor.columnSelectionMode"));
+            items.push((crate::nls::tr("Column Selection").to_string(), crate::nls::tr("Disable Column Selection Mode"), "editor.action.toggleColumnSelection", "status.editor.columnSelectionMode"));
         }
         if self.tab_focus_mode() {
-            items.push(("Tab Moves Focus".to_string(), "Disable Accessibility Mode", "editor.action.toggleTabFocusMode", "status.editor.tabFocusMode"));
+            items.push((crate::nls::tr("Tab Moves Focus").to_string(), crate::nls::tr("Disable Accessibility Mode"), "editor.action.toggleTabFocusMode", "status.editor.tabFocusMode"));
         }
         if self.overtype {
-            items.push(("OVR".to_string(), "Enable Insert Mode", "editor.action.toggleOvertypeInsertMode", "status.editor.inputMode"));
+            items.push(("OVR".to_string(), crate::nls::tr("Enable Insert Mode"), "editor.action.toggleOvertypeInsertMode", "status.editor.inputMode"));
         }
         let prominent_items = items.len();
         // A webview, extension, walkthrough or multi diff editor shows no editor status entries.
@@ -3231,7 +3231,7 @@ impl Workbench {
                         items.push(notebook_indentation(indentation));
                     }
                     items.push(eol);
-                    items.push((format!("Cell {} of {count}", index + 1), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
+                    items.push((cell_position(index + 1, count), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
                 }
             }
         } else if let Some((index, count)) = notebook_cell {
@@ -3249,7 +3249,7 @@ impl Workbench {
                 items.push(notebook_indentation(indentation));
             }
             items.extend(encoding.into_iter().chain(eol).chain(language));
-            items.push((format!("Cell {} of {count}", index + 1), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
+            items.push((cell_position(index + 1, count), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
         } else if let Some((input, notebook)) = self.editors.active().filter(|_| interactive_input).zip(self.active_notebook_editor()) {
             // An interactive window with its input focused: the input's entries (its `activeCodeEditor`), with the
             // notebook's indentation and active cell entries once it has a cell.
@@ -3263,7 +3263,7 @@ impl Workbench {
             }
             items.extend([encoding, eol, language]);
             if cells > 0 {
-                items.push((format!("Cell {} of {cells}", notebook.focus.min(cells - 1) + 1), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
+                items.push((cell_position(notebook.focus.min(cells - 1) + 1, cells), "", "notebook.centerActiveCell", "notebook.activeCellStatus"));
             }
         } else if let Some(editor) = self.editors.active().filter(|editor| editor.document().open_error.is_some()) {
             // editorStatus.ts `updateMetadataElement`: a binary editor's size; a placeholder has no text editor entries.
@@ -3335,10 +3335,10 @@ impl Workbench {
         });
         let mut items: Vec<(String, String, bool, gpui::AnyElement)> = items.collect();
         if let Some(language_index) = language_index {
-            let detection = self.language_detection_status_item(foreground, cx).map(|item| ("status.languageDetectionStatus".to_owned(), "Language Detection".to_owned(), false, item));
+            let detection = self.language_detection_status_item(foreground, cx).map(|item| ("status.languageDetectionStatus".to_owned(), crate::nls::tr("Language Detection").to_owned(), false, item));
             items.splice(language_index + 1..language_index + 1, detection.into_iter().chain(pinned));
             if let Some(combined) = combined {
-                items.insert(language_index, ("status.languageStatus".to_owned(), "Editor Language Status".to_owned(), false, combined));
+                items.insert(language_index, ("status.languageStatus".to_owned(), crate::nls::tr("Editor Language Status").to_owned(), false, combined));
             }
         }
         items.into_iter().filter_map(|(id, name, background, item)| self.status_bar_entry(&id, &name, None, background, item, cx)).collect()
@@ -3368,19 +3368,22 @@ impl Workbench {
         let document = &editor.document();
         let Indentation { tab_size, insert_spaces, .. } = document.indentation;
         let indent_size = document.indentation.indent_size();
-        let indentation = match (insert_spaces, tab_size == indent_size) {
-            (true, true) => format!("Spaces: {indent_size}"),
-            (true, false) => format!("Spaces: {indent_size} (Tab Size: {tab_size})"),
-            (false, _) => format!("Tab Size: {tab_size}"),
+        let indentation = match (crate::nls::is_russian(), insert_spaces, tab_size == indent_size) {
+            (true, true, true) => format!("Пробелы: {indent_size}"),
+            (true, true, false) => format!("Пробелы: {indent_size} (табуляция: {tab_size})"),
+            (true, false, _) => format!("Табуляция: {tab_size}"),
+            (false, true, true) => format!("Spaces: {indent_size}"),
+            (false, true, false) => format!("Spaces: {indent_size} (Tab Size: {tab_size})"),
+            (false, false, _) => format!("Tab Size: {tab_size}"),
         };
         let encoding = SUPPORTED_ENCODINGS.iter().find(|supported| supported.id == document.encoding).map_or(document.encoding.as_str(), |supported| supported.label_short);
         let eol = if document.eol == "\r\n" { "CRLF" } else { "LF" };
         [
-            (selection_label(editor), "Go to Line/Column", "workbench.action.gotoLine", "status.editor.selection"),
-            (indentation, "Select Indentation", super::editor_status::CHANGE_INDENTATION, "status.editor.indentation"),
-            (encoding.into(), "Select Encoding", "workbench.action.editor.changeEncoding", "status.editor.encoding"),
-            (eol.into(), "Select End of Line Sequence", "workbench.action.editor.changeEOL", "status.editor.eol"),
-            (languages.name(&document.language_id).to_string(), "Select Language Mode", "workbench.action.editor.changeLanguageMode", "status.editor.mode"),
+            (selection_label(editor), crate::nls::tr("Go to Line/Column"), "workbench.action.gotoLine", "status.editor.selection"),
+            (indentation, crate::nls::tr("Select Indentation"), super::editor_status::CHANGE_INDENTATION, "status.editor.indentation"),
+            (encoding.into(), crate::nls::tr("Select Encoding"), "workbench.action.editor.changeEncoding", "status.editor.encoding"),
+            (eol.into(), crate::nls::tr("Select End of Line Sequence"), "workbench.action.editor.changeEOL", "status.editor.eol"),
+            (languages.name(&document.language_id).to_string(), crate::nls::tr("Select Language Mode"), "workbench.action.editor.changeLanguageMode", "status.editor.mode"),
         ]
     }
 }
@@ -3488,6 +3491,10 @@ struct LineColors {
     selection: Rgba,
 }
 
+fn cell_position(current: usize, total: usize) -> String {
+    if crate::nls::is_russian() { format!("Ячейка {current} из {total}") } else { format!("Cell {current} of {total}") }
+}
+
 /// editorStatus.ts `getSelectionLabel`: the primary cursor's line and visible column for one cursor, the
 /// count for several, and the chars selected (`getCharacterCountInRange`: code points, a line break as the EOL's length).
 fn selection_label(editor: &OpenEditor) -> String {
@@ -3506,11 +3513,15 @@ fn selection_label(editor: &OpenEditor) -> String {
         let Position { line, column } = selection.head;
         let visible = crate::editor::logical_visible_column(&document.lines[line], column, document.indentation.tab_size);
         return match selected {
+            0 if crate::nls::is_russian() => format!("Стр. {}, стлб. {}", line + 1, visible + 1),
+            _ if crate::nls::is_russian() => format!("Стр. {}, стлб. {} (выделено: {selected})", line + 1, visible + 1),
             0 => format!("Ln {}, Col {}", line + 1, visible + 1),
             _ => format!("Ln {}, Col {} ({selected} selected)", line + 1, visible + 1),
         };
     }
     match selected {
+        0 if crate::nls::is_russian() => format!("Выделений: {}", editor.selections.len()),
+        _ if crate::nls::is_russian() => format!("Выделений: {} (символов: {selected})", editor.selections.len()),
         0 => format!("{} selections", editor.selections.len()),
         _ => format!("{} selections ({selected} characters selected)", editor.selections.len()),
     }

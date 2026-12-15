@@ -99,7 +99,7 @@ impl Workbench {
             let task = workbench.testing.results.first().and_then(|result| result.tasks.iter().position(|task| task.coverage.is_some()).map(|task| (result.id.clone(), task)));
             match task {
                 Some((result, task)) => workbench.open_coverage(&result, task, true, cx),
-                None => drop(workbench.notify(crate::notifications::Notification::new(crate::notifications::Severity::Info, "No coverage information available on the last test run."))),
+                None => drop(workbench.notify(crate::notifications::Notification::new(crate::notifications::Severity::Info, crate::nls::tr("No coverage information available on the last test run.")))),
             }
             cx.notify();
             Outcome::done()
@@ -229,7 +229,7 @@ impl Workbench {
     fn pick_coverage_test(&mut self, tests: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some((result, _, _)) = self.selected_coverage() else { return };
         let common_prefix = common_prefix_length(&tests);
-        let mut entries = vec![Entry::Item(Item { handle: 0, label: "Entire run".into(), ..Item::default() }), Entry::Separator(None)];
+        let mut entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::tr("Entire run").into(), ..Item::default() }), Entry::Separator(None)];
         for (index, test) in tests.iter().enumerate() {
             let (label, description) = label_for_item(result, test, common_prefix);
             entries.push(Entry::Item(Item { handle: index as i64 + 1, label, description, ..Item::default() }));
@@ -237,7 +237,7 @@ impl Workbench {
         let previous = self.testing.coverage.filter_to_test.as_ref().and_then(|test| tests.iter().position(|id| id == test)).map(|index| index as i64 + 1);
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Pick a test to show coverage for".into());
+        input.placeholder = Some(crate::nls::tr("Pick a test to show coverage for").into());
         input.set_items(entries);
         input.set_active_items(&previous.into_iter().collect::<Vec<_>>());
         let id = self.quick_inputs.add(input, Owner::Debug(Some(sender)));
@@ -256,14 +256,14 @@ impl Workbench {
     /// `TestCoverageChangeSortingAction`.
     fn pick_coverage_sort_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let orders = [
-            (SortOrder::Location, "Sort by Location", "Files are sorted alphabetically, declarations are sorted by position"),
-            (SortOrder::Coverage, "Sort by Coverage", "Files and declarations are sorted by total coverage"),
-            (SortOrder::Name, "Sort by Name", "Files and declarations are sorted alphabetically"),
+            (SortOrder::Location, crate::nls::tr("Sort by Location"), crate::nls::tr("Files are sorted alphabetically, declarations are sorted by position")),
+            (SortOrder::Coverage, crate::nls::tr("Sort by Coverage"), crate::nls::tr("Files and declarations are sorted by total coverage")),
+            (SortOrder::Name, crate::nls::tr("Sort by Name"), crate::nls::tr("Files and declarations are sorted alphabetically")),
         ];
         let entries = orders.iter().enumerate().map(|(handle, (_, label, description))| Entry::Item(Item { handle: handle as i64, label: (*label).into(), description: Some((*description).into()), ..Item::default() })).collect();
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Sort the Test Coverage view...".into());
+        input.placeholder = Some(crate::nls::tr("Sort the Test Coverage view...").into());
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Debug(Some(sender)));
         self.show_quick_input(id, window, cx);
@@ -296,7 +296,7 @@ impl Workbench {
             filtered = coverage.filter_tree_for_test(test);
             tree = &filtered;
             if let Some(item) = result.items.get(test) {
-                let label = format!("Showing coverage for \"{}\"", item.label());
+                let label = crate::nls::format("Showing coverage for \"{0}\"", &[item.label()]);
                 rows.push(CoverageRow { id: "filtered-to".into(), label, file: None, declaration: None, depth: 0, folder: false, collapsible: false, collapsed: false });
             }
         }
@@ -406,7 +406,7 @@ impl Workbench {
             }
             body = body.child(self.coverage_row(row, cx));
         }
-        super::view_panes::ViewPane { id: TEST_COVERAGE_VIEW, title: "Test Coverage".into(), description: None, actions: Some(actions.into_any_element()), draws_more: false, show_actions: false, body: body.into_any_element() }
+        super::view_panes::ViewPane { id: TEST_COVERAGE_VIEW, title: crate::nls::tr("Test Coverage").into(), description: None, actions: Some(actions.into_any_element()), draws_more: false, show_actions: false, body: body.into_any_element() }
     }
 
     /// `FileCoverageRenderer` (twistie, resource label, `ManagedTestCoverageBars`), `DeclarationCoverageRenderer` or
@@ -464,7 +464,7 @@ impl Workbench {
             if let Some(uri) = &open {
                 let uri = json!({ "scheme": uri.scheme, "authority": uri.authority, "path": uri.path });
                 if let Err(error) = workbench.try_show_text_document(&uri, &options, window, cx) {
-                    workbench.notify_error(error["message"].as_str().unwrap_or("Unable to open the editor").to_owned());
+                    workbench.notify_error(error["message"].as_str().unwrap_or(crate::nls::tr("Unable to open the editor")).to_owned());
                 }
             }
             cx.notify();

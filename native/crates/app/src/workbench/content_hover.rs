@@ -1050,7 +1050,7 @@ impl Workbench {
                 "inString": token == textmate::StandardTokenType::String,
             });
             let uri = format!("command:editor.action.unicodeHighlight.showExcludeOptions?{}", encode_uri_component(&args.to_string()));
-            let value = format!("{reason_text}&nbsp;[Adjust settings]({uri} \"Configure Unicode Highlight Options\")");
+            let value = format!("{reason_text}&nbsp;[{}]({uri} \"{}\")", crate::nls::tr("Adjust settings"), crate::nls::tr("Configure Unicode Highlight Options"));
             let content = PartContent::Markdown(vec![json!({ "value": value, "isTrusted": true })]);
             parts.push(Part { participant: Participant::Unicode, ordinal: 300 + parts.len(), start: *start, end: *end, content, source: None, copy_content: None });
         }

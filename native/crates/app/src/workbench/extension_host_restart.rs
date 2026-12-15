@@ -46,23 +46,23 @@ impl Workbench {
         let mut vetoes = Vec::new();
         // debugService.ts
         if !self.debug.sessions.is_empty() {
-            vetoes.push("A debug session is still running that would terminate.".to_owned());
+            vetoes.push(crate::nls::tr("A debug session is still running that would terminate.").to_owned());
         }
         // mainThreadCustomEditors.ts `MainThreadCustomEditorModel` of an editable document.
         for document in self.webview_panels.custom_editors.documents.iter().filter(|document| document.editable) {
             let name = uri_parts(&document.resource).ok().and_then(|(_, path)| path.file_name().map(|name| name.to_string_lossy().into_owned())).unwrap_or_default();
-            vetoes.push(format!("An extension provided editor for '{name}' is still open that would close otherwise."));
+            vetoes.push(crate::nls::tr("An extension provided editor for '{0}' is still open that would close otherwise.").replace("{0}", &name));
         }
         // customTextEditorModel.ts
         for panel in self.webview_panels.panels.iter().filter(|panel| panel.editor.is_some()) {
-            vetoes.push(format!("An extension provided text editor for '{}' is still open that would close otherwise.", panel.title));
+            vetoes.push(crate::nls::tr("An extension provided text editor for '{0}' is still open that would close otherwise.").replace("{0}", &panel.title));
         }
         // notebookEditorInput.ts: a dirty notebook vetoes unless it saves.
         let dirty: Vec<String> = self.host.notebooks.models.iter().filter(|model| model.dirty).map(|model| model.uri_string()).collect();
         let mut saves = Vec::new();
         for key in dirty {
             let name = key.rsplit('/').next().unwrap_or_default();
-            let veto = format!("An extension provided notebook for '{name}' could not be saved.");
+            let veto = crate::nls::tr("An extension provided notebook for '{0}' could not be saved.").replace("{0}", name);
             saves.push((self.save_notebook_editor(&key, cx), veto));
         }
         let reason = reason.to_owned();
@@ -81,7 +81,7 @@ impl Workbench {
             if !reasons.is_empty() {
                 eprintln!("Extension host was not stopped because of veto (stop reason: {reason}, veto reason: {})", reasons.join(", "));
                 let detail = reasons.join("\n -");
-                let Ok(answer) = workbench.update_in(cx, |_, window, cx| crate::dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, "Please confirm restart of extensions.", Some(&detail), &["Restart Anyway", "Cancel"], None, cx)) else { return false };
+                let Ok(answer) = workbench.update_in(cx, |_, window, cx| crate::dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, crate::nls::tr("Please confirm restart of extensions."), Some(&detail), &[crate::nls::tr("Restart Anyway"), crate::nls::tr("Cancel")], None, cx)) else { return false };
                 if !matches!(answer.await, Ok((0, _))) {
                     return false;
                 }
@@ -236,7 +236,7 @@ impl Workbench {
         }
         // nativeExtensionService.ts _onExtensionHostCrashed: offer recovery without closing the window.
         // Ask on the first failure so a broken extension cannot cause an automatic restart loop.
-        let reply = self.prompt_notification(crate::notifications::Severity::Error, "Extension host terminated unexpectedly.", &["Restart Extension Host"]);
+        let reply = self.prompt_notification(crate::notifications::Severity::Error, crate::nls::tr("Extension host terminated unexpectedly."), &[crate::nls::tr("Restart Extension Host")]);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Ok(choice)) = reply.await else { return };
             if choice.as_u64() == Some(0) {

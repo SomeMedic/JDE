@@ -87,6 +87,8 @@ impl UserFiles {
 }
 
 pub struct Settings {
+    /// Language of diagnostics for this window. Settings keys and JSON stay unchanged.
+    russian_messages: bool,
     pub registry: Registry,
     pub configuration: Configuration,
     /// `<user data>/User`, the default profile's home.
@@ -105,6 +107,26 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn set_russian_messages(&mut self, enabled: bool) {
+        self.russian_messages = enabled;
+    }
+
+    fn create_error(&self, path: &Path, error: &std::io::Error) -> String {
+        if self.russian_messages {
+            format!("Не удалось создать файл «{}» ({error}).", path.display())
+        } else {
+            format!("Unable to create '{}' ({error}).", path.display())
+        }
+    }
+
+    fn read_error(&self, path: &Path, error: &std::io::Error) -> String {
+        if self.russian_messages {
+            format!("Не удалось прочитать файл «{}» ({error}). Восстановите или исправьте файл и повторите попытку.", path.display())
+        } else {
+            format!("Unable to read '{}' ({error}). Restore the file or correct it and try again.", path.display())
+        }
+    }
+
     /// `ConfigurationService.initialize` for an empty window (`workspace` is `None`), a folder or a workspace file.
     pub fn load(registry: Registry, user_home: PathBuf, workspace: Option<Workspace>) -> Settings {
         let user_files = UserFiles::default_profile(&user_home);
@@ -117,7 +139,7 @@ impl Settings {
         let default_context_keys = registry.cached_context_keys();
         let has_workspace = workspace.is_some();
         let configuration = Configuration { defaults, has_workspace, default_context_keys, ..Configuration::default() };
-        let mut settings = Settings { registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new() };
+        let mut settings = Settings { russian_messages: false, registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new() };
         settings.configuration.application = settings.load_application();
         settings.configuration.local_user = settings.load_user();
         // `FolderConfiguration` reads a folder's files through the file service: a folder of another scheme has no
@@ -379,24 +401,24 @@ impl Settings {
         if self.is_workspace_file(Some(&path)) {
             let content = match std::fs::read_to_string(&path) {
                 Ok(content) => content,
-                Err(error) => return Some(Err(read_error(&path, &error))),
+                Err(error) => return Some(Err(self.read_error(&path, &error))),
             };
             let parsed = json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() });
             if parsed.is_some_and(|workspace| workspace.get("settings").is_none()) {
                 let options = formatting_options(&content, &self.configuration, &path);
                 let edits = set_property(&content, &[Segment::Key("settings".into())], Some(&Value::Object(Map::new())), &options);
                 if let Err(error) = write_file(&path, &crate::json_edit::apply_edits(&content, &edits)) {
-                    return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
+                    return Some(Err(self.create_error(&path, &error)));
                 }
             }
             return Some(Ok(path));
         }
         if let Err(error) = std::fs::metadata(&path) {
             if !missing_file(&path, &error) {
-                return Some(Err(read_error(&path, &error)));
+                return Some(Err(self.read_error(&path, &error)));
             }
             if let Err(error) = self.write_settings_file(&path, "{\n}") {
-                return Some(Err(format!("Unable to create '{}' ({error}).", path.display())));
+                return Some(Err(self.create_error(&path, &error)));
             }
         }
         Some(Ok(path))
@@ -684,7 +706,7 @@ impl Settings {
                 self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
                 initial.to_owned()
             }
-            Err(error) => return Err(read_error(path, &error)),
+            Err(error) => return Err(self.read_error(path, &error)),
         };
         let whole_file = operation.standalone.is_some() && operation.json_path.is_empty();
         let mut errors = Vec::new();
@@ -717,6 +739,21 @@ impl Settings {
 
     /// `toErrorMessage` for the API constraint errors `validate` raises.
     fn error(&self, error: Error, editable: Editable, key: &str) -> String {
+        if self.russian_messages {
+            let target = russian_target(editable);
+            return match error {
+                Error::PolicyConfiguration => format!("Параметр «{key}» задаётся системной политикой и недоступен для изменения."),
+                Error::UnknownKey => format!("Не удалось изменить {target}. Параметр «{key}» не зарегистрирован."),
+                Error::InvalidWorkspaceConfigurationApplication | Error::InvalidWorkspaceConfigurationMachine => {
+                    format!("Параметр «{key}» можно задать только в параметрах пользователя.")
+                }
+                Error::InvalidFolderConfiguration => format!("Параметр «{key}» нельзя задать для отдельной папки."),
+                Error::InvalidUserTarget => format!("Параметр «{key}» нельзя задать глобально."),
+                Error::InvalidFolderTarget => "Укажите ресурс, для папки которого нужно изменить параметры.".into(),
+                Error::InvalidResourceLanguageConfiguration => format!("Параметр «{key}» нельзя задать для отдельного языка."),
+                Error::NoWorkspaceOpened => format!("Чтобы изменить {target}, сначала откройте рабочую область."),
+            };
+        }
         match error {
             Error::PolicyConfiguration => format!("Unable to write {key} because it is configured in system policy."),
             Error::UnknownKey => format!("Unable to write to {} because {key} is not a registered configuration.", target_name(editable)),
@@ -735,6 +772,13 @@ impl Settings {
 
     /// `ERROR_INVALID_CONFIGURATION`: the file does not parse, so an edit could corrupt it.
     fn invalid_configuration_error(&self, editable: Editable, operation: &Operation) -> String {
+        if self.russian_messages {
+            let target = match operation.standalone {
+                Some(name) => format!("файл {name}.json"),
+                None => russian_target(editable).into(),
+            };
+            return format!("Не удалось изменить {target}. Исправьте ошибки и предупреждения в файле «{}» и повторите попытку.", operation.path.as_deref().unwrap_or(Path::new("settings.json")).display());
+        }
         match (operation.standalone, editable) {
             (Some("tasks"), _) => "Unable to write into the tasks configuration file. Please open it to correct errors/warnings in it and try again.".into(),
             (Some("launch"), _) => "Unable to write into the launch configuration file. Please open it to correct errors/warnings in it and try again.".into(),
@@ -750,6 +794,9 @@ impl Settings {
     }
 
     fn fs_error(&self, editable: Editable, error: &std::io::Error) -> String {
+        if self.russian_messages {
+            return format!("Не удалось сохранить {}. {error}", russian_target(editable));
+        }
         format!("Error while writing to {}. {error}", target_name(editable))
     }
 }
@@ -773,6 +820,14 @@ struct Operation {
     json_path: Vec<Segment>,
     path: Option<PathBuf>,
     standalone: Option<&'static str>,
+}
+
+fn russian_target(editable: Editable) -> &'static str {
+    match editable {
+        Editable::UserLocal => "параметры пользователя",
+        Editable::Workspace => "параметры рабочей области",
+        Editable::WorkspaceFolder => "параметры папки",
+    }
 }
 
 /// `stringifyTarget`.
@@ -826,9 +881,6 @@ fn missing_file(path: &Path, error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-fn read_error(path: &Path, error: &std::io::Error) -> String {
-    format!("Unable to read '{}' ({error}). Restore the file or correct it and try again.", path.display())
-}
 
 fn write_file(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -880,6 +932,15 @@ fn stringify(value: &Value, options: &FormattingOptions) -> String {
 /// temporary directory. Left out: dirty-file, Save and Retry cases (no text file model).
 #[cfg(test)]
 mod profile_tests;
+
+#[cfg(test)]
+#[test]
+fn russian_configuration_errors_preserve_the_key_and_path() {
+    let mut settings = Settings::load(Registry::with_extensions(&[]), PathBuf::from("/nonexistent/User"), None);
+    settings.set_russian_messages(true);
+    assert_eq!(settings.error(Error::UnknownKey, Editable::Workspace, "custom.key"), "Не удалось изменить параметры рабочей области. Параметр «custom.key» не зарегистрирован.");
+    assert!(settings.read_error(Path::new("путь/file.json"), &std::io::Error::other("I/O")).contains("путь/file.json"));
+}
 
 #[cfg(test)]
 mod tests {

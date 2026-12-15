@@ -216,7 +216,7 @@ impl Workbench {
             self.help_picks(id, &mut entries, &mut accepts, window);
         }
         if !history.is_empty() {
-            entries.push(Entry::Separator(Some("recently opened".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("recently opened").into())));
             for pick in &history {
                 entries.push(self.file_pick_entry(pick, accepts.len() as i64, true));
                 accepts.push(Accept::File { path: pick.path.clone() });
@@ -225,14 +225,14 @@ impl Workbench {
         let loading = files.is_none();
         let files = files.unwrap_or_default();
         if !files.is_empty() {
-            entries.push(Entry::Separator(Some("file results".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("file results").into())));
             for pick in &files {
                 entries.push(self.file_pick_entry(pick, accepts.len() as i64, false));
                 accepts.push(Accept::File { path: pick.path.clone() });
             }
         }
         if accepts.is_empty() && !original_filter.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching results".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::tr("No matching results").into(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         Some((entries, accepts, loading))
@@ -245,7 +245,7 @@ impl Workbench {
         if in_history {
             let dirty = self.editors.find("file", &pick.path).is_some_and(|index| self.editors.editors[index].is_dirty());
             let codicon = if dirty { "circle-filled" } else { "close" };
-            buttons.push(Button { handle: 1, codicon: Some(codicon.into()), tooltip: Some("Remove from Recently Opened".into()), always_visible: dirty, ..Button::default() });
+            buttons.push(Button { handle: 1, codicon: Some(codicon.into()), tooltip: Some(crate::nls::tr("Remove from Recently Opened").into()), always_visible: dirty, ..Button::default() });
         }
         Entry::Item(Item {
             handle,
@@ -262,8 +262,8 @@ impl Workbench {
     /// The pick button that opens to the side, after `workbench.editor.openSideBySideDirection`.
     pub(super) fn open_to_side_button(&self) -> Button {
         let (codicon, tooltip) = match self.setting("workbench.editor.openSideBySideDirection") == "down" {
-            true => ("split-vertical", "Open to the Bottom"),
-            false => ("split-horizontal", "Open to the Side"),
+            true => ("split-vertical", crate::nls::tr("Open to the Bottom")),
+            false => ("split-horizontal", crate::nls::tr("Open to the Side")),
         };
         Button { handle: 0, codicon: Some(codicon.into()), tooltip: Some(tooltip.into()), ..Button::default() }
     }

@@ -85,3 +85,81 @@ fn the_windows_ui_language_is_the_os_locale() {
     let locale = os_locale();
     assert!(locale.len() >= 2 && locale.chars().all(|char| char.is_ascii_alphanumeric() || char == '-'), "{locale}");
 }
+
+#[test]
+fn russian_commands_and_scoped_labels_are_available_without_a_profile() {
+    let _ru = test_pack::russian();
+    let reference = &crate::command_palette::REFERENCE;
+    let mut missing = std::collections::BTreeSet::new();
+    let mut check = |key: Option<&str>, english: &str| {
+        if key.and_then(|key| lookup(KEYS, key)).is_none() && lookup(MESSAGES, english).is_none() && english.chars().any(|c| c.is_ascii_alphabetic()) {
+            missing.insert(english.to_owned());
+        }
+    };
+    for item in reference["commandPalette"].as_array().unwrap() {
+        for field in ["title", "category", "description"] {
+            if let Some(english) = item[field].as_str() {
+                check(item[format!("{field}Key")].as_str(), english);
+            }
+        }
+    }
+    for scope in reference["nlsKeys"].as_object().unwrap().values() {
+        for (english, key) in scope.as_object().unwrap() {
+            check(key.as_str(), english);
+        }
+    }
+    assert!(missing.is_empty(), "Missing Russian translations: {missing:?}");
+    assert_eq!(tr("Show All Commands"), "Показать все команды");
+    assert_eq!(localize_in("workbench.explorer.fileView", "Source Control"), "Source Control");
+    let items = crate::command_palette::menu(&[]);
+    let language = items.iter().find(|item| item.id == "workbench.action.configureLocale").unwrap();
+    assert_eq!(language.title, "Выбрать язык интерфейса");
+    assert!(language.description.as_deref().unwrap().contains("JDE"));
+}
+
+#[test]
+fn russian_core_setting_descriptions_have_translations() {
+    let settings: Value = serde_json::from_str(include_str!("../../../config/core-settings.json")).unwrap();
+    let mut missing = Vec::new();
+    for (id, setting) in settings.as_object().unwrap() {
+        let Some(description) = setting["markdownDescription"].as_str().or_else(|| setting["description"].as_str()) else { continue };
+        if !description.is_empty() && lookup(MESSAGES, description).is_none_or(|value| value == description) {
+            missing.push(id);
+        }
+    }
+    assert!(missing.is_empty(), "Missing Russian setting descriptions: {missing:?}");
+}
+
+#[test]
+fn russian_overrides_preserve_argument_indices() {
+    // Translations may reorder or repeat an argument. Missing or invented indices
+    // lose user data or leave an unresolved placeholder on screen.
+    let indices = |s: &str| {
+        s.split('{').skip(1).filter_map(|part| part.split_once('}')?.0.parse::<usize>().ok()).collect::<std::collections::BTreeSet<_>>()
+    };
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n");
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.to_string_lossy().ends_with(".ru.json") {
+            continue;
+        }
+        let catalog: std::collections::BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for (original, translated) in catalog {
+            if !original.starts_with("vs/") || !original.contains('#') {
+                assert_eq!(indices(&original), indices(&translated), "{original} → {translated}");
+            }
+        }
+    }
+}
+
+#[test]
+fn russian_format_preserves_opaque_user_text_and_english_is_reversible() {
+    let original = "Command '{0}' resulted in an error";
+    assert_eq!(tr(original), original);
+    {
+        let _ru = test_pack::russian();
+        assert_eq!(super::format(original, &["файл {0} {1}", "other"]), "Произошла ошибка при выполнении команды «файл {0} {1}»");
+        assert_eq!(text("проект.rs"), "проект.rs");
+    }
+    assert_eq!(tr(original), original);
+}

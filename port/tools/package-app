@@ -89,6 +89,7 @@ if (wrongArch.length) {
 const reference = JSON.parse(await Bun.$`plutil -convert json -o - ${join(ref, '.build/electron/Code - OSS.app/Contents/Info.plist')}`.text());
 const plist = {
 	CFBundleDevelopmentRegion: 'en',
+	CFBundleLocalizations: ['en', 'ru'],
 	CFBundleDisplayName: product.nameLong,
 	CFBundleName: product.nameShort,
 	CFBundleExecutable: product.applicationName,

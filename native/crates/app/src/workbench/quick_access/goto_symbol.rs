@@ -120,8 +120,8 @@ pub fn position_of(editor: &crate::editor::OpenEditor, (line, column): (usize, u
     crate::editor::Position::new(line, crate::editor::char_column(&editor.document().lines[line], column.max(1) - 1))
 }
 
-fn label_pick(label: &str) -> (Vec<Entry>, Vec<Accept>, bool) {
-    (vec![Entry::Item(Item { handle: 0, label: label.into(), ..Item::default() })], vec![Accept::Nothing], false)
+fn label_pick(label: &'static str) -> (Vec<Entry>, Vec<Accept>, bool) {
+    (vec![Entry::Item(Item { handle: 0, label: crate::nls::tr(label).into(), ..Item::default() })], vec![Accept::Nothing], false)
 }
 
 struct Pick {
@@ -196,7 +196,7 @@ pub fn symbol_entries(symbols: &[DocumentSymbol], filter: &str) -> (Vec<Entry>, 
     let mut entries = Vec::new();
     let mut targets = Vec::new();
     if !filter_by_kind && !picks.is_empty() {
-        entries.push(Entry::Separator(Some(format!("symbols ({})", picks.len()))));
+        entries.push(Entry::Separator(Some(crate::nls::format("symbols ({0})", &[&picks.len().to_string()]))));
     }
     let mut kind_start: Option<(usize, u64)> = None;
     for pick in picks {
@@ -221,7 +221,7 @@ fn close_kind_separator(entries: &mut [Entry], kind_start: Option<(usize, u64)>)
 
 /// `NLS_SYMBOL_KIND_CACHE`, `FALLBACK_NLS_SYMBOL_KIND` for the kinds it lacks.
 fn kind_label(kind: u64) -> &'static str {
-    match kind {
+    crate::nls::tr(match kind {
         5 => "methods ({0})",
         11 => "functions ({0})",
         8 => "constructors ({0})",
@@ -248,7 +248,7 @@ fn kind_label(kind: u64) -> &'static str {
         7 => "fields ({0})",
         13 => "constants ({0})",
         _ => "properties ({0})",
-    }
+    })
 }
 
 #[cfg(test)]

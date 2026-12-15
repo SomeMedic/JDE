@@ -37,6 +37,12 @@ pub(super) struct NamedLayout {
     pub name: String,
 }
 
+impl NamedLayout {
+    fn display_name(&self) -> &str {
+        if self.id == DEFAULT_ID { crate::nls::tr("Default") } else { &self.name }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct NamedLayouts {
     /// The active layout's id, read as the window restores.
@@ -55,12 +61,12 @@ impl Workbench {
     pub(super) fn register_named_layouts_actions(&mut self) {
         self.commands.register("workbench.action.switchLayout", |workbench, _, window, cx| {
             let layouts = workbench.named_layouts();
-            workbench.pick_named_layout(layouts, "Select the layout to switch to", window, cx, |workbench, layout, window, cx| {
+            workbench.pick_named_layout(layouts, crate::nls::tr("Select the layout to switch to"), window, cx, |workbench, layout, window, cx| {
                 if layout.id == workbench.active_named_layout().id {
                     return;
                 }
                 match workbench.switch_named_layout(&layout.id, window, cx) {
-                    true => workbench.aria_status(&format!("Switched to layout {}.", layout.name)),
+                    true => workbench.aria_status(&crate::nls::format("Switched to layout {0}.", &[layout.display_name()])),
                     false => workbench.announce_if_deleted(&layout),
                 }
             });
@@ -69,41 +75,41 @@ impl Workbench {
         self.commands.register("workbench.action.switchToDefaultLayout", |workbench, _, window, cx| {
             let default = workbench.named_layouts().remove(0);
             if workbench.switch_named_layout(&default.id, window, cx) {
-                workbench.aria_status(&format!("Switched to layout {}.", default.name));
+                workbench.aria_status(&crate::nls::format("Switched to layout {0}.", &[default.display_name()]));
             }
             Outcome::done()
         });
         self.commands.register("workbench.action.newLayout", |workbench, _, window, cx| {
-            workbench.input_layout_name("Name of the new layout, created from the current layout of the window", None, window, cx);
+            workbench.input_layout_name(crate::nls::tr("Name of the new layout, created from the current layout of the window"), None, window, cx);
             Outcome::done()
         });
         self.commands.register("workbench.action.saveLayout", |workbench, _, _, _| {
             if workbench.save_named_layout() {
-                let name = workbench.active_named_layout().name;
-                workbench.aria_status(&format!("Saved layout {name}."));
+                let layout = workbench.active_named_layout();
+                workbench.aria_status(&crate::nls::format("Saved layout {0}.", &[layout.display_name()]));
             }
             Outcome::done()
         });
         self.commands.register("workbench.action.renameLayout", |workbench, _, window, cx| {
             let layouts = workbench.named_layouts().split_off(1);
-            workbench.pick_named_layout(layouts, "Select the layout to rename", window, cx, |workbench, layout, window, cx| {
-                let prompt = format!("New name of the layout {}", layout.name);
+            workbench.pick_named_layout(layouts, crate::nls::tr("Select the layout to rename"), window, cx, |workbench, layout, window, cx| {
+                let prompt = crate::nls::format("New name of the layout {0}", &[&layout.name]);
                 workbench.input_layout_name(&prompt, Some(layout), window, cx);
             });
             Outcome::done()
         });
         self.commands.register("workbench.action.deleteLayout", |workbench, _, window, cx| {
             let layouts = workbench.named_layouts().split_off(1);
-            workbench.pick_named_layout(layouts, "Select the layout to delete", window, cx, |workbench, layout, window, cx| {
-                let detail = (layout.id == workbench.active_named_layout().id).then(|| "It is the active layout, so the window switches to the default layout.".to_owned());
-                let message = format!("Do you want to delete the layout {}?", layout.name);
+            workbench.pick_named_layout(layouts, crate::nls::tr("Select the layout to delete"), window, cx, |workbench, layout, window, cx| {
+                let detail = (layout.id == workbench.active_named_layout().id).then(|| crate::nls::tr("It is the active layout, so the window switches to the default layout.").to_owned());
+                let message = crate::nls::format("Do you want to delete the layout {0}?", &[&layout.name]);
                 cx.spawn_in(window, async move |workbench, cx| {
-                    if !super::explorer_actions::confirm(&workbench, cx, PromptLevel::Warning, message, detail, "&&Delete").await {
+                    if !super::explorer_actions::confirm(&workbench, cx, PromptLevel::Warning, message, detail, crate::nls::tr("&&Delete")).await {
                         return;
                     }
                     let _ = workbench.update_in(cx, |workbench, window, cx| {
                         if workbench.delete_named_layout(&layout.id, window, cx) {
-                            workbench.aria_status(&format!("Deleted layout {}.", layout.name));
+                            workbench.aria_status(&crate::nls::format("Deleted layout {0}.", &[&layout.name]));
                         }
                     });
                 })
@@ -123,7 +129,7 @@ impl Workbench {
     /// `pickLayout`: the layouts with the active one described and active.
     fn pick_named_layout(&mut self, layouts: Vec<NamedLayout>, placeholder: &str, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, NamedLayout, &mut Window, &mut Context<Self>) + 'static) {
         let active = self.active_named_layout().id;
-        let entries = layouts.iter().enumerate().map(|(index, layout)| Entry::Item(Item { handle: index as i64, label: layout.name.clone(), description: (layout.id == active).then(|| "Active".to_owned()), ..Item::default() })).collect();
+        let entries = layouts.iter().enumerate().map(|(index, layout)| Entry::Item(Item { handle: index as i64, label: layout.display_name().to_owned(), description: (layout.id == active).then(|| crate::nls::tr("Active").to_owned()), ..Item::default() })).collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some(placeholder.to_owned());
         input.set_items(entries);
@@ -143,7 +149,7 @@ impl Workbench {
     fn input_layout_name(&mut self, prompt: &str, renamed: Option<NamedLayout>, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::InputBox);
         input.prompt = Some(prompt.to_owned());
-        input.placeholder = Some("Layout name".into());
+        input.placeholder = Some(crate::nls::tr("Layout name").into());
         input.severity = Severity::Error;
         if let Some(layout) = &renamed {
             input.set_value(layout.name.clone());
@@ -179,11 +185,11 @@ impl Workbench {
                 match renamed {
                     None => {
                         if let Some(layout) = self.create_named_layout(&name, window, cx) {
-                            self.aria_status(&format!("Created layout {} and switched to it.", layout.name));
+                            self.aria_status(&crate::nls::format("Created layout {0} and switched to it.", &[&layout.name]));
                         }
                     }
                     Some(layout) if name != layout.name => match self.rename_named_layout(&layout.id, &name) {
-                        true => self.aria_status(&format!("Renamed layout {} to {name}.", layout.name)),
+                        true => self.aria_status(&crate::nls::format("Renamed layout {0} to {1}.", &[&layout.name, &name])),
                         false => self.announce_if_deleted(&layout),
                     },
                     Some(_) => {}
@@ -197,16 +203,16 @@ impl Workbench {
     fn layout_name_error(&self, value: &str, renamed: Option<&NamedLayout>) -> Option<String> {
         let name = value.trim();
         if name.is_empty() {
-            return Some("Provide a name for the layout.".into());
+            return Some(crate::nls::tr("Provide a name for the layout.").into());
         }
         let taken = self.named_layouts().iter().any(|layout| Some(&layout.id) != renamed.map(|layout| &layout.id) && layout.name.to_lowercase() == name.to_lowercase());
-        taken.then(|| format!("A layout with the name {name} already exists."))
+        taken.then(|| crate::nls::format("A layout with the name {0} already exists.", &[name]))
     }
 
     /// `announceIfDeleted`: while named layouts are disabled, the layout still exists.
     fn announce_if_deleted(&mut self, layout: &NamedLayout) {
         if !self.named_layouts().iter().any(|other| other.id == layout.id) {
-            self.aria_status(&format!("The layout {} no longer exists.", layout.name));
+            self.aria_status(&crate::nls::format("The layout {0} no longer exists.", &[layout.display_name()]));
         }
     }
 

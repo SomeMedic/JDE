@@ -203,7 +203,7 @@ impl Workbench {
     /// mouse Manage Extension and Hide.
     pub(super) fn show_status_bar_context_menu(&mut self, under_mouse: Option<&DrawnStatusEntry>, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let command = |id: String, title: String, checked: bool| MenuAction::Command { id, title, enabled: true, checked, alt: None };
-        let mut actions = vec![command("workbench.action.toggleStatusbarVisibility".into(), "Hide Status Bar".into(), false), MenuAction::Separator];
+        let mut actions = vec![command("workbench.action.toggleStatusbarVisibility".into(), crate::nls::tr("Hide Status Bar").into(), false), MenuAction::Separator];
         let hidden = self.hidden_status_entries();
         let drawn = self.drawn_status_entries.borrow().clone();
         let mut handled = HashSet::new();
@@ -226,12 +226,12 @@ impl Workbench {
                 if self.commands.get(&manage).is_none() {
                     self.commands.register(manage.clone(), move |workbench, _, window, cx| workbench.execute_command("_extensions.manage", vec![json!(extension_id)], window, cx));
                 }
-                actions.push(command(manage, "Manage Extension".into(), false));
+                actions.push(command(manage, crate::nls::tr("Manage Extension").into(), false));
             }
             let hide = format!("{HIDE_ENTRY_PREFIX}{}", entry.id);
             let id = entry.id.clone();
             self.register_status_entry_command(&hide, move |workbench, cx| workbench.set_status_entry_hidden(&id, true, cx));
-            actions.push(command(hide, format!("Hide '{}'", entry.name), false));
+            actions.push(command(hide, crate::nls::format("Hide '{0}'", &[&entry.name]), false));
         }
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, Bounds::new(position, Default::default()), Vec::new(), window, cx);
@@ -334,7 +334,7 @@ fn status_item_hover_key(kind: Option<&str>, part: &str) -> String {
 
 /// The name of an editor status entry (editorStatus.ts, editorStatusBar.ts, mediaPreviewStatusBar.ts).
 pub(super) fn editor_status_entry_name(id: &str) -> &'static str {
-    match id {
+    crate::nls::tr(match id {
         "status.editor.columnSelectionMode" => "Column Selection Mode",
         "status.editor.tabFocusMode" => "Accessibility Mode",
         "status.editor.inputMode" => "Enable Insert Mode",
@@ -350,7 +350,7 @@ pub(super) fn editor_status_entry_name(id: &str) -> &'static str {
         "status.imagePreview.dimensions" => "Image Dimensions",
         "status.mediaPreview.fileSize" => "Media File Size",
         id => panic!("no editor status entry {id}"),
-    }
+    })
 }
 
 #[cfg(test)]

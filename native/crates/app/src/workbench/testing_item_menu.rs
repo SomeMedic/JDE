@@ -107,17 +107,17 @@ impl Workbench {
         };
         // `ActionOrder`: Run 11, Debug 12, Coverage 13, RunContinuous 14, RunUsing 15, GoToTest 20.
         for group in ["inline", "builtin@1"] {
-            add("testing.run", "Run Test", group, 11., "testing.hasRunnableTests", None, None);
-            add("testing.debug", "Debug Test", group, 12., "testing.hasDebuggableTests", None, None);
-            add("testing.coverage", "Run Test with Coverage", group, 13., "testing.hasCoverableTests", None, None);
-            let off = Toggled { condition: Expr::deserialize("testing.isContinuousModeOn").expect("a valid expression"), title: Some("Turn off Continuous Run".to_owned()), icon: None };
-            add("testing.toggleContinuousRunForTest", "Turn on Continuous Run", group, f64::from(i32::MAX), "testing.supportsContinuousRun", Some("testing.isContinuousModeOn || !testing.isParentRunningContinuously"), Some(off));
+            add("testing.run", crate::nls::tr("Run Test"), group, 11., "testing.hasRunnableTests", None, None);
+            add("testing.debug", crate::nls::tr("Debug Test"), group, 12., "testing.hasDebuggableTests", None, None);
+            add("testing.coverage", crate::nls::tr("Run Test with Coverage"), group, 13., "testing.hasCoverableTests", None, None);
+            let off = Toggled { condition: Expr::deserialize("testing.isContinuousModeOn").expect("a valid expression"), title: Some(crate::nls::tr("Turn off Continuous Run").to_owned()), icon: None };
+            add("testing.toggleContinuousRunForTest", crate::nls::tr("Turn on Continuous Run"), group, f64::from(i32::MAX), "testing.supportsContinuousRun", Some("testing.isContinuousModeOn || !testing.isParentRunningContinuously"), Some(off));
         }
-        add("testing.continuousRunUsingForTest", "Start Continuous Run Using...", "builtin@2", 14., "testing.supportsContinuousRun && !testing.isContinuousModeOn", None, None);
-        add("testing.runUsing", "Execute Using Profile...", "builtin@2", 15., "testing.hasNonDefaultProfile", None, None);
-        add("testing.editFocusedTest", "Go to Test", "builtin@1", 20., "testing.testItemHasUri", None, None);
-        add("testing.hideTest", "Hide Test", "builtin@2", 0., "testing.testItemIsHidden == false", None, None);
-        add("testing.unhideTest", "Unhide Test", "", 21., "testing.testItemIsHidden == true", None, None);
+        add("testing.continuousRunUsingForTest", crate::nls::tr("Start Continuous Run Using..."), "builtin@2", 14., "testing.supportsContinuousRun && !testing.isContinuousModeOn", None, None);
+        add("testing.runUsing", crate::nls::tr("Execute Using Profile..."), "builtin@2", 15., "testing.hasNonDefaultProfile", None, None);
+        add("testing.editFocusedTest", crate::nls::tr("Go to Test"), "builtin@1", 20., "testing.testItemHasUri", None, None);
+        add("testing.hideTest", crate::nls::tr("Hide Test"), "builtin@2", 0., "testing.testItemIsHidden == false", None, None);
+        add("testing.unhideTest", crate::nls::tr("Unhide Test"), "", 21., "testing.testItemIsHidden == true", None, None);
         items.extend(self.menus.iter().filter(|item| item.menu == MenuId::TestItem).cloned());
         items
     }
@@ -229,7 +229,7 @@ impl Workbench {
         }
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Pick a test profile to use".into());
+        input.placeholder = Some(crate::nls::tr("Pick a test profile to use").into());
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Debug(Some(sender)));
         self.show_quick_input(id, window, cx);

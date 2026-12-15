@@ -18,16 +18,16 @@ impl Workbench {
         // A search editor's read error is no EditorOpenError: the generic actions, not Create File.
         let search_editor = editor.document().scheme == super::search_editor_view::SEARCH_EDITOR_SCHEME;
         let (icon, color, label, buttons): (&str, &str, String, &[&'static str]) = match error {
-            OpenError::NotFound if search_editor => ("error", "editorError.foreground", "The editor could not be opened because the file was not found.".into(), &["Try Again", "Show Logs"]),
-            OpenError::Binary(_) => ("warning", "editorWarning.foreground", "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.".into(), &["Open Anyway"]),
+            OpenError::NotFound if search_editor => ("error", "editorError.foreground", crate::nls::tr("The editor could not be opened because the file was not found.").into(), &["Try Again", "Show Logs"]),
+            OpenError::Binary(_) => ("warning", "editorWarning.foreground", crate::nls::tr("The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.").into(), &["Open Anyway"]),
             OpenError::TooLarge(size) => (
                 "warning",
                 "editorWarning.foreground",
-                format!("The file is not displayed in the text editor because it is very large ({}).", super::media_preview::format_size(size)),
+                crate::nls::format("The file is not displayed in the text editor because it is very large ({0}).", &[&super::media_preview::format_size(size)]),
                 &["Open Anyway", "Configure Limit"],
             ),
-            OpenError::NotFound => ("error", "editorError.foreground", "The editor could not be opened because the file was not found.".into(), &["Create File"]),
-            OpenError::Failed => ("error", "editorError.foreground", "The editor could not be opened due to an unexpected error. Please consult the log for more details.".into(), &["Try Again", "Show Logs"]),
+            OpenError::NotFound => ("error", "editorError.foreground", crate::nls::tr("The editor could not be opened because the file was not found.").into(), &["Create File"]),
+            OpenError::Failed => ("error", "editorError.foreground", crate::nls::tr("The editor could not be opened due to an unexpected error. Please consult the log for more details.").into(), &["Try Again", "Show Logs"]),
         };
         let mut bar = div().flex();
         for (index, label) in buttons.iter().copied().enumerate() {
@@ -80,7 +80,7 @@ impl Workbench {
             .bg(self.color(background))
             .text_color(self.color(foreground))
             .hover(move |button| button.bg(hover))
-            .child(label)
+            .child(crate::nls::tr(label))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.run_placeholder_action(label, window, cx)))
     }
 

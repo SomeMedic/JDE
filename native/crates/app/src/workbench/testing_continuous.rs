@@ -273,7 +273,7 @@ impl Workbench {
         let target = if test_id.is_empty() { controller.as_str() } else { test_id };
         let exclude: Vec<&String> = self.testing.excluded.iter().filter(|id| *id != target).collect();
         let request = json!([{ "excludeExtIds": exclude, "profileId": profile_id, "controllerId": controller, "testIds": [target] }]);
-        let trust = self.request_workspace_trust(&json!({ "message": "Running tests may execute code in your workspace." }), window, cx);
+        let trust = self.request_workspace_trust(&json!({ "message": crate::nls::tr("Running tests may execute code in your workspace.") }), window, cx);
         cx.spawn(async move |this, cx| {
             let trusted = match trust {
                 Outcome::Ready(answer) => matches!(answer, Ok(Value::Bool(true))),
@@ -286,7 +286,7 @@ impl Workbench {
             let Ok(Ok(answers)) = reply.await else { return };
             let errors: Vec<&str> = answers.as_array().into_iter().flatten().filter_map(|answer| answer["error"].as_str()).collect();
             if !errors.is_empty() {
-                let message = format!("An error occurred attempting to run tests: {}", errors.join(" "));
+                let message = crate::nls::format("An error occurred attempting to run tests: {0}", &[&errors.join(" ")]);
                 let _ = this.update(cx, |workbench, cx| {
                     workbench.notify_error(message);
                     cx.notify();
@@ -314,7 +314,7 @@ impl Workbench {
             items.push((profile.clone(), controller));
         }
         if items.is_empty() {
-            self.notify(Notification::new(Severity::Info, "No test continuous run-enabled profiles were found"));
+            self.notify(Notification::new(Severity::Info, crate::nls::tr("No test continuous run-enabled profiles were found")));
             return Task::ready(Vec::new());
         }
         let key = |profile: &Profile| (profile.controller_id.clone(), profile.profile_id);
@@ -335,7 +335,7 @@ impl Workbench {
         let profiles: Vec<ProfileKey> = items.iter().map(|(profile, _)| key(profile)).collect();
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("Select profiles to run when files change:".into());
+        input.title = Some(crate::nls::tr("Select profiles to run when files change:").into());
         input.can_select_many = true;
         input.set_items(entries);
         input.select_picked_items();
@@ -352,9 +352,9 @@ impl Workbench {
 /// constants.ts `testConfigurationGroupNames`.
 pub(super) fn group_name(group: u64) -> Option<&'static str> {
     match group {
-        GROUP_RUN => Some("Run"),
-        GROUP_DEBUG => Some("Debug"),
-        GROUP_COVERAGE => Some("Coverage"),
+        GROUP_RUN => Some(crate::nls::tr("Run")),
+        GROUP_DEBUG => Some(crate::nls::tr("Debug")),
+        GROUP_COVERAGE => Some(crate::nls::tr("Coverage")),
         _ => None,
     }
 }

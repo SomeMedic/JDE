@@ -144,15 +144,15 @@ async fn open_file_url(workbench: &WeakEntity<Workbench>, raw_path: &str, new_wi
     let openable = Openable::of(path.clone());
     // A protocol url opens a workspace file, or a file or folder (`fileUri`).
     let what = match path.extension().is_some_and(|extension| extension == "code-workspace") {
-        true => "this workspace file",
-        false => "this file or folder",
+        true => crate::nls::tr("this workspace file"),
+        false => crate::nls::tr("this file or folder"),
     };
     let label = path_label(&path, None);
     let ask = workbench.update(cx, |workbench, _| workbench.setting("security.promptForLocalFileProtocolHandling") != json!(false)).unwrap_or(true);
     if ask {
-        let message = format!("An external application wants to open '{label}' in {}. Do you want to open {what}?", crate::product::name_long());
-        let detail = "If you did not initiate this request, it may represent an attempted attack on your system. Unless you took an explicit action to initiate this request, you should press 'No'";
-        let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Warning, &message, Some(detail), &["Yes", "No"], Some("Allow opening local paths without asking"), cx)) else {
+        let message = crate::nls::format("An external application wants to open '{0}' in {1}. Do you want to open {2}?", &[&label, crate::product::name_long(), what]);
+        let detail = crate::nls::tr("If you did not initiate this request, it may represent an attempted attack on your system. Unless you took an explicit action to initiate this request, you should press 'No'");
+        let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Warning, &message, Some(detail), &[crate::nls::tr("Yes"), crate::nls::tr("No")], Some(crate::nls::tr("Allow opening local paths without asking")), cx)) else {
             return true;
         };
         let Ok((0, checked)) = answer.await else { return true };
@@ -218,8 +218,8 @@ async fn handle_extension_url(workbench: &WeakEntity<Workbench>, uri: Uri, trust
             true => format!("{}...{}", chars[..30].iter().collect::<String>(), chars[chars.len() - 5..].iter().collect::<String>()),
             false => text,
         };
-        let message = format!("Allow '{display_name}' extension to open this URI?");
-        let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, Some(&label), &["Open", "Cancel"], Some("Do not ask me again for this extension"), cx)) else {
+        let message = crate::nls::tr("Allow '{0}' extension to open this URI?").replace("{0}", &display_name);
+        let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, Some(&label), &[crate::nls::tr("Open"), crate::nls::tr("Cancel")], Some(crate::nls::tr("Do not ask me again for this extension")), cx)) else {
             return true;
         };
         let Ok((0, checked)) = answer.await else { return true };
@@ -241,7 +241,7 @@ async fn handle_extension_url(workbench: &WeakEntity<Workbench>, uri: Uri, trust
 /// `handleUnhandledURL` up to the install: true once the extension runs, so the URI is handled again as trusted.
 /// A cancelled install prompt ends here; a failed one shows its error.
 async fn install(workbench: &WeakEntity<Workbench>, uri: &Uri, cx: &mut AsyncWindowContext) -> bool {
-    let justification = json!({ "reason": format!("This extension wants to open a URI:\n{}", uri.to_string(false)), "action": "Open URI" });
+    let justification = json!({ "reason": crate::nls::tr("This extension wants to open a URI:\n{0}").replace("{0}", &uri.to_string(false)), "action": crate::nls::tr("Open URI") });
     let args = vec![json!(uri.authority), json!({ "justification": justification, "enable": true, "installPreReleaseVersion": !crate::product::is_stable() })];
     let Ok(outcome) = workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.extensions.installExtension", args, window, cx)) else {
         return false;

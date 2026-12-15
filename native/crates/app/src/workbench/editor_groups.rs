@@ -1207,9 +1207,9 @@ impl Workbench {
             .when_some(self.theme.color("editorGroup.dropIntoPromptBorder"), |prompt, border| prompt.border_color(border))
             .bg(self.color("editorGroup.dropIntoPromptBackground"))
             .text_color(self.color("editorGroup.dropIntoPromptForeground"))
-            .child("Hold ")
+            .child(crate::nls::tr("Hold "))
             .child(key)
-            .child(" to drop into editor")
+            .child(crate::nls::tr(" to drop into editor"))
     }
 
     /// editordroptarget.css, paneview.css: drop overlay `key` with `fill` at `rect` (left, top, width and height as

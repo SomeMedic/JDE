@@ -45,7 +45,7 @@ pub fn description(template: &str, separator: &str, input: &LabelInput) -> Strin
         ("workspaceFolderName", workspace_folder.as_deref()),
         ("process", Some(input.process)),
         ("sequence", input.sequence),
-        ("task", input.task.then_some("Task")),
+        ("task", input.task.then_some(crate::nls::tr("Task"))),
         ("shellType", input.shell_type),
     ];
     template_label(template.trim(), separator, &values).replace(['\n', '\r', '\t'], "").trim().to_owned()

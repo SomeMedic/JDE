@@ -3,7 +3,7 @@
 //! to the installed extensions contributing `localizations` and their translation files by id.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use md5::Digest;
 use serde_json::{Map, Value, json};
@@ -27,12 +27,16 @@ impl Nls {
 }
 
 static NLS: OnceLock<Nls> = OnceLock::new();
-static USER_DATA: OnceLock<PathBuf> = OnceLock::new();
+// Only accessed for Russian. Extension hosts request the same bundle as the manifest scanner.
+static RUSSIAN: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../../i18n/ru/extensions.json")).expect("bundled Russian translations"));
+
+fn russian_extension(id: &str) -> Option<&'static Value> {
+    RUSSIAN.get(id.to_ascii_lowercase())
+}
 
 /// Set once at startup: the display language changes only with a restart, as upstream.
-pub fn set_nls(user_data: &Path, nls: Nls) {
+pub fn set_nls(nls: Nls) {
     let _ = NLS.set(nls);
-    let _ = USER_DATA.set(user_data.to_path_buf());
 }
 
 /// `MainThreadLocalization`: `$fetchBuiltInBundleUri` answers the translation file's URI or undefined,
@@ -41,10 +45,17 @@ pub fn serve_localization(method: &str, args: &[Value]) -> Result<Value, Value> 
     match method {
         "$fetchBuiltInBundleUri" => {
             let (Some(id), Some(language)) = (args.first().and_then(Value::as_str), args.get(1).and_then(Value::as_str)) else { return Ok(Value::Null) };
-            let path = USER_DATA.get().and_then(|user_data| built_in_bundle_path(user_data, id, language));
-            Ok(path.map_or(Value::Null, |path| crate::scan::file_uri(&path)))
+            if language == "ru" && russian_extension(id).is_some_and(|contents| contents["bundle"].is_object()) {
+                return Ok(json!({ "scheme": "jde-l10n", "path": format!("/{id}") }));
+            }
+            Ok(Value::Null)
         }
         "$fetchBundleContents" => {
+            if let Some(uri) = args.first().filter(|uri| uri["scheme"] == "jde-l10n") {
+                let contents = uri["path"].as_str().and_then(|path| path.strip_prefix('/')).and_then(russian_extension)
+                    .ok_or_else(|| crate::main_thread::serialized_error("Unknown built-in translation bundle"))?;
+                return Ok(Value::String(json!({ "contents": contents }).to_string()));
+            }
             let path = args.first().map(config::uri::json_fs_path).unwrap_or_default();
             std::fs::read_to_string(&path).map(Value::String).map_err(|error| crate::main_thread::serialized_error(&format!("Unable to read file '{path}' ({error})")))
         }
@@ -124,39 +135,58 @@ fn is_valid_localization(localization: &Value) -> bool {
         && (localization["localizedLanguageName"].is_null() || localization["localizedLanguageName"].is_string())
 }
 
-/// `resolveNLSConfiguration` for a product build: `en*` and `pseudo` stay English, else the installed pack of the
-/// locale or of its shorter prefix (`zh-cn` then `zh`) whose `vscode` translation file exists.
-pub fn resolve_nls(user_data: &Path, user_locale: &str) -> Nls {
-    if user_locale == "pseudo" || user_locale.starts_with("en") {
-        return Nls::english(user_locale);
+/// JDE supports two display languages independently of installed language packs. Keep
+/// the original locale for callers that need regional preferences.
+pub fn display_language(locale: &str) -> &'static str {
+    match locale.trim().split(['-', '_', '.', '@']).next() {
+        Some(tag) if tag.eq_ignore_ascii_case("ru") => "ru",
+        _ => "en",
     }
-    let packs = read_language_packs(user_data);
-    let Some(language) = resolve_language(&packs, user_locale) else { return Nls::english(user_locale) };
-    let translations = packs[&language]["translations"].as_object().cloned().unwrap_or_default();
-    let main_exists = translations.get("vscode").and_then(Value::as_str).is_some_and(|path| Path::new(path).is_file());
-    if !main_exists {
-        return Nls::english(user_locale);
-    }
-    Nls { user_locale: user_locale.into(), language, translations }
 }
 
-/// `resolveLanguagePackLanguage`.
-pub fn resolve_language(packs: &Map<String, Value>, locale: &str) -> Option<String> {
-    let mut locale = locale;
-    loop {
-        if packs.contains_key(locale) {
-            return Some(locale.to_owned());
+pub fn resolve_nls(user_locale: &str) -> Nls {
+    Nls { user_locale: user_locale.into(), language: display_language(user_locale).into(), translations: Map::new() }
+}
+
+/// A few bundled manifests ship literal labels instead of %key% references. Scope
+/// substitutions to display properties of those manifests. Do not rewrite command IDs,
+/// configuration values, examples or names contributed by installed extensions.
+pub(crate) fn localize_builtin_labels(id: &str, manifest: &mut Value) {
+    fn visit(value: &mut Value, literals: &Map<String, Value>) {
+        match value {
+            Value::Object(object) => {
+                for (field, child) in object {
+                    if matches!(field.as_str(), "category" | "description" | "displayName" | "markdownDescription" | "title" | "shortTitle")
+                        && let Some(label) = child.as_str().and_then(|label| literals.get(label))
+                    {
+                        *child = label.clone();
+                    } else if !matches!(field.as_str(), "default" | "examples" | "configurationDefaults") {
+                        visit(child, literals);
+                    }
+                }
+            }
+            Value::Array(values) => values.iter_mut().for_each(|item| visit(item, literals)),
+            _ => {}
         }
-        let index = locale.rfind('-').filter(|index| *index > 0)?;
-        locale = &locale[..index];
+    }
+
+    if let Some(literals) = russian_extension(id).and_then(|contents| contents["literals"].as_object()) {
+        visit(manifest, literals);
     }
 }
 
 /// `getLocalizedMessages`: the messages `%key%` placeholders take, the defaults of package.nls.json overlaid with
 /// the language pack's `contents.package` for this id, else with `package.nls.<locale>.json` (trying shorter locales).
-pub fn localized_messages(folder: &Path, id: &str, nls: &Nls) -> Option<Map<String, Value>> {
+pub fn localized_messages(folder: &Path, id: &str, nls: &Nls, is_builtin: bool) -> Option<Map<String, Value>> {
     let read = |path: &Path| std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
     let defaults_path = folder.join("package.nls.json");
+    if is_builtin && nls.language == "ru"
+        && let Some(package) = russian_extension(id).and_then(|contents| contents["package"].as_object())
+    {
+        let mut messages = read(&defaults_path).unwrap_or_default();
+        messages.extend(package.clone());
+        return Some(messages);
+    }
     let translation = nls.translations.get(id).and_then(Value::as_str);
     if let Some(translation) = translation {
         let mut messages = read(&defaults_path).unwrap_or_default();
@@ -177,12 +207,6 @@ pub fn localized_messages(folder: &Path, id: &str, nls: &Nls) -> Option<Map<Stri
         locale = &locale[..index];
     }
     Some(messages)
-}
-
-/// `MainThreadLocalization.$fetchBuiltInBundleUri`: the active pack's translation file of a built-in extension.
-pub fn built_in_bundle_path(user_data: &Path, id: &str, language: &str) -> Option<PathBuf> {
-    let packs = read_language_packs(user_data);
-    packs.get(language)?["translations"].get(id)?.as_str().map(PathBuf::from)
 }
 
 #[cfg(test)]

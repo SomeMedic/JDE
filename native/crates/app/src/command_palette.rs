@@ -48,7 +48,6 @@ pub struct Pick {
     pub label_highlights: Matches,
     pub recently_used: bool,
     /// commandsQuickAccess.ts `toCommandPick`: `commandDescription.value` as the row's hover.
-    // shortcut: a localized description's tooltip also shows its English original, split MenuItem.description when a language pack ships one.
     pub tooltip: Option<String>,
 }
 
@@ -147,7 +146,7 @@ pub fn command_picks(commands: &[CommandPick], filter: &str, history: &CommandsH
     for command in commands {
         if let Some(label_highlights) = word_filter(filter, &command.label) {
             candidates.push(Candidate { command, label_highlights, tf_idf_score: None });
-        } else if filter == command.id {
+        } else if filter == command.id || (crate::nls::is_russian() && filter.is_ascii() && reference_label(&command.id).is_some_and(|alias| word_filter(filter, alias).is_some())) {
             candidates.push(Candidate { command, label_highlights: Vec::new(), tf_idf_score: None });
         } else if filter.encode_utf16().count() >= 3 {
             let scores = tf_idf_scores.get_or_insert_with(|| tf_idf.scores(commands, filter));
@@ -195,7 +194,7 @@ pub struct MenuItem {
     pub id: String,
     pub title: String,
     pub category: Option<String>,
-    /// `metadata.description`: the localized value, then the English one when it differs.
+    /// `metadata.description`: localized tooltip text. English command aliases remain searchable separately.
     pub description: Option<String>,
     pub when: Option<Expr>,
     pub precondition: Option<Expr>,
@@ -251,9 +250,13 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
             id: text(&item["id"]).expect("an id"),
             title: text(&item["title"]).map(|title| crate::nls::localize_key(item["titleKey"].as_str(), &title).into_owned()).unwrap_or_default(),
             category: text(&item["category"]).map(|category| crate::nls::localize_key(item["categoryKey"].as_str(), &category).into_owned()),
-            description: text(&item["description"]).map(|original| match crate::nls::localize_key(item["descriptionKey"].as_str(), &original) {
-                value if value == original => original,
-                value => format!("{value} ({original})"),
+            description: text(&item["description"]).map(|original| {
+                let message = if item["id"] == "workbench.action.configureLocale" {
+                    "Choose English or Russian for the JDE interface. Both languages are built in."
+                } else {
+                    &original
+                };
+                crate::nls::localize_key(item["descriptionKey"].as_str(), message).into_owned()
             }),
             when: item["when"].as_str().and_then(Expr::deserialize),
             precondition: item["precondition"].as_str().and_then(Expr::deserialize),
@@ -263,9 +266,9 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
     // update.contribution.ts `ShowReleaseNotesAction` (f1), registered only with product.json `releaseNotesUrl`, which the reference has not.
     if crate::product::get("releaseNotesUrl").is_string() {
         let category = Some(crate::product::name_short().to_owned());
-        items.push(MenuItem { id: "update.showCurrentReleaseNotes".into(), title: "Show Release Notes".into(), category, description: None, when: None, precondition: None, source: None });
+        items.push(MenuItem { id: "update.showCurrentReleaseNotes".into(), title: crate::nls::tr("Show Release Notes").into(), category, description: None, when: None, precondition: None, source: None });
     }
-    items.push(MenuItem { id: crate::workbench::manage_stores::MANAGE_STORES.into(), title: "Manage Stores...".into(), category: Some("Extensions".into()), description: None, when: None, precondition: None, source: None });
+    items.push(MenuItem { id: crate::workbench::manage_stores::MANAGE_STORES.into(), title: crate::nls::tr("Manage Stores...").into(), category: Some(crate::nls::tr("Extensions").into()), description: None, when: None, precondition: None, source: None });
     // terminal.clipboard.contribution.ts `terminalAvailableWhenClause`, the precondition and so the f1 item's `when`.
     #[cfg(target_os = "linux")]
     let available = "terminalHasBeenCreated || terminalProcessSupported";
@@ -537,7 +540,7 @@ pub fn editor_action_picks(context: &dyn Context) -> Vec<CommandPick> {
     let mut picks = Vec::new();
     for (id, label, precondition) in EDITOR_ACTIONS {
         if precondition.and_then(Expr::deserialize).is_none_or(|expr| expr.evaluate(context)) {
-            picks.push(CommandPick { id: id.to_string(), label: label.to_string(), category: None, description: None });
+            picks.push(CommandPick { id: id.to_string(), label: crate::nls::tr(label).to_string(), category: None, description: None });
         }
     }
     picks

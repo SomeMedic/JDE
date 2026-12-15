@@ -70,7 +70,7 @@ impl Workbench {
             accepts.push(pick.accept);
         }
         if accepts.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching views".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::tr("No matching views").into(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         (entries, accepts)
@@ -90,22 +90,22 @@ impl Workbench {
                 true => format!("{}.focus", self.generated_container_view(id).expect("a container with a view").id),
                 false => id.to_owned(),
             };
-            picks.push(command(title, "Side Bar", open));
+            picks.push(command(&crate::nls::localize_in(id, title), crate::nls::tr("Side Bar"), open));
         }
         for (part, location) in [(Part::Panel, "Panel"), (Part::AuxiliaryBar, "Secondary Side Bar")] {
             for tab in self.part_tabs(part) {
-                picks.push(command(tab.title, location, format!("{}.focus", tab.view)));
+                picks.push(command(&crate::nls::text(tab.title), crate::nls::tr(location), format!("{}.focus", tab.view)));
             }
         }
 
         // Every view whose `when` holds, by container.
         for (_, container, title) in self.containers_by_location() {
             if container == DEBUG_CONTAINER && self.debug_views().iter().any(|(id, _)| *id == DEBUG_WELCOME_VIEW) {
-                picks.push(command("Run", &title, format!("{DEBUG_WELCOME_VIEW}.focus")));
+                picks.push(command(crate::nls::tr("Run"), &title, format!("{DEBUG_WELCOME_VIEW}.focus")));
             }
             for view in self.views_in(container) {
                 if self.view_when_holds(&view) {
-                    picks.push(command(view.name, &title, format!("{}.focus", view.id)));
+                    picks.push(command(&crate::nls::localize_in(view.id, view.name), &title, format!("{}.focus", view.id)));
                 }
             }
         }
@@ -114,19 +114,19 @@ impl Workbench {
             for (terminal_index, &id) in group.iter().enumerate() {
                 let Some(instance) = self.terminal_view.instance(id) else { continue };
                 let label = format!("{}.{}: {}", group_index + 1, terminal_index + 1, instance.title());
-                picks.push(ViewPick { label, container_label: "Terminal".into(), accept: Accept::Terminal(id) });
+                picks.push(ViewPick { label, container_label: crate::nls::tr("Terminal").into(), accept: Accept::Terminal(id) });
             }
         }
 
         // debugSession.ts `hasSeparateRepl`.
         for session in &self.debug.sessions {
             if session.parent.is_none() || session.options["repl"] != "mergeWithParent" {
-                picks.push(ViewPick { label: session.name.clone(), container_label: "Debug Console".into(), accept: Accept::View(ViewTarget::DebugConsole(session.id.clone())) });
+                picks.push(ViewPick { label: session.name.clone(), container_label: crate::nls::tr("Debug Console").into(), accept: Accept::View(ViewTarget::DebugConsole(session.id.clone())) });
             }
         }
 
         for channel in &self.output.channels {
-            picks.push(ViewPick { label: channel.label.clone(), container_label: "Output".into(), accept: Accept::View(ViewTarget::OutputChannel(channel.id.clone())) });
+            picks.push(ViewPick { label: channel.label.clone(), container_label: crate::nls::tr("Output").into(), accept: Accept::View(ViewTarget::OutputChannel(channel.id.clone())) });
         }
         picks
     }

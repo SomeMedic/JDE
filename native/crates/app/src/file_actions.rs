@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::nls::tr;
 pub use crate::quick_input::Severity;
 
 /// `MAX_CONFIRM_FILES` of platform/dialogs/common/dialogs.ts.
@@ -120,17 +121,17 @@ pub(crate) fn extname(name: &str) -> &str {
 pub fn validate_file_name(children: &[String], editing: Option<&str>, name: &str) -> Option<(String, Severity)> {
     let name = name.trim_matches('\t').trim_end_matches(['/', '\\']);
     if name.trim().is_empty() {
-        return Some(("A file or folder name must be provided.".into(), Severity::Error));
+        return Some((tr("A file or folder name must be provided.").into(), Severity::Error));
     }
     if name.starts_with(['/', '\\']) {
-        return Some(("A file or folder name cannot start with a slash.".into(), Severity::Error));
+        return Some((tr("A file or folder name cannot start with a slash.").into(), Severity::Error));
     }
     let names: Vec<&str> = name.split(['/', '\\']).filter(|name| !name.is_empty()).collect();
     if Some(name) != editing {
         let taken = |child: &str| child.to_lowercase() == name.to_lowercase() && Some(child.to_lowercase()) != editing.map(str::to_lowercase);
         let exists = children.iter().any(|child| taken(child));
         if exists {
-            return Some((format!("A file or folder **{name}** already exists at this location. Please choose a different name."), Severity::Error));
+            return Some((tr("A file or folder **{0}** already exists at this location. Please choose a different name.").replace("{0}", name), Severity::Error));
         }
     }
     if !names.iter().all(|name| is_valid_basename(name)) {
@@ -139,10 +140,10 @@ pub fn validate_file_name(children: &[String], editing: Option<&str>, name: &str
             Some((end, _)) => format!("{}...", &escaped[..end]),
             None => escaped,
         };
-        return Some((format!("The name **{shown}** is not valid as a file or folder name. Please choose a different name."), Severity::Error));
+        return Some((tr("The name **{0}** is not valid as a file or folder name. Please choose a different name.").replace("{0}", &shown), Severity::Error));
     }
     if names.iter().any(|name| name.starts_with(char::is_whitespace) || name.ends_with(char::is_whitespace)) {
-        return Some(("Leading or trailing whitespace detected in file or folder name.".into(), Severity::Warning));
+        return Some((tr("Leading or trailing whitespace detected in file or folder name.").into(), Severity::Warning));
     }
     None
 }
@@ -157,8 +158,8 @@ pub fn file_names_message(names: &[String]) -> String {
     let mut lines: Vec<String> = names.iter().take(MAX_CONFIRM_FILES).cloned().collect();
     match names.len().saturating_sub(MAX_CONFIRM_FILES) {
         0 => {}
-        1 => lines.push("...1 additional file not shown".into()),
-        more => lines.push(format!("...{more} additional files not shown")),
+        1 => lines.push(tr("...1 additional file not shown").into()),
+        more => lines.push(tr("...{0} additional files not shown").replace("{0}", &more.to_string())),
     }
     lines.push(String::new());
     lines.join("\n")
@@ -175,23 +176,30 @@ pub struct Deleted {
 pub fn delete_confirmation(items: &[Deleted], use_trash: bool) -> (String, String) {
     let names: Vec<String> = items.iter().map(|item| item.name.clone()).collect();
     let both = items.iter().any(|item| item.is_dir) && items.iter().any(|item| !item.is_dir);
-    let permanently = if use_trash { "" } else { "permanently " };
     let count = items.len();
-    let (message, detail) = if both {
-        (format!("Are you sure you want to {permanently}delete the following {count} files/directories and their contents?"), file_names_message(&names))
-    } else if count > 1 && items[0].is_dir {
-        (format!("Are you sure you want to {permanently}delete the following {count} directories and their contents?"), file_names_message(&names))
-    } else if count > 1 {
-        (format!("Are you sure you want to {permanently}delete the following {count} files?"), file_names_message(&names))
-    } else if items[0].is_dir {
-        (format!("Are you sure you want to {permanently}delete '{}' and its contents?", items[0].name), String::new())
+    let (message, detail) = if count > 1 {
+        let template = match (use_trash, both, items[0].is_dir) {
+            (true, true, _) => tr("Are you sure you want to delete the following {0} files/directories and their contents?"),
+            (false, true, _) => tr("Are you sure you want to permanently delete the following {0} files/directories and their contents?"),
+            (true, false, true) => tr("Are you sure you want to delete the following {0} directories and their contents?"),
+            (false, false, true) => tr("Are you sure you want to permanently delete the following {0} directories and their contents?"),
+            (true, false, false) => tr("Are you sure you want to delete the following {0} files?"),
+            (false, false, false) => tr("Are you sure you want to permanently delete the following {0} files?"),
+        };
+        (template.replace("{0}", &count.to_string()), file_names_message(&names))
     } else {
-        (format!("Are you sure you want to {permanently}delete '{}'?", items[0].name), String::new())
+        let template = match (use_trash, items[0].is_dir) {
+            (true, true) => tr("Are you sure you want to delete '{0}' and its contents?"),
+            (false, true) => tr("Are you sure you want to permanently delete '{0}' and its contents?"),
+            (true, false) => tr("Are you sure you want to delete '{0}'?"),
+            (false, false) => tr("Are you sure you want to permanently delete '{0}'?"),
+        };
+        (template.replace("{0}", &items[0].name), String::new())
     };
     let separator = if detail.is_empty() { "" } else { "\n" };
     let last = match (use_trash, count > 1) {
-        (true, true) => "You can restore these files from the Trash.",
-        (true, false) => "You can restore this file from the Trash.",
+        (true, true) => tr("You can restore these files from the Trash."),
+        (true, false) => tr("You can restore this file from the Trash."),
         (false, _) => delete_detail(items),
     };
     (message, format!("{detail}{separator}{last}"))
@@ -200,9 +208,9 @@ pub fn delete_confirmation(items: &[Deleted], use_trash: bool) -> (String, Strin
 /// `deleteDetail` of deleteFiles.
 pub fn delete_detail(items: &[Deleted]) -> &'static str {
     match (items.iter().any(|item| item.is_dir), items.len() > 1) {
-        (true, _) => "This action is irreversible!",
-        (false, true) => "You can restore these files using the Undo command.",
-        (false, false) => "You can restore this file using the Undo command.",
+        (true, _) => tr("This action is irreversible!"),
+        (false, true) => tr("You can restore these files using the Undo command."),
+        (false, false) => tr("You can restore this file using the Undo command."),
     }
 }
 
@@ -320,5 +328,15 @@ mod tests {
             ("Are you sure you want to permanently delete the following 2 files?".into(), "a\nb\n\nYou can restore these files using the Undo command.".into())
         );
         assert_eq!(delete_confirmation(&[folder("a"), file("b")], true).0, "Are you sure you want to delete the following 2 files/directories and their contents?");
+    }
+
+    #[test]
+    fn russian_delete_prompts_distinguish_trash_undo_and_irreversible_removal() {
+        let _ru = crate::nls::test_pack::russian();
+        let items = [Deleted { name: "Save{0}.rs".into(), is_dir: false }, Deleted { name: "src".into(), is_dir: true }];
+        assert_eq!(delete_confirmation(&items[..1], true).0, "Переместить файл «Save{0}.rs» в корзину?");
+        assert_eq!(delete_confirmation(&items[..1], false).1, "Файл можно восстановить командой «Отменить».");
+        assert_eq!(delete_confirmation(&items, false).1, "Save{0}.rs\nsrc\n\nЭто действие нельзя отменить!");
+        assert_eq!(validate_file_name(&["Open".into()], None, "Open").unwrap().0, "Здесь уже есть файл или папка **Open**. Выберите другое имя.");
     }
 }

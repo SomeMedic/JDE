@@ -3,10 +3,10 @@
 
 use futures::channel::oneshot;
 use gpui::PromptLevel;
-use gtk::glib;
 use gtk::prelude::*;
 
 use super::OpenDialog;
+use crate::nls::tr;
 
 /// Shows the box transient for GPUI's X11 window `parent`; the answer is the pressed button's index in `buttons`.
 pub fn show(parent: x11::xlib::Window, level: PromptLevel, message: &str, detail: Option<&str>, buttons: &[String], checkbox: Option<(String, bool)>, sender: oneshot::Sender<(usize, bool)>) {
@@ -79,17 +79,15 @@ impl ButtonOrder {
 }
 
 /// labels.ts `mnemonicButtonLabel` on Linux, then message_box_gtk.cc `TranslateToStock`: Cancel, No, OK and Yes take
-/// GTK's own translated labels.
+/// GTK mnemonics in the application's display language, independent of the desktop's locale.
 fn stock_label(label: &str) -> String {
     let label = label.replace("&&", "_");
-    let stock = match label.to_ascii_lowercase().as_str() {
-        "cancel" => "_Cancel",
-        "no" => "_No",
-        "ok" => "_Ok",
-        "yes" => "_Yes",
-        _ => return label,
-    };
-    glib::dgettext(Some("gtk30"), stock).into()
+    for (name, mnemonic) in [("Cancel", "_Cancel"), ("No", "_No"), ("OK", "_Ok"), ("Yes", "_Yes")] {
+        if label.eq_ignore_ascii_case(name) || label == tr(name) {
+            return tr(mnemonic).to_owned();
+        }
+    }
+    label
 }
 
 #[cfg(test)]
@@ -109,8 +107,14 @@ mod tests {
     fn labels_take_gtk_mnemonics_and_stock_names() {
         assert_eq!(stock_label("&&Save"), "_Save");
         assert_eq!(stock_label("Don't Save"), "Don't Save");
-        assert_eq!(stock_label("Cancel"), glib::dgettext(Some("gtk30"), "_Cancel").as_str());
-        assert_eq!(stock_label("OK"), glib::dgettext(Some("gtk30"), "_Ok").as_str());
+        assert_eq!(stock_label("Cancel"), "_Cancel");
+        assert_eq!(stock_label("OK"), "_Ok");
+        assert_eq!(stock_label("Отмена"), "Отмена");
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(stock_label("Cancel"), "О_тмена");
+        assert_eq!(stock_label("Отмена"), "О_тмена");
+        assert_eq!(stock_label("ОК"), "_ОК");
+        assert_eq!(stock_label("&&Сохранить"), "_Сохранить");
     }
 
     /// The unsaved changes prompt under Xvfb: the dialog is transient for its parent, shows its buttons in GNOME order
@@ -135,7 +139,7 @@ mod tests {
         let (dialog, mut receiver) = shown_dialog(Some(("Do not ask me again".to_string(), false)));
         assert_eq!(dialog.title().unwrap(), crate::product::name_long());
         let labels: Vec<String> = (0..3).map(|response| dialog.widget_for_response(gtk::ResponseType::Other(response)).unwrap().downcast::<gtk::Button>().unwrap().label().unwrap().into()).collect();
-        assert_eq!(labels, ["Don't Save", glib::dgettext(Some("gtk30"), "_Cancel").as_str(), "Save"]);
+        assert_eq!(labels, ["Don't Save", "_Cancel", "Save"]);
         let xid = dialog.window().unwrap().downcast::<gdkx11::X11Window>().unwrap().xid();
         dialog.display().flush();
         let mut transient_for = 0;

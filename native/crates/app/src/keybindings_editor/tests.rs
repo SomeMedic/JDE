@@ -28,6 +28,19 @@ fn pairs(items: &[&Item]) -> Vec<(String, String)> {
     items.iter().map(|item| (item.command.clone(), keybindings::label(&item.keybinding))).collect()
 }
 
+#[test]
+fn russian_shortcuts_search_translated_sources_without_changing_row_ids() {
+    let items = [user("sample.userCommand", "escape"), item("sample.systemCommand", "enter", None, true)];
+    let row_id = model(&items, &[], &[]).fetch("@source:user", false)[0].row.id();
+    let _ru = crate::nls::test_pack::russian();
+    let model = model(&items, &[], &[]);
+    let russian = model.fetch("Пользователь", false);
+    assert_eq!(russian.len(), 1);
+    assert_eq!(russian[0].row.id(), row_id);
+    assert!(russian[0].matches.source.is_some());
+    assert_eq!(model.fetch("@source:default", false)[0].row.source.label(), Some("Система"));
+}
+
 fn of<'a>(entries: &'a [Entry], command: &str) -> Vec<&'a Entry> {
     entries.iter().filter(|entry| entry.row.command == command).collect()
 }

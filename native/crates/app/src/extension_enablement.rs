@@ -155,15 +155,15 @@ impl Enablement<'_> {
         let extension = &extensions[index];
         let name = extension.manifest["displayName"].as_str().unwrap_or(&extension.identifier.id).to_owned();
         if extension.manifest["contributes"]["localizations"].as_array().is_some_and(|localizations| !localizations.is_empty()) {
-            return Some(format!("Cannot change enablement of {name} extension because it contributes language packs."));
+            return Some(crate::nls::format("Cannot change enablement of {0} extension because it contributes language packs.", &[&name]));
         }
         if extension.enabled_in_env {
-            return Some(format!("Cannot change enablement of {name} extension because it is enabled in environment"));
+            return Some(crate::nls::format("Cannot change enablement of {0} extension because it is enabled in environment", &[&name]));
         }
         match self.state(extensions, index) {
-            EnablementState::DisabledByEnvironment => Some(format!("Cannot change enablement of {name} extension because it is disabled in environment")),
-            EnablementState::DisabledByInvalidExtension => Some(format!("Cannot change enablement of {name} extension because of it is invalid")),
-            EnablementState::DisabledByVirtualWorkspace => Some(format!("Cannot change enablement of {name} extension because it does not support virtual workspaces")),
+            EnablementState::DisabledByEnvironment => Some(crate::nls::format("Cannot change enablement of {0} extension because it is disabled in environment", &[&name])),
+            EnablementState::DisabledByInvalidExtension => Some(crate::nls::format("Cannot change enablement of {0} extension because of it is invalid", &[&name])),
+            EnablementState::DisabledByVirtualWorkspace => Some(crate::nls::format("Cannot change enablement of {0} extension because it does not support virtual workspaces", &[&name])),
             // Upstream throws for the first dependency that is not enabled.
             EnablementState::DisabledByExtensionDependency => {
                 let dependencies = extension.manifest["extensionDependencies"].as_array().cloned().unwrap_or_default();
@@ -171,7 +171,7 @@ impl Enablement<'_> {
                     dependencies.iter().filter_map(Value::as_str).any(|id| dependency.identifier.id.eq_ignore_ascii_case(id)) && !self.state(extensions, *other).is_enabled()
                 })?;
                 let dependency_name = dependency.manifest["displayName"].as_str().unwrap_or(&dependency.identifier.id);
-                Some(format!("Cannot enable '{name}' extension because it depends on '{dependency_name}' extension that cannot be enabled"))
+                Some(crate::nls::format("Cannot enable '{0}' extension because it depends on '{1}' extension that cannot be enabled", &[&name, dependency_name]))
             }
             _ => None,
         }

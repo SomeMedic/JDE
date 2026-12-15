@@ -418,7 +418,7 @@ impl Workbench {
                     _ if workbench.explorer.focus.is_focused(window) => workbench.run_explorer_list_command(id, window, cx),
                     _ if workbench.open_editors_focus.is_focused(window) && workbench.open_editors_list_command(id, window, cx) => {}
                     _ if workbench.outline_list_command(id, window, cx) => {}
-                    _ => return Outcome::error(format!("command '{id}' not found")),
+                    _ => return Outcome::error(crate::nls::format("command '{0}' not found", &[id])),
                 }
                 Outcome::done()
             });
@@ -676,7 +676,7 @@ impl Workbench {
         if value.is_empty() || !view.regex {
             return None;
         }
-        onig::Regex::new(value).err().map(|error| format!("Invalid regular expression: /{value}/: {error}"))
+        onig::Regex::new(value).err().map(|error| crate::nls::format("Invalid regular expression: /{0}/: {1}", &[value, &error.to_string()]))
     }
 
     /// The keys of the search inputs (`onSearchInputKeyDown`, `onReplaceInputKeyDown`, patternInputWidget.ts).
@@ -926,7 +926,7 @@ impl Workbench {
         query.folder_queries.retain(|folder_query| folder_query.folder.exists());
         if searched > 0 && query.folder_queries.is_empty() {
             let missing = search_paths::expanded_text_query(&pattern, &workspace, include, exclude, &options, &setting).map(|query| query.folder_queries[0].folder.clone());
-            return Err(format!("Search path not found: {}", missing.unwrap_or_default().display()));
+            return Err(crate::nls::format("Search path not found: {0}", &[&missing.unwrap_or_default().display().to_string()]));
         }
         Ok(query)
     }
@@ -991,13 +991,13 @@ impl Workbench {
             let (message, link) = no_results_message(completed, self.search.only_open_editors, include, exclude);
             self.search.message = Some(vec![MessagePart::Text(message), MessagePart::Link(link)]);
             if self.folder.is_none() {
-                self.search.message = Some(vec![MessagePart::Text("You have not opened or specified a folder. Only open files are currently searched - ".into()), MessagePart::Link(MessageLink::OpenFolder)]);
+                self.search.message = Some(vec![MessagePart::Text(crate::nls::tr("You have not opened or specified a folder. Only open files are currently searched - ").into()), MessagePart::Link(MessageLink::OpenFolder)]);
             }
         } else {
             self.update_result_count_message();
         }
         if completed && complete.limit_hit {
-            self.search.warnings.push(LIMIT_HIT_WARNING.to_string());
+            self.search.warnings.push(crate::nls::tr(LIMIT_HIT_WARNING).to_string());
         }
         if completed {
             self.search.warnings.extend(complete.messages);
@@ -1020,12 +1020,12 @@ impl Workbench {
         let mut parts = vec![MessagePart::Text(result_count_message(view.result.count(), files))];
         if files > 0 {
             if !view.use_excludes_and_ignore_files {
-                parts.extend([MessagePart::Text(" - exclude settings and ignore files are disabled (".into()), MessagePart::Link(MessageLink::EnableExcludes), MessagePart::Text(")".into())]);
+                parts.extend([MessagePart::Text(crate::nls::tr(" - exclude settings and ignore files are disabled (").into()), MessagePart::Link(MessageLink::EnableExcludes), MessagePart::Text(")".into())]);
             }
             if view.only_open_editors {
-                parts.extend([MessagePart::Text(" - searching only in open files (".into()), MessagePart::Link(MessageLink::DisableOpenEditors), MessagePart::Text(")".into())]);
+                parts.extend([MessagePart::Text(crate::nls::tr(" - searching only in open files (").into()), MessagePart::Link(MessageLink::DisableOpenEditors), MessagePart::Text(")".into())]);
             }
-            parts.extend([MessagePart::Text(" - ".into()), MessagePart::Link(MessageLink::OpenInEditor)]);
+            parts.extend([MessagePart::Text(crate::nls::tr(" - ").into()), MessagePart::Link(MessageLink::OpenInEditor)]);
         }
         self.search.message = Some(parts);
     }
@@ -1225,7 +1225,7 @@ impl Workbench {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let preview_uri = json!({ "$mid": 1, "scheme": "private", "path": path.to_string_lossy(), "query": REPLACE_PREVIEW_QUERY });
         let options = json!([null, { "preserveFocus": preserve_focus, "pinned": pinned, "revealIfVisible": true }]);
-        drop(self.execute_command("_workbench.diff", vec![file_uri, preview_uri, json!(format!("{name} \u{2194} {name} (Replace Preview)")), options], window, cx));
+        drop(self.execute_command("_workbench.diff", vec![file_uri, preview_uri, json!(crate::nls::format("{0} ↔ {0} (Replace Preview)", &[&name])), options], window, cx));
     }
 
     /// `ReplacePreviewModel`'s `onReplaceTermChanged` and `fileMatch.onChange`: every open preview shows the file with
@@ -1373,7 +1373,7 @@ impl Workbench {
         let replace_value = self.search.value(SearchField::Replace).to_string();
         let message = replace_all_confirmation_message(occurrences, files, &replace_value);
         cx.spawn_in(window, async move |workbench, cx| {
-            if !confirm(&workbench, cx, PromptLevel::Info, message, None, "Replace").await {
+            if !confirm(&workbench, cx, PromptLevel::Info, message, None, crate::nls::tr("Replace")).await {
                 return;
             }
             let _ = workbench.update(cx, |workbench, cx| {

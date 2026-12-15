@@ -387,8 +387,8 @@ impl Workbench {
         let container_height = zone.height - 2. * ARROW_HEIGHT - 2. * FRAME_WIDTH;
         let file_name = editor.document().path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let detail = match widget.total > 1 {
-            true => format!("{} of {} problems", widget.index, widget.total),
-            false => format!("{} of {} problem", widget.index, widget.total),
+            true => crate::nls::format("{0} of {1} problems", &[&widget.index.to_string(), &widget.total.to_string()]),
+            false => crate::nls::format("{0} of {1} problem", &[&widget.index.to_string(), &widget.total.to_string()]),
         };
         let title = div()
             .ml(px(20.))
@@ -407,9 +407,9 @@ impl Workbench {
             .justify_end()
             .items_center()
             .pr(px(2.))
-            .child(self.peek_action("arrow-down", "Go to Next Problem (Error, Warning, Info)", "editor.action.marker.next", cx))
-            .child(self.peek_action("arrow-up", "Go to Previous Problem (Error, Warning, Info)", "editor.action.marker.prev", cx))
-            .child(self.peek_action("close", "Close", "closeMarkersNavigation", cx));
+            .child(self.peek_action("arrow-down", crate::nls::tr("Go to Next Problem (Error, Warning, Info)"), "editor.action.marker.next", cx))
+            .child(self.peek_action("arrow-up", crate::nls::tr("Go to Previous Problem (Error, Warning, Info)"), "editor.action.marker.prev", cx))
+            .child(self.peek_action("close", crate::nls::tr("Close"), "closeMarkersNavigation", cx));
         let head_height = self.peek_head_height();
         let head = div()
             .h(px(head_height))
@@ -591,13 +591,13 @@ fn message_lines(marker: &Marker) -> usize {
 /// `MessageWidget.getAriaLabel`: the marker's line, then its severity, message and start.
 fn marker_aria_label(marker: &Marker, lines: &[String]) -> String {
     let severity = match marker.severity {
-        8 => "Error",
-        4 => "Warning",
-        2 => "Info",
-        1 => "Hint",
+        8 => crate::nls::tr("Error"),
+        4 => crate::nls::tr("Warning"),
+        2 => crate::nls::tr("Info"),
+        1 => crate::nls::tr("Hint"),
         _ => "",
     };
-    let label = format!("{severity}: {} at {}:{}. ", marker.message, marker.start_line, marker.start_column);
+    let label = crate::nls::format("{0}: {1} at {2}:{3}. ", &[severity, &marker.message, &marker.start_line.to_string(), &marker.start_column.to_string()]);
     match marker.start_line.checked_sub(1).and_then(|line| lines.get(line)) {
         Some(line) => format!("{line}, {label}"),
         None => label,
@@ -623,6 +623,15 @@ mod tests {
             service.change_one("owner", &resource, &data, false);
         }
         service
+    }
+
+    #[test]
+    fn russian_marker_labels_preserve_source_and_diagnostic_text() {
+        let _language = crate::nls::test_pack::russian();
+        let data = json!({ "severity": 8, "message": "Error {2}", "startLineNumber": 1, "startColumn": 3, "endLineNumber": 1, "endColumn": 4 });
+        let marker = Marker::new("owner", "file:///test", &data).unwrap();
+        assert_eq!(marker_aria_label(&marker, &["let test".into()]), "let test, Ошибка: Error {2}. Строка 1, столбец 3. ");
+        assert_eq!(super::super::problems_view::marker_position(1, 3), "[Стр. 1, Столб. 3]");
     }
 
     fn document() -> TextDocument {

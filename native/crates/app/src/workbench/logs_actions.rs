@@ -156,7 +156,7 @@ impl Workbench {
             }
         }
         let mut picks = OutputPicks::default();
-        picks.entries.push(Entry::Separator(Some("All".into())));
+        picks.entries.push(Entry::Separator(Some(crate::nls::tr("All").into())));
         for (item, level) in level_items(defaults.level(None), global, true) {
             picks.push(item, OutputPick::Level(level));
         }
@@ -198,7 +198,7 @@ impl Workbench {
             picks.push(Item { label: channel.label.clone(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
         }
         if !extension_logs.is_empty() && !logs.is_empty() {
-            picks.entries.push(Entry::Separator(Some("Extension Logs".into())));
+            picks.entries.push(Entry::Separator(Some(crate::nls::tr("Extension Logs").into())));
         }
         for channel in &extension_logs {
             picks.push(Item { label: channel.label.clone(), ..Item::default() }, OutputPick::Show(channel.id.clone()));
@@ -236,7 +236,7 @@ impl Workbench {
 fn level_items(default: u8, current: u8, can_set_default: bool) -> Vec<(Item, u8)> {
     let mut items = Vec::new();
     for &(level, _, _) in &LOG_LEVELS {
-        let button = Button { codicon: Some("check-all".into()), tooltip: Some("Set as Default Log Level".into()), ..Button::default() };
+        let button = Button { codicon: Some("check-all".into()), tooltip: Some(crate::nls::tr("Set as Default Log Level").into()), ..Button::default() };
         let buttons = if can_set_default && level != default { vec![button] } else { Vec::new() };
         let description = (level == default).then(|| "Default".to_owned());
         items.push((Item { label: level_label(level, Some(current)), description, buttons, ..Item::default() }, level));

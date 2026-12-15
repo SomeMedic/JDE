@@ -45,7 +45,7 @@ impl Workbench {
                 let document = editor.document();
                 (document.lines.join("\n"), document.path.parent().unwrap_or(Path::new("/")).to_owned())
             }) else {
-                return Outcome::error("Cannot open the current file as Release Notes");
+                return Outcome::error(crate::nls::tr("Cannot open the current file as Release Notes"));
             };
             let text = file.find('#').map_or("", |start| &file[start..]).to_owned();
             let version = crate::product::display_version();
@@ -73,7 +73,7 @@ impl Workbench {
 
     /// `showContent`: one release notes editor, opened in the active group or revealed there with the new notes.
     fn open_release_notes(&mut self, version: &str, text: &str, base: &str, roots: Value, window: &mut Window, cx: &mut Context<Self>) {
-        let title = format!("Release Notes: {version}");
+        let title = crate::nls::tr("Release Notes: {0}").replace("{0}", version);
         let html = release_notes_page(text, base, self.setting("update.showReleaseNotes") == true, |code, lang| highlight_markdown_code(&self.languages, &self.theme, code, lang), &self.tokens_css());
         let options = json!({ "enableScripts": true, "localResourceRoots": roots, "enableCommandUris": ["workbench.action.openSettings"] });
         if let Some(panel) = self.webview_panel_mut(HANDLE) {
@@ -140,10 +140,10 @@ fn release_api_url(releases_url: &str, version: &str) -> String {
 /// release's name as that heading.
 fn fetch_release_notes(releases_url: &str, version: &str) -> anyhow::Result<String> {
     let (status, body) = crate::update::fetch_feed(&release_api_url(releases_url, version))?;
-    ensure!(status == 200, "Failed to fetch release notes");
+    ensure!(status == 200, "{}", crate::nls::tr("Failed to fetch release notes"));
     let release: Value = serde_json::from_slice(&body)?;
     let notes = release["body"].as_str().unwrap_or_default();
-    ensure!(!notes.trim().is_empty(), "Invalid release notes");
+    ensure!(!notes.trim().is_empty(), "{}", crate::nls::tr("Invalid release notes"));
     if notes.strip_prefix('#').is_some_and(|rest| rest.starts_with(char::is_whitespace)) {
         return Ok(notes.to_owned());
     }
@@ -156,7 +156,7 @@ fn release_notes_page(markdown: &str, base: &str, show_release_notes: bool, high
     let nonce = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos()));
     let styles = release_notes_styles();
     let body = render_markdown_document(markdown, &SANITIZER, highlight);
-    let label = json!("Show release notes after an update").to_string().replace('<', "\\u003c");
+    let label = json!(crate::nls::tr("Show release notes after an update")).to_string().replace('<', "\\u003c");
     format!(
         r#"<!DOCTYPE html>
 		<html>

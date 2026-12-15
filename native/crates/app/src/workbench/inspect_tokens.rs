@@ -227,9 +227,9 @@ impl Workbench {
             .child(measure);
         let answer = self.inspect_tokens.semantic.as_ref().filter(|request| request.position == position).and_then(|request| request.answer.as_ref());
         let widget = match answer {
-            None => widget.child("Loading..."),
+            None => widget.child(crate::nls::tr("Loading...")),
             Some((semantic, textmate)) => match inspect(&editor.document(), position, &self.theme, semantic.as_ref(), textmate.clone()) {
-                None => widget.child("No grammar or semantic tokens available."),
+                None => widget.child(crate::nls::tr("No grammar or semantic tokens available.")),
                 Some(inspection) => widget.children(self.inspection_content(inspection, window)),
             },
         };
@@ -238,7 +238,8 @@ impl Workbench {
 
     fn inspection_content(&self, inspection: TokenInspection, window: &Window) -> Vec<AnyElement> {
         let separator = || div().h(px(1.)).bg(self.color("editorHoverWidget.border"));
-        let length = format!("{} {}", inspection.length, if inspection.length == 1 { "char" } else { "chars" });
+        let unit = if crate::nls::is_russian() { "симв." } else if inspection.length == 1 { "char" } else { "chars" };
+        let length = format!("{} {unit}", inspection.length);
         let token = div()
             .flex()
             .justify_between()
@@ -334,7 +335,7 @@ fn inspect(document: &TextDocument, position: Position, theme: &Theme, semantic:
         Some((_, scopes, token_type)) => (scopes.language.as_deref().unwrap_or(&document.language_id).to_string(), *token_type, Some(decoded_style(theme, scopes))),
         None => (String::new(), StandardTokenType::Other, None),
     };
-    let mut metadata = vec![("language".to_string(), Value_::text(language)), ("standard token type".to_string(), Value_::text(token_type_name(token_type)))];
+    let mut metadata = vec![(crate::nls::tr("language").to_string(), Value_::text(language)), (crate::nls::tr("standard token type").to_string(), Value_::text(token_type_name(token_type)))];
     metadata.extend(format_metadata(semantic_metadata.as_ref(), textmate_metadata.as_ref()));
     let mut tables = vec![metadata];
 
@@ -347,15 +348,15 @@ fn inspect(document: &TextDocument, position: Position, theme: &Theme, semantic:
         let textmate_text = token_text(range);
         if textmate_text != text {
             let length = textmate_text.encode_utf16().count();
-            rows.push(("textmate token".to_string(), Value_::text(format!("{textmate_text} ({length})"))));
+            rows.push((crate::nls::tr("textmate token").to_string(), Value_::text(format!("{textmate_text} ({length})"))));
         }
-        rows.extend(scope_rows("textmate scopes", scopes, theme, semantic_foreground.as_deref()));
+        rows.extend(scope_rows(crate::nls::tr("textmate scopes"), scopes, theme, semantic_foreground.as_deref()));
         tables.push(rows);
     }
     if let Some(token) = tree_sitter {
-        let mut rows = vec![(format!("tree-sitter token {}", token.id), Value_::text(token.text)), ("tree-sitter tree".to_string(), Value_::Scopes(token.tree))];
+        let mut rows = vec![(crate::nls::tr("tree-sitter token {0}").replace("{0}", &token.id.to_string()), Value_::text(token.text)), (crate::nls::tr("tree-sitter tree").to_string(), Value_::Scopes(token.tree))];
         if !token.captures.is_empty() {
-            rows.push(("foreground".to_string(), Value_::text(token.captures.join(" "))));
+            rows.push((crate::nls::tr("foreground").to_string(), Value_::text(token.captures.join(" "))));
         }
         tables.push(rows);
     }
@@ -385,10 +386,10 @@ fn scope_rows(key: &str, scopes: &Rc<textmate::ScopeStack>, theme: &Theme, seman
     let foreground = decoded_style(theme, scopes).foreground;
     match find_matching_theme_rule(theme.tokens.rules(), &names) {
         Some((selector, settings)) if semantic_foreground != foreground.as_deref() => {
-            rows.push(("foreground".to_string(), Value_::ThemeRule { selector, settings, struck: semantic_foreground.is_some() }));
+            rows.push((crate::nls::tr("foreground").to_string(), Value_::ThemeRule { selector, settings, struck: semantic_foreground.is_some() }));
         }
         Some(_) => {}
-        None if semantic_foreground.is_none() => rows.push(("foreground".to_string(), Value_::text("No theme selector"))),
+        None if semantic_foreground.is_none() => rows.push((crate::nls::tr("foreground").to_string(), Value_::text(crate::nls::tr("No theme selector")))),
         None => {}
     }
     rows
@@ -479,6 +480,11 @@ fn semantic_token_at<'a>((data, legend): &SemanticTokens, line: &str, position: 
             let mut definitions = Default::default();
             let modifier_names: Vec<&str> = modifiers.iter().map(String::as_str).collect();
             let style = theme.get_token_style_metadata_with_definitions(&token_type, &modifier_names, language, &mut definitions);
+            // The theme lookup uses the original identifiers. Translate only missing legend entries for display.
+            let token_type = if type_index as usize >= legend.token_types.len() { crate::nls::tr(NOT_IN_LEGEND).to_owned() } else { token_type };
+            if set > 0 && let Some(last) = modifiers.last_mut() {
+                *last = crate::nls::tr(NOT_IN_LEGEND).to_owned();
+            }
             let length = text.encode_utf16().count();
             return Some(SemanticTokenInfo { token_type, modifiers, text, length, style, definitions });
         }
@@ -489,9 +495,9 @@ fn semantic_token_at<'a>((data, legend): &SemanticTokens, line: &str, position: 
 
 /// The semantic token's table: its type, modifiers, and per definition the properties it styles.
 fn semantic_rows(info: &SemanticTokenInfo, theme: &SemanticTheme) -> Vec<(String, Value_)> {
-    let mut rows = vec![("semantic token type".to_string(), Value_::text(info.token_type.clone()))];
+    let mut rows = vec![(crate::nls::tr("semantic token type").to_string(), Value_::text(info.token_type.clone()))];
     if !info.modifiers.is_empty() {
-        rows.push(("modifiers".to_string(), Value_::text(info.modifiers.join(" "))));
+        rows.push((crate::nls::tr("modifiers").to_string(), Value_::text(info.modifiers.join(" "))));
     }
     let style = &info.style;
     // Each property with its index in `TokenStyleDefinitions`.
@@ -509,6 +515,7 @@ fn semantic_rows(info: &SemanticTokenInfo, theme: &SemanticTheme) -> Vec<(String
             continue;
         }
         let value = render_token_style_definition(info.definitions[index], property, theme);
+        let property = crate::nls::tr(property);
         match groups.iter_mut().find(|(_, group_value)| *group_value == value) {
             Some((group, _)) => group.push(property),
             None => groups.push((vec![property], value)),
@@ -534,8 +541,8 @@ fn render_token_style_definition(definition: Option<TokenStyleDefinition>, prope
         }
         Some(TokenStyleDefinition::Rule(rule, scope)) => {
             let origin = match scope {
-                RuleScope::Setting => "User settings",
-                RuleScope::Theme => "Color theme",
+                RuleScope::Setting => crate::nls::tr("User settings"),
+                RuleScope::Theme => crate::nls::tr("Color theme"),
             };
             let mut id = vec![rule.selector.token_type.clone()];
             let mut modifiers = rule.selector.modifiers.clone();
@@ -544,7 +551,7 @@ fn render_token_style_definition(definition: Option<TokenStyleDefinition>, prope
             let language = rule.selector.language.as_ref().map_or(String::new(), |language| format!(":{language}"));
             Value_::text(format!("{origin}: {}{language} - {}", id.join("."), render_style_property(&rule.style, property)))
         }
-        Some(TokenStyleDefinition::Value(value)) => Value_::text(format!("Default: {}", render_style_property(&theme.resolve_token_style_value(value), property))),
+        Some(TokenStyleDefinition::Value(value)) => Value_::text(crate::nls::tr("Default: {0}").replace("{0}", &render_style_property(&theme.resolve_token_style_value(value), property))),
     }
 }
 
@@ -581,10 +588,10 @@ fn render_token_text(text: &str) -> String {
 /// `_tokenTypeToString`
 fn token_type_name(token_type: StandardTokenType) -> &'static str {
     match token_type {
-        StandardTokenType::Other => "Other",
-        StandardTokenType::Comment => "Comment",
-        StandardTokenType::String => "String",
-        StandardTokenType::RegEx => "RegEx",
+        StandardTokenType::Other => if crate::nls::is_russian() { "Другой" } else { "Other" },
+        StandardTokenType::Comment => crate::nls::tr("Comment"),
+        StandardTokenType::String => crate::nls::tr("String"),
+        StandardTokenType::RegEx => crate::nls::tr("RegEx"),
     }
 }
 
@@ -598,20 +605,21 @@ fn format_metadata(semantic: Option<&Decoded>, textmate: Option<&Decoded>) -> Ve
         rows.push((property.to_string(), Value_::Runs(vec![(color.clone(), from_semantic.is_some())])));
         Some(color)
     };
-    let foreground = render("foreground", |decoded| decoded.foreground.clone());
-    let background = render("background", |decoded| decoded.background.clone());
+    let foreground = render(crate::nls::tr("foreground"), |decoded| decoded.foreground.clone());
+    let background = render(crate::nls::tr("background"), |decoded| decoded.background.clone());
     if let (Some(foreground), Some(background)) = (foreground, background) {
         let foreground = parse_hex(&foreground).expect("the token color map holds hex colors");
         let background = parse_hex(&background).expect("the token color map holds hex colors");
         match background.a == 1. {
-            true => rows.push(("contrast ratio".to_string(), Value_::text(format!("{:.2}", contrast_ratio(make_opaque(foreground, background), background))))),
-            false => rows.push(("Contrast ratio cannot be precise for background colors that use transparency".to_string(), Value_::Runs(Vec::new()))),
+            true => rows.push((crate::nls::tr("contrast ratio").to_string(), Value_::text(format!("{:.2}", contrast_ratio(make_opaque(foreground, background), background))))),
+            false => rows.push((crate::nls::tr("Contrast ratio cannot be precise for background colors that use transparency").to_string(), Value_::Runs(Vec::new()))),
         }
     }
     let styles: [(&str, fn(&Decoded) -> bool); 4] =
         [("bold", |decoded| decoded.bold), ("italic", |decoded| decoded.italic), ("underline", |decoded| decoded.underline), ("strikethrough", |decoded| decoded.strikethrough)];
     let mut labels: Vec<(String, bool)> = Vec::new();
     for (key, set) in styles {
+        let key = crate::nls::tr(key);
         let label = match (semantic.is_some_and(set), textmate.is_some_and(set)) {
             (true, _) => (key.to_string(), true),
             (false, true) => (key.to_string(), false),
@@ -623,7 +631,7 @@ fn format_metadata(semantic: Option<&Decoded>, textmate: Option<&Decoded>) -> Ve
         labels.push(label);
     }
     if !labels.is_empty() {
-        rows.push(("font style".to_string(), Value_::Runs(labels)));
+        rows.push((crate::nls::tr("font style").to_string(), Value_::Runs(labels)));
     }
     rows
 }

@@ -51,8 +51,8 @@ impl Workbench {
     fn show_manage_stores(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(lock) = self.stores.lock() {
             let message = match lock {
-                Lock::Policy => "The extension stores are set by your organization's policy and cannot be changed.",
-                Lock::ServiceUrl => "The extension store is set by extensions.gallery.serviceUrl and cannot be changed here.",
+                Lock::Policy => crate::nls::tr("The extension stores are set by your organization's policy and cannot be changed."),
+                Lock::ServiceUrl => crate::nls::tr("The extension store is set by extensions.gallery.serviceUrl and cannot be changed here."),
             };
             self.notify(Notification::new(crate::notifications::Severity::Info, message));
             return;
@@ -60,10 +60,10 @@ impl Workbench {
         let product = self.store_layers().0;
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.can_select_many = true;
-        input.title = Some("Manage Stores".into());
-        input.placeholder = Some("Choose the stores to search and install from".into());
-        input.custom_label = Some(format!("{ADD_STORE}..."));
-        let remove = Button { codicon: Some("close".into()), tooltip: Some("Remove Store".into()), ..Button::default() };
+        input.title = Some(crate::nls::tr("Manage Stores").into());
+        input.placeholder = Some(crate::nls::tr("Choose the stores to search and install from").into());
+        input.custom_label = Some(format!("{}...", crate::nls::tr(ADD_STORE)));
+        let remove = Button { codicon: Some("close".into()), tooltip: Some(crate::nls::tr("Remove Store").into()), ..Button::default() };
         let items = self.stores.all().iter().enumerate().map(|(handle, store)| {
             let buttons = if is_listed(&product, &store.id) { Vec::new() } else { vec![remove.clone()] };
             Entry::Item(Item { buttons, description: Some(store.url.clone()), handle: handle as i64, label: store.name.clone(), pickable: true, picked: store.enabled, ..Item::default() })
@@ -139,10 +139,10 @@ impl Workbench {
         }
         let name = self.stores.get(&id).map_or(id.clone(), |store| store.name.clone());
         let detail = match installed {
-            1 => "1 extension of this profile installed from it stays installed and won't update.".to_owned(),
-            count => format!("{count} extensions of this profile installed from it stay installed and won't update."),
+            1 => crate::nls::tr("1 extension of this profile installed from it stays installed and won't update.").to_owned(),
+            count => crate::nls::tr("{0} extensions of this profile installed from it stay installed and won't update.").replace("{0}", &count.to_string()),
         };
-        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &format!("Remove the store '{name}'?"), Some(&detail), &["Remove Store", "Cancel"], None, cx);
+        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &crate::nls::tr("Remove the store '{0}'?").replace("{0}", &name), Some(&detail), &[crate::nls::tr("Remove Store"), crate::nls::tr("Cancel")], None, cx);
         cx.spawn(async move |workbench, cx| {
             if matches!(answer.await, Ok((0, _))) {
                 let _ = workbench.update(cx, |workbench, cx| workbench.write_stores_without(&id, cx));
@@ -158,9 +158,9 @@ impl Workbench {
 
     fn ask_store_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.title = Some(ADD_STORE.into());
+        input.title = Some(crate::nls::tr(ADD_STORE).into());
         input.placeholder = Some("https://".into());
-        input.prompt = Some("The URL of a gallery that speaks the VS Code Marketplace protocol".into());
+        input.prompt = Some(crate::nls::tr("The URL of a gallery that speaks the VS Code Marketplace protocol").into());
         let id = self.quick_inputs.add(input, Owner::AddStore(AddStore::Url));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -223,12 +223,12 @@ impl Workbench {
                         let name = unique_store_name(&workbench.stores, &url);
                         workbench.set_add_store_step(id, AddStore::Name { probe, url }, None);
                         if let Some(input) = workbench.quick_inputs.get_mut(id) {
-                            input.prompt = Some("The name the Extensions view shows for the store".into());
+                            input.prompt = Some(crate::nls::tr("The name the Extensions view shows for the store").into());
                             input.placeholder = None;
                             input.set_value(name);
                         }
                     }
-                    None => workbench.set_add_store_step(id, AddStore::Url, Some("No extension store answers at this URL.".into())),
+                    None => workbench.set_add_store_step(id, AddStore::Url, Some(crate::nls::tr("No extension store answers at this URL.").into())),
                 }
                 workbench.flush_quick_input_events(window, cx);
             });
@@ -249,9 +249,9 @@ impl Workbench {
     /// The confirmation before a store joins: what it can do, and for a store that signs nothing, the check that is
     /// lost.
     fn confirm_store(&mut self, store: Store, window: &mut Window, cx: &mut Context<Self>) {
-        let message = format!("Extensions from '{}' run with your user rights. Only add stores you trust.", store.name);
-        let detail = store.signing().is_none().then_some("This store does not sign its extensions: they install without a signature check, so a package changed on the way or on the store installs unnoticed.");
-        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &message, detail, &[ADD_STORE, "Cancel"], None, cx);
+        let message = crate::nls::tr("Extensions from '{0}' run with your user rights. Only add stores you trust.").replace("{0}", &store.name);
+        let detail = store.signing().is_none().then_some(crate::nls::tr("This store does not sign its extensions: they install without a signature check, so a package changed on the way or on the store installs unnoticed."));
+        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &message, detail, &[crate::nls::tr(ADD_STORE), crate::nls::tr("Cancel")], None, cx);
         cx.spawn(async move |workbench, cx| {
             if matches!(answer.await, Ok((0, _))) {
                 let _ = workbench.update(cx, |workbench, cx| {
@@ -270,21 +270,21 @@ const URL_PROMPT: &str = "Type an https URL, or an http URL on localhost.";
 /// Why `url` cannot be a new store: not https (or http on the loopback host), or a store has it.
 fn store_url_error(stores: &Stores, url: &str) -> Option<String> {
     if !exthost::stores::is_store_url(url) {
-        return Some(URL_PROMPT.into());
+        return Some(crate::nls::tr(URL_PROMPT).into());
     }
     let url = url.trim_end_matches('/');
-    stores.all().iter().find(|store| exthost::stores::same_url(&store.url, url)).map(|store| format!("The store '{}' has this URL.", store.name))
+    stores.all().iter().find(|store| exthost::stores::same_url(&store.url, url)).map(|store| crate::nls::tr("The store '{0}' has this URL.").replace("{0}", &store.name))
 }
 
 fn store_name_error(stores: &Stores, name: &str) -> Option<String> {
     if name.is_empty() {
-        return Some("Type a name for the store.".into());
+        return Some(crate::nls::tr("Type a name for the store.").into());
     }
     // `@store:"<name>"` cannot quote a name with a quote.
     if name.contains('"') {
-        return Some("A store name cannot contain '\"'.".into());
+        return Some(crate::nls::tr("A store name cannot contain '\"'.").into());
     }
-    stores.all().iter().find(|store| store.name.eq_ignore_ascii_case(name)).map(|store| format!("A store named '{}' exists.", store.name))
+    stores.all().iter().find(|store| store.name.eq_ignore_ascii_case(name)).map(|store| crate::nls::tr("A store named '{0}' exists.").replace("{0}", &store.name))
 }
 
 /// The URL's host, numbered when a store has that name.

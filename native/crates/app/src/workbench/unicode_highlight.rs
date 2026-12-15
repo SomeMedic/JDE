@@ -54,8 +54,14 @@ impl Workbench {
             include_comments: resolved("includeComments"),
             include_strings: resolved("includeStrings"),
             allowed_code_points: true_keys("allowedCharacters", &[]).iter().filter_map(|key| key.chars().next()).collect(),
-            // `_os` (Intl's locale) and `_vscode` (platform.language) are both English: the port has no language packs.
-            allowed_locales: true_keys("allowedLocales", &["_os", "_vscode"]).into_iter().map(|locale| if locale.starts_with('_') { "en".into() } else { locale }).collect(),
+            allowed_locales: true_keys("allowedLocales", &["_os", "_vscode"])
+                .into_iter()
+                .map(|locale| match locale.as_str() {
+                    "_os" => crate::nls::system_language().into(),
+                    "_vscode" => if crate::nls::is_russian() { "ru" } else { "en" }.into(),
+                    _ => locale,
+                })
+                .collect(),
         };
         (options.non_basic_ascii || options.ambiguous_characters || options.invisible_characters).then_some(options)
     }
@@ -84,7 +90,7 @@ impl Workbench {
         let Some(options) = unicode_exclude_options(args, user_locales, allowed_characters) else { return };
         let rows = options.into_iter().map(|(label, key, value)| (Entry::Item(label_item(&label)), StatusPick::UserSetting { key, value })).collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("Configure Unicode Highlight Options".into());
+        input.title = Some(crate::nls::tr("Configure Unicode Highlight Options").into());
         self.show_status_picker(input, rows, window, cx);
     }
 
@@ -145,7 +151,7 @@ impl Workbench {
             .flex_shrink_0()
             .mx(px(4.))
             // The link is an inline `a`: its 3px padding leaves the line box's height alone.
-            .child(div().ml(px(12.)).px(px(3.)).underline().cursor_pointer().child(label))
+            .child(div().ml(px(12.)).px(px(3.)).underline().cursor_pointer().child(crate::nls::tr(label)))
             .on_click(cx.listener(move |workbench, _, window, cx| {
                 let _ = workbench.execute_command(command, Vec::new(), window, cx);
             }));
@@ -176,7 +182,7 @@ impl Workbench {
                 .bg(self.color("banner.background"))
                 .text_color(foreground)
                 .child(div().flex().flex_none().items_center().pl(px(10.)).pr(px(6.)).child(self.icon("warning", 16., 16., self.color("banner.iconForeground"))))
-                .child(div().flex().items_center().overflow_hidden().whitespace_nowrap().text_ellipsis().child(message))
+                .child(div().flex().items_center().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::nls::tr(message)))
                 .child(link)
                 .child(div().flex().items_center().pl(px(6.)).pr(px(10.)).child(close)),
         )
@@ -190,12 +196,12 @@ pub(super) fn unicode_hover_reason(c: char, reason: HighlightReason, highlighter
         HighlightReason::Ambiguous => {
             let confusable = highlighter.ambiguous.get(&(c as u32)).and_then(|code| char::from_u32(*code)).unwrap_or(c);
             match confusable.is_ascii() {
-                true => format!("The character {code_point} could be confused with the ASCII character {}, which is more common in source code.", format_code_point_markdown(confusable)),
-                false => format!("The character {code_point} could be confused with the character {}, which is more common in source code.", format_code_point_markdown(confusable)),
+                true => crate::nls::format("The character {0} could be confused with the ASCII character {1}, which is more common in source code.", &[&code_point, &format_code_point_markdown(confusable)]),
+                false => crate::nls::format("The character {0} could be confused with the character {1}, which is more common in source code.", &[&code_point, &format_code_point_markdown(confusable)]),
             }
         }
-        HighlightReason::Invisible => format!("The character {code_point} is invisible."),
-        HighlightReason::NonBasicAscii => format!("The character {code_point} is not a basic ASCII character."),
+        HighlightReason::Invisible => crate::nls::format("The character {0} is invisible.", &[&code_point]),
+        HighlightReason::NonBasicAscii => crate::nls::format("The character {0} is not a basic ASCII character.", &[&code_point]),
     }
 }
 
@@ -208,27 +214,27 @@ fn unicode_exclude_options(args: &Value, user_locales: Option<Value>, allowed_ch
         for locale in reason["notAmbiguousInLocales"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             let mut value = user_locales.clone().filter(Value::is_object).unwrap_or_else(|| json!({}));
             value[locale] = json!(true);
-            options.push((format!("Allow unicode characters that are more common in the language \"{locale}\"."), "editor.unicodeHighlight.allowedLocales", value));
+            options.push((crate::nls::format("Allow unicode characters that are more common in the language \"{0}\".", &[locale]), "editor.unicodeHighlight.allowedLocales", value));
         }
     }
     let mut allowed = Some(allowed_characters).filter(Value::is_object).unwrap_or_else(|| json!({}));
     allowed[c.to_string()] = json!(true);
     let hex = code_point_to_hex(c);
     let label = match is_invisible_character(c) {
-        true => format!("Exclude {hex} (invisible character) from being highlighted"),
-        false => format!("Exclude {hex} \"{c}\" from being highlighted"),
+        true => crate::nls::format("Exclude {0} (invisible character) from being highlighted", &[&hex]),
+        false => crate::nls::format("Exclude {0} \"{1}\" from being highlighted", &[&hex, &c.to_string()]),
     };
     options.push((label, "editor.unicodeHighlight.allowedCharacters", allowed));
     if args["inComment"] == true {
-        options.push(("Disable highlighting of characters in comments".into(), "editor.unicodeHighlight.includeComments", json!(false)));
+        options.push((crate::nls::tr("Disable highlighting of characters in comments").into(), "editor.unicodeHighlight.includeComments", json!(false)));
     } else if args["inString"] == true {
-        options.push(("Disable highlighting of characters in strings".into(), "editor.unicodeHighlight.includeStrings", json!(false)));
+        options.push((crate::nls::tr("Disable highlighting of characters in strings").into(), "editor.unicodeHighlight.includeStrings", json!(false)));
     }
     let (label, key) = match reason["kind"].as_u64() {
         Some(0) => ("Disable highlighting of ambiguous characters", "editor.unicodeHighlight.ambiguousCharacters"),
         Some(1) => ("Disable highlighting of invisible characters", "editor.unicodeHighlight.invisibleCharacters"),
         _ => ("Disable highlighting of non basic ASCII characters", "editor.unicodeHighlight.nonBasicASCII"),
     };
-    options.push((label.into(), key, json!(false)));
+    options.push((crate::nls::tr(label).into(), key, json!(false)));
     Some(options)
 }

@@ -13,6 +13,14 @@ use crate::uri::Uri;
 use crate::workbench::Workbench;
 use crate::workbench::view_panes::{FILE_VIEW, PaneContainer};
 
+#[test]
+fn russian_explorer_preserves_file_names_in_confirmation_and_undo_labels() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(super::overwrite_message("Search {0}"), "В папке назначения уже есть файл или папка «Search {0}». Заменить?");
+    assert_eq!(super::label_suffix(&[PathBuf::from("src/Search")]), "Search");
+    assert_eq!(crate::nls::format("Rename {0} to {1}", &["{1}.txt", "Settings"]), "Переименовать «{1}.txt» в «Settings»");
+}
+
 fn explorer<'a>(name: &str, cx: &'a mut TestAppContext) -> (PathBuf, gpui::Entity<Workbench>, &'a mut VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();

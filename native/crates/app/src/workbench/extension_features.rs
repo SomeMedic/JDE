@@ -55,10 +55,10 @@ pub(super) enum FeatureData {
 /// `getFeatures`: the features whose renderer `shouldRender` the manifest, by label, the runtime status first when
 /// the extension runs and has code.
 pub(super) fn features(manifest: &Value, running: bool) -> Vec<(&'static str, &'static str)> {
-    let mut features: Vec<_> = FEATURES.into_iter().filter(|(id, _)| should_render(manifest, id)).collect();
+    let mut features: Vec<_> = FEATURES.into_iter().filter(|(id, _)| should_render(manifest, id)).map(|(id, label)| (id, crate::nls::tr(label))).collect();
     features.sort_by(|a, b| locale_compare(a.1, b.1));
     if running && (truthy(&manifest["main"]) || truthy(&manifest["browser"])) {
-        features.insert(0, RUNTIME_STATUS);
+        features.insert(0, (RUNTIME_STATUS.0, crate::nls::tr(RUNTIME_STATUS.1)));
     }
     features
 }
@@ -138,11 +138,11 @@ pub(super) fn feature_data(manifest: &Value, feature: &str) -> FeatureData {
                     vec![code(&file_match), Cell::Text(text(&item["url"]))]
                 })
                 .collect();
-            table(vec!["File Match", "Schema"], rows)
+            table(vec![crate::nls::tr("File Match"), crate::nls::tr("Schema")], rows)
         }
         "debuggers" => {
             let rows = items(&contributes["debuggers"]).into_iter().map(|item| vec![Cell::Text(text(&item["label"])), Cell::Text(text(&item["type"]))]).collect();
-            table(vec!["Name", "Type"], rows)
+            table(vec![crate::nls::tr("Name"), crate::nls::tr("Type")], rows)
         }
         "customEditors" => {
             let rows = items(&contributes["customEditors"])
@@ -152,19 +152,19 @@ pub(super) fn feature_data(manifest: &Value, feature: &str) -> FeatureData {
                     vec![Cell::Text(text(&item["viewType"])), Cell::Text(custom_editor_priority(&item["priority"])), Cell::Text(patterns.join(", "))]
                 })
                 .collect();
-            table(vec!["View Type", "Priority", "Filename Pattern"], rows)
+            table(vec![crate::nls::tr("View Type"), crate::nls::tr("Priority"), crate::nls::tr("Filename Pattern")], rows)
         }
-        "localizations" => sorted_table(&contributes["localizations"], "languageId", vec!["Language ID", "Language Name", "Language Name (Localized)"], &[field("languageId"), field("languageName"), field("localizedLanguageName")]),
-        "viewsContainers" => located_table(&contributes["viewsContainers"], vec!["ID", "Title", "Where"], "title"),
-        "views" => located_table(&contributes["views"], vec!["ID", "Name", "Where"], "name"),
+        "localizations" => sorted_table(&contributes["localizations"], "languageId", vec![crate::nls::tr("Language ID"), crate::nls::tr("Language Name"), crate::nls::tr("Language Name (Localized)")], &[field("languageId"), field("languageName"), field("localizedLanguageName")]),
+        "viewsContainers" => located_table(&contributes["viewsContainers"], vec![crate::nls::tr("ID"), crate::nls::tr("Title"), crate::nls::tr("Where")], "title"),
+        "views" => located_table(&contributes["views"], vec![crate::nls::tr("ID"), crate::nls::tr("Name"), crate::nls::tr("Where")], "name"),
         "authentication" => {
             let globs = |item: &Value| items(&item["authorizationServerGlobs"]).into_iter().map(|glob| glob.as_str().unwrap_or_default()).collect::<Vec<_>>().join(",\n");
-            sorted_table(&contributes["authentication"], "label", vec!["Label", "ID", "MCP Authorization Servers"], &[field("label"), field("id"), Box::new(globs)])
+            sorted_table(&contributes["authentication"], "label", vec![crate::nls::tr("Label"), crate::nls::tr("ID"), crate::nls::tr("MCP Authorization Servers")], &[field("label"), field("id"), Box::new(globs)])
         }
-        "notebooks" => sorted_table(&contributes["notebooks"], "type", vec!["ID", "Name"], &[field("type"), field("displayName")]),
+        "notebooks" => sorted_table(&contributes["notebooks"], "type", vec![crate::nls::tr("ID"), crate::nls::tr("Name")], &[field("type"), field("displayName")]),
         "notebookRenderer" => {
             let mime_types = |item: &Value| items(&item["mimeTypes"]).into_iter().map(|mime| mime.as_str().unwrap_or_default()).collect::<Vec<_>>().join(",");
-            sorted_table(&contributes["notebookRenderer"], "displayName", vec!["Name", "Mimetypes"], &[field("displayName"), Box::new(mime_types)])
+            sorted_table(&contributes["notebookRenderer"], "displayName", vec![crate::nls::tr("Name"), crate::nls::tr("Mimetypes")], &[field("displayName"), Box::new(mime_types)])
         }
         _ => table(Vec::new(), Vec::new()),
     }
@@ -214,7 +214,7 @@ fn code_list(values: &Value) -> String {
 /// themeExtensionPoints.ts `ThemeDataRenderer`.
 fn themes_markdown(contributes: &Value) -> String {
     let mut markdown = String::new();
-    for (key, title) in [("themes", "Color Themes"), ("iconThemes", "File Icon Themes"), ("productIconThemes", "Product Icon Themes")] {
+    for (key, title) in [("themes", crate::nls::tr("Color Themes")), ("iconThemes", crate::nls::tr("File Icon Themes")), ("productIconThemes", crate::nls::tr("Product Icon Themes"))] {
         if !truthy(&contributes[key]) {
             continue;
         }
@@ -306,7 +306,7 @@ fn commands_table(contributes: &Value) -> FeatureData {
             vec![code(&command.id), Cell::Text(command.title), Cell::Keybindings(command.keybindings), Cell::Markdown(menus)]
         })
         .collect();
-    table(vec!["ID", "Title", "Keyboard Shortcuts", "Menu Contexts"], rows)
+    table(vec![crate::nls::tr("ID"), crate::nls::tr("Title"), crate::nls::tr("Keyboard Shortcuts"), crate::nls::tr("Menu Contexts")], rows)
 }
 
 /// configurationExtensionPoint.ts `SettingsTableRenderer`: the settings of every node and its `allOf`, by key.
@@ -332,7 +332,7 @@ fn settings_table(configuration: &Value) -> FeatureData {
             vec![code(key), description, json_code_block(&default)]
         })
         .collect();
-    table(vec!["ID", "Description", "Default"], rows)
+    table(vec![crate::nls::tr("ID"), crate::nls::tr("Description"), crate::nls::tr("Default")], rows)
 }
 
 /// configurationRegistry.ts `getAllConfigurationProperties`.
@@ -384,7 +384,7 @@ fn configuration_defaults_table(defaults: &Value) -> FeatureData {
             rows.push(vec![Cell::Markdown(languages.clone()), code(setting), json_code_block(&settings[setting])]);
         }
     }
-    table(vec!["Languages", "Setting", "Override Value"], rows)
+    table(vec![crate::nls::tr("Languages"), crate::nls::tr("Setting"), crate::nls::tr("Override Value")], rows)
 }
 
 /// languageService.ts `LanguageTableRenderer`: the valid languages, and those only a grammar or snippets name.
@@ -436,7 +436,7 @@ fn languages_table(contributes: &Value) -> FeatureData {
             vec![Cell::Text(language.id), Cell::Text(language.name), Cell::Markdown(extensions), check(language.grammar), check(language.snippets)]
         })
         .collect();
-    table(vec!["ID", "Name", "File Extensions", "Grammar", "Snippets"], rows)
+    table(vec![crate::nls::tr("ID"), crate::nls::tr("Name"), crate::nls::tr("File Extensions"), crate::nls::tr("Grammar"), crate::nls::tr("Snippets")], rows)
 }
 
 /// languageService.ts `isValidLanguageExtensionPoint`.
@@ -475,7 +475,7 @@ fn colors_table(colors: &Value) -> FeatureData {
             vec![code(color["id"].as_str().unwrap_or_default()), Cell::Text(text(&color["description"])), default(&defaults["dark"]), default(&defaults["light"]), default(&defaults["highContrast"])]
         })
         .collect();
-    table(vec!["ID", "Description", "Dark Default", "Light Default", "High Contrast Default"], rows)
+    table(vec![crate::nls::tr("ID"), crate::nls::tr("Description"), crate::nls::tr("Dark Default"), crate::nls::tr("Light Default"), crate::nls::tr("High Contrast Default")], rows)
 }
 
 /// `RuntimeStatusMarkdownRenderer.createElement` without the feature access data, which only AI features record.
@@ -495,19 +495,19 @@ pub(super) fn extension_messages(id: &str, registry: &config::registry::Registry
 
 pub(super) fn runtime_status_markdown(activation: Option<crate::perf::Activation>, runtime_errors: &[String], messages: &[(Severity, String)]) -> String {
     let state = match activation {
-        Some(activation) if activation.startup => format!("Activated on Startup: `{}ms`", activation.activate_call),
-        Some(activation) => format!("Activated by `{}` event: `{}ms`", activation.event, activation.activate_call),
-        None => "Not yet activated".to_owned(),
+        Some(activation) if activation.startup => crate::nls::tr("Activated on Startup: `{0}ms`").replace("{0}", &activation.activate_call.to_string()),
+        Some(activation) => crate::nls::format("Activated by `{0}` event: `{1}ms`", &[&activation.event, &activation.activate_call.to_string()]),
+        None => crate::nls::tr("Not yet activated").to_owned(),
     };
-    let mut markdown = format!("### Activation\n\n{state}");
+    let mut markdown = format!("### {}\n\n{state}", crate::nls::tr("Activation"));
     if !runtime_errors.is_empty() {
-        markdown += &format!("\n ### Uncaught Errors ({})\n", runtime_errors.len());
+        markdown += &format!("\n ### {} ({})\n", crate::nls::tr("Uncaught Errors"), runtime_errors.len());
         for error in runtime_errors {
             markdown += &format!("$(error)&nbsp;{error}\n\n");
         }
     }
     if !messages.is_empty() {
-        markdown += &format!("\n ### Messages ({})\n", messages.len());
+        markdown += &format!("\n ### {} ({})\n", crate::nls::tr("Messages"), messages.len());
         for (severity, message) in messages {
             let icon = match severity {
                 Severity::Error => "error",

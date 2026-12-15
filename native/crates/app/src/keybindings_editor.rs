@@ -16,6 +16,7 @@ use crate::command_palette::{EDITOR_ACTIONS, MenuItem, locale_compare, reference
 use crate::contextkey::Expr;
 use crate::filters::{Matches, matches_camel_case, matches_contiguous_sub_string, matches_contiguous_words, matches_words};
 use crate::keybindings::{self, Chord, ExtensionSource, Item, Os};
+use crate::nls;
 
 static COMMAND_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)@command:\s*([^+]+)").unwrap());
 static WHEN_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\+when:\s*(.+)").unwrap());
@@ -34,8 +35,8 @@ impl Source {
     /// `SOURCE_USER`, `SOURCE_SYSTEM`; `None` for an extension.
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Source::User => Some("User"),
-            Source::System => Some("System"),
+            Source::User => Some(nls::tr("User")),
+            Source::System => Some(nls::tr("System")),
             Source::Contributed(_) => None,
         }
     }
@@ -61,7 +62,9 @@ impl Row {
     pub fn id(&self) -> String {
         let source = match &self.source {
             Source::Contributed(extension) => extension.id.clone(),
-            source => source.label().expect("only extensions have no label").to_string(),
+            // The row id is stable across display languages.
+            Source::User => "User".to_string(),
+            Source::System => "System".to_string(),
         };
         format!("{}{}{}{}{}", self.command, keybindings::aria_label(&self.keybinding), self.when, source, self.system_wide)
     }
@@ -194,7 +197,13 @@ fn row(command: &str, item: &Item, commands: &HashMap<&str, &MenuItem>) -> Row {
     };
     // An extension's command is in `MenuRegistry.getCommand`; the workbench's and the editor's take the reference's label.
     let command_label = match (menu_command, reference_label(command)) {
-        (Some(menu_command), _) if menu_command.source.is_some() => menu_command.label(),
+        // Menu titles and categories have already been localized by module and key. For
+        // commands without a palette item the reference only contains the combined label.
+        (Some(menu_command), _) if menu_command.source.is_some() || nls::is_russian() => menu_command.label(),
+        (_, Some(label)) if nls::is_russian() => match label.split_once(": ") {
+            Some((category, title)) => format!("{}: {}", nls::text(category), nls::text(title)),
+            None => nls::text(label).into_owned(),
+        },
         (_, Some(label)) => label.to_string(),
         (Some(menu_command), None) => menu_command.label(),
         (None, None) => String::new(),

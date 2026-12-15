@@ -614,8 +614,8 @@ impl Workbench {
             .line_height(px(item_height))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         match state {
-            State::Loading => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child("Loading...")),
-            State::Empty => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child("No suggestions.")),
+            State::Loading => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child(crate::nls::tr("Loading..."))),
+            State::Empty => return widget.child(div().px(px(5.)).opacity(0.7).font_family(UI_FONT).child(crate::nls::tr("No suggestions."))),
             _ => {}
         }
         widget = widget.child(self.terminal_suggest_rows(height - status_height - 2., item_height, cx));
@@ -722,9 +722,9 @@ impl Workbench {
         let shows_on_type = (!quick.is_null() && quick != false) || on_trigger == true;
         let mode = self.setting("terminal.integrated.suggest.selectionMode");
         let (mode_title, mode_command) = match mode.as_str() {
-            Some("never") => ("Selection Mode: None", "workbench.action.terminal.changeSelectionModeNever"),
-            Some("always") => ("Selection Mode: Always (Tab or Enter)", "workbench.action.terminal.changeSelectionModeAlways"),
-            _ => ("Selection Mode: Partial (Tab)", "workbench.action.terminal.changeSelectionModePartial"),
+            Some("never") => (crate::nls::tr("Selection Mode: None"), "workbench.action.terminal.changeSelectionModeNever"),
+            Some("always") => (crate::nls::tr("Selection Mode: Always (Tab or Enter)"), "workbench.action.terminal.changeSelectionModeAlways"),
+            _ => (crate::nls::tr("Selection Mode: Partial (Tab)"), "workbench.action.terminal.changeSelectionModePartial"),
         };
         let quick_on = quick["commands"] == "on" || quick["arguments"] == "on";
         let on_type_action = if quick_on && on_trigger == true {
@@ -884,7 +884,7 @@ fn inline_completion_item(state: &PromptState, cursor_delta: isize, setting: &Va
     let mut completion = TerminalCompletion {
         input_data: Some("\x1b[C".into()),
         replacement_range: Some((0, 0)),
-        detail: Some("Inline suggestion".into()),
+        detail: Some(crate::nls::tr("Inline suggestion").into()),
         kind: Some(kind),
         ..TerminalCompletion::new("", "core:inlineSuggestion")
     };

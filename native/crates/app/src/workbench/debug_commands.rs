@@ -485,7 +485,7 @@ impl Workbench {
     /// created with the empty configuration list upstream writes without initial configurations.
     fn open_launch_json(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let (folder, _) = self.selected_launch();
-        let Some(folder) = folder else { return Outcome::error("Open a folder or workspace to configure debugging.") };
+        let Some(folder) = folder else { return Outcome::error(crate::nls::tr("Open a folder or workspace to configure debugging.")) };
         self.open_folder_launch_json(&folder, window, cx)
     }
 
@@ -493,10 +493,15 @@ impl Workbench {
     pub(super) fn open_folder_launch_json(&mut self, folder: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let file = config::service::folder_config_dir(&folder).join("launch.json");
         if !file.exists() {
-            let content = "{\n\t// Use IntelliSense to learn about possible attributes.\n\t// Hover to view descriptions of existing attributes.\n\t// For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387\n\t\"version\": \"0.2.0\",\n\t\"configurations\": []\n}";
+            let content = format!(
+                "{{\n\t// {}\n\t// {}\n\t// {} https://go.microsoft.com/fwlink/?linkid=830387\n\t\"version\": \"0.2.0\",\n\t\"configurations\": []\n}}",
+                crate::nls::tr("Use IntelliSense to learn about possible attributes."),
+                crate::nls::tr("Hover to view descriptions of existing attributes."),
+                crate::nls::tr("For more information, visit:"),
+            );
             let written = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&file, content));
             if let Err(error) = written {
-                return Outcome::error(format!("writing {}: {error}", file.display()));
+                return Outcome::error(crate::nls::format("writing {0}: {1}", &[&file.display().to_string(), &error.to_string()]));
             }
         }
         self.open_file(file, true, window, cx);

@@ -94,7 +94,7 @@ impl Workbench {
             let optimized = workbench.is_screen_reader_optimized();
             workbench.update_user_setting("editor.accessibilitySupport", json!(if optimized { "off" } else { "on" }));
             // AccessibilityHelpNLS.screenReaderModeDisabled and screenReaderModeEnabled.
-            workbench.aria_alert(if optimized { "Screen Reader Optimized Mode disabled" } else { "Screen Reader Optimized Mode enabled" });
+            workbench.aria_alert(if optimized { crate::nls::tr("Screen Reader Optimized Mode disabled") } else { crate::nls::tr("Screen Reader Optimized Mode enabled") });
             workbench.screen_reader_mode_changed(cx);
             Outcome::done()
         });
@@ -179,8 +179,8 @@ impl Workbench {
                 entry_id: SCREEN_READER_STATUS_ID.into(),
                 extension_id: None,
                 id: SCREEN_READER_STATUS_ID.into(),
-                name: "Screen Reader Mode".into(),
-                text: "Screen Reader Optimized".into(),
+                name: crate::nls::tr("Screen Reader Mode").into(),
+                text: crate::nls::tr("Screen Reader Optimized").into(),
                 tooltip: None,
                 command: Some(json!("showEditorScreenReaderNotification")),
                 color: None,
@@ -196,8 +196,8 @@ impl Workbench {
     }
 
     fn show_screen_reader_notification(&mut self, cx: &mut Context<Self>) {
-        let message = "Screen reader usage detected. Do you want to enable editor.accessibilitySupport to optimize the editor for screen reader usage?";
-        let reply = self.prompt_notification(Severity::Info, message, &["Yes", "No", "Learn More"]);
+        let message = crate::nls::tr("Screen reader usage detected. Do you want to enable editor.accessibilitySupport to optimize the editor for screen reader usage?");
+        let reply = self.prompt_notification(Severity::Info, message, &[crate::nls::tr("Yes"), crate::nls::tr("No"), crate::nls::tr("Learn More")]);
         cx.spawn(async move |workbench, cx| {
             let Ok(Ok(choice)) = reply.await else { return };
             let _ = workbench.update(cx, |workbench, cx| match choice.as_u64() {
@@ -217,7 +217,7 @@ impl Workbench {
             Ok(_) => {}
             Err(error) => {
                 drop(settings);
-                self.notify_error(format!("Could not save {key}. {error}"));
+                self.notify_error(crate::nls::format("Could not save {0}. {1}", &[key, &error.to_string()]));
             }
         }
     }
@@ -257,7 +257,7 @@ impl Workbench {
         let attached = self.is_screen_reader_optimized();
         if modality != Some(Modality::Sound) && is_enabled(&setting, Modality::Announcement, attached, user_gesture) {
             if let Some(message) = signal.announcement {
-                self.aria_alert(message);
+                self.aria_alert(crate::nls::tr(message));
             }
         }
         if modality != Some(Modality::Announcement) && is_enabled(&setting, Modality::Sound, attached, user_gesture) {
@@ -430,9 +430,10 @@ impl Workbench {
             .iter()
             .filter(|signal| modality == Modality::Sound || signal.has_legacy_announcement)
             .map(|signal| {
+                let name = crate::nls::tr(signal.name);
                 let label = match USER_GESTURE_SIGNALS.contains(&signal.settings_key) {
-                    true => format!("{} ({})", signal.name, self.setting(&format!("{}.{field}", signal.settings_key)).as_str().unwrap_or_default()),
-                    false => signal.name.to_owned(),
+                    true => format!("{} ({})", name, self.setting(&format!("{}.{field}", signal.settings_key)).as_str().unwrap_or_default()),
+                    false => name.to_owned(),
                 };
                 (label, signal.settings_key)
             })
@@ -442,16 +443,16 @@ impl Workbench {
         input.can_select_many = true;
         let optimized = self.is_screen_reader_optimized();
         input.placeholder = Some(match (modality, optimized) {
-            (Modality::Sound, _) => "Select a sound to play and configure".into(),
-            (Modality::Announcement, true) => "Select an announcement to configure".into(),
-            (Modality::Announcement, false) => "Screen reader is not active, announcements are disabled by default.".into(),
+            (Modality::Sound, _) => crate::nls::tr("Select a sound to play and configure").into(),
+            (Modality::Announcement, true) => crate::nls::tr("Select an announcement to configure").into(),
+            (Modality::Announcement, false) => crate::nls::tr("Screen reader is not active, announcements are disabled by default.").into(),
         });
         let items = picks
             .iter()
             .enumerate()
             .map(|(handle, (label, key))| {
                 let buttons = match USER_GESTURE_SIGNALS.contains(key) {
-                    true => vec![Button { handle: 0, codicon: Some("settings-gear".into()), tooltip: Some(if modality == Modality::Sound { "Configure Sound" } else { "Configure Announcement" }.into()), always_visible: true, ..Button::default() }],
+                    true => vec![Button { handle: 0, codicon: Some("settings-gear".into()), tooltip: Some(if modality == Modality::Sound { crate::nls::tr("Configure Sound") } else { crate::nls::tr("Configure Announcement") }.into()), always_visible: true, ..Button::default() }],
                     false => Vec::new(),
                 };
                 crate::quick_input::Entry::Item(Item { handle: handle as i64, label: label.clone(), buttons, ..Item::default() })
@@ -512,7 +513,7 @@ impl Workbench {
             Event::TriggerItemButton(handle, ..) => {
                 let key = keys[handle as usize];
                 let outcome = self.execute_command("workbench.action.openSettingsJson", vec![json!({ "revealSetting": { "key": key, "edit": true } })], window, cx);
-                super::quick_access::show_failure("Preferences: Open User Settings (JSON)".into(), outcome, window, cx);
+                super::quick_access::show_failure(crate::nls::tr("Preferences: Open User Settings (JSON)").into(), outcome, window, cx);
             }
             Event::Hide => {
                 self.quick_inputs.remove(id);
@@ -526,7 +527,7 @@ impl Workbench {
     /// screen reader reads the tree.
     pub(super) fn editor_accessibility<E: StatefulInteractiveElement>(&self, element: E, editor: &OpenEditor, window: &Window) -> E {
         let label = match self.editor_option(editor, &ACCESSIBILITY_SUPPORT) {
-            "off" => "The editor is not accessible at this time. To enable screen reader optimized mode, use ⇧⌥F1".to_owned(),
+            "off" => crate::nls::tr("The editor is not accessible at this time. To enable screen reader optimized mode, use ⇧⌥F1").to_owned(),
             _ => self.editor_option(editor, &ARIA_LABEL),
         };
         let element = element.role(Role::MultilineTextInput).aria_label(label);

@@ -60,10 +60,10 @@ fn wait_on_exit(presentation: &Value, is_background: bool) -> WaitOnExit {
     let reveal = presentation["reveal"].as_u64().unwrap_or(REVEAL_ALWAYS);
     if close != Some(true) && (reveal != REVEAL_NEVER || !is_background || close == Some(false)) {
         if presentation["panel"].as_u64() == Some(PANEL_NEW) {
-            return WaitOnExit::Message("Press any key to close the terminal.");
+            return WaitOnExit::Message(crate::nls::tr("Press any key to close the terminal."));
         }
         if presentation["showReuseMessage"] != false {
-            return WaitOnExit::Message("Terminal will be reused by tasks, press any key to close it.");
+            return WaitOnExit::Message(crate::nls::tr("Terminal will be reused by tasks, press any key to close it."));
         }
         return WaitOnExit::Wait;
     }
@@ -221,7 +221,7 @@ impl Workbench {
     }
 
     pub(super) fn task_remove_folders_vetoes(&self, folders: &[PathBuf]) -> Vec<String> {
-        self.running_tasks_in_folders(folders).iter().map(|task| format!("The task '{}' is running.", task.label)).collect()
+        self.running_tasks_in_folders(folders).iter().map(|task| crate::nls::format("The task '{0}' is running.", &[&task.label])).collect()
     }
 
     pub(super) fn terminate_tasks_in_folders(&mut self, folders: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
@@ -248,7 +248,7 @@ impl Workbench {
             }
             "$createTaskId" => match self.task_from_dto(&arg(0)) {
                 Some(task) => Outcome::Ready(Ok(json!(task.id))),
-                None => Outcome::error("Task could not be created from DTO"),
+                None => Outcome::error(crate::nls::tr("Task could not be created from DTO")),
             },
             "$fetchTasks" => {
                 let filter_type = arg(0)["type"].as_str().map(str::to_owned);
@@ -289,7 +289,7 @@ impl Workbench {
                                     }
                                 }
                             });
-                            let _ = reply.send(Err(crate::commands::error_value("Task not found")));
+                            let _ = reply.send(Err(crate::commands::error_value(crate::nls::tr("Task not found"))));
                             return;
                         };
                         let _ = reply.send(Ok(json!({ "id": id, "task": task.to_dto() })));
@@ -301,7 +301,7 @@ impl Workbench {
                     .detach();
                     return Outcome::Pending(receiver);
                 }
-                let Some(task) = self.task_from_dto(&value) else { return Outcome::error("Task could not be created from DTO") };
+                let Some(task) = self.task_from_dto(&value) else { return Outcome::error(crate::nls::tr("Task could not be created from DTO")) };
                 let result = json!({ "id": task.id, "task": task.to_dto() });
                 if execute {
                     let id = task.id.clone();
@@ -317,7 +317,7 @@ impl Workbench {
             }
             "$customExecutionComplete" => {
                 let id = arg(0).as_str().unwrap_or_default().to_owned();
-                let Some(index) = self.tasks.active.iter().position(|active| active.task.id == id) else { return Outcome::error("Task to mark as complete not found") };
+                let Some(index) = self.tasks.active.iter().position(|active| active.task.id == id) else { return Outcome::error(crate::nls::tr("Task to mark as complete not found")) };
                 let code = arg(1).as_i64().map(|code| code as i32);
                 self.task_ended(index, code, window, cx);
                 Outcome::done()
@@ -331,7 +331,7 @@ impl Workbench {
                             *terminate = true;
                             Outcome::done()
                         }
-                        None => Outcome::error("Task to terminate not found"),
+                        None => Outcome::error(crate::nls::tr("Task to terminate not found")),
                     };
                 };
                 self.kill_terminal(terminal, window, cx);
@@ -632,7 +632,7 @@ impl Workbench {
             true => {
                 let launch = ShellLaunchConfig { name: Some(task.name.clone()), extension_pty: true, is_feature_terminal: true, cwd: self.terminal_initial_cwd(), ..Default::default() };
                 // A custom execution's `initialText` is the message alone, written with `writeln`.
-                let echo = (task.presentation["echo"] != false).then(|| format!("{}\r\n", format_message_for_terminal(&format!("Executing task: {}", task.label))));
+                let echo = (task.presentation["echo"] != false).then(|| format!("{}\r\n", format_message_for_terminal(&crate::nls::format("Executing task: {0}", &[&task.label]))));
                 (launch, echo.unwrap_or_default())
             }
             false => self.task_launch_config(&task, &execution),
@@ -732,7 +732,7 @@ impl Workbench {
             Some("terminateNewest") => self.restart_task_instance(task, newest, window, cx),
             Some("terminateOldest") => self.restart_task_instance(task, terminals[0], window, cx),
             Some("silent") => {}
-            Some("warn") => self.notify_warning("The instance limit for this task has been reached."),
+            Some("warn") => self.notify_warning(crate::nls::tr("The instance limit for this task has been reached.")),
             _ => self.show_instance_picker(task, terminals, window, cx),
         }
     }
@@ -808,8 +808,8 @@ impl Workbench {
             // `needsFolderQualification`: a .code-workspace names the folder.
             let folder = self.workspace().filter(|workspace| workspace.file.is_some()).and(task.workspace_folder.as_deref()).and_then(Path::file_name);
             match folder {
-                Some(folder) => format!("Executing task in folder {}: {echo}", folder.to_string_lossy()),
-                None => format!("Executing task: {echo}"),
+                Some(folder) => crate::nls::format("Executing task in folder {0}: {1}", &[&folder.to_string_lossy(), &echo]),
+                None => crate::nls::format("Executing task: {0}", &[&echo]),
             }
         });
         let initial_text = crate::terminal::task_initial_text(&cwd, message.as_deref(), command_line_info.as_deref());
@@ -841,7 +841,7 @@ impl Workbench {
                 }
             };
             let Some(mut matcher) = matcher else {
-                self.log_task_error(&format!("Problem matcher {reference} can't be resolved. The matcher will be ignored"));
+                self.log_task_error(&crate::nls::format("Problem matcher {0} can't be resolved. The matcher will be ignored", &[&reference.to_string()]));
                 continue;
             };
             if let (Some(prefix), Some(folder)) = (&matcher.file_prefix, &folder) {
@@ -895,7 +895,7 @@ impl Workbench {
         instance.remove_status(TASK_STATUS);
         if has_collector || single_run {
             // terminalStatusList.ts `_applyAnimationSetting`: without animation the spinner is a play icon.
-            instance.add_status(task_status(STATUS_INFO, if animate { "loading~spin" } else { "play" }, "Task is running"));
+            instance.add_status(task_status(STATUS_INFO, if animate { "loading~spin" } else { "play" }, crate::nls::tr("Task is running")));
         }
     }
 
@@ -904,10 +904,10 @@ impl Workbench {
         let Some(instance) = self.terminal_view.instance_mut(terminal) else { return };
         instance.remove_status(TASK_STATUS);
         let status = match collector.max_severity {
-            _ if collector.number_of_matches == 0 => task_status(STATUS_INFO, "check", "Task succeeded and waiting..."),
-            Some(SEVERITY_ERROR) => task_status(STATUS_ERROR, "error", "Task has errors and is waiting..."),
-            Some(SEVERITY_WARNING) => task_status(STATUS_WARNING, "warning", "Task has warnings and is waiting..."),
-            Some(SEVERITY_INFO) => task_status(STATUS_INFO, "info", "Task has infos and is waiting..."),
+            _ if collector.number_of_matches == 0 => task_status(STATUS_INFO, "check", crate::nls::tr("Task succeeded and waiting...")),
+            Some(SEVERITY_ERROR) => task_status(STATUS_ERROR, "error", crate::nls::tr("Task has errors and is waiting...")),
+            Some(SEVERITY_WARNING) => task_status(STATUS_WARNING, "warning", crate::nls::tr("Task has warnings and is waiting...")),
+            Some(SEVERITY_INFO) => task_status(STATUS_INFO, "info", crate::nls::tr("Task has infos and is waiting...")),
             _ => return,
         };
         instance.add_status(status);
@@ -922,11 +922,11 @@ impl Workbench {
                 instance.statuses.clear();
                 return;
             }
-            (Some(0), None | Some(..SEVERITY_WARNING)) => task_status(STATUS_INFO, "check", "Task succeeded"),
-            (Some(code), _) if code != 0 => task_status(STATUS_ERROR, "error", "Task has errors"),
-            (_, Some(SEVERITY_ERROR)) => task_status(STATUS_ERROR, "error", "Task has errors"),
-            (_, Some(SEVERITY_WARNING)) => task_status(STATUS_WARNING, "warning", "Task has warnings"),
-            (_, Some(SEVERITY_INFO)) => task_status(STATUS_INFO, "info", "Task has infos"),
+            (Some(0), None | Some(..SEVERITY_WARNING)) => task_status(STATUS_INFO, "check", crate::nls::tr("Task succeeded")),
+            (Some(code), _) if code != 0 => task_status(STATUS_ERROR, "error", crate::nls::tr("Task has errors")),
+            (_, Some(SEVERITY_ERROR)) => task_status(STATUS_ERROR, "error", crate::nls::tr("Task has errors")),
+            (_, Some(SEVERITY_WARNING)) => task_status(STATUS_WARNING, "warning", crate::nls::tr("Task has warnings")),
+            (_, Some(SEVERITY_INFO)) => task_status(STATUS_INFO, "info", crate::nls::tr("Task has infos")),
             _ => return,
         };
         instance.add_status(status);
@@ -1102,18 +1102,22 @@ impl TaskGraph {
             }
             let task = &tasks[index];
             let folder = task.workspace_folder.as_deref();
-            let location = folder.map_or_else(|| "workspace".into(), |path| path.display().to_string());
+            let location = folder.map_or_else(|| crate::nls::tr("workspace").into(), |path| path.display().to_string());
             if visiting[index] {
-                return Err(format!("Circular dependency on task '{}' in folder '{location}'.", task.label));
+                return Err(crate::nls::format("Circular dependency on task '{0}' in folder '{1}'.", &[&task.label, &location]));
             }
             visiting[index] = true;
             stack.push((index, true));
             for reference in &task.depends_on {
                 let matches = task_candidates(&tasks, reference, folder);
                 let [dependency] = matches.as_slice() else {
-                    let reason = if matches.is_empty() { "Could not find" } else { "Ambiguous" };
                     let label = reference.as_str().map_or_else(|| reference.to_string(), str::to_owned);
-                    return Err(format!("{reason} dependency '{label}' of task '{}' in folder '{location}'.", task.label));
+                    let args = [label.as_str(), task.label.as_str(), location.as_str()];
+                    return Err(if matches.is_empty() {
+                        crate::nls::format("Could not find dependency '{0}' of task '{1}' in folder '{2}'.", &args)
+                    } else {
+                        crate::nls::format("Ambiguous dependency '{0}' of task '{1}' in folder '{2}'.", &args)
+                    });
                 };
                 dependencies[index].push(*dependency);
                 stack.push((*dependency, false));
@@ -1226,6 +1230,15 @@ mod tests {
             depends_on: dependencies.iter().map(|name| json!(name)).collect(),
             ..Task::default()
         }
+    }
+
+    #[test]
+    fn russian_task_diagnostics_keep_task_names_and_paths() {
+        let _language = crate::nls::test_pack::russian();
+        let root = scoped_task("/project", "Run {2}", &["Build"]);
+        let error = TaskGraph::new(&root, Vec::new()).err().unwrap();
+        assert_eq!(error, "Не найдена зависимость «Build» задачи «Run {2}» в папке «/project».");
+        assert_eq!(wait_on_exit(&json!({ "panel": PANEL_NEW }), false), WaitOnExit::Message("Нажмите любую клавишу, чтобы закрыть терминал."));
     }
 
     #[test]

@@ -211,10 +211,10 @@ impl Workbench {
         let shown = self.explorer_title_actions_shown(window);
         let refresh_enabled = !self.folder.as_ref().is_some_and(|tree| tree.is_filtering());
         let actions = [
-            ("new-file", "New File...", "workbench.files.action.createFileFromExplorer", true),
-            ("new-folder", "New Folder...", "workbench.files.action.createFolderFromExplorer", true),
-            ("refresh", "Refresh Explorer", "workbench.files.action.refreshFilesExplorer", refresh_enabled),
-            ("collapse-all", "Collapse Folders in Explorer", "workbench.files.action.collapseExplorerFolders", true),
+            ("new-file", crate::nls::tr("New File..."), "workbench.files.action.createFileFromExplorer", true),
+            ("new-folder", crate::nls::tr("New Folder..."), "workbench.files.action.createFolderFromExplorer", true),
+            ("refresh", crate::nls::tr("Refresh Explorer"), "workbench.files.action.refreshFilesExplorer", refresh_enabled),
+            ("collapse-all", crate::nls::tr("Collapse Folders in Explorer"), "workbench.files.action.collapseExplorerFolders", true),
         ];
         let hover = self.color("toolbar.hoverBackground");
         // 4px from the header's end, measured against the reference with ui-pair (m12/workspace-folders.json).
@@ -463,7 +463,7 @@ impl Workbench {
             Ok(_) => {}
             Err(error) => {
                 drop(settings);
-                self.notify_error(format!("Could not save {key}. {error}"));
+                self.notify_error(crate::nls::format("Could not save {0}. {1}", &[key, &error.to_string()]));
             }
         }
     }
@@ -560,7 +560,7 @@ impl Workbench {
     fn new_explorer_item(&mut self, is_dir: bool, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let Some(tree) = self.folder.as_ref() else {
             if is_dir {
-                return Outcome::error("Open a folder or workspace first.");
+                return Outcome::error(crate::nls::tr("Open a folder or workspace first."));
             }
             return self.execute_command("workbench.action.files.newUntitledFile", Vec::new(), window, cx);
         };
@@ -747,7 +747,7 @@ impl Workbench {
         let target = parent.0.join(&value);
         match (edit.renamed, new_item) {
             (Some(renamed), _) if renamed != target => {
-                let label = format!("Rename {} to {value}", file_name(&renamed));
+                let label = crate::nls::format("Rename {0} to {1}", &[&file_name(&renamed), &value]);
                 let Some(tree) = self.folder.as_ref() else { return };
                 let edits = vec![FileEdit::Rename { old: tree.resource(&renamed), new: tree.resource(&target), options: FileEditOptions::default() }];
                 let confirm = self.setting("explorer.confirmUndo") == json!("verbose");
@@ -770,7 +770,7 @@ impl Workbench {
         cx.spawn_in(window, async move |workbench, cx| {
             let options = FileEditOptions { folder: Some(is_dir), ..FileEditOptions::default() };
             let edits = vec![FileEdit::Create { new: new.clone(), options, contents: None }];
-            match apply_bulk_edit(&workbench, cx, edits, format!("Create {value}"), true).await {
+            match apply_bulk_edit(&workbench, cx, edits, crate::nls::format("Create {0}", &[&value]), true).await {
                 Ok(()) => {
                     let _ = workbench.update_in(cx, |workbench, window, cx| match is_dir {
                         true => workbench.select_explorer_item(&target, window, cx),
@@ -780,7 +780,7 @@ impl Workbench {
                 Err(error) => {
                     let retry = workbench.update(cx, |workbench, cx| {
                         cx.notify();
-                        workbench.prompt_notification(crate::notifications::Severity::Error, error, &["Retry"])
+                        workbench.prompt_notification(crate::notifications::Severity::Error, error, &[crate::nls::tr("Retry")])
                     });
                     if let Ok(answer) = retry
                         && answer.await == Ok(Ok(json!(0)))
@@ -860,8 +860,8 @@ impl Workbench {
         };
         let confirm_native = !native.is_empty() && self.setting("explorer.confirmPasteNative") == json!(true);
         let native_message = match native.as_slice() {
-            [file] => (format!("Are you sure you want to paste '{}'?", file_name(file)), None),
-            files => (format!("Are you sure you want to paste the following {} items?", files.len()), Some(file_actions::file_names_message(&files.iter().map(|file| file.to_string_lossy().into_owned()).collect::<Vec<_>>()))),
+            [file] => (crate::nls::format("Are you sure you want to paste '{0}'?", &[&file_name(file)]), None),
+            files => (crate::nls::format("Are you sure you want to paste the following {0} items?", &[&files.len().to_string()]), Some(file_actions::file_names_message(&files.iter().map(|file| file.to_string_lossy().into_owned()).collect::<Vec<_>>()))),
         };
         // Another app's files are on the disk; the Explorer's own are where its tree says.
         let explorer_items = native.is_empty();
@@ -871,7 +871,7 @@ impl Workbench {
         let mut pairs = Vec::new();
         for source in sources {
             if element != source && element.starts_with(&source) {
-                return Outcome::error("File to paste is an ancestor of the destination folder");
+                return Outcome::error(crate::nls::tr("File to paste is an ancestor of the destination folder"));
             }
             let folder = match element == source {
                 true => source.parent().expect("a pasted item has a parent").to_path_buf(),
@@ -887,14 +887,14 @@ impl Workbench {
         let confirm_undo = self.setting("explorer.confirmUndo");
         cx.spawn_in(window, async move |workbench, cx| {
             let (message, detail) = native_message;
-            if confirm_native && !confirm_or_stop_asking(&workbench, cx, PromptLevel::Info, message, detail, "Paste", "explorer.confirmPasteNative").await {
+            if confirm_native && !confirm_or_stop_asking(&workbench, cx, PromptLevel::Info, message, detail, crate::nls::tr("Paste"), "explorer.confirmPasteNative").await {
                 return;
             }
             let mut targets = Vec::new();
             for (source, source_resource, is_dir, folder, folder_resource) in &pairs {
                 let name = file_name(source);
                 let target = match naming {
-                    None if tree_exists(&workbench, cx, &folder.join(&name)) && !confirm(&workbench, cx, PromptLevel::Warning, format!("A file or folder with the name '{name}' already exists in the destination folder. Do you want to replace it?"), None, "Replace").await => continue,
+                    None if tree_exists(&workbench, cx, &folder.join(&name)) && !confirm(&workbench, cx, PromptLevel::Warning, overwrite_message(&name), None, crate::nls::tr("Replace")).await => continue,
                     None => folder.join(&name),
                     // Moving to the same folder keeps the name.
                     Some(_) if cut => folder.join(&name),
@@ -912,12 +912,12 @@ impl Workbench {
             let (edits, label, confirm_before_undo) = match cut {
                 true => (
                     targets.iter().map(|(source, _, target, _)| FileEdit::Rename { old: source.clone(), new: target.clone(), options: options.clone() }).collect(),
-                    if count > 1 { format!("Move {count} files") } else { format!("Move {first}") },
+                    if count > 1 { crate::nls::format("Move {0} files", &[&count.to_string()]) } else { crate::nls::format("Move {0}", &[&first]) },
                     confirm_undo == json!("verbose"),
                 ),
                 false => (
                     targets.iter().map(|(source, _, target, _)| FileEdit::Copy { old: source.clone(), new: target.clone(), options: FileEditOptions { copy: Some(true), ..options.clone() } }).collect(),
-                    if count > 1 { format!("Paste {count} files") } else { format!("Paste {first}") },
+                    if count > 1 { crate::nls::format("Paste {0} files", &[&count.to_string()]) } else { crate::nls::format("Paste {0}", &[&first]) },
                     confirm_undo != json!("light"),
                 ),
             };
@@ -1176,17 +1176,17 @@ impl Workbench {
         let root_name = |root: &Path| tree.workspace.folders.iter().find(|folder| folder.fs_path() == root).map_or_else(|| file_name(root), |folder| folder.name.clone());
         let target_name = target.as_deref().map(file_name).unwrap_or_default();
         let (message, detail) = match distinct.as_slice() {
-            [_, _, ..] if sources.is_empty() => ("Are you sure you want to change the order of multiple root folders in your workspace?".to_string(), None),
-            [_, _, ..] => (format!("Are you sure you want to move the following {} files into '{target_name}'?", distinct.len()), Some(file_actions::file_names_message(&distinct.iter().map(|stat| file_name(stat)).collect::<Vec<_>>()))),
-            [item] if roots.is_empty() => (format!("Are you sure you want to move '{}' into '{target_name}'?", file_name(item)), None),
-            [root] => (format!("Are you sure you want to change the order of root folder '{}' in your workspace?", root_name(root)), None),
+            [_, _, ..] if sources.is_empty() => (crate::nls::tr("Are you sure you want to change the order of multiple root folders in your workspace?").to_string(), None),
+            [_, _, ..] => (crate::nls::format("Are you sure you want to move the following {0} files into '{1}'?", &[&distinct.len().to_string(), &target_name]), Some(file_actions::file_names_message(&distinct.iter().map(|stat| file_name(stat)).collect::<Vec<_>>()))),
+            [item] if roots.is_empty() => (crate::nls::format("Are you sure you want to move '{0}' into '{1}'?", &[&file_name(item), &target_name]), None),
+            [root] => (crate::nls::format("Are you sure you want to change the order of root folder '{0}' in your workspace?", &[&root_name(root)]), None),
             _ => return,
         };
         let confirm_move = !copy && self.setting("explorer.confirmDragAndDrop") == json!(true);
         let naming = self.incremental_naming();
         let confirm_undo = self.setting("explorer.confirmUndo");
         cx.spawn_in(window, async move |workbench, cx| {
-            if confirm_move && !confirm_or_stop_asking(&workbench, cx, PromptLevel::Info, message, detail, "Move", "explorer.confirmDragAndDrop").await {
+            if confirm_move && !confirm_or_stop_asking(&workbench, cx, PromptLevel::Info, message, detail, crate::nls::tr("Move"), "explorer.confirmDragAndDrop").await {
                 return;
             }
             if let Some(root_drop) = root_drop.filter(|_| !roots.is_empty()) {
@@ -1204,7 +1204,7 @@ impl Workbench {
                     for (source, (source_resource, is_dir)) in sources.iter().zip(&source_items) {
                         let name = file_name(source);
                         let new = match naming {
-                            None if tree_exists(&workbench, cx, &target.join(&name)) && !confirm(&workbench, cx, PromptLevel::Warning, overwrite_message(&name), Some("This action is irreversible!".into()), "Replace").await => continue,
+                            None if tree_exists(&workbench, cx, &target.join(&name)) && !confirm(&workbench, cx, PromptLevel::Warning, overwrite_message(&name), Some(crate::nls::tr("This action is irreversible!").into()), crate::nls::tr("Replace")).await => continue,
                             None => target.join(&name),
                             Some(naming) => valid_paste_target(&target, &name, *is_dir, naming, |path| tree_exists(&workbench, cx, path)),
                         };
@@ -1214,7 +1214,7 @@ impl Workbench {
                             targets.push(new);
                         }
                     }
-                    let result = apply_bulk_edit(&workbench, cx, edits, format!("Copy {suffix}"), confirm_undo != json!("light")).await;
+                    let result = apply_bulk_edit(&workbench, cx, edits, crate::nls::format("Copy {0}", &[&suffix]), confirm_undo != json!("light")).await;
                     if result.is_ok() {
                         let _ = workbench.update_in(cx, |workbench, window, cx| {
                             for target in targets {
@@ -1238,7 +1238,7 @@ impl Workbench {
                             FolderConflict::Replace => {}
                             FolderConflict::Merge => {
                                 let edits = merge_file_edits(&sources, &target, false);
-                                if let Err(error) = apply_bulk_edit(&workbench, cx, edits, format!("Move {suffix}"), confirm_undo == json!("verbose")).await {
+                                if let Err(error) = apply_bulk_edit(&workbench, cx, edits, crate::nls::format("Move {0}", &[&suffix]), confirm_undo == json!("verbose")).await {
                                     notify_error(&workbench, cx, error).await;
                                 }
                                 return;
@@ -1246,19 +1246,19 @@ impl Workbench {
                         }
                     } else if overwrite {
                         let (message, detail) = match existing.as_slice() {
-                            [name] => (overwrite_message(name), "This action is irreversible!".to_string()),
+                            [name] => (overwrite_message(name), crate::nls::tr("This action is irreversible!").to_string()),
                             names => (
-                                format!("The following {} files and/or folders already exist in the destination folder. Do you want to replace them?", names.len()),
-                                format!("{}\nThis action is irreversible!", file_actions::file_names_message(names)),
+                                crate::nls::format("The following {0} files and/or folders already exist in the destination folder. Do you want to replace them?", &[&names.len().to_string()]),
+                                format!("{}\n{}", file_actions::file_names_message(names), crate::nls::tr("This action is irreversible!")),
                             ),
                         };
-                        if !confirm(&workbench, cx, PromptLevel::Warning, message, Some(detail), "Replace").await {
+                        if !confirm(&workbench, cx, PromptLevel::Warning, message, Some(detail), crate::nls::tr("Replace")).await {
                             return;
                         }
                     }
                     let options = FileEditOptions { overwrite: Some(overwrite), ..FileEditOptions::default() };
                     let edits = moves.iter().zip(&source_items).map(|((_, new), (old, _))| FileEdit::Rename { old: old.clone(), new: target_resource.join(&file_name(new)), options: options.clone() }).collect();
-                    apply_bulk_edit(&workbench, cx, edits, format!("Move {suffix}"), confirm_undo == json!("verbose")).await
+                    apply_bulk_edit(&workbench, cx, edits, crate::nls::format("Move {0}", &[&suffix]), confirm_undo == json!("verbose")).await
                 }
             };
             if let Err(error) = result {
@@ -1349,11 +1349,11 @@ impl Workbench {
                 let (message, add, copy) = match folders.as_slice() {
                     [folder] => {
                         let name = file_name(folder);
-                        (format!("Do you want to copy '{name}' or add '{name}' as a folder to the workspace?"), "Add Folder to Workspace", "Copy Folder")
+                        (crate::nls::format("Do you want to copy '{0}' or add '{0}' as a folder to the workspace?", &[&name]), crate::nls::tr("Add Folder to Workspace"), crate::nls::tr("Copy Folder"))
                     }
-                    _ => ("Do you want to copy the folders or add the folders to the workspace?".to_string(), "Add Folders to Workspace", "Copy Folders"),
+                    _ => (crate::nls::tr("Do you want to copy the folders or add the folders to the workspace?").to_string(), crate::nls::tr("Add Folders to Workspace"), crate::nls::tr("Copy Folders")),
                 };
-                match prompt(&workbench, cx, PromptLevel::Info, message, &[add, copy, "Cancel"]).await {
+                match prompt(&workbench, cx, PromptLevel::Info, message, &[add, copy, crate::nls::tr("Cancel")]).await {
                     Some(0) => {
                         let _ = workbench.update_in(cx, |workbench, window, cx| {
                             let to_add = folders.into_iter().map(|folder| super::workspace_editing::file_folder_to_add(folder, None)).collect();
@@ -1387,9 +1387,9 @@ impl Workbench {
 fn label_suffix(items: &[PathBuf]) -> String {
     match items {
         [item] => file_name(item),
-        _ if items.iter().all(|item| item.is_dir()) => format!("{} folders", items.len()),
-        _ if items.iter().all(|item| !item.is_dir()) => format!("{} files", items.len()),
-        _ => format!("{} files and folders", items.len()),
+        _ if items.iter().all(|item| item.is_dir()) => crate::nls::format("{0} folders", &[&items.len().to_string()]),
+        _ if items.iter().all(|item| !item.is_dir()) => crate::nls::format("{0} files", &[&items.len().to_string()]),
+        _ => crate::nls::format("{0} files and folders", &[&items.len().to_string()]),
     }
 }
 
@@ -1408,7 +1408,7 @@ fn markdown_bold(message: &str) -> StyledText {
 
 /// `getFileOverwriteConfirm`.
 fn overwrite_message(name: &str) -> String {
-    format!("A file or folder with the name '{name}' already exists in the destination folder. Do you want to replace it?")
+    crate::nls::format("A file or folder with the name '{0}' already exists in the destination folder. Do you want to replace it?", &[name])
 }
 
 /// fileImportExport.ts `FolderConflictChoice`.
@@ -1421,18 +1421,18 @@ enum FolderConflict {
 
 /// fileImportExport.ts `confirmMergeOrReplace`: folders that already exist in the destination merge or are replaced.
 async fn confirm_merge_or_replace(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, names: &[String]) -> FolderConflict {
-    let mut detail = vec!["Merging combines the contents of the folders and replaces files with the same name.".to_string(), "This action is irreversible!".to_string()];
+    let mut detail = vec![crate::nls::tr("Merging combines the contents of the folders and replaces files with the same name.").to_string(), crate::nls::tr("This action is irreversible!").to_string()];
     let message = match names {
-        [name] => format!("A folder with the name '{name}' already exists in the destination folder. Do you want to merge or replace it?"),
+        [name] => crate::nls::format("A folder with the name '{0}' already exists in the destination folder. Do you want to merge or replace it?", &[name]),
         names => {
             detail.insert(0, file_actions::file_names_message(names));
-            format!("The following {} files and/or folders already exist in the destination folder. Do you want to merge or replace them?", names.len())
+            crate::nls::format("The following {0} files and/or folders already exist in the destination folder. Do you want to merge or replace them?", &[&names.len().to_string()])
         }
     };
     let detail = detail.join("\n");
     let answer = workbench.update_in(cx, |workbench, window, cx| match workbench.skip_dialogs {
         true => None,
-        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &["Merge", "Replace", "Cancel"], None, cx)),
+        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &[crate::nls::tr("Merge"), crate::nls::tr("Replace"), crate::nls::tr("Cancel")], None, cx)),
     });
     let button = match answer {
         Ok(Some(answer)) => answer.await.map_or(2, |(button, _)| button),
@@ -1488,7 +1488,7 @@ async fn delete_files(workbench: WeakEntity<Workbench>, cx: &mut AsyncWindowCont
     let mut skip_confirm = false;
     let mut ignore_if_not_exists = false;
     loop {
-        let primary = if use_trash { "Move to Trash" } else { "Delete" };
+        let primary = if use_trash { crate::nls::tr("Move to Trash") } else { crate::nls::tr("Delete") };
         let Ok((dirty, confirm_delete)) = workbench.update(cx, |workbench, _| {
             let dirty = workbench.editors.all_editors().filter(|editor| editor.is_dirty() && items.iter().any(|(item, _, _)| editor.document().path.starts_with(item))).count();
             (dirty, workbench.setting("explorer.confirmDelete") != json!(false))
@@ -1497,12 +1497,12 @@ async fn delete_files(workbench: WeakEntity<Workbench>, cx: &mut AsyncWindowCont
         };
         if dirty > 0 {
             let message = match (items.len() > 1, deleted[0].is_dir, dirty) {
-                (true, _, _) => "You are deleting files with unsaved changes. Do you want to continue?".to_string(),
-                (false, true, 1) => format!("You are deleting a folder {} with unsaved changes in 1 file. Do you want to continue?", deleted[0].name),
-                (false, true, count) => format!("You are deleting a folder {} with unsaved changes in {count} files. Do you want to continue?", deleted[0].name),
-                (false, false, _) => format!("You are deleting {} with unsaved changes. Do you want to continue?", deleted[0].name),
+                (true, _, _) => crate::nls::tr("You are deleting files with unsaved changes. Do you want to continue?").to_string(),
+                (false, true, 1) => crate::nls::format("You are deleting a folder {0} with unsaved changes in 1 file. Do you want to continue?", &[&deleted[0].name]),
+                (false, true, count) => crate::nls::format("You are deleting a folder {0} with unsaved changes in {1} files. Do you want to continue?", &[&deleted[0].name, &count.to_string()]),
+                (false, false, _) => crate::nls::format("You are deleting {0} with unsaved changes. Do you want to continue?", &[&deleted[0].name]),
             };
-            if !confirm(&workbench, cx, PromptLevel::Warning, message, Some("Your changes will be lost if you don't save them.".into()), primary).await {
+            if !confirm(&workbench, cx, PromptLevel::Warning, message, Some(crate::nls::tr("Your changes will be lost if you don't save them.").into()), primary).await {
                 return;
             }
             skip_confirm = true;
@@ -1532,11 +1532,11 @@ async fn delete_files(workbench: WeakEntity<Workbench>, cx: &mut AsyncWindowCont
                 FileEdit::Delete { old: resource.clone(), options, undoes_create: false }
             })
             .collect();
-        let label = if items.len() > 1 { format!("Delete {} files", items.len()) } else { format!("Delete {}", deleted[0].name) };
+        let label = if items.len() > 1 { crate::nls::format("Delete {0} files", &[&items.len().to_string()]) } else { crate::nls::format("Delete {0}", &[&deleted[0].name]) };
         let Err(error) = apply_bulk_edit(&workbench, cx, edits, label, false).await else { return };
         let (message, detail, retry) = match use_trash {
-            true => ("Failed to delete using the Trash. Do you want to permanently delete instead?".to_string(), Some(file_actions::delete_detail(&deleted).to_string()), "Delete Permanently"),
-            false => (error, None, "Retry"),
+            true => (crate::nls::tr("Failed to delete using the Trash. Do you want to permanently delete instead?").to_string(), Some(file_actions::delete_detail(&deleted).to_string()), crate::nls::tr("Delete Permanently")),
+            false => (error, None, crate::nls::tr("Retry")),
         };
         if !confirm(&workbench, cx, PromptLevel::Warning, message, detail, retry).await {
             return;
@@ -1551,7 +1551,7 @@ async fn delete_files(workbench: WeakEntity<Workbench>, cx: &mut AsyncWindowCont
 /// the workbench undo stack under the Explorer's source.
 async fn apply_bulk_edit(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, edits: Vec<FileEdit>, label: String, confirm_before_undo: bool) -> Result<(), String> {
     let receiver = workbench.update(cx, |workbench, _| workbench.host.run_files(FileJob::Apply(edits, None))).map_err(|error| error.to_string())?;
-    let undo = receiver.await.map_err(|_| "Canceled".to_string())?.map_err(|error| error.message)?;
+    let undo = receiver.await.map_err(|_| crate::nls::tr("Canceled").to_string())?.map_err(|error| error.message)?;
     workbench
         .update(cx, |workbench, cx| {
             workbench.follow_explorer_moves(&undo);
@@ -1570,7 +1570,7 @@ async fn apply_bulk_edit(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindow
 pub(super) async fn confirm(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, level: PromptLevel, message: String, detail: Option<String>, primary: &str) -> bool {
     let answer = workbench.update_in(cx, |workbench, window, cx| match workbench.skip_dialogs {
         true => None,
-        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, level, &message, detail.as_deref(), &[primary, "Cancel"], None, cx)),
+        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, level, &message, detail.as_deref(), &[primary, crate::nls::tr("Cancel")], None, cx)),
     });
     match answer {
         Ok(Some(answer)) => matches!(answer.await, Ok((0, _))),
@@ -1619,7 +1619,7 @@ async fn import_resources(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindo
                 }
                 continue;
             }
-            if !confirm(workbench, cx, PromptLevel::Warning, overwrite_message(&name), Some("This action is irreversible!".into()), "Replace").await {
+            if !confirm(workbench, cx, PromptLevel::Warning, overwrite_message(&name), Some(crate::nls::tr("This action is irreversible!").into()), crate::nls::tr("Replace")).await {
                 continue;
             }
         }
@@ -1627,8 +1627,8 @@ async fn import_resources(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindo
     }
     if inaccessible > 0 {
         let message = match inaccessible {
-            1 => "The dropped file could not be accessed for import.",
-            _ => "Some or all of the dropped files could not be accessed for import.",
+            1 => crate::nls::tr("The dropped file could not be accessed for import."),
+            _ => crate::nls::tr("Some or all of the dropped files could not be accessed for import."),
         };
         notify_error(workbench, cx, message.to_string()).await;
     }
@@ -1636,8 +1636,8 @@ async fn import_resources(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindo
         return Ok(());
     }
     let label = match imported.as_slice() {
-        [(resource, _)] => format!("Import {}", file_name(resource)),
-        _ => format!("Import {} resources", imported.len()),
+        [(resource, _)] => crate::nls::format("Import {0}", &[&file_name(resource)]),
+        _ => crate::nls::format("Import {0} resources", &[&imported.len().to_string()]),
     };
     let options = FileEditOptions { copy: Some(true), overwrite: Some(true), ..FileEditOptions::default() };
     let mut edits = Vec::new();
@@ -1663,7 +1663,7 @@ async fn import_resources(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindo
 async fn confirm_or_stop_asking(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, level: PromptLevel, message: String, detail: Option<String>, primary: &str, setting: &str) -> bool {
     let answer = workbench.update_in(cx, |workbench, window, cx| match workbench.skip_dialogs {
         true => None,
-        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, level, &message, detail.as_deref(), &[primary, "Cancel"], Some("Do not ask me again"), cx)),
+        false => Some(dialog::show_message_box(window, crate::dialog::InTests::Confirm, level, &message, detail.as_deref(), &[primary, crate::nls::tr("Cancel")], Some(crate::nls::tr("Do not ask me again")), cx)),
     });
     let checked = match answer {
         Ok(Some(answer)) => match answer.await {

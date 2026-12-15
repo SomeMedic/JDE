@@ -48,13 +48,13 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>, check: 
     let original = match fs::metadata(&target) {
         Ok(meta) => {
             if !meta.is_file() {
-                return Err(SaveError::Other("The destination is not a regular file.".into()));
+                return Err(SaveError::Other(crate::nls::tr("The destination is not a regular file.").into()));
             }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
                 if meta.nlink() > 1 {
-                    return Err(SaveError::Other("Replacing this file would break its hard links. Use Save As to write a separate copy.".into()));
+                    return Err(SaveError::Other(crate::nls::tr("Replacing this file would break its hard links. Use Save As to write a separate copy.").into()));
                 }
             }
             // A writable parent alone must not grant write access to a protected file.

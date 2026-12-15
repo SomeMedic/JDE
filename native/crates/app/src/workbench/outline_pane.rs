@@ -138,22 +138,22 @@ impl Workbench {
     pub(super) fn outline_view_pane(&self, window: &Window, cx: &mut Context<Self>) -> super::view_panes::ViewPane {
         // outlinePane.ts draws while its body is visible (`onDidChangeBodyVisibility`): a collapsed pane is its header.
         if !self.is_view_visible(super::view_panes::OUTLINE_VIEW) {
-            return super::view_panes::ViewPane { id: super::view_panes::OUTLINE_VIEW, title: "Outline".into(), description: None, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
+            return super::view_panes::ViewPane { id: super::view_panes::OUTLINE_VIEW, title: crate::nls::tr("Outline").into(), description: None, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
         }
         let show_actions = self.outline_pane.focus.is_focused(window) || self.outline_pane.find.focus.is_focused(window);
-        super::view_panes::ViewPane { id: super::view_panes::OUTLINE_VIEW, title: "Outline".into(), description: None, actions: Some(self.outline_title_actions(window, cx).into_any_element()), draws_more: true, show_actions, body: self.outline_pane_body(window, cx) }
+        super::view_panes::ViewPane { id: super::view_panes::OUTLINE_VIEW, title: crate::nls::tr("Outline").into(), description: None, actions: Some(self.outline_title_actions(window, cx).into_any_element()), draws_more: true, show_actions, body: self.outline_pane_body(window, cx) }
     }
 
     /// outlinePane.ts `_showMessage`: the text shown in place of the tree, which it hides.
     pub(super) fn outline_message(&self) -> Option<String> {
         // `EditorResourceAccessor.getOriginalUri` has no uri for a diff input; the breadcrumbs still use the outline.
         if self.editors.active_diff().is_some() {
-            return Some(NO_EDITOR_MESSAGE.into());
+            return Some(crate::nls::tr(NO_EDITOR_MESSAGE).into());
         }
         match &self.outline_pane.status {
-            Status::NoProvider => Some(NO_EDITOR_MESSAGE.into()),
-            Status::Loading(name) => Some(format!("Loading document symbols for '{name}'...")),
-            Status::Ready { name, outline, .. } if outline.groups.is_empty() => Some(format!("No symbols found in document '{name}'")),
+            Status::NoProvider => Some(crate::nls::tr(NO_EDITOR_MESSAGE).into()),
+            Status::Loading(name) => Some(crate::nls::format("Loading document symbols for '{0}'...", &[name])),
+            Status::Ready { name, outline, .. } if outline.groups.is_empty() => Some(crate::nls::format("No symbols found in document '{0}'", &[name])),
             Status::Ready { .. } => None,
         }
     }

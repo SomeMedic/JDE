@@ -14,6 +14,38 @@ fn pair(category: &str, label: &str) -> (String, String) {
 }
 
 #[test]
+fn russian_settings_keep_schema_keys_and_search_by_both_name_and_id() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(display("editor.fontSize", ""), pair("Редактор", "Размер шрифта"));
+    assert_eq!(display("editor.fontSize", "editor"), pair("", "Размер шрифта"));
+    assert_eq!(display("workbench.editor.tabSizing", "workbench"), pair("Редактор", "Размер вкладок"));
+    assert_eq!(setting_key_to_display_format("[css][scss]", "", true), pair("", "$(bracket) CSS, SCSS"));
+    let groups = registered_groups(&Registry::core(), Target::User);
+    let model = Model::new(&groups, false, str::to_owned);
+    assert_eq!(model.root.children[0].label, "Часто используемые");
+    let setting = &model.settings[model.index_of("editor.fontSize").unwrap()];
+    assert!(setting.description.join(" ").contains("пиксел"));
+    assert_ne!(find_matches("размер шрифта", setting, None).0 & match_type::ALL_WORDS_IN_SETTINGS_LABEL, 0);
+    assert_ne!(find_matches("editor.fontSize", setting, None).0, match_type::NONE);
+    assert!(model.settings[model.index_of("editor.tabSize").unwrap()].description.join(" ").contains("#editor.detectIndentation#"));
+}
+
+#[test]
+fn russian_catalog_covers_built_in_setting_names_and_descriptions() {
+    let _ru = crate::nls::test_pack::russian();
+    for group in registered_groups(&Registry::core(), Target::User) {
+        for setting in group.settings.into_iter().filter(|setting| !setting.key.starts_with('[')) {
+            for part in setting.key.split('.') {
+                assert!(setting_name(part).is_some(), "missing name for {part} in {}", setting.key);
+            }
+            if setting.description.iter().any(|line| !line.trim().is_empty()) {
+                assert!(setting.description.iter().any(|line| line.chars().any(|ch| ('А'..='я').contains(&ch))), "missing description for {}", setting.key);
+            }
+        }
+    }
+}
+
+#[test]
 fn setting_key_to_display_format_wordifies_the_category_and_label() {
     assert_eq!(display("foo.bar", ""), pair("Foo", "Bar"));
     assert_eq!(display("foo.bar.etc", ""), pair("Foo \u{203A} Bar", "Etc"));

@@ -21,7 +21,7 @@ impl Workbench {
             let folder = scope.and_then(|folder| folder["index"].as_u64());
             let name = scope.and_then(|folder| folder["name"].as_str()).map(|name| format!(" - {name}")).unwrap_or_default();
             let text = collections.describe(folder);
-            let path = PathBuf::from(format!("Environment changes{name}"));
+            let path = PathBuf::from(crate::nls::format("Environment changes{0}", &[&name]));
             let document = TextDocument::from_text(ENVIRONMENT_CHANGES_SCHEME, &path, &text, "utf8".into(), Some("markdown"), &workbench.languages, &workbench.settings.lock().unwrap());
             workbench.leave_locked_group(ENVIRONMENT_CHANGES_SCHEME, &path);
             workbench.editors.open(document, false);

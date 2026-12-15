@@ -193,13 +193,13 @@ impl Workbench {
         let context = self.key_context(window);
         let key = self.keybindings.resolver.lookup_primary_keybinding("workbench.action.debug.start", &context).map(|item| crate::keybindings::label(&item.keybinding));
         let label = match key {
-            Some(key) => format!("Run and Debug ({key})"),
-            None => "Run and Debug".into(),
+            Some(key) => crate::nls::format("Run and Debug ({0})", &[&key]),
+            None => crate::nls::tr("Run and Debug").into(),
         };
         if !self.debug.debuggers.is_empty() {
             content = content.child(self.debug_welcome_button(&label, "workbench.action.debug.start", cx));
             if self.folder.is_some() {
-                content = content.child(div().child(self.welcome_paragraph(&[("To customize Run and Debug ", None), ("create a launch.json file", Some("workbench.action.debug.configure")), (".", None)], link_color, cx)));
+                content = content.child(div().child(self.welcome_paragraph(&[(crate::nls::tr("To customize Run and Debug "), None), (crate::nls::tr("create a launch.json file"), Some("workbench.action.debug.configure")), (".", None)], link_color, cx)));
             }
         }
         for extension in &self.extensions {
@@ -290,7 +290,7 @@ impl Workbench {
     /// the gear of Open launch.json.
     fn start_debug_item(&self, cx: &mut Context<Self>) -> Div {
         let (_, selected) = self.selected_launch();
-        let name = selected.unwrap_or_else(|| "No Configurations".into());
+        let name = selected.unwrap_or_else(|| crate::nls::tr("No Configurations").into());
         let start_color = self.color("debugIcon.startForeground");
         let hover = self.color("toolbar.hoverBackground");
         let border = self.color("dropdown.border");
@@ -373,19 +373,19 @@ impl Workbench {
             return self.notebook_variables_pane(window, cx);
         }
         let (title, actions) = match id {
-            WATCH_VIEW => ("Watch", vec![("add", "workbench.debug.viewlet.action.addWatchExpression", true), ("close-all", "workbench.debug.viewlet.action.removeAllWatchExpressions", !self.debug.model.watch_expressions.is_empty())]),
+            WATCH_VIEW => (crate::nls::tr("Watch"), vec![("add", "workbench.debug.viewlet.action.addWatchExpression", true), ("close-all", "workbench.debug.viewlet.action.removeAllWatchExpressions", !self.debug.model.watch_expressions.is_empty())]),
             BREAKPOINTS_VIEW => (
-                "Breakpoints",
+                crate::nls::tr("Breakpoints"),
                 vec![
                     ("add", "workbench.debug.viewlet.action.addFunctionBreakpointAction", true),
                     ("activate-breakpoints", "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction", true),
                     ("close-all", "workbench.debug.viewlet.action.removeAllBreakpoints", !self.debug.model.breakpoints.is_empty() || !self.debug.model.function_breakpoints.is_empty()),
                 ],
             ),
-            VARIABLES_VIEW => ("Variables", Vec::new()),
-            CALL_STACK_VIEW => ("Call Stack", Vec::new()),
-            LOADED_SCRIPTS_VIEW => ("Loaded Scripts", Vec::new()),
-            _ => ("Run", Vec::new()),
+            VARIABLES_VIEW => (crate::nls::tr("Variables"), Vec::new()),
+            CALL_STACK_VIEW => (crate::nls::tr("Call Stack"), Vec::new()),
+            LOADED_SCRIPTS_VIEW => (crate::nls::tr("Loaded Scripts"), Vec::new()),
+            _ => (crate::nls::tr("Run"), Vec::new()),
         };
         let list_focus = self.debug_view.list_focus.get(id);
         let menu_return = self.context_menu.as_ref().and_then(|menu| menu.focus_to_return.as_ref());
@@ -569,7 +569,7 @@ impl Workbench {
                 cx.stop_propagation();
                 workbench.evaluate_lazy_row(&session, parent_reference, &name, &row_key, window, cx);
             }))
-            .child(self.hover_target(gpui::SharedString::from(format!("{key}/lazy-hover")), super::hover::HoverContent::Text("Click to expand".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target(gpui::SharedString::from(format!("{key}/lazy-hover")), super::hover::HoverContent::Text(crate::nls::tr("Click to expand").into()), super::hover::HoverOptions::mouse()))
             .into_any_element()
     }
 
@@ -679,7 +679,7 @@ impl Workbench {
                 rows.push((self.debug_input_row(key, 0, list_focused, window, cx), 0, false));
                 continue;
             }
-            let value = self.debug.watch_values.get(&expression.id).cloned().unwrap_or_else(|| Variable { name: expression.name.clone(), value: "not available".into(), ..Variable::default() });
+            let value = self.debug.watch_values.get(&expression.id).cloned().unwrap_or_else(|| Variable { name: expression.name.clone(), value: crate::nls::tr("not available").into(), ..Variable::default() });
             let expandable = value.has_children();
             let expanded = expandable && self.row_expanded(&key, false);
             let (row_key, session_id, reference, id) = (key.clone(), session.clone(), value.variables_reference, expression.id.clone());
@@ -730,7 +730,7 @@ impl Workbench {
             let depth = session_depth + usize::from(several);
             if several {
                 // `SessionsRenderer`: the state of the session's first stopped thread.
-                let state = session.threads.iter().find(|thread| thread.stopped).map_or_else(|| "Running".to_owned(), |thread| thread.state_label());
+                let state = session.threads.iter().find(|thread| thread.stopped).map_or_else(|| crate::nls::tr("Running").to_owned(), |thread| thread.state_label());
                 // modernUI fontRamp.css: session state labels are `text-transform: capitalize` at `fontSize.label2`, and
                 // padding.css drops their right margin.
                 let state = super::capitalize_words(&state);
@@ -800,7 +800,7 @@ impl Workbench {
                     let row = self
                         .debug_row(format!("more/{}/{}", session.id, thread.id), frame_depth, None, false, list_focused, cx)
                         .text_color(self.color("textLink.foreground"))
-                        .child("Load More Stack Frames")
+                        .child(crate::nls::tr("Load More Stack Frames"))
                         .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.fetch_more_frames(&session_id, thread_id, cx)));
                     rows.push((row.into_any_element(), frame_depth, false));
                 }
@@ -1105,8 +1105,8 @@ fn shown_call_stack_sessions<'a>(sessions: &'a [Session], session: &'a Session, 
 fn show_more_label(frames: &[StackFrame]) -> String {
     let origin = frames[0].source["origin"].as_str().filter(|origin| frames.iter().all(|frame| frame.source["origin"].as_str() == Some(*origin)));
     match origin {
-        Some(origin) => format!("Show {} More: {origin}", frames.len()),
-        None => format!("Show {} More Stack Frames", frames.len()),
+        Some(origin) => crate::nls::format("Show {0} More: {1}", &[&frames.len().to_string(), origin]),
+        None => crate::nls::format("Show {0} More Stack Frames", &[&frames.len().to_string()]),
     }
 }
 

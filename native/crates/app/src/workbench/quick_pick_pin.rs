@@ -37,7 +37,7 @@ pub(super) fn format_pinned<P: Clone>(mut entries: Vec<Entry>, picks: &mut Vec<P
     }
     let mut with_pinned = Vec::new();
     if !pinned_items.is_empty() {
-        with_pinned.push(Entry::Separator(Some("pinned".into())));
+        with_pinned.push(Entry::Separator(Some(crate::nls::tr("pinned").into())));
         with_pinned.extend(pinned_items.into_iter().map(Entry::Item));
     }
     with_pinned.extend(entries.iter().cloned());

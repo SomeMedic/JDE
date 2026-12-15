@@ -59,9 +59,9 @@ static DEBUG_FLAGS_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyL
 static DEBUG_PORT_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s--inspect-port=(?<port>\d+)").unwrap());
 
 fn menu_items(cmd: &str) -> Vec<MenuItem> {
-    let mut items = MENU_ITEMS.to_vec();
+    let mut items = MENU_ITEMS.map(|item| item.map(|(command, title)| (command, crate::nls::tr(title)))).to_vec();
     if is_debuggable(cmd) {
-        items.extend([None, Some((MenuCommand::Debug, "Debug"))]);
+        items.extend([None, Some((MenuCommand::Debug, crate::nls::tr("Debug")))]);
     }
     items
 }
@@ -111,7 +111,7 @@ fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<St
     };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some("Process Explorer".into()), appears_transparent: false, traffic_light_position: None }),
+        titlebar: Some(TitlebarOptions { title: Some(crate::nls::tr("Process Explorer").into()), appears_transparent: false, traffic_light_position: None }),
         // `alwaysOnTop`: an NSPanel at the floating window level.
         kind: WindowKind::Floating,
         app_id: crate::product::linux_desktop_name(),
@@ -171,7 +171,7 @@ struct Row {
 /// The tree's visible rows: the header, then, while it is expanded, the processes under the root.
 fn visible_rows(root: Option<&ProcessItem>, application_name: &str, collapsed: &HashSet<RowId>) -> Vec<Row> {
     let expanded = !collapsed.contains(&RowId::Header);
-    let cells = ["Process Name", "CPU (%)", "Memory (MB)", "PID"].map(String::from);
+    let cells = [crate::nls::tr("Process Name"), crate::nls::tr("CPU (%)"), crate::nls::tr("Memory (MB)"), "PID"].map(String::from);
     let mut rows = vec![Row { id: RowId::Header, ancestors: Vec::new(), depth: 1, has_children: true, expanded, aria_label: None, cells, cmd: String::new() }];
     if let (true, Some(root)) = (expanded, root) {
         // `ProcessExplorerModel.update` names the local root after the product.
@@ -745,7 +745,7 @@ impl Render for ProcessExplorer {
         let tree = div()
             .id("process-explorer")
             .role(Role::Tree)
-            .aria_label("Process Explorer")
+            .aria_label(crate::nls::tr("Process Explorer"))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|explorer, event: &KeyDownEvent, window, cx| explorer.tree_key_down(event, window, cx)))
             .on_hover(cx.listener(|explorer, hovered: &bool, _, cx| {
@@ -792,6 +792,15 @@ mod tests {
 
     fn ids(rows: &[Row]) -> Vec<RowId> {
         rows.iter().map(|row| row.id).collect()
+    }
+
+    #[test]
+    fn russian_process_explorer_localizes_actions_and_headers_but_not_process_names() {
+        let _ru = crate::nls::test_pack::russian();
+        let rows = visible_rows(Some(&tree()), "Debug", &HashSet::new());
+        assert_eq!(rows[0].cells[0], "Имя процесса");
+        assert_eq!(rows[1].cells[0], "Debug");
+        assert_eq!(menu_items("node server.js").last().copied().flatten(), Some((MenuCommand::Debug, "Отладка")));
     }
 
     #[test]

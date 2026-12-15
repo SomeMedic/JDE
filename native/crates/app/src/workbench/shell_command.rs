@@ -21,7 +21,7 @@ impl Workbench {
                     Ok(link) => install_shell_command(&link, cx).await,
                     Err(error) => Err(error),
                 };
-                report(installed, "successfully installed in PATH", cx);
+                report(installed, crate::nls::tr("successfully installed in PATH"), cx);
             })
             .detach();
             Outcome::done()
@@ -33,7 +33,7 @@ impl Workbench {
                     Ok(link) => uninstall_shell_command(&link, cx).await,
                     Err(error) => Err(error),
                 };
-                report(uninstalled, "successfully uninstalled from PATH", cx);
+                report(uninstalled, crate::nls::tr("successfully uninstalled from PATH"), cx);
             })
             .detach();
             Outcome::done()
@@ -55,7 +55,7 @@ fn application_name() -> &'static str {
 fn shell_command_link(app_root: &Path, bin: &Path) -> Result<ShellCommandLink, String> {
     let target = shell_script(app_root);
     if !target.exists() {
-        return Err(format!("Unable to find shell script in '{}'", target.display()));
+        return Err(crate::nls::format("Unable to find shell script in '{0}'", &[&target.display().to_string()]));
     }
     Ok(ShellCommandLink { source: bin.join(application_name()), target })
 }
@@ -90,14 +90,14 @@ async fn install_shell_command(link: &ShellCommandLink, cx: &mut AsyncWindowCont
     }
     if cfg!(target_os = "linux") {
         let installed = Command::new("/bin/sh").arg("-c").arg(install_script(link)).status().is_ok_and(|status| status.success());
-        return installed.then_some(true).ok_or_else(|| format!("Unable to install the shell command '{}'.", link.source.display()));
+        return installed.then_some(true).ok_or_else(|| crate::nls::format("Unable to install the shell command '{0}'.", &[&link.source.display().to_string()]));
     }
-    let message = format!("{} will now prompt with 'osascript' for Administrator privileges to install the shell command.", product::name_short());
+    let message = crate::nls::format("{0} will now prompt with 'osascript' for Administrator privileges to install the shell command.", &[product::name_short()]);
     if !confirm_escalation(&message, cx).await {
         return Ok(false);
     }
     let script = install_script(link);
-    run_with_administrator_privileges(&script, cx).await.map_err(|_| format!("Unable to install the shell command '{}'.", link.source.display()))?;
+    run_with_administrator_privileges(&script, cx).await.map_err(|_| crate::nls::format("Unable to install the shell command '{0}'.", &[&link.source.display().to_string()]))?;
     Ok(true)
 }
 
@@ -107,12 +107,12 @@ async fn uninstall_shell_command(link: &ShellCommandLink, cx: &mut AsyncWindowCo
         Ok(()) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
         Err(error) if cfg!(target_os = "macos") && error.kind() == ErrorKind::PermissionDenied => {
-            let message = format!("{} will now prompt with 'osascript' for Administrator privileges to uninstall the shell command.", product::name_short());
+            let message = crate::nls::format("{0} will now prompt with 'osascript' for Administrator privileges to uninstall the shell command.", &[product::name_short()]);
             if !confirm_escalation(&message, cx).await {
                 return Ok(false);
             }
             let script = format!("rm {}", shell_quote(&link.source));
-            run_with_administrator_privileges(&script, cx).await.map_err(|_| format!("Unable to uninstall the shell command '{}'.", link.source.display()))?;
+            run_with_administrator_privileges(&script, cx).await.map_err(|_| crate::nls::format("Unable to uninstall the shell command '{0}'.", &[&link.source.display().to_string()]))?;
             Ok(true)
         }
         Err(error) => Err(error.to_string()),
@@ -149,7 +149,7 @@ async fn run_with_administrator_privileges(script: &str, cx: &mut AsyncWindowCon
 
 /// The privileges prompt's OK and Cancel, a main process message box.
 async fn confirm_escalation(message: &str, cx: &mut AsyncWindowContext) -> bool {
-    let Ok(answer) = cx.update(|window, cx| dialog::show_message_box(window, InTests::Show, PromptLevel::Info, message, None, &["OK", "Cancel"], None, cx)) else {
+    let Ok(answer) = cx.update(|window, cx| dialog::show_message_box(window, InTests::Show, PromptLevel::Info, message, None, &["OK", crate::nls::tr("Cancel")], None, cx)) else {
         return false;
     };
     matches!(answer.await, Ok((0, _)))
@@ -159,7 +159,7 @@ async fn confirm_escalation(message: &str, cx: &mut AsyncWindowContext) -> bool 
 fn report(result: Result<bool, String>, done: &str, cx: &mut AsyncWindowContext) {
     let (level, message) = match result {
         Ok(false) => return,
-        Ok(true) => (PromptLevel::Info, format!("Shell command '{}' {done}.", application_name())),
+        Ok(true) => (PromptLevel::Info, crate::nls::format("Shell command '{0}' {1}.", &[application_name(), done])),
         Err(error) => (PromptLevel::Critical, error),
     };
     let _ = cx.update(|window, cx| drop(dialog::show_message_box(window, InTests::Refuse, level, &message, None, &["OK"], None, cx)));

@@ -25,6 +25,15 @@ fn row(key: &str, value: &str) -> (String, Value_) {
 }
 
 #[test]
+fn russian_token_inspector_localizes_the_labels_without_changing_the_colors() {
+    let _ru = crate::nls::test_pack::russian();
+    let rows = format_metadata(None, Some(&decoded("#ABCDEF", "#101010")));
+    assert_eq!(rows[0], row("цвет текста", "#ABCDEF"));
+    assert_eq!(rows[1], row("цвет фона", "#101010"));
+    assert_eq!(rows[2].0, "коэффициент контрастности");
+}
+
+#[test]
 fn metadata_rows_list_the_colors_their_contrast_and_the_font_styles() {
     let textmate = Decoded { bold: true, italic: true, ..decoded("#FFFFFF", "#000000") };
     let rows = format_metadata(None, Some(&textmate));

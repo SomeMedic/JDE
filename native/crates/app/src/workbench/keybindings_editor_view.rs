@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use super::input_box_view::{InputId, InputLook, InputView};
+use crate::nls::tr;
 use crate::commands::Outcome;
 use crate::input_box::InputBox;
 use crate::keybinding_editing::{self, Change};
@@ -250,23 +251,23 @@ pub fn context_menu_actions(entry: &Entry) -> Vec<MenuAction> {
     let bound = !row.keybinding.is_empty();
     let action = |id: &str, title: &str, enabled: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled, checked: false, alt: None };
     let mut actions = vec![
-        action("keybindings.editor.copyKeybindingEntry", "Copy", true),
-        action("keybindings.editor.copyCommandKeybindingEntry", "Copy Command ID", true),
-        action("keybindings.editor.copyCommandTitle", "Copy Command Title", !row.command_label.is_empty()),
+        action("keybindings.editor.copyKeybindingEntry", tr("Copy"), true),
+        action("keybindings.editor.copyCommandKeybindingEntry", tr("Copy Command ID"), true),
+        action("keybindings.editor.copyCommandTitle", tr("Copy Command Title"), !row.command_label.is_empty()),
         MenuAction::Separator,
     ];
     if bound {
-        actions.push(action("keybindings.editor.defineKeybinding", "Change Keybinding...", true));
+        actions.push(action("keybindings.editor.defineKeybinding", tr("Change Keybinding..."), true));
     }
-    actions.push(action("keybindings.editor.addKeybinding", "Add Keybinding...", true));
+    actions.push(action("keybindings.editor.addKeybinding", tr("Add Keybinding..."), true));
     actions.extend([
         MenuAction::Separator,
-        action("keybindings.editor.removeKeybinding", "Remove Keybinding", bound),
-        action("keybindings.editor.resetKeybinding", "Reset Keybinding", !row.is_default),
+        action("keybindings.editor.removeKeybinding", tr("Remove Keybinding"), bound),
+        action("keybindings.editor.resetKeybinding", tr("Reset Keybinding"), !row.is_default),
         MenuAction::Separator,
-        action("keybindings.editor.defineWhenExpression", "Change When Expression", bound),
+        action("keybindings.editor.defineWhenExpression", tr("Change When Expression"), bound),
         MenuAction::Separator,
-        action("keybindings.editor.showConflicts", "Show Same Keybindings", bound),
+        action("keybindings.editor.showConflicts", tr("Show Same Keybindings"), bound),
     ]);
     actions
 }
@@ -379,8 +380,8 @@ impl Workbench {
     /// `TableColumnResizeQuickPick.show`: the columns with a label, by index.
     fn show_resize_column_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select the column to resize, type to filter.".into());
-        input.set_items(COLUMN_LABELS.iter().enumerate().map(|(index, label)| PickEntry::Item(Item { handle: index as i64 + 1, label: label.to_string(), ..Item::default() })).collect());
+        input.placeholder = Some(tr("Select the column to resize, type to filter.").into());
+        input.set_items(COLUMN_LABELS.iter().enumerate().map(|(index, label)| PickEntry::Item(Item { handle: index as i64 + 1, label: tr(label).to_string(), ..Item::default() })).collect());
         let id = self.quick_inputs.add(input, Owner::ResizeColumn(None));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -430,7 +431,7 @@ impl Workbench {
     fn show_resize_column_input(&mut self, column: usize, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::InputBox);
         input.placeholder = Some("i.e. 20, 60, 100...".into());
-        input.prompt = Some(format!("Please enter a width in percentage for the '{}' column.", COLUMN_LABELS[column - 1]));
+        input.prompt = Some(crate::nls::format("Please enter a width in percentage for the '{0}' column.", &[tr(COLUMN_LABELS[column - 1])]));
         let id = self.quick_inputs.add(input, Owner::ResizeColumn(Some(column)));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -787,16 +788,17 @@ impl Workbench {
     }
 
     fn write_keybindings_file(&mut self, entry: &Entry, change: Change, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(file) = self.keybindings.user_file.clone() else { return Err("no keybindings.json".into()) };
+        let Some(file) = self.keybindings.user_file.clone() else { return Err(tr("no keybindings.json").into()) };
         let model_open = self.editors.model(files::user_data::SCHEME, &file).map(|model| model.is_dirty());
         if model_open == Some(true) {
-            return Err(DIRTY_FILE_ERROR.into());
+            return Err(tr(DIRTY_FILE_ERROR).into());
         }
         let content = std::fs::read_to_string(&file).ok();
         let options = config::service::formatting_options(content.as_deref().unwrap_or_default(), &self.settings.lock().unwrap().configuration, &file);
-        let edited = keybinding_editing::apply(content.as_deref(), &entry.row, change, &options)?;
+        let edited = keybinding_editing::apply(content.as_deref(), &entry.row, change, &options)
+            .map_err(|error| crate::nls::text(&error).into_owned())?;
         let written = config::service::write_user_data_file(&file, edited.as_bytes());
-        written.map_err(|error| format!("Error '{error}' while editing the keybinding. Please open 'keybindings.json' file and check for errors."))?;
+        written.map_err(|error| crate::nls::format("Error '{0}' while editing the keybinding. Please open 'keybindings.json' file and check for errors.", &[&error.to_string()]))?;
         // The open editor's text model is the file's: it shows the edit.
         if model_open.is_some() {
             self.revert_text_file(files::user_data::SCHEME, &file, cx)?;
@@ -887,7 +889,7 @@ impl Workbench {
 
     /// The modal editor part: the dimmed window, the dialog with its header, and the Keyboard Shortcuts editor.
     pub(super) fn keybindings_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = ModalHeader { icon: "record-keys", title: "Keyboard Shortcuts", json_title: "Open Keyboard Shortcuts (JSON)", json_command: "workbench.action.openGlobalKeybindingsFile", json_args: Vec::new(), resource: None, args: Vec::new() };
+        let header = ModalHeader { icon: "record-keys", title: tr("Keyboard Shortcuts"), json_title: tr("Open Keyboard Shortcuts (JSON)"), json_command: "workbench.action.openGlobalKeybindingsFile", json_args: Vec::new(), resource: None, args: Vec::new() };
         let focus = self.keybindings_editor.modal_focus.clone();
         self.modal_editor_part(header, &focus, window, cx, |workbench, width, height, window, cx| workbench.keybindings_editor_pane(width, height, window, cx).into_any_element())
     }
@@ -946,9 +948,9 @@ impl Workbench {
         };
         let diff_actions: Vec<_> = diff_actions.into_iter().filter_map(|(order, action)| {
             let (title, command) = match order {
-                10. => ("Previous Change", "workbench.action.compareEditor.previousChange"),
-                11. => ("Next Change", "workbench.action.compareEditor.nextChange"),
-                16. => ("Reopen as Text", "workbench.action.reopenTextEditor"),
+                10. => (tr("Previous Change"), "workbench.action.compareEditor.previousChange"),
+                11. => (tr("Next Change"), "workbench.action.compareEditor.nextChange"),
+                16. => (tr("Reopen as Text"), "workbench.action.reopenTextEditor"),
                 _ => return None,
             };
             Some((order, title.to_string(), action.debug_selector(move || format!("modal-editor-action-{command}"))))
@@ -1012,7 +1014,7 @@ impl Workbench {
                     super::keyboard::report_failure(outcome, cx);
                 }))
         };
-        let maximize_title = if self.keybindings_editor.maximized { "Restore Modal Editor" } else { "Maximize Modal Editor" };
+        let maximize_title = if self.keybindings_editor.maximized { tr("Restore Modal Editor") } else { tr("Maximize Modal Editor") };
         div()
             .id("modal-editor-header")
             // modalEditorPart.css: 32px plus the 1px bottom border (content-box).
@@ -1050,9 +1052,9 @@ impl Workbench {
                 let shown = !editor_actions.is_empty() || more.is_some();
                 row.when(shown, |row| row.child(div().flex().items_center().gap(px(4.)).children(editor_actions.into_iter().map(|(_, _, action)| action)).children(more))).when(shown, |row| row.child(div().mx(px(4.)).w(px(1.)).h(px(16.)).bg(foreground).opacity(0.3)))
             })
-            .when(can_move_to_editor_area, |row| row.child(action("open-in-product", "Open Modal Editor in Main Window", "workbench.action.moveModalEditorToMain", Vec::new())))
+            .when(can_move_to_editor_area, |row| row.child(action("open-in-product", tr("Open Modal Editor in Main Window"), "workbench.action.moveModalEditorToMain", Vec::new())))
             .child(action(if self.keybindings_editor.maximized { "screen-normal" } else { "screen-full" }, maximize_title, "workbench.action.toggleModalEditorMaximized", Vec::new()).ml(px(4.)))
-            .child(action("close", "Close Modal Editor", CLOSE_MODAL_COMMAND, Vec::new()).ml(px(4.)))
+            .child(action("close", tr("Close Modal Editor"), CLOSE_MODAL_COMMAND, Vec::new()).ml(px(4.)))
     }
 
     /// modalEditorPart.ts `createEditorActions(MenuId.ModalEditorEditorTitle)`: the menu's `navigation` items with
@@ -1086,7 +1088,7 @@ impl Workbench {
             .when(open, |button| button.bg(self.color("toolbar.activeBackground")))
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
-            .child(self.hover_target("modal-editor-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target("modal-editor-more-hover", super::hover::HoverContent::Text(tr("More Actions...").into()), super::hover::HoverOptions::mouse()))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 workbench.show_context_menu_actions(secondary.clone(), &context, bounds.get(), args.clone(), window, cx);
@@ -1121,7 +1123,7 @@ impl Workbench {
         let editor = &self.keybindings_editor;
         let focused = editor.search_focus.is_focused(window);
         let border = if focused { self.color("focusBorder") } else { self.theme.color("settings.textInputBorder").or(self.theme.color("input.border")).unwrap_or(transparent()) };
-        let placeholder = if editor.recording { RECORDING_PLACEHOLDER } else { SEARCH_PLACEHOLDER };
+        let placeholder = tr(if editor.recording { RECORDING_PLACEHOLDER } else { SEARCH_PLACEHOLDER });
         let has_value = !editor.search.value.is_empty();
         let foreground = self.foreground_or("icon.foreground");
         let toggle = |icon: &'static str, title: &'static str, command: &'static str, checked: bool| {
@@ -1160,14 +1162,14 @@ impl Workbench {
                         .bg(self.color("badge.background"))
                         .text_color(self.color("badge.foreground"))
                         .when_some(border, |badge, border| badge.border_1().border_color(border))
-                        .child("Recording Keys"),
+                        .child(tr("Recording Keys")),
                 )
             })
-            .child(toggle("record-keys", "Record Keys", "keybindings.editor.recordSearchKeys", recording).on_click(cx.listener(|workbench, _, window, cx| {
+            .child(toggle("record-keys", tr("Record Keys"), "keybindings.editor.recordSearchKeys", recording).on_click(cx.listener(|workbench, _, window, cx| {
                 let recording = !workbench.keybindings_editor.recording;
                 workbench.set_recording_keys(recording, window, cx);
             })))
-            .child(toggle("sort-precedence", "Sort by Precedence (Highest first)", "keybindings.editor.toggleSortByPrecedence", editor.sort_by_precedence).on_click(cx.listener(|workbench, _, window, cx| {
+            .child(toggle("sort-precedence", tr("Sort by Precedence (Highest first)"), "keybindings.editor.toggleSortByPrecedence", editor.sort_by_precedence).on_click(cx.listener(|workbench, _, window, cx| {
                 workbench.keybindings_editor.sort_by_precedence = !workbench.keybindings_editor.sort_by_precedence;
                 workbench.render_keybindings_entries(false, false, window, cx);
                 workbench.focus_keybindings_search(window, cx);
@@ -1185,7 +1187,7 @@ impl Workbench {
                             workbench.focus_keybindings_search(window, cx);
                         }))
                     })
-                    .child(self.action_hover("Clear Keybindings Search Input", "keybindings.editor.clearSearchResults", super::hover::HoverOptions::mouse())),
+                    .child(self.action_hover(tr("Clear Keybindings Search Input"), "keybindings.editor.clearSearchResults", super::hover::HoverOptions::mouse())),
             );
         div()
             .relative()
@@ -1231,7 +1233,7 @@ impl Workbench {
             .font_weight(FontWeight::BOLD)
             .bg(self.color("keybindingTable.headerBackground"))
             .child(div().w(px(columns[0])).pl(px(20.)))
-            .children(COLUMN_LABELS.into_iter().zip(&columns[1..]).map(|(title, width)| div().w(px(*width)).pl(px(10.)).truncate().child(title)));
+            .children(COLUMN_LABELS.into_iter().zip(&columns[1..]).map(|(title, width)| div().w(px(*width)).pl(px(10.)).truncate().child(tr(title))));
         let rows = list(self.keybindings_editor.list.clone(), cx.processor(move |workbench: &mut Workbench, index: usize, window, cx| workbench.keybinding_row(index, columns, window, cx))).size_full();
         let mut sashes = Vec::new();
         let mut x = 0.;
@@ -1379,8 +1381,8 @@ impl Workbench {
         let show_action = selected || hovered;
         let row = &entry.row;
         let action = match row.keybinding.is_empty() {
-            false => ("edit", "Change Keybinding", false),
-            true => ("add", "Add Keybinding", true),
+            false => ("edit", tr("Change Keybinding"), false),
+            true => ("add", tr("Add Keybinding"), true),
         };
         let action_icon = self.icon(action.0, 16., 16., foreground).id(("keybinding-action", index)).cursor_pointer().on_click(cx.listener(move |workbench, _, window, cx| {
             if let Some(entry) = workbench.keybindings_editor.entries.get(index).cloned() {
@@ -1536,13 +1538,13 @@ impl Workbench {
         };
         let existing_text = match existing {
             0 => None,
-            1 => Some("1 existing command has this keybinding".to_string()),
-            count => Some(format!("{count} existing commands have this keybinding")),
+            1 => Some(tr("1 existing command has this keybinding").to_string()),
+            count => Some(crate::nls::format("{0} existing commands have this keybinding", &[&count.to_string()])),
         };
         let mut output = div().mt(px(10.)).w(px(DEFINE_WIDTH)).h(px(18.)).flex().justify_center().items_center();
         for (index, chord) in define.chords.iter().enumerate() {
             if index > 0 {
-                output = output.child("chord to");
+                output = output.child(tr("chord to"));
             }
             output = output.child(div().mx(px(4.)).flex().children(chord.key_caps().into_iter().map(|label| self.key_cap(&label, false))));
         }
@@ -1580,7 +1582,7 @@ impl Workbench {
                 window.prevent_default();
                 cx.stop_propagation();
             })
-            .child(div().w(px(DEFINE_WIDTH)).line_height(px(18.)).flex().justify_center().child("Press desired key combination and then press ENTER."))
+            .child(div().w(px(DEFINE_WIDTH)).line_height(px(18.)).flex().justify_center().child(tr("Press desired key combination and then press ENTER.")))
             .child(input)
             .child(output)
             .children(existing_text.map(|text| {
@@ -1604,8 +1606,8 @@ fn table_columns() -> SplitView {
 /// `_validateColumnResizeValue`: `parseInt` must give an integer from 0 to 100.
 fn column_resize_validation(value: &str) -> Option<String> {
     match parse_int(value) {
-        None if !value.is_empty() => Some("Please enter an integer.".into()),
-        Some(percentage) if !(0..=100).contains(&percentage) => Some("Please enter a number greater than 0 and less than or equal to 100.".into()),
+        None if !value.is_empty() => Some(tr("Please enter an integer.").into()),
+        Some(percentage) if !(0..=100).contains(&percentage) => Some(tr("Please enter a number greater than 0 and less than or equal to 100.").into()),
         _ => None,
     }
 }

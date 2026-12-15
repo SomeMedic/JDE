@@ -19,22 +19,22 @@ fn decoration_hover(command: &crate::terminal::FinishedCommand, now: u64) -> Str
     let executed = crate::timeline::from_now_ago(command.timestamp as i64, now as i64);
     let duration = duration_string(command.duration);
     let status = match command.exit_code {
-        Some(0) | None => format!("Command executed {executed} and took {duration}"),
-        Some(-1) => format!("Command executed {executed}, took {duration} and failed"),
-        Some(code) => format!("Command executed {executed}, took {duration} and failed (Exit Code {code})"),
+        Some(0) | None => crate::nls::format("Command executed {0} and took {1}", &[&executed, &duration]),
+        Some(-1) => crate::nls::format("Command executed {0}, took {1} and failed", &[&executed, &duration]),
+        Some(code) => crate::nls::format("Command executed {0}, took {1} and failed (Exit Code {2})", &[&executed, &duration, &code.to_string()]),
     };
-    format!("Show Command Actions\n\n---\n\n{status}")
+    crate::nls::format("Show Command Actions\n\n---\n\n{0}", &[&status])
 }
 
 /// date.ts `getDurationString(ms)`.
 fn duration_string(ms: u64) -> String {
     let seconds = ms as f64 / 1000.;
     match seconds {
-        s if s < 1. => format!("{ms}ms"),
-        s if s < 60. => format!("{s}s"),
-        s if s < 3600. => format!("{} mins", (s / 60.).round()),
-        s if s < 86400. => format!("{} hrs", (s / 3600.).round()),
-        s => format!("{} days", (s / 86400.).round()),
+        s if s < 1. => crate::nls::format("{0}ms", &[&ms.to_string()]),
+        s if s < 60. => crate::nls::format("{0}s", &[&s.to_string()]),
+        s if s < 3600. => crate::nls::format("{0} mins", &[&(s / 60.).round().to_string()]),
+        s if s < 86400. => crate::nls::format("{0} hrs", &[&(s / 3600.).round().to_string()]),
+        s => crate::nls::format("{0} days", &[&(s / 86400.).round().to_string()]),
     }
 }
 
@@ -53,7 +53,7 @@ impl Workbench {
                 workbench.run_terminal_command(instance, command.command, true, window, cx);
                 return Outcome::done();
             }
-            let reply = workbench.prompt_notification(crate::notifications::Severity::Info, format!("Do you want to run the command: {}", command.command), &["Yes", "No"]);
+            let reply = workbench.prompt_notification(crate::notifications::Severity::Info, crate::nls::format("Do you want to run the command: {0}", &[&command.command]), &[crate::nls::tr("Yes"), crate::nls::tr("No")]);
             cx.spawn_in(window, async move |workbench, cx| {
                 if reply.await == Ok(Ok(json!(0))) {
                     let _ = workbench.update_in(cx, |workbench, window, cx| workbench.run_terminal_command(instance, command.command, true, window, cx));
@@ -99,7 +99,7 @@ impl Workbench {
             let (colors, family, size) = workbench.terminal_html_style();
             let Some(terminal) = workbench.terminal_view.active_instance_mut() else { return Outcome::done() };
             let (Some(text), Some(html)) = (terminal.selection_text(), terminal.selection_html(&colors, &family, size)) else {
-                workbench.notify(crate::notifications::Notification::new(crate::notifications::Severity::Warning, "The terminal has no selection to copy"));
+                workbench.notify(crate::notifications::Notification::new(crate::notifications::Severity::Warning, crate::nls::tr("The terminal has no selection to copy")));
                 return Outcome::done();
             };
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -135,7 +135,7 @@ impl Workbench {
         let has_output = !command.output.is_empty();
         let mut actions = Vec::new();
         if context_menu {
-            actions.push(action("terminal.toggleVisibility", "Toggle Visibility"));
+            actions.push(action("terminal.toggleVisibility", crate::nls::tr("Toggle Visibility")));
         }
         let fixes = self.terminal_quick_fix_menu_actions(instance, index);
         if !fixes.is_empty() {
@@ -143,15 +143,15 @@ impl Workbench {
             actions.push(MenuAction::Separator);
         }
         if has_command {
-            actions.extend([action("terminal.rerunCommand", "Rerun Command"), MenuAction::Separator, action("terminal.copyCommand", "Copy Command")]);
+            actions.extend([action("terminal.rerunCommand", crate::nls::tr("Rerun Command")), MenuAction::Separator, action("terminal.copyCommand", crate::nls::tr("Copy Command"))]);
         }
         if has_output {
-            actions.extend([action("terminal.copyCommandAndOutput", "Copy Command and Output"), action("terminal.copyOutput", "Copy Output"), action("terminal.copyOutputAsHtml", "Copy Output as HTML")]);
+            actions.extend([action("terminal.copyCommandAndOutput", crate::nls::tr("Copy Command and Output")), action("terminal.copyOutput", crate::nls::tr("Copy Output")), action("terminal.copyOutputAsHtml", crate::nls::tr("Copy Output as HTML"))]);
         }
         if !actions.is_empty() {
             actions.push(MenuAction::Separator);
         }
-        actions.extend([action("workbench.action.terminal.runRecentCommand", "Run Recent Command"), action("workbench.action.terminal.goToRecentDirectory", "Go To Recent Directory"), MenuAction::Separator, action("terminal.learnShellIntegration", "Learn About Shell Integration")]);
+        actions.extend([action("workbench.action.terminal.runRecentCommand", crate::nls::tr("Run Recent Command")), action("workbench.action.terminal.goToRecentDirectory", crate::nls::tr("Go To Recent Directory")), MenuAction::Separator, action("terminal.learnShellIntegration", crate::nls::tr("Learn About Shell Integration"))]);
         let context = self.key_context(window);
         let anchor = Bounds { origin: position, size: Default::default() };
         self.show_context_menu_actions(actions, &context, anchor, vec![json!(instance), json!(index)], window, cx);
@@ -293,8 +293,8 @@ impl Workbench {
         input.hide_check_all = true;
         input.ok = Some(false);
         input.can_select_many = true;
-        input.title = Some("Toggle visibility".into());
-        let labels = ["Gutter command decorations", "Overview ruler command decorations"];
+        input.title = Some(crate::nls::tr("Toggle visibility").into());
+        let labels = [crate::nls::tr("Gutter command decorations"), crate::nls::tr("Overview ruler command decorations")];
         input.set_items(labels.iter().enumerate().map(|(handle, label)| Entry::Item(Item { handle: handle as i64, label: (*label).into(), ..Item::default() })).collect());
         let mut selected = Vec::new();
         if value != "never" {

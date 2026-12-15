@@ -416,6 +416,23 @@ pub fn module_content(module: &str) -> &'static str {
     }
 }
 
+/// Only the labels between tags are UI text. Theme IDs, profile values and commands must remain stable.
+pub fn localized_module_content(module: &str) -> String {
+    let source = module_content(module);
+    if !crate::nls::is_russian() {
+        return source.to_owned();
+    }
+    source.split_inclusive('\n').map(|line| match line.trim() {
+        "Dark Modern" => line.replace("Dark Modern", crate::nls::tr("Dark Modern")),
+        "Light Modern" => line.replace("Light Modern", crate::nls::tr("Light Modern")),
+        "Dark High Contrast" => line.replace("Dark High Contrast", crate::nls::tr("Dark High Contrast")),
+        "Light High Contrast" => line.replace("Light High Contrast", crate::nls::tr("Light High Contrast")),
+        "See More Themes..." => line.replace("See More Themes...", crate::nls::tr("See More Themes...")),
+        "Default" => line.replace("Default", crate::nls::tr("Default")),
+        _ => line.to_owned(),
+    }).collect()
+}
+
 const THEME_PICKER: &str = r#"
 <checklist>
 	<div class="theme-picker-row">
@@ -603,7 +620,7 @@ pub fn built_in(app_root: &Path) -> Vec<Walkthrough> {
             when: walkthrough.when.map(Into::into),
             page_title: branded(walkthrough.page_title),
             order: count - index,
-            source: BUILT_IN_SOURCE.into(),
+            source: crate::nls::tr(BUILT_IN_SOURCE).into(),
             steps: walkthrough.steps.iter().map(|step| built_in_step(step, &media_root)).collect(),
         })
         .collect()
@@ -627,8 +644,8 @@ fn built_in_step(step: &BuiltInStep, media_root: &Path) -> Step {
 }
 
 /// Upstream's built-in texts name the app "VS Code" outright; the port names itself.
-fn branded(text: &str) -> String {
-    text.replace("VS Code", crate::product::name_long())
+fn branded(text: &'static str) -> String {
+    crate::nls::tr(text).replace("VS Code", crate::product::name_long())
 }
 
 fn module_name(module: &str) -> &'static str {
@@ -738,6 +755,28 @@ pub fn platform_context(context: &mut HashMap<String, Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn russian_walkthroughs_preserve_action_targets_and_completion_events() {
+        let english = built_in(Path::new(""));
+        let _ru = crate::nls::test_pack::russian();
+        let russian = built_in(Path::new(""));
+        assert_eq!(russian[0].title, "Начало работы с JDE");
+        assert_eq!(russian.len(), english.len());
+        for (en, ru) in english.iter().zip(&russian) {
+            assert_eq!(en.id, ru.id);
+            assert_eq!(en.steps.len(), ru.steps.len());
+            for (original, translated) in en.steps.iter().zip(&ru.steps) {
+                assert_eq!(original.id, translated.id);
+                assert_ne!(original.title, translated.title, "{}", original.id);
+                assert_eq!(completion_events(original), completion_events(translated), "{}", original.id);
+            }
+        }
+        let picker = localized_module_content("theme_picker");
+        assert!(picker.contains("Другие темы…"));
+        assert!(picker.contains("setTheme:Default High Contrast"));
+        assert!(picker.contains("command:workbench.action.selectTheme"));
+    }
 
     fn context(pairs: &[(&str, Value)]) -> HashMap<String, Value> {
         let mut context: HashMap<String, Value> = pairs.iter().map(|(key, value)| (key.to_string(), value.clone())).collect();

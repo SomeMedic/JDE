@@ -265,7 +265,7 @@ impl Workbench {
         self.paste_edits.operation = Some(operation);
         // Paste As reports its progress in the window (`ProgressLocation.Window`), not inline.
         if !paste_as {
-            self.show_inline_progress(model_id, end, "Running paste handlers. Click to cancel and do basic paste".into(), cx);
+            self.show_inline_progress(model_id, end, crate::nls::tr("Running paste handlers. Click to cancel and do basic paste").into(), cx);
         }
         true
     }
@@ -287,7 +287,7 @@ impl Workbench {
                     Preference::Provider(id) => (*id).to_owned(),
                     Preference::Any => return,
                 };
-                self.show_editor_message(vec![super::editor_message::MessagePart::text(format!("No paste edits for '{kind}' found"))], cx);
+                self.show_editor_message(vec![super::editor_message::MessagePart::text(crate::nls::format("No paste edits for '{0}' found", &[&kind]))], cx);
                 return;
             };
             return self.apply_paste_edit(edit, &ranges, cx);
@@ -321,10 +321,10 @@ impl Workbench {
         }
         rows.push((Entry::Separator(None), StatusPick::Nothing));
         let configure = configure_args("editor.pasteAs.preferences");
-        rows.push((Entry::Item(super::editor_status::label_item(CONFIGURE_LABEL)), StatusPick::ExtensionCommand("workbench.action.openSettingsJson".into(), vec![configure])));
+        rows.push((Entry::Item(super::editor_status::label_item(crate::nls::tr(CONFIGURE_LABEL))), StatusPick::ExtensionCommand("workbench.action.openSettingsJson".into(), vec![configure])));
         self.paste_edits.pick = Some((edits, ranges));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Paste Action".into());
+        input.placeholder = Some(crate::nls::tr("Select Paste Action").into());
         self.show_status_picker(input, rows, window, cx);
     }
 
@@ -374,7 +374,7 @@ impl Workbench {
         let length_before = document_length(&editor.document().lines);
         let edits = combined_workspace_edit(editor, ranges, edit);
         if let Err(error) = self.apply_workspace_text_edits(&Value::Array(edits), &Value::Null, files::operations::new_undo_group(), None, cx) {
-            self.notify_error(format!("Error applying edit '{}':\n{}", edit.title, error["message"].as_str().unwrap_or_default()));
+            self.notify_error(crate::nls::format("Error applying edit '{0}':\n{1}", &[&edit.title, error["message"].as_str().unwrap_or_default()]));
         }
         if let Some(widget) = self.paste_edits.widget.as_mut()
             && let Some(editor) = self.editors.active()
@@ -413,7 +413,7 @@ impl Workbench {
         let anchor = Anchor::Position(Position::new(widget.position.line + 1, widget.position.column + 1));
         let (label, key) = if widget.drop { ("Configure preferred drop action...", "editor.dropIntoEditor.preferences") } else { (CONFIGURE_LABEL, "editor.pasteAs.preferences") };
         let configure = json!({ "id": "workbench.action.openSettingsJson", "arguments": [configure_args(key)] });
-        self.show_action_widget(items, looks, anchor, vec![(label.into(), Some(configure))], Owner::PasteEdits, cx);
+        self.show_action_widget(items, looks, anchor, vec![(crate::nls::tr(label).into(), Some(configure))], Owner::PasteEdits, cx);
     }
 
     /// `onSelectNewEdit`: the applied edit is undone and the picked one applies with the widget kept.
@@ -651,7 +651,7 @@ fn paste_edit(handle: Option<u64>, dto: &Value) -> PasteEdit {
 fn default_text_edit(text: &str) -> PasteEdit {
     PasteEdit {
         handle: None,
-        title: "Insert Plain Text".into(),
+        title: crate::nls::tr("Insert Plain Text").into(),
         kind: Some(TEXT_KIND.into()),
         insert_text: json!(text),
         additional_edit: Value::Null,

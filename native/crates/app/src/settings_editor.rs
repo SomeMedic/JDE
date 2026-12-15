@@ -23,6 +23,7 @@ use serde_json::Value;
 use crate::command_palette::locale_compare;
 use crate::default_settings::{Setting, SettingsGroup};
 use crate::markdown::{Block, MarkdownString};
+use crate::nls::{self, tr};
 use crate::filters::{matches_base_contiguous_sub_string, matches_contiguous_sub_string, matches_contiguous_words, matches_sub_string, matches_words};
 
 pub const MODIFIED_SETTING_TAG: &str = "modified";
@@ -266,7 +267,7 @@ impl Model {
         }
         let mut children = Vec::new();
         let commonly_used = COMMONLY_USED_SETTINGS.iter().filter_map(|key| settings.iter().position(|setting| setting.key == *key)).collect();
-        children.push(Group { id: "commonlyUsed".into(), label: "Commonly Used".into(), settings: commonly_used, children: Vec::new() });
+        children.push(Group { id: "commonlyUsed".into(), label: tr("Commonly Used").into(), settings: commonly_used, children: Vec::new() });
         for node in TOC_DATA.iter().filter(|node| !node.hide) {
             let group = resolve_node(node, &settings, &mut left, exclude_advanced);
             if !group.children.is_empty() || !group.settings.is_empty() {
@@ -321,7 +322,11 @@ fn resolve_node(node: &TocNode, settings: &[Setting], left: &mut Vec<usize>, exc
         !included || MULTI_GROUP_TOC_SETTINGS.contains(&setting.key.as_str())
     });
     sort_settings(&mut matched, settings);
-    Group { id: node.id.into(), label: node.label.into(), settings: matched, children }
+    let label = match node.id {
+        "application/update" => nls::localize_key(Some("vs/jde/settings#update"), node.label).into_owned(),
+        _ => tr(node.label).to_string(),
+    };
+    Group { id: node.id.into(), label, settings: matched, children }
 }
 
 /// `createTocTreeForExtensionSettings`.
@@ -362,7 +367,7 @@ fn extensions_group(groups: &[(&SettingsGroup, &Vec<usize>)], settings: &[Settin
         extension_groups.push(root);
     }
     extension_groups.sort_by(|a, b| locale_compare(&a.label, &b.label));
-    Group { id: "extensions".into(), label: "Extensions".into(), settings: Vec::new(), children: extension_groups }
+    Group { id: "extensions".into(), label: tr("Extensions").into(), settings: Vec::new(), children: extension_groups }
 }
 
 /// `createSettingMatchRegExp`: `*` matches anything, the rest literally, ignoring case.
@@ -623,6 +628,21 @@ pub fn wordify_key(key: &str) -> String {
     key
 }
 
+/// Settings have stable camelCase keys, but no localized display names in the schema.
+/// Look up each segment independently so a trimmed category and a link use the same label.
+fn setting_name(part: &str) -> Option<String> {
+    let key = format!("vs/jde/settings#{part}");
+    let translated = nls::localize_key(Some(&key), "");
+    (!translated.is_empty()).then(|| translated.into_owned())
+}
+
+fn display_category(category: &str) -> String {
+    if !nls::is_russian() || category.is_empty() {
+        return wordify_key(category);
+    }
+    category.split('.').map(|part| setting_name(part).unwrap_or_else(|| wordify_key(part))).collect::<Vec<_>>().join(" \u{203A} ")
+}
+
 /// `settingKeyToDisplayFormat`: the category before the last dot, trimmed of what the group id says, and the label.
 pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_setting: bool) -> (String, String) {
     let display_label = match key {
@@ -641,9 +661,12 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
         None => ("", key),
     };
     let group_id = group_id.replace('/', ".");
-    let category = wordify_key(&trim_category_for_group(category, &group_id));
+    let category = display_category(&trim_category_for_group(category, &group_id));
     if let Some(label) = display_label {
-        return (category, label.to_string());
+        return (category, tr(label).to_string());
+    }
+    if !is_language_tag_setting && nls::is_russian() && let Some(label) = setting_name(last) {
+        return (category, label);
     }
     let mut label_key = last.to_string();
     if is_language_tag_setting {
@@ -782,7 +805,16 @@ pub fn find_matches(search: &str, setting: &Setting, value: Option<&Value>) -> (
     use match_type::*;
     let mut matched = NONE;
     let mut key_score = 0;
-    let key_words = key_to_label(&setting.key);
+    let mut key_words = key_to_label(&setting.key);
+    // Keep searches by English names and raw ids working alongside translated labels.
+    if nls::is_russian() && setting.overrides.is_empty() && !search.is_ascii() {
+        for part in setting.key.split('.') {
+            if let Some(name) = setting_name(part) {
+                key_words.push(' ');
+                key_words.push_str(&name);
+            }
+        }
+    }
     let mut query_words: Vec<&str> = Vec::new();
     for word in search.split(' ') {
         if !query_words.contains(&word) {

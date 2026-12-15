@@ -69,7 +69,7 @@ impl Workbench {
         if let State::Idle { error: None, not_available: true } = state
             && window.is_window_active()
         {
-            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, "There are currently no updates available.", None, &["OK"], None, cx));
+            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, crate::nls::tr("There are currently no updates available."), None, &[crate::nls::tr("OK")], None, cx));
         }
         self.update_title_bar_state_changed(window, cx);
         cx.notify();
@@ -84,9 +84,9 @@ impl Workbench {
         }
         let name = crate::product::get("nameShort").as_str().unwrap_or("JDE");
         match &self.update_state {
-            State::AvailableForDownload { .. } | State::Downloaded { .. } | State::Ready { .. } => Some((Badge::Number(1), format!("New {name} update available."))),
-            State::CheckingForUpdates { .. } => Some((Badge::Progress, format!("Checking for {name} updates..."))),
-            State::Downloading { .. } => Some((Badge::Progress, format!("Downloading {name} update..."))),
+            State::AvailableForDownload { .. } | State::Downloaded { .. } | State::Ready { .. } => Some((Badge::Number(1), crate::nls::tr("New {0} update available.").replace("{0}", name))),
+            State::CheckingForUpdates { .. } => Some((Badge::Progress, crate::nls::tr("Checking for {0} updates...").replace("{0}", name))),
+            State::Downloading { .. } => Some((Badge::Progress, crate::nls::tr("Downloading {0} update...").replace("{0}", name))),
             _ => None,
         }
     }
@@ -116,8 +116,8 @@ impl Workbench {
                 return;
             }
             let Ok(reply) = workbench.update(cx, |workbench, cx| {
-                let message = format!("Welcome to {} v{current}! Would you like to read the Release Notes?", crate::product::name_long());
-                let reply = workbench.prompt_notification(Severity::Info, message, &["Release Notes"]);
+                let message = crate::nls::format("Welcome to {0} v{1}! Would you like to read the Release Notes?", &[crate::product::name_long(), &current]);
+                let reply = workbench.prompt_notification(Severity::Info, message, &[crate::nls::tr("Release Notes")]);
                 cx.notify();
                 reply
             }) else {

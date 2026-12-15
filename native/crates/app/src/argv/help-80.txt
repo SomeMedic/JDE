@@ -29,8 +29,7 @@ Options
                                              selected.
   -w --wait                                  Wait for the files to be closed
                                              before returning.
-  --locale <locale>                          The locale to use (e.g. en-US or
-                                             zh-TW).
+  --locale <locale>                          Display language (en or ru).
   --user-data-dir <dir>                      Specifies the directory that user
                                              data is kept in. Can be used to
                                              open multiple distinct instances

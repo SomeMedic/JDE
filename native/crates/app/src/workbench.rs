@@ -1542,8 +1542,8 @@ impl Workbench {
             true => {
                 let mut items = Vec::new();
                 if contextkey::truthy(Some(&self.setting("workbench.navigationControl.enabled"))) {
-                    let back = self.navigation_button("arrow-left", "Go Back", "workbench.action.navigateBack", self.can_navigate(true), cx);
-                    let forward = self.navigation_button("arrow-right", "Go Forward", "workbench.action.navigateForward", self.can_navigate(false), cx).ml(px(4.)).mr(px(10.));
+                    let back = self.navigation_button("arrow-left", crate::nls::tr("Go Back"), "workbench.action.navigateBack", self.can_navigate(true), cx);
+                    let forward = self.navigation_button("arrow-right", crate::nls::tr("Go Forward"), "workbench.action.navigateForward", self.can_navigate(false), cx).ml(px(4.)).mr(px(10.));
                     items.push(title_item(command_center_bar, "back", back, cx));
                     items.push(title_item(command_center_bar, "forward", forward, cx));
                 }
@@ -1590,15 +1590,15 @@ impl Workbench {
         }
         let side_bar_toggle = if self.side_bar_visible() { "layout-sidebar-left" } else { "layout-sidebar-left-off" };
         let mut layout_actions = vec![
-            ("layout", "Customize Layout...", "workbench.action.customizeLayout"),
-            (side_bar_toggle, "Toggle Primary Side Bar", "workbench.action.toggleSidebarVisibility"),
-            (if self.is_part_visible(layout::Part::Panel) { "layout-panel" } else { "layout-panel-off" }, "Toggle Panel", "workbench.action.togglePanel"),
-            (if self.is_part_visible(layout::Part::AuxiliaryBar) { "layout-sidebar-right" } else { "layout-sidebar-right-off" }, "Toggle Secondary Side Bar", "workbench.action.toggleAuxiliaryBar"),
+            ("layout", crate::nls::tr("Customize Layout..."), "workbench.action.customizeLayout"),
+            (side_bar_toggle, crate::nls::tr("Toggle Primary Side Bar"), "workbench.action.toggleSidebarVisibility"),
+            (if self.is_part_visible(layout::Part::Panel) { "layout-panel" } else { "layout-panel-off" }, crate::nls::tr("Toggle Panel"), "workbench.action.togglePanel"),
+            (if self.is_part_visible(layout::Part::AuxiliaryBar) { "layout-sidebar-right" } else { "layout-sidebar-right-off" }, crate::nls::tr("Toggle Secondary Side Bar"), "workbench.action.toggleAuxiliaryBar"),
         ];
         // windowActions.ts `DisableWindowAlwaysOnTopAction` (1.150.0, #349285): the main window shows it, order -1, only
         // while it is on top.
         if host::is_always_on_top(window) {
-            layout_actions.insert(0, ("pinned", "Turn Off Always on Top", "workbench.action.disableWindowAlwaysOnTop"));
+            layout_actions.insert(0, ("pinned", crate::nls::tr("Turn Off Always on Top"), "workbench.action.disableWindowAlwaysOnTop"));
         }
         // titlebarPart.ts `createActionToolBar`: the editor, layout and global actions are one toolbar, one tab stop.
         let mut actions = Vec::new();
@@ -1651,7 +1651,7 @@ impl Workbench {
                 .id("manage-title")
                 .cursor_pointer()
                 .child(output_view::bounds_tracker(self.manage_bounds.clone()))
-                .child(self.hover_target("manage-title", HoverContent::Text("Manage".into()), HoverOptions::instant()))
+                .child(self.hover_target("manage-title", HoverContent::Text(crate::nls::tr("Manage").into()), HoverOptions::instant()))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| show_manage_menu(workbench, window, cx)))
                 .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
                     if event.is_keyboard() {
@@ -1757,13 +1757,13 @@ impl Workbench {
             format!("{dirty}{}", self.editor_name(editor))
         });
         let label = file_name.or_else(|| self.workspace().map(Workspace::label)).filter(|label| !label.is_empty());
-        self.title_decorated(label.unwrap_or_else(|| "Search".into()))
+        self.title_decorated(label.unwrap_or_else(|| crate::nls::tr("Search").into()))
     }
 
     /// commandCenterControl.ts `getTooltip`; its submenu has no keybinding, so "Search {0} \u{2014} {1}".
     fn command_center_tooltip(&self) -> String {
         let root_name = self.workspace().map(Workspace::label).unwrap_or_default();
-        format!("Search {root_name} \u{2014} {}", self.window_title())
+        format!("{} {root_name} \u{2014} {}", crate::nls::tr("Search"), self.window_title())
     }
 
     fn side_bar_visible(&self) -> bool {
@@ -1962,7 +1962,7 @@ impl Workbench {
     pub(in crate::workbench) fn folder_view_pane(&self, window: &Window, cx: &mut Context<Self>) -> view_panes::ViewPane {
         // explorerViewlet.ts: the empty view shows while `workspaceFolderCount` is 0, in an empty workspace too.
         let Some(tree) = self.folder.as_ref().filter(|tree| !tree.workspace.folders.is_empty()) else {
-            return view_panes::ViewPane { id: view_panes::EMPTY_VIEW, title: "No Folder Opened".into(), description: None, actions: None, draws_more: false, show_actions: false, body: self.empty_view(window, cx).into_any_element() };
+            return view_panes::ViewPane { id: view_panes::EMPTY_VIEW, title: crate::nls::tr("No Folder Opened").into(), description: None, actions: None, draws_more: false, show_actions: false, body: self.empty_view(window, cx).into_any_element() };
         };
         let foreground = self.foreground_or("sideBar.foreground");
         // explorerviewlet.css: in high contrast an explorer item has a 20px line from the row top, 1px above center.
@@ -2215,7 +2215,7 @@ impl Workbench {
                 div()
                     .id("explorer-tree")
                     .role(gpui::Role::Tree)
-                    .aria_label("Files Explorer")
+                    .aria_label(crate::nls::tr("Files Explorer"))
                     .track_focus(&self.explorer.focus)
                     .overflow_y_scroll()
                     .when(horizontal, |tree| tree.overflow_x_scroll())
@@ -2310,7 +2310,7 @@ impl Workbench {
         let window_id = window.window_handle().window_id();
         self.status_entry_bounds.borrow_mut().retain(|(drawn_in, ..)| *drawn_in != window_id);
         // statusbarpart.css: pointer only on items with a command; status.message has none.
-        let restricted_mode = self.restricted_mode_status_item(foreground, cx).and_then(|item| self.status_bar_entry("status.workspaceTrust", "Workspace Trust", None, true, item, cx));
+        let restricted_mode = self.restricted_mode_status_item(foreground, cx).and_then(|item| self.status_bar_entry("status.workspaceTrust", crate::nls::tr("Workspace Trust"), None, true, item, cx));
         let left_bell = self.notifications_status_item(true, foreground, cx).and_then(|item| self.status_bar_entry("status.notifications", "Notifications", None, false, item, cx));
         let hidden_entries = self.hidden_status_entries();
         let problems_first = restricted_mode.is_none() && left_bell.is_none() && !self.status_entries.iter().any(|entry| entry.align_left && entry.priority > PROBLEMS_PRIORITY && !hidden_entries.contains(&entry.id));
@@ -2320,7 +2320,7 @@ impl Workbench {
         left.extend(self.extension_status_items(true, |priority| priority > PROBLEMS_PRIORITY, foreground, cx));
         left.extend(problems);
         left.extend(self.extension_status_items(true, |priority| priority <= PROBLEMS_PRIORITY, foreground, cx));
-        left.extend(self.status_bar_message().and_then(|message| self.status_bar_entry("status.message", "Status Message", None, false, message, cx)));
+        left.extend(self.status_bar_message().and_then(|message| self.status_bar_entry("status.message", crate::nls::tr("Status Message"), None, false, message, cx)));
         left.extend(self.window_progress_entry(cx.background_executor().now()).and_then(|entry| self.status_bar_extension_entry(&entry, foreground, cx)));
         left.extend(self.terminal_recording_status_entry().and_then(|entry| self.status_bar_extension_entry(&entry, foreground, cx)));
         let mut right = self.extension_status_items(false, |priority| priority > EDITOR_STATUS_PRIORITY, foreground, cx);
@@ -2497,7 +2497,8 @@ fn header_case(text: &str, uppercase: bool, preserve_case: bool) -> String {
     if uppercase {
         return text.to_uppercase();
     }
-    if preserve_case { text.to_string() } else { capitalize_words(text) }
+    // Russian headings keep the sentence case and acronyms supplied by the translation.
+    if preserve_case || crate::nls::is_russian() { text.to_string() } else { capitalize_words(text) }
 }
 #[cfg(test)]
 mod scroll_frame_time;

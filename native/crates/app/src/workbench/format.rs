@@ -297,8 +297,8 @@ impl Workbench {
             return self.execute_command("editor.action.formatDocument", vec![], window, cx);
         }
         let language = editor.document().language_id.clone();
-        let message = format!("There is no formatter for '{language}' files installed.");
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &["Install Formatter...", "Cancel"], None, cx);
+        let message = crate::nls::tr("There is no formatter for '{0}' files installed.").replace("{0}", &language);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &[crate::nls::tr("Install Formatter..."), crate::nls::tr("Cancel")], None, cx);
         let workbench = cx.entity().downgrade();
         let task = window.spawn(cx, async move |cx| {
             if answer.await.is_ok_and(|(button, _)| button == 0) {
@@ -345,7 +345,7 @@ impl Workbench {
         let key = key.clone();
         if mode == Mode::Explicit {
             return cx.spawn(async move |workbench, cx| {
-                let answer = window.update(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, "Configure Default Formatter", Some(&message), &["Configure...", "Cancel"], None, cx)).ok()?;
+                let answer = window.update(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, crate::nls::tr("Configure Default Formatter"), Some(&message), &[crate::nls::tr("Configure..."), crate::nls::tr("Cancel")], None, cx)).ok()?;
                 if !answer.await.is_ok_and(|(button, _)| button == 0) {
                     return None;
                 }
@@ -354,7 +354,7 @@ impl Workbench {
         }
         let mut notification = Notification::new(Severity::Info, message);
         notification.priority = Priority::Silent;
-        notification.primary = vec![Action { id: "workbench.notification.choice.0".into(), label: "Configure...".into(), run: Run::Reply(0) }];
+        notification.primary = vec![Action { id: "workbench.notification.choice.0".into(), label: crate::nls::tr("Configure...").into(), run: Run::Reply(0) }];
         let (sender, receiver) = oneshot::channel();
         if let Some(notification_key) = self.notify(notification) {
             self.notifications.replies.insert(notification_key, sender);
@@ -382,14 +382,14 @@ impl Workbench {
                 if let Some(extension) = self.extensions.iter().find(|extension| extension.id.eq_ignore_ascii_case(id)) {
                     let name = extension.description["displayName"].as_str().or(extension.description["name"].as_str()).unwrap_or(id);
                     return Err(match kind {
-                        FormattingKind::File => format!("Extension '{name}' is configured as formatter but it cannot format '{language_name}'-files"),
-                        FormattingKind::Selection => format!("Extension '{name}' is configured as formatter but it can only format '{language_name}'-files as a whole, not selections or parts of it."),
+                        FormattingKind::File => crate::nls::format("Extension '{0}' is configured as formatter but it cannot format '{1}'-files", &[name, language_name]),
+                        FormattingKind::Selection => crate::nls::format("Extension '{0}' is configured as formatter but it can only format '{1}'-files as a whole, not selections or parts of it.", &[name, language_name]),
                     });
                 }
-                Err(format!("Extension '{id}' is configured as formatter but not available. Select a different default formatter to continue."))
+                Err(crate::nls::tr("Extension '{0}' is configured as formatter but not available. Select a different default formatter to continue.").replace("{0}", id))
             }
             None if formatters.len() == 1 => Ok(formatters[0].clone()),
-            None => Err(format!("There are multiple formatters for '{}' files. One of them should be configured as default formatter.", maybe_quotes(language_name))),
+            None => Err(crate::nls::tr("There are multiple formatters for '{0}' files. One of them should be configured as default formatter.").replace("{0}", &maybe_quotes(language_name))),
         }
     }
 
@@ -415,9 +415,9 @@ impl Workbench {
         let default_index = formatters.iter().position(|formatter| default_formatter.as_str().is_some_and(|id| formatter.extension_id.eq_ignore_ascii_case(id)));
         let configure = formatters.len() as i64;
         entries.push(Entry::Separator(None));
-        entries.push(Entry::Item(Item { handle: configure, label: "Configure Default Formatter...".into(), ..Item::default() }));
+        entries.push(Entry::Item(Item { handle: configure, label: crate::nls::tr("Configure Default Formatter...").into(), ..Item::default() }));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a formatter".into());
+        input.placeholder = Some(crate::nls::tr("Select a formatter").into());
         input.set_items(entries);
         if let Some(index) = default_index {
             input.set_active_items(&[index as i64]);
@@ -755,7 +755,7 @@ impl Workbench {
         let (sender, receiver) = oneshot::channel();
         cx.spawn(async move |workbench, cx| {
             if !format.await && options.save_as_target.is_some() {
-                let _ = workbench.update(cx, |workbench, _| workbench.notify_error("Save As stopped because formatting failed or was canceled. The source remains open."));
+                let _ = workbench.update(cx, |workbench, _| workbench.notify_error(crate::nls::tr("Save As stopped because formatting failed or was canceled. The source remains open.")));
                 let _ = sender.send(false);
                 return;
             }
@@ -810,7 +810,7 @@ async fn pick_and_persist_default_formatter(workbench: WeakEntity<Workbench>, wi
                 })
                 .collect();
             let mut input = QuickInput::new(0, Kind::QuickPick);
-            input.placeholder = Some(format!("Select a default formatter for '{}' files", maybe_quotes(&language_name)));
+            input.placeholder = Some(crate::nls::tr("Select a default formatter for '{0}' files").replace("{0}", &maybe_quotes(&language_name)));
             input.set_items(entries);
             Some(workbench.choose(input, window, cx))
         }))
@@ -850,7 +850,7 @@ fn pending<T: 'static>(cx: &mut Context<Workbench>, task: Task<T>) -> Outcome {
 
 /// `_maybeQuotes`.
 fn maybe_quotes(name: &str) -> String {
-    if name.contains(char::is_whitespace) { format!("'{name}'") } else { name.to_owned() }
+    if !crate::nls::is_russian() && name.contains(char::is_whitespace) { format!("'{name}'") } else { name.to_owned() }
 }
 
 /// `model.getFormattingOptions()`.

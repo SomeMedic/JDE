@@ -10,6 +10,20 @@ use crate::host_sync::{HostMessage, HostSync};
 use crate::languages::Languages;
 use crate::theme::load_theme;
 
+#[test]
+fn russian_playground_keeps_examples_and_section_links() {
+    let _ru = crate::nls::test_pack::russian();
+    let source = playground_content();
+    let blocks = parse(source);
+    assert!(source.contains("Интерактивный учебник редактора"));
+    assert_eq!(snippets(&blocks), snippets(&parse(CONTENT)));
+    assert_eq!(source.matches("](#").count(), 10);
+    for section in source.split("](#").skip(1) {
+        let (hash, _) = section.split_once(')').unwrap();
+        assert!(blocks.iter().any(|block| matches!(block, Block::Heading(_, inline) if crate::workbench::markdown_document::slugify(&inline.text) == hash)), "{hash}");
+    }
+}
+
 fn workbench(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTestContext, std::sync::mpsc::Receiver<HostMessage>) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let theme = load_theme(&[scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();

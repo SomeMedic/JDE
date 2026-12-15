@@ -1,5 +1,5 @@
 //! The dialog mainThreadFileSystemEventService.ts shows before the edits of extensions' file operation
-//! participants apply, its "Do not ask me again" memento and the `files.participants.resetChoice` action.
+//! participants apply, its crate::nls::tr("Do not ask me again") memento and the `files.participants.resetChoice` action.
 
 use futures::channel::oneshot;
 use gpui::{Context, PromptLevel, Window};
@@ -34,7 +34,7 @@ impl Workbench {
         let (sender, receiver) = oneshot::channel();
         // An edit that needs confirmation always asks, with no checkbox, and always previews.
         if needs_confirmation {
-            let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &["Show Preview", "Skip Changes"], None, cx);
+            let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &[crate::nls::tr("Show Preview"), crate::nls::tr("Skip Changes")], None, cx);
             cx.background_executor()
                 .spawn(async move {
                     let show_preview = matches!(answer.await, Ok((0, _))).then_some(true);
@@ -43,7 +43,7 @@ impl Workbench {
                 .detach();
             return Outcome::Pending(receiver);
         }
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &["OK", "Show Preview", "Skip Changes"], Some("Do not ask me again"), cx);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Info, &message, None, &["OK", crate::nls::tr("Show Preview"), crate::nls::tr("Skip Changes")], Some(crate::nls::tr("Do not ask me again")), cx);
         let storage = self.profile_storage.clone();
         cx.background_executor()
             .spawn(async move {
@@ -66,14 +66,14 @@ impl Workbench {
 /// The `ask.1.*` and `ask.N.*` messages; `operation` is a `FileOperation`.
 fn participants_message(operation: u64, extension_names: &[Value]) -> String {
     let action = match operation {
-        0 => "file creation",
-        2 => "file move",
-        3 => "file copy",
-        _ => "file deletion",
+        0 => crate::nls::tr("file creation"),
+        2 => crate::nls::tr("file move"),
+        3 => crate::nls::tr("file copy"),
+        _ => crate::nls::tr("file deletion"),
     };
     match extension_names {
-        [name] => format!("Extension '{}' wants to make refactoring changes with this {action}", name.as_str().unwrap_or_default()),
-        names => format!("{} extensions want to make refactoring changes with this {action}", names.len()),
+        [name] => crate::nls::format("Extension '{0}' wants to make refactoring changes with this {1}", &[name.as_str().unwrap_or_default(), action]),
+        names => crate::nls::format("{0} extensions want to make refactoring changes with this {1}", &[&names.len().to_string(), action]),
     }
 }
 

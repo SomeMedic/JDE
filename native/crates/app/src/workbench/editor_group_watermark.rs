@@ -57,7 +57,7 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(|entry| entry.bg(hover))
                     .child(self.icon(icon, 16., 16., description))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(foreground).child(label))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(foreground).child(crate::nls::tr(label)))
                     .child(caps)
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command(command, vec![], window, cx)))),
             );

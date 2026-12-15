@@ -195,6 +195,20 @@ fn shared_with_entries(entries: Value) -> Storage {
 }
 
 #[test]
+fn russian_trust_warning_still_rejects_an_unresolved_source() {
+    let _ru = crate::nls::test_pack::russian();
+    let uri = "vscode-vfs://github+7b2276223a317d/microsoft/project";
+    let mut storage = Storage::in_memory();
+    let mut trust = open(shared_with(&[]), Some(&window_on(&[uri])), &mut storage, true);
+    let before = stored(&trust);
+    let error = trust.set_workspace_trust(true, &mut storage, true).unwrap_err();
+    assert!(error.contains("в ограниченном режиме"));
+    assert_eq!(trust.set_uris_trust(&[other(uri)], true, &mut storage, true), Err(error));
+    assert!(!trust.is_trusted());
+    assert_eq!(stored(&trust), before);
+}
+
+#[test]
 fn a_folder_of_another_scheme_does_not_share_a_local_folders_trust() {
     let shared = || shared_with(&["/microsoft/vscode"]);
     let local = Workspace::folder(PathBuf::from("/microsoft/vscode"));

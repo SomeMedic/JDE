@@ -56,29 +56,43 @@ impl Workbench {
             return;
         }
         let folder = workspace.file.is_none();
-        let target = if folder { "folder" } else { "workspace" };
+        let (question, warning, enable, restrict) = if folder {
+            (
+                crate::nls::tr("Do you trust the authors of the files in this folder?"),
+                crate::nls::tr("{0} provides features that may automatically execute files in this folder."),
+                crate::nls::tr("Trust folder and enable all features"),
+                crate::nls::tr("Open folder in restricted mode"),
+            )
+        } else {
+            (
+                crate::nls::tr("Do you trust the authors of the files in this workspace?"),
+                crate::nls::tr("{0} provides features that may automatically execute files in this workspace."),
+                crate::nls::tr("Trust workspace and enable all features"),
+                crate::nls::tr("Open workspace in restricted mode"),
+            )
+        };
         let label = match &workspace.file {
             None => path_label(workspace.folders[0].fs_path(), None),
-            Some(file) => format!("{} (Workspace)", path_label(&file.with_extension(""), None)),
+            Some(file) => crate::nls::format("{0} (Workspace)", &[&path_label(&file.with_extension(""), None)]),
         };
         // No productService.nameShort " Dev" suffix: the port names itself as a release build (port/notes.md Branding).
         let details = vec![
-            format!("{} provides features that may automatically execute files in this {target}.", crate::product::name_short()),
-            "If you don't trust the authors of these files, we recommend to continue in restricted mode as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.".into(),
+            warning.replace("{0}", crate::product::name_short()),
+            crate::nls::tr("If you don't trust the authors of these files, we recommend to continue in restricted mode as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.").into(),
             format!("`{label}`"),
         ];
-        let checkbox = self.workspace_trust.parent_folder().and_then(|parent| parent.file_name()).map(|name| format!("Trust the authors of all files in the parent folder '{}'", name.to_string_lossy()));
+        let checkbox = self.workspace_trust.parent_folder().and_then(|parent| parent.file_name()).map(|name| crate::nls::format("Trust the authors of all files in the parent folder '{0}'", &[&name.to_string_lossy()]));
         let dialog = CustomDialog {
             icon: "shield",
-            message: format!("Do you trust the authors of the files in this {target}?"),
+            message: question.into(),
             detail: None,
             details,
             inputs: Vec::new(),
             checkbox,
             checkbox_checked: false,
             buttons: vec![
-                DialogButton { label: "Yes, I trust the authors".into(), detail: Some(format!("Trust {target} and enable all features")) },
-                DialogButton { label: "No, I don't trust the authors".into(), detail: Some(format!("Open {target} in restricted mode")) },
+                DialogButton { label: crate::nls::tr("Yes, I trust the authors").into(), detail: Some(enable.into()) },
+                DialogButton { label: crate::nls::tr("No, I don't trust the authors").into(), detail: Some(restrict.into()) },
             ],
             cancel: None,
         };
@@ -113,25 +127,25 @@ impl Workbench {
         }
         let workspace_language = self.workspace().is_none_or(|workspace| workspace.file.is_some());
         let (message, trust_label) = match workspace_language {
-            true => ("Do you trust the authors of the files in this workspace?", "Trust Workspace & Continue"),
-            false => ("Do you trust the authors of the files in this folder?", "Trust Folder & Continue"),
+            true => (crate::nls::tr("Do you trust the authors of the files in this workspace?"), crate::nls::tr("Trust Workspace & Continue")),
+            false => (crate::nls::tr("Do you trust the authors of the files in this folder?"), crate::nls::tr("Trust Folder & Continue")),
         };
-        let details = options["message"].as_str().unwrap_or("A feature you are trying to use may be a security risk if you do not trust the source of the files or folders you currently have open.");
+        let details = options["message"].as_str().unwrap_or(crate::nls::tr("A feature you are trying to use may be a security risk if you do not trust the source of the files or folders you currently have open."));
         let dialog = CustomDialog {
             icon: "shield",
             message: message.into(),
             detail: None,
             details: vec![
                 details.into(),
-                "If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.".into(),
+                crate::nls::tr("If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See [our docs](https://aka.ms/vscode-workspace-trust) to learn more.").into(),
             ],
             inputs: Vec::new(),
             checkbox: None,
             checkbox_checked: false,
             buttons: vec![
                 DialogButton { label: trust_label.into(), detail: None },
-                DialogButton { label: "Manage".into(), detail: None },
-                DialogButton { label: "Cancel".into(), detail: None },
+                DialogButton { label: crate::nls::tr("Manage").into(), detail: None },
+                DialogButton { label: crate::nls::tr("Cancel").into(), detail: None },
             ],
             cancel: Some(2),
         };
@@ -167,19 +181,19 @@ impl Workbench {
         if requests.len() > 1 {
             return Outcome::Pending(receiver);
         }
-        let mut details = vec![format!("`{key}`"), "Trust this resource only if you trust its authors. Files in a trusted folder may execute code.".into()];
+        let mut details = vec![format!("`{key}`"), crate::nls::tr("Trust this resource only if you trust its authors. Files in a trusted folder may execute code.").into()];
         if let Some(message) = options["message"].as_str() {
             details.push(message.to_owned());
         }
         let dialog = CustomDialog {
             icon: "shield",
-            message: "Do you trust the authors of this resource?".into(),
+            message: crate::nls::tr("Do you trust the authors of this resource?").into(),
             detail: None,
             details,
             inputs: Vec::new(),
             checkbox: None,
             checkbox_checked: false,
-            buttons: vec![DialogButton { label: "Trust Resource".into(), detail: None }, DialogButton { label: "Cancel".into(), detail: None }],
+            buttons: vec![DialogButton { label: crate::nls::tr("Trust Resource").into(), detail: None }, DialogButton { label: crate::nls::tr("Cancel").into(), detail: None }],
             cancel: Some(1),
         };
         let answer = self.show_custom_dialog(dialog, cx);
@@ -310,19 +324,29 @@ impl Workbench {
         }
     }
 
+    /// The banner and status tooltip both use the dative case in Russian.
+    pub(super) fn trust_target_dative(&self) -> &'static str {
+        match self.trust_target() {
+            target if !crate::nls::is_russian() => target,
+            "folder" => "этой папке",
+            "workspace" => "этой рабочей области",
+            _ => "этому окну",
+        }
+    }
+
     /// `getRestrictedModeStatusbarEntry`, added at `status.host` with priority Infinity: the first left item, as the
     /// remote indicator is removed.
     pub(super) fn restricted_mode_status_item(&self, foreground: Rgba, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if self.workspace_trust.is_trusted() {
             return None;
         }
-        let target = self.trust_target();
+        let target = self.trust_target_dative();
         let entry = StatusEntry {
             entry_id: "status.workspaceTrust".into(),
             extension_id: None,
             id: "status.workspaceTrust".into(),
-            name: "Workspace Trust".into(),
-            text: "$(shield) Restricted Mode".into(),
+            name: crate::nls::tr("Workspace Trust").into(),
+            text: crate::nls::tr("$(shield) Restricted Mode").into(),
             tooltip: None,
             command: Some(json!(MANAGE_TRUST_COMMAND_ID)),
             color: None,
@@ -333,9 +357,7 @@ impl Workbench {
             secondary: 0,
             show_progress: false,
         };
-        let tooltip = format!(
-            "Running in Restricted Mode\n\nSome [features are disabled](command:{LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID}) because this [{target} is not trusted](command:{MANAGE_TRUST_COMMAND_ID})."
-        );
+        let tooltip = crate::nls::format("Running in Restricted Mode\n\nSome [features are disabled](command:{0}) because this [{1} is not trusted](command:{2}).", &[LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID, target, MANAGE_TRUST_COMMAND_ID]);
         // Drawn first on the left: `first-visible-item`.
         let item = self.extension_status_item(&entry, true, foreground, cx);
         Some(item.child(self.hover_target("status.workspaceTrust", HoverContent::Markdown(json!({ "value": tooltip, "isTrusted": true, "supportThemeIcons": true })), HoverOptions::status_bar())))
@@ -355,8 +377,8 @@ impl Workbench {
         Some(BannerItem {
             id: "workbench.banner.restrictedMode",
             icon: "shield",
-            message: format!("Restricted Mode is intended for safe code browsing. Trust this {} to enable all features.", self.trust_target()),
-            actions: vec![("Manage", "command:workbench.trust.manage"), ("Learn More", LEARN_MORE_URL)],
+            message: crate::nls::format("Restricted Mode is intended for safe code browsing. Trust this {0} to enable all features.", &[self.trust_target_dative()]),
+            actions: vec![(crate::nls::tr("Manage"), "command:workbench.trust.manage"), (crate::nls::tr("Learn More"), LEARN_MORE_URL)],
             on_close: Some(Workbench::close_restricted_mode_banner),
             priority: 0,
         })

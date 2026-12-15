@@ -141,7 +141,7 @@ impl Workbench {
             id: COMMENTS_VIEW_ID,
             // mainThreadComments.ts registers the container and its view under the same id.
             view_id: COMMENTS_VIEW_ID,
-            title: "Comments",
+            title: crate::nls::tr("Comments"),
             open: |workbench, window, cx| {
                 workbench.open_panel_view(COMMENTS_VIEW_ID, cx);
                 window.focus(&workbench.comments.view.tree_focus, cx);
@@ -156,7 +156,7 @@ impl Workbench {
             badge: |workbench| {
                 let threads = workbench.comments.controllers.iter().flat_map(|controller| &controller.threads);
                 let number = threads.filter(|thread| thread.state == Some(0) && !thread.comments.is_empty()).count();
-                Some(super::panel::NumberBadge { number, description: format!("{number} Unresolved Comments") })
+                Some(super::panel::NumberBadge { number, description: crate::nls::tr("{0} Unresolved Comments").replace("{0}", &number.to_string()) })
             },
         });
         self.register_commenting_commands();
@@ -297,9 +297,9 @@ impl Workbench {
                 container: COMMENTS_VIEW_ID,
                 input: InputId::CommentsFilter,
                 focused: view.filter_focus.is_focused(window),
-                placeholder: "Filter (e.g. text, author)",
+                placeholder: crate::nls::tr("Filter (e.g. text, author)"),
                 more_filters_checked: !view.filters.show_resolved || !view.filters.show_unresolved,
-                badge: (total != shown && total != 0).then(|| format!("Showing {shown} of {total}")),
+                badge: (total != shown && total != 0).then(|| crate::nls::format("Showing {0} of {1}", &[&shown.to_string(), &total.to_string()])),
                 menu_bounds: view.menu_bounds.clone(),
                 show_menu: Some(Workbench::show_comments_filter_menu),
             },
@@ -311,12 +311,12 @@ impl Workbench {
     fn show_comments_filter_menu(&mut self, anchor: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let view = &self.comments.view;
         let item = |name: &str, title: &str, checked: bool| MenuAction::Command { id: format!("workbench.actions.{COMMENTS_VIEW_ID}.{name}"), title: title.into(), enabled: true, checked, alt: None };
-        let sort = vec![item("toggleSortByResource", "Position in File", !view.filters.sort_by_updated), item("toggleSortByUpdatedAt", "Updated Time", view.filters.sort_by_updated)];
+        let sort = vec![item("toggleSortByResource", crate::nls::tr("Position in File"), !view.filters.sort_by_updated), item("toggleSortByUpdatedAt", crate::nls::tr("Updated Time"), view.filters.sort_by_updated)];
         let actions = vec![
-            item("toggleUnResolvedComments", "Show Unresolved", view.filters.show_unresolved),
-            item("toggleResolvedComments", "Show Resolved", view.filters.show_resolved),
+            item("toggleUnResolvedComments", crate::nls::tr("Show Unresolved"), view.filters.show_unresolved),
+            item("toggleResolvedComments", crate::nls::tr("Show Resolved"), view.filters.show_resolved),
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Sort By".into(), actions: sort, checked: false },
+            MenuAction::Submenu { title: crate::nls::tr("Sort By").into(), actions: sort, checked: false },
         ];
         let context = self.key_context(window);
         self.show_context_menu_actions(actions, &context, anchor, Vec::new(), window, cx);
@@ -415,8 +415,8 @@ impl Workbench {
             .text_size(px(13.));
         if resources.is_empty() {
             let message = match self.comments.controllers.iter().any(|controller| controller.threads.iter().any(|thread| !thread.comments.is_empty())) {
-                true => "No comments match the provided filter.",
-                false => "There are no comments in this workspace yet.",
+                true => crate::nls::tr("No comments match the provided filter."),
+                false => crate::nls::tr("There are no comments in this workspace yet."),
             };
             let message = div().pl(px(20.)).line_height(px(22.)).child(message);
             return div().flex_1().min_h_0().flex().flex_col().child(self.scrollable("comments-tree", None, list.child(message), cx).flex_1());
@@ -520,8 +520,8 @@ impl Workbench {
         };
         let now = chrono::Utc::now().timestamp_millis();
         let range = thread.range.as_ref().map(|range| match (range["startLineNumber"].as_u64(), range["endLineNumber"].as_u64()) {
-            (Some(start), Some(end)) if start != end => format!("[Ln {start}-{end}]"),
-            (start, _) => format!("[Ln {}]", start.unwrap_or(1)),
+            (Some(start), Some(end)) if start != end => crate::nls::format("[Ln {0}-{1}]", &[&start.to_string(), &end.to_string()]),
+            (start, _) => crate::nls::tr("[Ln {0}]").replace("{0}", &start.unwrap_or(1).to_string()),
         });
         let first_line = div()
             .debug_selector(|| "comments-thread-line".into())
@@ -539,8 +539,8 @@ impl Workbench {
         let replies = (thread.comments.len() > 1).then(|| {
             let last = &thread.comments[thread.comments.len() - 1];
             let count = match thread.comments.len() {
-                2 => "1 reply".to_owned(),
-                count => format!("{} replies", count - 1),
+                2 => crate::nls::tr("1 reply").to_owned(),
+                count => crate::nls::tr("{0} replies").replace("{0}", &(count - 1).to_string()),
             };
             div()
                 .h(px(ROW_HEIGHT))
@@ -550,7 +550,7 @@ impl Workbench {
                 .mr(px(5.))
                 .child(self.icon("indent", 16., 16., foreground).mr(px(5.)))
                 .child(div().flex_none().pr(px(5.)).child(count))
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().pr(px(5.)).text_size(px(11.7)).opacity(0.8).child(format!("Last reply from {}", last["userName"].as_str().unwrap_or_default())))
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().pr(px(5.)).text_size(px(11.7)).opacity(0.8).child(crate::nls::tr("Last reply from {0}").replace("{0}", last["userName"].as_str().unwrap_or_default())))
                 .child(div().flex_none().pr(px(5.)).opacity(0.8).child("\u{b7}"))
                 .children(timestamp(last, now).map(|time| div().text_size(px(11.7)).opacity(0.8).child(time)))
         });
@@ -583,7 +583,7 @@ impl Workbench {
     fn comments_view_thread_menus(&self) -> Vec<MenuItem> {
         let mut items: Vec<MenuItem> = self.menus.iter().filter(|item| item.menu == MenuId::CommentsViewThreadActions).cloned().collect();
         let reply = Entry::Command { id: "comments.reply".into(), precondition: Expr::deserialize("canReply == true"), toggled: None, alt: None };
-        items.push(MenuItem { menu: MenuId::CommentsViewThreadActions, entry: reply, title: "Reply".into(), group: String::new(), order: 100., when: None });
+        items.push(MenuItem { menu: MenuId::CommentsViewThreadActions, entry: reply, title: crate::nls::tr("Reply").into(), group: String::new(), order: 100., when: None });
         items
     }
 

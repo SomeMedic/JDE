@@ -137,17 +137,17 @@ impl Workbench {
         let username = shown.map(|credentials| credentials.username.clone()).unwrap_or_default();
         let password = shown.map(|credentials| credentials.password.clone()).unwrap_or_default();
         let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-        let detail = format!("The proxy {}:{} requires a username and password.", text(&login.auth_info["host"]), text(&login.auth_info["port"]));
+        let detail = crate::nls::format("The proxy {0}:{1} requires a username and password.", &[&text(&login.auth_info["host"]), &text(&login.auth_info["port"])]);
         let remember = self.application_storage.lock().unwrap().get(REMEMBER_CREDENTIALS_KEY) == Some("true");
         let dialog = CustomDialog {
             icon: "warning",
-            message: "Proxy Authentication Required".into(),
+            message: crate::nls::tr("Proxy Authentication Required").into(),
             detail: Some(detail),
             details: Vec::new(),
-            inputs: vec![DialogInput { placeholder: "Username".into(), password: false, value: username }, DialogInput { placeholder: "Password".into(), password: true, value: password }],
-            checkbox: Some("Remember my credentials".into()),
+            inputs: vec![DialogInput { placeholder: crate::nls::tr("Username").into(), password: false, value: username }, DialogInput { placeholder: crate::nls::tr("Password").into(), password: true, value: password }],
+            checkbox: Some(crate::nls::tr("Remember my credentials").into()),
             checkbox_checked: remember,
-            buttons: ["Log In", "Cancel"].map(|label| DialogButton { label: label.into(), detail: None }).into(),
+            buttons: [crate::nls::tr("Log In"), crate::nls::tr("Cancel")].map(|label| DialogButton { label: label.into(), detail: None }).into(),
             cancel: Some(1),
         };
         let answer = self.show_input_dialog(dialog, window, cx);

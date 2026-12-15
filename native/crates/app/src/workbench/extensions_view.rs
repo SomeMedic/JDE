@@ -245,9 +245,9 @@ impl Pane {
     /// The message of a list that shows nothing: none while a store's error row stands in for it.
     fn empty_message(&self) -> Option<(Severity, String)> {
         match () {
-            _ if self.no_stores => Some((Severity::Info, NO_STORES.into())),
+            _ if self.no_stores => Some((Severity::Info, crate::nls::tr(NO_STORES).into())),
             _ if !self.extensions.is_empty() || self.has_store_errors() => None,
-            _ => Some((Severity::Info, "No extensions found.".into())),
+            _ => Some((Severity::Info, crate::nls::tr("No extensions found.").into())),
         }
     }
 }
@@ -442,7 +442,7 @@ impl Workbench {
             }
             index += 1;
         }
-        let user = self.extensions_viewlet.user.as_ref().context("The user extensions are not read.")?;
+        let user = self.extensions_viewlet.user.as_ref().context(crate::nls::tr("The user extensions are not read."))?;
         for id in &ids {
             let Some(extension) = local.iter().find(|extension| extension.identifier().id.eq_ignore_ascii_case(id)) else { continue };
             if extension.local.is_none() || extension.is_language_pack() || extension.is_builtin() {
@@ -635,7 +635,7 @@ impl Workbench {
         ];
         for (id, state) in single {
             self.commands.register(id, move |workbench, args, _, cx| {
-                let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error("Extension id required.") };
+                let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error(crate::nls::tr("Extension id required.")) };
                 workbench.set_extension_enablement(&[id.to_owned()], state, cx)
             });
         }
@@ -647,7 +647,7 @@ impl Workbench {
             self.commands.register(command, move |workbench, args, _, cx| {
                 let id = args.first().and_then(Value::as_str).unwrap_or_default().to_owned();
                 if id.is_empty() {
-                    return Outcome::error("Extension id required.");
+                    return Outcome::error(crate::nls::tr("Extension id required."));
                 }
                 let pre_release = pre_release.unwrap_or(args.get(1) == Some(&Value::Bool(true)));
                 let menu_store = workbench.extensions_viewlet.menu_store.take().filter(|(menu_id, _)| menu_id.eq_ignore_ascii_case(&id)).map(|(_, store)| store);
@@ -659,11 +659,11 @@ impl Workbench {
             let id = args.first().and_then(Value::as_str).unwrap_or_default();
             match workbench.find_extension(id) {
                 Some(extension) => workbench.update_extension(&extension, cx),
-                None => Outcome::error(format!("Extension '{id}' is not installed.")),
+                None => Outcome::error(crate::nls::tr("Extension '{0}' is not installed.").replace("{0}", id)),
             }
         });
         self.commands.register("extension.open", |workbench, args, window, cx| {
-            let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error("Extension id required.") };
+            let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error(crate::nls::tr("Extension id required.")) };
             match workbench.find_extension(id) {
                 Some(extension) => {
                     workbench.open_extension_editor(extension, false, window, cx);
@@ -684,7 +684,7 @@ impl Workbench {
                     workbench.open_extension_editor(extension, false, window, cx);
                     Outcome::done()
                 }
-                None => Outcome::error(format!("Extension '{id}' not found.")),
+                None => Outcome::error(crate::nls::tr("Extension '{0}' not found.").replace("{0}", id)),
             }
         });
         self.commands.register("workbench.extensions.action.install.anotherVersion", |workbench, args, window, cx| {
@@ -706,7 +706,7 @@ impl Workbench {
         ];
         for (command, version_kind) in downloads {
             self.commands.register(command, move |workbench, args, window, cx| {
-                let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error("Extension id required.") };
+                let Some(id) = args.first().and_then(Value::as_str) else { return Outcome::error(crate::nls::tr("Extension id required.")) };
                 workbench.download_vsix(id.to_owned(), version_kind, window, cx);
                 Outcome::done()
             });
@@ -1063,7 +1063,7 @@ impl Workbench {
                     // extensionsViews.ts `getMessage`: a failed gallery request reads as offline.
                     Err(error) => {
                         eprintln!("[extensions] gallery query failed: {error:#}");
-                        pane.message = Some((Severity::Warning, "Unable to search the Marketplace when offline, please check your network connection.".into()));
+                        pane.message = Some((Severity::Warning, crate::nls::tr("Unable to search the Marketplace when offline, please check your network connection.").into()));
                     }
                 }
                 workbench.extensions_pane_updated(index, true, cx);
@@ -1209,7 +1209,7 @@ impl Workbench {
         let query = self.extensions_viewlet.panes[index].query.clone();
         let ids = self.recommendations_for(&query);
         if ids.is_empty() {
-            self.extensions_viewlet.panes[index].message = Some((Severity::Info, "No extensions found.".into()));
+            self.extensions_viewlet.panes[index].message = Some((Severity::Info, crate::nls::tr("No extensions found.").into()));
             return self.extensions_pane_updated(index, true, cx);
         }
         let pane = &mut self.extensions_viewlet.panes[index];
@@ -1245,7 +1245,7 @@ impl Workbench {
                 pane.total = found.len();
                 pane.gallery = Some(found);
                 pane.extensions = merged;
-                pane.message = pane.extensions.is_empty().then(|| (Severity::Info, "No extensions found.".to_owned()));
+                pane.message = pane.extensions.is_empty().then(|| (Severity::Info, crate::nls::tr("No extensions found.").to_owned()));
                 workbench.extensions_pane_updated(index, true, cx);
                 cx.notify();
             });
@@ -1294,7 +1294,7 @@ impl Workbench {
             let mut result = Ok(());
             for id in ids {
                 let Some(index) = viewlet.installed.iter().position(|extension| extension.id.eq_ignore_ascii_case(id)) else {
-                    result = Err(format!("Extension '{id}' is not installed."));
+                    result = Err(crate::nls::tr("Extension '{0}' is not installed.").replace("{0}", id));
                     break;
                 };
                 match enablement.set_enablement(&inputs, index, state) {
@@ -1407,9 +1407,9 @@ impl Workbench {
             let _ = workbench.update(cx, |workbench, cx| {
                 let outdated = workbench.outdated_extensions();
                 let message = match outdated.len() {
-                    0 => "All extensions are up to date.".to_owned(),
-                    1 => "1 extension has an update available.".to_owned(),
-                    count => format!("{count} extensions have updates available."),
+                    0 => crate::nls::tr("All extensions are up to date.").to_owned(),
+                    1 => crate::nls::tr("1 extension has an update available.").to_owned(),
+                    count => crate::nls::tr("{0} extensions have updates available.").replace("{0}", &count.to_string()),
                 };
                 drop(workbench.prompt_notification(Severity::Info, message, &[]));
                 cx.notify();
@@ -1522,13 +1522,13 @@ impl Workbench {
         }
         let mut message = String::new();
         if outdated > 0 {
-            message += &if outdated == 1 { format!("{outdated} requires update") } else { format!("{outdated} require update") };
+            message += &if outdated == 1 { crate::nls::tr("{0} requires update").replace("{0}", &outdated.to_string()) } else { crate::nls::tr("{0} require update").replace("{0}", &outdated.to_string()) };
         }
         if outdated > 0 && action_required > 0 {
             message += ", ";
         }
         if action_required > 0 {
-            message += &if action_required == 1 { format!("{action_required} requires restart") } else { format!("{action_required} require restart") };
+            message += &if action_required == 1 { crate::nls::tr("{0} requires restart").replace("{0}", &action_required.to_string()) } else { crate::nls::tr("{0} require restart").replace("{0}", &action_required.to_string()) };
         }
         Some((count, message))
     }
@@ -1648,16 +1648,16 @@ fn gallery_link(extension: &Extension) -> Option<&str> {
 /// `CopyExtensionAction`: name, id, description, version, publisher and, when it has one, the link of its store's page.
 fn copy_text(stores: &exthost::stores::Stores, extension: &Extension) -> String {
     let mut lines = vec![
-        format!("Name: {}", extension.display_name()),
-        format!("Id: {}", extension.identifier().id),
-        format!("Description: {}", extension.description()),
-        format!("Version: {}", extension.version()),
-        format!("Publisher: {}", extension.publisher_display_name()),
+        crate::nls::tr("Name: {0}").replace("{0}", extension.display_name()),
+        crate::nls::tr("Id: {0}").replace("{0}", &extension.identifier().id),
+        crate::nls::tr("Description: {0}").replace("{0}", extension.description()),
+        crate::nls::tr("Version: {0}").replace("{0}", extension.version()),
+        crate::nls::tr("Publisher: {0}").replace("{0}", extension.publisher_display_name()),
     ];
     if let Some(link) = gallery_link(extension) {
         let store = extension.store().unwrap_or_default();
         let store = stores.get(store).map_or(store, |store| store.name.as_str());
-        lines.push(format!("{store} Link: {link}"));
+        lines.push(crate::nls::format("{0} Link: {1}", &[store, link]));
     }
     lines.join("\n")
 }

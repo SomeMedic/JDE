@@ -73,8 +73,8 @@ impl Workbench {
         let height = editor.view_zones.iter().find(|zone| zone.id == widget.zone_id).map(|zone| zone.height)?;
         let info = &widget.info;
         let label = match info["id"].as_str() {
-            Some(id) => format!("Exception has occurred: {id}"),
-            None => "Exception has occurred.".to_owned(),
+            Some(id) => crate::nls::format("Exception has occurred: {0}", &[id]),
+            None => crate::nls::tr("Exception has occurred.").to_owned(),
         };
         let icon_color = self.foreground_or("icon.foreground");
         let close = self.icon("close", 22., 16., icon_color).id("exception-widget-close").cursor_pointer().on_click(cx.listener(|workbench, _: &ClickEvent, _, cx| workbench.close_exception_widget(cx)));

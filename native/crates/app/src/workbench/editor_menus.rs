@@ -76,7 +76,7 @@ impl Workbench {
                 workbench.show_editor_title_menu(bounds.get(), in_title_bar, window, cx);
             }))
             .child(canvas(move |element_bounds, _, _| measured.set(element_bounds), |_, _, _, _| {}).absolute().size_full())
-            .child(self.hover_target("editor-title-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::mouse()))
+            .child(self.hover_target("editor-title-more-hover", super::hover::HoverContent::Text(crate::nls::tr("More Actions...").into()), super::hover::HoverOptions::mouse()))
     }
 
     pub(super) fn show_editor_title_menu(&mut self, anchor: Bounds<Pixels>, in_title_bar: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,7 +94,7 @@ impl Workbench {
             if !actions.is_empty() {
                 actions.push(MenuAction::Separator);
             }
-            actions.push(MenuAction::Command { id: "workbench.action.customizeLayout".into(), title: "Customize Layout...".into(), enabled: true, checked: false, alt: None });
+            actions.push(MenuAction::Command { id: "workbench.action.customizeLayout".into(), title: crate::nls::tr("Customize Layout...").into(), enabled: true, checked: false, alt: None });
         }
         if in_title_bar {
             let global = self.title_bar_global_secondary_actions(&context);
@@ -125,7 +125,7 @@ impl Workbench {
                 actions.push(MenuAction::Separator);
             }
             let reopen_with = self.editor_type_actions(types);
-            actions.push(MenuAction::Submenu { title: "Reopen Editor With".into(), actions: reopen_with, checked: false });
+            actions.push(MenuAction::Submenu { title: crate::nls::tr("Reopen Editor With").into(), actions: reopen_with, checked: false });
         }
         actions
     }
@@ -269,11 +269,12 @@ impl Workbench {
             ("Side", "editor.minimap.side", side, &[("Right", "right"), ("Left", "left")]),
         ];
         for (label, key, current, options) in choices {
+            let label = crate::nls::tr(label);
             if !enabled {
                 actions.push(MenuAction::Command { id: String::new(), title: label.into(), enabled: false, checked: false, alt: None });
                 continue;
             }
-            let choices = options.iter().map(|(title, value)| self.setting_action(title, key, json!(value), true, current == *value)).collect();
+            let choices = options.iter().map(|&(title, value)| self.setting_action(title, key, json!(value), true, current == value)).collect();
             actions.push(MenuAction::Submenu { title: label.into(), actions: choices, checked: false });
         }
         window.focus(&self.editor_focus, cx);
@@ -282,7 +283,7 @@ impl Workbench {
     }
 
     /// A menu item writing `value` to `key` (`createAction` with `updateValue`), registered under an id of its own.
-    fn setting_action(&mut self, title: &str, key: &'static str, value: Value, enabled: bool, checked: bool) -> MenuAction {
+    fn setting_action(&mut self, title: &'static str, key: &'static str, value: Value, enabled: bool, checked: bool) -> MenuAction {
         let id = format!("_editor.scrollbarContextMenu.{key}={value}");
         if self.commands.get(&id).is_none() {
             self.commands.register(id.clone(), move |workbench, _, _, cx| {
@@ -291,7 +292,7 @@ impl Workbench {
                 Outcome::done()
             });
         }
-        MenuAction::Command { id, title: title.into(), enabled, checked, alt: None }
+        MenuAction::Command { id, title: crate::nls::tr(title).into(), enabled, checked, alt: None }
     }
 
     /// `resolveCommandsContext`: the editor a tab context menu passed, else the active one.

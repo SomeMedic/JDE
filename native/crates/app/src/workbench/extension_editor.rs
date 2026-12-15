@@ -209,7 +209,7 @@ impl Workbench {
             webview.send("styles", theme_styles.clone());
             // allowScripts: WebKit runs no listener in a frame sandboxed without scripts, so the host page's link clicks
             // (pre/index.html `handleInnerClick`) never fire; the CSP's `script-src 'none'` still blocks the readme's own.
-            webview.send("content", json!({ "contents": render_body(&styles, &tokens_css, &render_markdown_document(text, sanitizer, |code, lang| highlight_markdown_code(&self.languages, &self.theme, code, lang))), "title": if editor.tab == Tab::Details { "Readme" } else { "Changelog" }, "options": { "allowMultipleAPIAcquire": false, "allowScripts": true, "allowForms": false }, "state": Value::Null, "cspSource": "'self' https://*.vscode-cdn.net", "confirmBeforeClose": "keyboardOnly" }));
+            webview.send("content", json!({ "contents": render_body(&styles, &tokens_css, &render_markdown_document(text, sanitizer, |code, lang| highlight_markdown_code(&self.languages, &self.theme, code, lang))), "title": if editor.tab == Tab::Details { crate::nls::tr("Readme") } else { crate::nls::tr("Changelog") }, "options": { "allowMultipleAPIAcquire": false, "allowScripts": true, "allowForms": false }, "state": Value::Null, "cspSource": "'self' https://*.vscode-cdn.net", "confirmBeforeClose": "keyboardOnly" }));
             editor.webview = Some((editor.tab, webview));
             editor.webview_at_start = true;
         }
@@ -266,7 +266,7 @@ impl Workbench {
     pub(super) fn extension_editor_name(&self, path: &Path) -> String {
         let editor = self.extension_editors.iter().find(|editor| editor.path == path);
         let name = editor.and_then(|editor| self.editor_extension(editor)).map(|extension| extension.display_name().to_owned());
-        format!("Extension: {}", name.unwrap_or_else(|| path.to_string_lossy().into_owned()))
+        crate::nls::tr("Extension: {0}").replace("{0}", &name.unwrap_or_else(|| path.to_string_lossy().into_owned()))
     }
 
     /// The body of an extension editor (extensionEditor.css `.extension-editor`).
@@ -275,16 +275,16 @@ impl Workbench {
         let Some(extension) = self.editor_extension(editor) else { return div().flex_1() };
         let manifest = extension.local.as_ref().map(|local| local.description.clone());
         let has_changelog = extension.local.as_ref().is_some_and(|local| local_markdown_path(&local.location, "changelog").is_some()) || extension.gallery.as_ref().is_some_and(|gallery| gallery.changelog.is_some());
-        let mut tabs = vec![(Tab::Details, "Details")];
+        let mut tabs = vec![(Tab::Details, crate::nls::tr("Details"))];
         if manifest.is_some() || extension.gallery.as_ref().is_some_and(|gallery| gallery.manifest.is_some()) {
-            tabs.push((Tab::Features, "Features"));
+            tabs.push((Tab::Features, crate::nls::tr("Features")));
         }
         if has_changelog {
-            tabs.push((Tab::Changelog, "Changelog"));
+            tabs.push((Tab::Changelog, crate::nls::tr("Changelog")));
         }
         let content = match editor.tab {
             Tab::Details => self.extension_details(editor, &extension, cx),
-            Tab::Changelog => self.extension_markdown_area(editor.webview.as_ref().map(|(_, webview)| webview), &editor.changelog, "No Changelog available."),
+            Tab::Changelog => self.extension_markdown_area(editor.webview.as_ref().map(|(_, webview)| webview), &editor.changelog, crate::nls::tr("No Changelog available.")),
             Tab::Features => self.extension_features(editor, &extension, manifest.as_deref(), window, cx),
         };
         // extensionEditor.ts `layoutPage`: past half of the page, the header scrolls away and the tabs fill the page.
@@ -394,7 +394,7 @@ impl Workbench {
                             .justify_center()
                             .when(checked, |checkbox| checkbox.child(self.icon("check", 16., 16., self.foreground_or("checkbox.foreground")))),
                     )
-                    .child("Auto Update")
+                    .child(crate::nls::tr("Auto Update"))
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                         drop(workbench.execute_command("workbench.extensions.action.toggleAutoUpdateForExtension", vec![json!(id)], window, cx));
                     })),
@@ -414,7 +414,7 @@ impl Workbench {
         }
         let mut title = div().flex().items_center().child(div().text_size(px(26.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(extension.display_name().to_owned()));
         if extension.is_builtin() {
-            title = title.child(div().ml(px(10.)).text_size(px(10.)).italic().child("Built-In"));
+            title = title.child(div().ml(px(10.)).text_size(px(10.)).italic().child(crate::nls::tr("Built-In")));
         }
         // extensionEditor.ts `VersionWidget`: a `code.version` "pre-release" only for an installed pre-release.
         if extension.pre_release() {
@@ -466,7 +466,7 @@ impl Workbench {
             .flex_1()
             .min_w_0()
             .flex()
-            .child(div().flex_1().min_w_0().max_w(gpui::relative(0.75)).mx_auto().h_full().flex().child(self.extension_markdown_area(webview, &editor.readme, "No README available.")))
+            .child(div().flex_1().min_w_0().max_w(gpui::relative(0.75)).mx_auto().h_full().flex().child(self.extension_markdown_area(webview, &editor.readme, crate::nls::tr("No README available."))))
             .child(div().w(gpui::relative(0.25)).min_w(px(175.)).h_full().child(self.additional_details(extension, cx)))
     }
 
@@ -505,52 +505,53 @@ impl Workbench {
             div().child(div().text_size(px(15.6)).pb(px(12.)).child(title.to_owned())).child(info)
         };
         if let Some(local) = &extension.local {
-            let mut entries = vec![("Identifier", local.id.clone(), true)];
+            let mut entries = vec![(crate::nls::tr("Identifier"), local.id.clone(), true)];
             if !extension.is_builtin() {
-                entries.push(("Version", extension.version().to_owned(), true));
+                entries.push((crate::nls::tr("Version"), extension.version().to_owned(), true));
             }
             if let Some(installed) = extension.installed_timestamp() {
-                entries.push(("Last Updated", from_now(installed as f64), false));
+                entries.push((crate::nls::tr("Last Updated"), from_now(installed as f64), false));
             }
             let source = local.description["__metadata"]["source"].as_str().unwrap_or_default();
             if !extension.is_builtin() && source != "gallery" {
-                entries.push(("Source", if source == "vsix" { "VSIX".into() } else { "Local".into() }, false));
+                entries.push((crate::nls::tr("Source"), if source == "vsix" { "VSIX".into() } else { crate::nls::tr("Local").into() }, false));
             }
             if let Some(size) = local.description["__metadata"]["size"].as_u64() {
-                entries.push(("Size", format_size(size), false));
+                entries.push((crate::nls::tr("Size"), format_size(size), false));
             }
             match self.stores.installed_store(local) {
                 exthost::stores::InstalledStore::None => {}
-                exthost::stores::InstalledStore::Enabled(store) => entries.push(("Store", store.name.clone(), false)),
-                exthost::stores::InstalledStore::Disabled(store) => entries.push(("Store", format!("{} (disabled)", store.name), false)),
-                exthost::stores::InstalledStore::Removed(_) => entries.push(("Store", "removed".into(), false)),
+                exthost::stores::InstalledStore::Enabled(store) => entries.push((crate::nls::tr("Store"), store.name.clone(), false)),
+                exthost::stores::InstalledStore::Disabled(store) => entries.push((crate::nls::tr("Store"), crate::nls::tr("{0} (disabled)").replace("{0}", &store.name), false)),
+                exthost::stores::InstalledStore::Removed(_) => entries.push((crate::nls::tr("Store"), crate::nls::tr("removed").into(), false)),
             }
-            sections.push(rows("Installation", entries));
+            sections.push(rows(crate::nls::tr("Installation"), entries));
         }
         if let Some(gallery) = &extension.gallery {
             let mut entries = Vec::new();
             if extension.local.is_none() {
-                entries.push(("Identifier", gallery.id.clone(), true));
-                entries.push(("Version", gallery.version.clone(), true));
+                entries.push((crate::nls::tr("Identifier"), gallery.id.clone(), true));
+                entries.push((crate::nls::tr("Version"), gallery.version.clone(), true));
                 if let Some(store) = self.stores.get(&gallery.store) {
-                    entries.push(("Store", store.name.clone(), false));
+                    entries.push((crate::nls::tr("Store"), store.name.clone(), false));
                 }
             }
             if let Some(published) = super::extensions_view::iso_millis(&gallery.release_date) {
-                entries.push(("Published", from_now(published), false));
+                entries.push((crate::nls::tr("Published"), from_now(published), false));
             }
             if let Some(updated) = super::extensions_view::iso_millis(&gallery.last_updated) {
-                entries.push(("Last Released", from_now(updated), false));
+                entries.push((crate::nls::tr("Last Released"), from_now(updated), false));
             }
-            sections.push(rows("Marketplace", entries));
+            sections.push(rows(crate::nls::tr("Marketplace"), entries));
         }
         let categories = extension.categories();
         if !categories.is_empty() {
             let mut list = div().flex().flex_wrap();
             for category in categories {
+                let category = if crate::nls::is_russian() && crate::extensions_model::CATEGORIES.contains(&category.as_str()) { crate::nls::text(&category).into_owned() } else { category };
                 list = list.child(div().border_1().border_color(gpui::rgba(0x88888873)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.7)).mr(px(6.)).mb(px(3.)).child(category));
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child("Categories")).child(list));
+            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::tr("Categories"))).child(list));
         }
         let resources = extension.gallery.as_ref().map(gallery_resources).unwrap_or_default();
         if !resources.is_empty() {
@@ -567,11 +568,11 @@ impl Workbench {
                         .px(px(4.))
                         .py(px(2.))
                         .child(self.icon(icon, 16., 16., self.foreground_or("foreground")))
-                        .child(div().pl(px(4.)).text_color(link).overflow_hidden().whitespace_nowrap().text_ellipsis().child(label.to_owned()))
+                        .child(div().pl(px(4.)).text_color(link).overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::nls::tr(label)))
                         .on_click(move |_, _, cx| cx.open_url(&uri)),
                 );
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child("Resources")).child(list));
+            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::tr("Resources"))).child(list));
         }
         let count = sections.len();
         let mut content = div().id("additional-details").p(px(12.)).flex().flex_col();
@@ -584,10 +585,10 @@ impl Workbench {
 
     /// Features (extensionFeaturesTab.ts): the contributed features on the left, the selected one's table or markdown on the right.
     fn extension_features(&self, editor: &ExtensionEditor, extension: &Extension, manifest: Option<&Value>, window: &Window, cx: &mut Context<Self>) -> Div {
-        let Some(manifest) = manifest else { return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child("No features contributed.")) };
+        let Some(manifest) = manifest else { return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(crate::nls::tr("No features contributed."))) };
         let features = extension_features::features(manifest, extension.running);
         if features.is_empty() {
-            return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child("No features contributed."));
+            return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(crate::nls::tr("No features contributed.")));
         }
         let selected = editor.feature.min(features.len() - 1);
         let list_width = extension_features::features_list_width(features.iter().map(|(_, label)| *label), window);
@@ -728,10 +729,11 @@ fn webview_origin(id: &str) -> String {
 /// `installCount.toLocaleString()` in en-US: 9,442,581.
 fn group_thousands(value: u64) -> String {
     let digits = value.to_string();
+    let separator = if crate::nls::is_russian() { '\u{a0}' } else { ',' };
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index) % 3 == 0 {
-            out.push(',');
+            out.push(separator);
         }
         out.push(digit);
     }
@@ -742,6 +744,15 @@ fn group_thousands(value: u64) -> String {
 fn format_size(size: u64) -> String {
     const KB: f64 = 1024.;
     let size = size as f64;
+    if crate::nls::is_russian() {
+        let (value, unit) = match () {
+            _ if size < KB => return format!("{size} Б"),
+            _ if size < KB * KB => (size / KB, "КБ"),
+            _ if size < KB * KB * KB => (size / KB / KB, "МБ"),
+            _ => (size / KB / KB / KB, "ГБ"),
+        };
+        return format!("{value:.2} {unit}").replace('.', ",");
+    }
     match () {
         _ if size < KB => format!("{size}B"),
         _ if size < KB * KB => format!("{:.2}KB", size / KB),
@@ -757,6 +768,9 @@ pub fn from_now(date_millis: f64) -> String {
 }
 
 fn from_now_at(date_millis: f64, now: f64) -> String {
+    if crate::nls::is_russian() {
+        return crate::timeline::from_now_ago(date_millis as i64, now as i64);
+    }
     let seconds = ((now - date_millis) / 1000.).round();
     // A date in the future reads "in 5 days", without "ago".
     let future = seconds < -30.;
@@ -818,6 +832,15 @@ mod tests {
         assert_eq!(from_now_at(now - 1. * day, now), "1 day ago");
         assert_eq!(from_now_at(now - 7. * 365. * day, now), "7 years ago");
         assert_eq!(from_now_at(now - 10_000., now), "10 seconds ago");
+    }
+
+    #[test]
+    fn russian_extension_details_use_local_number_and_size_formats() {
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(group_thousands(9442581), "9\u{a0}442\u{a0}581");
+        assert_eq!(format_size(512), "512 Б");
+        assert_eq!(format_size(1536), "1,50 КБ");
+        assert!(from_now_at(0., 86_400_000.).ends_with("назад"));
     }
 
     #[test]

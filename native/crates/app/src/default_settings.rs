@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::command_palette::locale_compare;
+use crate::nls;
 
 /// `ISettingsGroup` with its one section.
 pub struct SettingsGroup {
@@ -53,6 +54,15 @@ pub fn registered_groups(registry: &Registry, target: Target) -> Vec<SettingsGro
     groups.retain(|group| !group.settings.is_empty());
     sort_groups(&mut groups);
     for group in &mut groups {
+        // Group by the original section names first. Two sections can have the same translation.
+        if nls::is_russian() && group.extension_id.is_none() {
+            let display_title = |title: &str| match title {
+                "Update" => nls::localize_key(Some("vs/jde/settings#update"), title).into_owned(),
+                _ => nls::text(title).into_owned(),
+            };
+            group.section_title = group.section_title.as_deref().map(display_title);
+            group.title = display_title(&group.title);
+        }
         group.settings.sort_by(|a, b| locale_compare(&a.key, &b.key));
     }
     groups
@@ -161,6 +171,13 @@ fn parse_setting(key: &str, property: &Property, target: Target) -> Option<Setti
     let schema = &property.schema;
     let text = |key: &str| schema[key].as_str().filter(|text| !text.is_empty());
     let description = text("markdownDescription").or(text("description")).unwrap_or_default();
+    let description = if is_override_key(key)
+        && let Some(language) = description.strip_prefix("Configure settings to be overridden for ").and_then(|value| value.strip_suffix('.'))
+    {
+        std::borrow::Cow::Owned(nls::format("Configure settings to be overridden for {0}.", &[language]))
+    } else {
+        nls::text(description)
+    };
     let overrides = match property.default.as_object() {
         Some(values) if is_override_key(key) => values.iter().map(|(key, value)| Setting { key: key.clone(), value: value.clone(), ..Setting::default() }).collect(),
         _ => Vec::new(),
@@ -181,7 +198,7 @@ fn parse_setting(key: &str, property: &Property, target: Target) -> Option<Setti
         scope: Some(property.scope),
         restricted: property.restricted,
         extension_id: property.source.clone(),
-        deprecation_message: text("markdownDeprecationMessage").or(text("deprecationMessage")).map(str::to_string),
+        deprecation_message: text("markdownDeprecationMessage").or(text("deprecationMessage")).map(|message| nls::text(message).into_owned()),
         deprecation_is_info: schema["deprecationMessageSeverity"] == "info",
         deprecation_show_in_settings: schema["deprecationMessageShowInSettings"] == true,
         enum_values,
@@ -193,7 +210,11 @@ fn parse_setting(key: &str, property: &Property, target: Target) -> Option<Setti
 /// `markdownEnumDescriptions ?? enumDescriptions`.
 fn enum_descriptions_of(schema: &Value) -> Option<Vec<Value>> {
     let markdown = schema.get("markdownEnumDescriptions").filter(|descriptions| !descriptions.is_null());
-    markdown.or(schema.get("enumDescriptions")).and_then(Value::as_array).cloned()
+    let descriptions = markdown.or(schema.get("enumDescriptions"))?.as_array()?;
+    Some(descriptions.iter().map(|value| match value {
+        Value::String(description) => Value::String(nls::text(description).into_owned()),
+        _ => value.clone(),
+    }).collect())
 }
 
 /// `SettingsContentBuilder.pushSetting`: the description comments, `"key": value,` and an empty line.

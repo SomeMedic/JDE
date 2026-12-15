@@ -23,17 +23,16 @@ fn language_pack(dir: &Path, language: &str) -> ScannedExtension {
 }
 
 #[test]
-fn packs_from_localizations_resolve_the_locale_and_its_prefix() {
+fn installed_packs_cannot_change_the_jde_display_language() {
     let dir = temp_dir("resolve");
     let packs = update_language_packs(&dir, &[language_pack(&dir, "fr")]).unwrap();
     assert_eq!(packs["fr"]["label"], "français");
     assert_eq!(packs["fr"]["extensions"][0]["extensionIdentifier"]["id"], "MS-CEINTL.vscode-language-pack-fr");
     assert_eq!(packs["fr"]["hash"].as_str().unwrap().len(), 32);
     assert_eq!(read_language_packs(&dir), packs, "written to languagepacks.json");
-    assert_eq!(resolve_nls(&dir, "fr-ca").language, "fr", "a region falls back to its language");
-    assert_eq!(resolve_nls(&dir, "de").language, "en", "no pack for the locale");
-    assert_eq!(resolve_nls(&dir, "en-gb").language, "en");
-    assert_eq!(built_in_bundle_path(&dir, "vscode.git", "fr").unwrap(), dir.join("ms-ceintl.vscode-language-pack-fr/./translations/extensions/vscode.git.i18n.json"));
+    assert_eq!(resolve_nls("fr-ca").language, "en", "installed packs must not introduce additional UI languages");
+    assert_eq!(resolve_nls("de").language, "en", "no pack for the locale");
+    assert_eq!(resolve_nls("en-gb").language, "en");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -53,7 +52,7 @@ fn manifest_messages_from_the_pack_or_the_locale_file() {
     let git = dir.join("git");
     std::fs::create_dir_all(&git).unwrap();
     std::fs::write(git.join("package.nls.json"), r#"{"displayName":"Git","description":"Git SCM"}"#).unwrap();
-    let messages = localized_messages(&git, "vscode.git", &nls).unwrap();
+    let messages = localized_messages(&git, "vscode.git", &nls, true).unwrap();
     assert_eq!((messages["displayName"].as_str(), messages["description"].as_str()), (Some("Git (fr)"), Some("Git SCM")));
 
     let user = dir.join("user");
@@ -61,8 +60,8 @@ fn manifest_messages_from_the_pack_or_the_locale_file() {
     std::fs::write(user.join("package.nls.json"), r#"{"title":"Run"}"#).unwrap();
     std::fs::write(user.join("package.nls.zh-cn.json"), r#"{"title":"运行"}"#).unwrap();
     let chinese = Nls { user_locale: "zh-cn".into(), language: "zh-cn".into(), translations: Map::new() };
-    assert_eq!(localized_messages(&user, "pub.user", &chinese).unwrap()["title"], "运行");
-    assert_eq!(localized_messages(&user, "pub.user", &Nls::english("en")).unwrap()["title"], "Run");
+    assert_eq!(localized_messages(&user, "pub.user", &chinese, false).unwrap()["title"], "运行");
+    assert_eq!(localized_messages(&user, "pub.user", &Nls::english("en"), false).unwrap()["title"], "Run");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -77,4 +76,34 @@ fn localization_requests_reject_a_missing_bundle() {
     let error = serve_localization("$fetchBundleContents", &[uri(&dir.join("missing.json"))]).unwrap_err();
     assert_eq!(error["$isError"], true);
     assert_eq!(serve_localization("$fetchBuiltInBundleUri", &[json!("vscode.git"), json!("xx")]), Ok(Value::Null));
+}
+
+#[test]
+fn russian_is_built_in_for_regional_variants_and_extension_bundles() {
+    for tag in ["ru", "ru-RU", "RU_by.UTF-8", " ru-KZ "] {
+        assert_eq!(resolve_nls(tag).language, "ru");
+    }
+    for tag in ["", "en", "fr", "rus", "russian", "zh-cn", "pseudo"] {
+        assert_eq!(resolve_nls(tag).language, "en");
+    }
+    let dir = temp_dir("ru");
+    std::fs::write(dir.join("package.nls.json"), r#"{"colors.added":"Added","other":"Default"}"#).unwrap();
+    let messages = localized_messages(&dir, "vscode.Git", &resolve_nls("ru"), true).unwrap();
+    assert_eq!(messages["colors.added"], "Цвет для добавленных ресурсов.");
+    assert_eq!(messages["other"], "Default");
+    assert_eq!(localized_messages(&dir, "vscode.Git", &resolve_nls("ru"), false).unwrap()["colors.added"], "Added");
+    let uri = serve_localization("$fetchBuiltInBundleUri", &[json!("vscode.git"), json!("ru")]).unwrap();
+    assert_eq!(uri["scheme"], "jde-l10n");
+    let bundle = serve_localization("$fetchBundleContents", &[uri]).unwrap();
+    let translated: Value = serde_json::from_str(bundle.as_str().unwrap()).unwrap();
+    assert!(translated["contents"]["bundle"].is_object());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn russian_builtin_command_categories_leave_identifiers_and_defaults_untouched() {
+    let mut sample = json!({"contributes":{"commands":[{"command":"Calls","category":"Calls"}],"configuration":{"default":{"title":"Types"}}}});
+    localize_builtin_labels("vscode.references-view", &mut sample);
+    assert_eq!(sample["contributes"]["commands"][0], json!({"command":"Calls","category":"Вызовы"}));
+    assert_eq!(sample["contributes"]["configuration"]["default"]["title"], "Types");
 }

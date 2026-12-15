@@ -98,19 +98,19 @@ impl Workbench {
             crate::workspace_trust::disabled_when_untrusted(local, self.workspace(), &configured)
         };
         let notification = if dependency.enablement.is_enabled() && !disabled_by_trust {
-            let message = format!("Cannot activate the '{name}' extension because it depends on the '{dependency_name}' extension, which is not loaded. Would you like to reload the window to load the extension?");
+            let message = crate::nls::format("Cannot activate the '{0}' extension because it depends on the '{1}' extension, which is not loaded. Would you like to reload the window to load the extension?", &[name, &dependency_name]);
             with_action(message, "reload", "Reload Window", Run::Command(RELOAD_WINDOW.into(), Vec::new()))
         } else if dependency.enablement == EnablementState::DisabledByVirtualWorkspace {
-            Notification::new(Severity::Error, format!("Cannot activate the '{name}' extension because it depends on the '{dependency_name}' extension which is not supported in the current workspace"))
+            Notification::new(Severity::Error, crate::nls::format("Cannot activate the '{0}' extension because it depends on the '{1}' extension which is not supported in the current workspace", &[name, &dependency_name]))
         } else if disabled_by_trust {
-            let message = format!("Cannot activate the '{name}' extension because it depends on the '{dependency_name}' extension which is not supported in Restricted Mode");
+            let message = crate::nls::format("Cannot activate the '{0}' extension because it depends on the '{1}' extension which is not supported in Restricted Mode", &[name, &dependency_name]);
             with_action(message, "manageWorkspaceTrust", "Manage Workspace Trust", Run::Command("workbench.trust.manage".into(), Vec::new()))
         } else if self.can_change_enablement(&local.id) {
-            let message = format!("Cannot activate the '{name}' extension because it depends on the '{dependency_name}' extension which is disabled. Would you like to enable the extension and reload the window?");
+            let message = crate::nls::format("Cannot activate the '{0}' extension because it depends on the '{1}' extension which is disabled. Would you like to enable the extension and reload the window?", &[name, &dependency_name]);
             let workspace = dependency.enablement != EnablementState::DisabledGlobally;
             with_action(message, "enable", "Enable and Reload", Run::Command(ENABLE_AND_RELOAD.into(), vec![json!(local.id), json!(workspace)]))
         } else {
-            Notification::new(Severity::Error, format!("Cannot activate the '{name}' extension because it depends on the '{dependency_name}' extension which is disabled."))
+            Notification::new(Severity::Error, crate::nls::format("Cannot activate the '{0}' extension because it depends on the '{1}' extension which is disabled.", &[name, &dependency_name]))
         };
         self.notify(notification);
     }
@@ -132,11 +132,11 @@ impl Workbench {
 
     pub(crate) fn notify_missing_dependency(&mut self, name: &str, dependency: &str, found: Option<&GalleryExtension>) {
         let Some(found) = found else {
-            return self.notify_error(format!("Cannot activate the '{name}' extension because it depends on an unknown '{dependency}' extension."));
+            return self.notify_error(crate::nls::format("Cannot activate the '{0}' extension because it depends on an unknown '{1}' extension.", &[name, dependency]));
         };
-        let message = format!(
-            "Cannot activate the '{name}' extension because it depends on the '{}' extension from '{}', which is not installed. Would you like to install the extension and reload the window?",
-            found.display_name, found.publisher_display_name
+        let message = crate::nls::format(
+            "Cannot activate the '{0}' extension because it depends on the '{1}' extension from '{2}', which is not installed. Would you like to install the extension and reload the window?",
+            &[name, &found.display_name, &found.publisher_display_name],
         );
         self.notify(with_action(message, "install", "Install and Reload", Run::Command(INSTALL_AND_RELOAD.into(), vec![json!(found.id)])));
     }
@@ -146,8 +146,8 @@ fn display_name(manifest: &Value) -> String {
     manifest["displayName"].as_str().filter(|name| !name.is_empty()).or(manifest["name"].as_str()).unwrap_or_default().to_owned()
 }
 
-fn with_action(message: String, id: &str, label: &str, run: Run) -> Notification {
-    Notification { primary: vec![Action { id: id.into(), label: label.into(), run }], ..Notification::new(Severity::Error, message) }
+fn with_action(message: String, id: &str, label: &'static str, run: Run) -> Notification {
+    Notification { primary: vec![Action { id: id.into(), label: crate::nls::tr(label).into(), run }], ..Notification::new(Severity::Error, message) }
 }
 
 #[cfg(test)]

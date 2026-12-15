@@ -173,7 +173,7 @@ impl IconSelectBox {
     /// The `showIconInfo` label: "Icon name: <id>" with the search's match in the id, empty without a focused icon.
     fn icon_info(&self) -> (String, Vec<std::ops::Range<usize>>) {
         let Some(icon) = self.focused.and_then(|index| self.rendered.get(index)) else { return (String::new(), Vec::new()) };
-        let label = format!("Icon name: {icon}");
+        let label = crate::nls::format("Icon name: {0}", &[&icon.to_string()]);
         let offset = label.len() - icon.len();
         let query = self.search.value.to_lowercase();
         let highlights = match icon.find(&query) {
@@ -409,7 +409,7 @@ impl Workbench {
             .rounded(px(4.))
             .text_color(foreground)
             .hover(|button| button.bg(self.color("list.hoverBackground")))
-            .child("Reset to default")
+            .child(crate::nls::tr("Reset to default"))
             .on_click(cx.listener(|workbench, _, window, cx| workbench.select_icon(None, window, cx)));
         let container = div()
             .mx(px(15.))
@@ -439,7 +439,7 @@ impl Workbench {
             .border_1()
             .border_color(input_border)
             .bg(self.color("input.background"))
-            .child(self.input_text(InputId::IconSelectSearch, InputLook { password: false, placeholder: Some("Search icons".into()), focused: search_focused }, cx));
+            .child(self.input_text(InputId::IconSelectSearch, InputLook { password: false, placeholder: Some(crate::nls::tr("Search icons").into()), focused: search_focused }, cx));
         div().pb(px(10.)).child(search)
     }
 
@@ -460,7 +460,7 @@ impl Workbench {
             icons = icons.track_focus(focus);
         }
         if picker.rendered.is_empty() {
-            icons = icons.child("No results");
+            icons = icons.child(crate::nls::tr("No results"));
         }
         for (index, &icon) in picker.rendered.iter().enumerate() {
             let is_current = current.as_deref() == Some(icon);
@@ -498,7 +498,7 @@ impl Workbench {
             .child(self.hover_target("profile-icon-hover", super::hover::HoverContent::Text("Click to change icon".into()), HoverOptions::element()))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |workbench, _, window, cx| workbench.show_icon_select_box(target.clone(), window, cx)));
-        div().flex().items_center().line_height(px(22.)).child(button).child(div().mt(px(-1.)).opacity(0.9).child("Profile icon to be shown in the activity bar"))
+        div().flex().items_center().line_height(px(22.)).child(button).child(div().mt(px(-1.)).opacity(0.9).child(crate::nls::tr("Profile icon to be shown in the activity bar")))
     }
 }
 

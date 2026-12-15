@@ -603,8 +603,23 @@ pub fn utf16_slice(text: &str, start: usize, end: usize) -> String {
     String::from_utf16_lossy(&units[start..end])
 }
 
+/// The count and prepositional file phrase are shared by the search status and the replace dialogs.
+fn russian_search_count(count: usize, files: usize, forms: [&str; 3]) -> String {
+    let noun = match (count % 100, count % 10) {
+        (11..=14, _) => forms[2],
+        (_, 1) => forms[0],
+        (_, 2..=4) => forms[1],
+        _ => forms[2],
+    };
+    let file_word = if files % 10 == 1 && files % 100 != 11 { "файле" } else { "файлах" };
+    format!("{count} {noun} в {files} {file_word}")
+}
+
 /// `buildResultCountMessage`.
 pub fn result_count_message(results: usize, files: usize) -> String {
+    if crate::nls::is_russian() {
+        return russian_search_count(results, files, ["результат", "результата", "результатов"]);
+    }
     let results_word = if results == 1 { "result" } else { "results" };
     let files_word = if files == 1 { "file" } else { "files" };
     format!("{results} {results_word} in {files} {files_word}")
@@ -613,25 +628,28 @@ pub fn result_count_message(results: usize, files: usize) -> String {
 /// `buildReplaceAllConfirmationMessage`: the replace value cut to 10 lines.
 pub fn replace_all_confirmation_message(occurrences: usize, files: usize, replace_value: &str) -> String {
     if replace_value.is_empty() {
-        return format!("Replace {}?", occurrences_across(occurrences, files));
+        return crate::nls::format("Replace {0}?", &[&occurrences_across(occurrences, files)]);
     }
     let lines: Vec<&str> = replace_value.split('\n').collect();
     let display = match lines.len() > 10 {
         true => format!("{}\n...", lines[..10].join("\n")),
         false => replace_value.to_string(),
     };
-    format!("Replace {} with '{display}'?", occurrences_across(occurrences, files))
+    crate::nls::format("Replace {0} with '{1}'?", &[&occurrences_across(occurrences, files), &display])
 }
 
 /// `buildAfterReplaceAllMessage`.
 pub fn after_replace_all_message(occurrences: usize, files: usize, replace_value: &str) -> String {
     match replace_value.is_empty() {
-        true => format!("Replaced {}.", occurrences_across(occurrences, files)),
-        false => format!("Replaced {} with '{replace_value}'.", occurrences_across(occurrences, files)),
+        true => crate::nls::format("Replaced {0}.", &[&occurrences_across(occurrences, files)]),
+        false => crate::nls::format("Replaced {0} with '{1}'.", &[&occurrences_across(occurrences, files), replace_value]),
     }
 }
 
 fn occurrences_across(occurrences: usize, files: usize) -> String {
+    if crate::nls::is_russian() {
+        return russian_search_count(occurrences, files, ["совпадение", "совпадения", "совпадений"]);
+    }
     let occurrence_word = if occurrences == 1 { "occurrence" } else { "occurrences" };
     let file_word = if files == 1 { "file" } else { "files" };
     format!("{occurrences} {occurrence_word} across {files} {file_word}")
@@ -652,13 +670,13 @@ pub enum MessageLink {
 impl MessageLink {
     pub fn label(self) -> &'static str {
         match self {
-            MessageLink::SearchAgain => "Search again",
-            MessageLink::SearchAgainInAllFiles => "Search again in all files",
-            MessageLink::OpenSettings => "Open Settings",
-            MessageLink::EnableExcludes => "enable",
-            MessageLink::DisableOpenEditors => "disable",
-            MessageLink::OpenInEditor => "Open in editor",
-            MessageLink::OpenFolder => "Open Folder",
+            MessageLink::SearchAgain => crate::nls::tr("Search again"),
+            MessageLink::SearchAgainInAllFiles => crate::nls::tr("Search again in all files"),
+            MessageLink::OpenSettings => crate::nls::tr("Open Settings"),
+            MessageLink::EnableExcludes => crate::nls::tr("enable"),
+            MessageLink::DisableOpenEditors => crate::nls::tr("disable"),
+            MessageLink::OpenInEditor => crate::nls::tr("Open in editor"),
+            MessageLink::OpenFolder => crate::nls::tr("Open Folder"),
         }
     }
 }
@@ -666,23 +684,23 @@ impl MessageLink {
 /// `onSearchComplete` without results: what was searched, and the link that follows the message.
 pub fn no_results_message(completed: bool, only_open_editors: bool, include: &str, exclude: &str) -> (String, MessageLink) {
     if !completed {
-        return ("Search was canceled before any results could be found - ".to_string(), MessageLink::SearchAgain);
+        return (crate::nls::tr("Search was canceled before any results could be found - ").to_string(), MessageLink::SearchAgain);
     }
     let link = if include.is_empty() && exclude.is_empty() { MessageLink::OpenSettings } else { MessageLink::SearchAgainInAllFiles };
     if only_open_editors {
         let message = match (include.is_empty(), exclude.is_empty()) {
-            (false, false) => format!("No results found in open editors matching '{include}' excluding '{exclude}' - "),
-            (false, true) => format!("No results found in open editors matching '{include}' - "),
-            (true, false) => format!("No results found in open editors excluding '{exclude}' - "),
-            (true, true) => "No results found in open editors. Review your configured exclusions and check your gitignore files - ".to_string(),
+            (false, false) => crate::nls::format("No results found in open editors matching '{0}' excluding '{1}' - ", &[include, exclude]),
+            (false, true) => crate::nls::format("No results found in open editors matching '{0}' - ", &[include]),
+            (true, false) => crate::nls::format("No results found in open editors excluding '{0}' - ", &[exclude]),
+            (true, true) => crate::nls::tr("No results found in open editors. Review your configured exclusions and check your gitignore files - ").to_string(),
         };
         return (message, link);
     }
     match (include.is_empty(), exclude.is_empty()) {
-        (false, false) => (format!("No results found in '{include}' excluding '{exclude}' - "), link),
-        (false, true) => (format!("No results found in '{include}' - "), link),
-        (true, false) => (format!("No results found excluding '{exclude}' - "), link),
-        (true, true) => ("No results found. Review your configured exclusions and check your gitignore files - ".to_string(), link),
+        (false, false) => (crate::nls::format("No results found in '{0}' excluding '{1}' - ", &[include, exclude]), link),
+        (false, true) => (crate::nls::format("No results found in '{0}' - ", &[include]), link),
+        (true, false) => (crate::nls::format("No results found excluding '{0}' - ", &[exclude]), link),
+        (true, true) => (crate::nls::tr("No results found. Review your configured exclusions and check your gitignore files - ").to_string(), link),
     }
 }
 

@@ -266,8 +266,8 @@ impl Workbench {
         let editors = self.resource_editors(scheme, &path, false);
         let label = editors.iter().find(|(id, ..)| id == view_type).map(|(_, label, ..)| label.clone()).unwrap_or_default();
         let ids: Vec<String> = editors.into_iter().map(|(id, ..)| id).collect();
-        let keep = format!("Keep {label}");
-        let answer = self.prompt_notification(crate::notifications::Severity::Warning, "There are multiple default editors available for the resource.", &["Configure Default", &keep]);
+        let keep = crate::nls::tr("Keep {0}").replace("{0}", &label);
+        let answer = self.prompt_notification(crate::notifications::Severity::Warning, crate::nls::tr("There are multiple default editors available for the resource."), &[crate::nls::tr("Configure Default"), &keep]);
         let (resource, current) = (resource.clone(), view_type.to_owned());
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(answer) = answer.await else { return };
@@ -428,7 +428,7 @@ impl Workbench {
             return false;
         }
         let size = super::media_preview::format_size(max_file_size);
-        let message = format!("Opened this file in the Text Editor because it is larger than {size}, the limit for the {label}. Use Reopen Editor With to open it in the {label} anyway.");
+        let message = crate::nls::format("Opened this file in the Text Editor because it is larger than {0}, the limit for the {1}. Use Reopen Editor With to open it in the {1} anyway.", &[&size, &label]);
         let mut notification = crate::notifications::Notification::new(crate::notifications::Severity::Info, message);
         notification.priority = crate::notifications::Priority::Silent;
         self.notify(notification);
@@ -597,7 +597,7 @@ impl Workbench {
     /// (`isUnconfiguredUniversalOptionalEditorMatch`).
     pub(super) fn resource_editors(&self, scheme: &str, path: &Path, diff: bool) -> Vec<(String, String, String, u8, bool)> {
         let path = &self.pattern_resource(scheme, path);
-        let mut editors = vec![(RANK_BUILTIN, 1, (TEXT_EDITOR_ID.to_owned(), "Text Editor".to_owned(), "Built-in".to_owned(), RANK_BUILTIN, false))];
+        let mut editors = vec![(RANK_BUILTIN, 1, (TEXT_EDITOR_ID.to_owned(), crate::nls::tr("Text Editor").to_owned(), "Built-in".to_owned(), RANK_BUILTIN, false))];
         if let Some(matches) = resource_matcher(scheme, path) {
             let associated: Vec<String> = self.matching_associations(&matches, diff).into_iter().map(|(_, view_type)| view_type).collect();
             for contribution in self.editor_contributions() {
@@ -665,10 +665,11 @@ impl Workbench {
         let mut editors = self.resource_editors(scheme, &path, false);
         editors.sort_by_key(|(id, ..)| id != TEXT_EDITOR_ID);
         for (id, label, detail, _, _) in editors {
+            let detail = if detail == "Built-in" && crate::nls::is_russian() { "Встроенный".to_owned() } else { detail };
             let description = match (id == current, id == default_id) {
-                (true, true) => Some("Active and Default".to_owned()),
-                (true, false) => Some("Active".to_owned()),
-                (false, true) => Some("Default".to_owned()),
+                (true, true) => Some(crate::nls::tr("Active and Default").to_owned()),
+                (true, false) => Some(crate::nls::tr("Active").to_owned()),
+                (false, true) => Some(crate::nls::tr("Default").to_owned()),
                 (false, false) => None,
             };
             entries.push(Entry::Item(Item { handle: ids.len() as i64, label, description, detail: Some(detail), ..Item::default() }));
@@ -676,15 +677,15 @@ impl Workbench {
         }
         if !configure_default && path.extension().is_some() {
             entries.push(Entry::Separator(None));
-            let label = format!("Configure default editor for '{pattern}'...");
+            let label = crate::nls::tr("Configure default editor for '{0}'...").replace("{0}", &pattern);
             entries.push(Entry::Item(Item { handle: ids.len() as i64, label, ..Item::default() }));
             ids.push(CONFIGURE_DEFAULT_ID.to_owned());
         }
         let basename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some(match configure_default {
-            true => format!("Select new default editor for '{pattern}'"),
-            false => format!("Select editor for '{basename}'"),
+            true => crate::nls::tr("Select new default editor for '{0}'").replace("{0}", &pattern),
+            false => crate::nls::tr("Select editor for '{0}'").replace("{0}", &basename),
         });
         input.can_accept_in_background = true;
         input.set_items(entries);
@@ -1216,8 +1217,9 @@ impl Workbench {
     fn show_resolve_failure(&mut self, handle: &str, view_type: &str) {
         let Some(panel) = self.webview_panel_mut(handle) else { return };
         let escaped = view_type.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;");
+        let message = crate::nls::tr("An error occurred while loading view: {0}").replace("{0}", &escaped);
         panel.html = format!(
-            "<!DOCTYPE html>\n\t\t<html>\n\t\t\t<head>\n\t\t\t\t<meta http-equiv=\"Content-type\" content=\"text/html;charset=UTF-8\">\n\t\t\t\t<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';\">\n\t\t\t</head>\n\t\t\t<body>An error occurred while loading view: {escaped}</body>\n\t\t</html>"
+            "<!DOCTYPE html>\n\t\t<html>\n\t\t\t<head>\n\t\t\t\t<meta http-equiv=\"Content-type\" content=\"text/html;charset=UTF-8\">\n\t\t\t\t<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';\">\n\t\t\t</head>\n\t\t\t<body>{message}</body>\n\t\t</html>"
         );
         panel.update_content();
     }

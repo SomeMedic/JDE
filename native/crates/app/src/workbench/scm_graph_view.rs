@@ -167,7 +167,7 @@ impl Workbench {
         if !self.scm_graph.outdated {
             return None;
         }
-        let hover = HoverContent::Markdown(json!({ "value": "Please refresh the graph using the refresh action ($(refresh)).", "supportThemeIcons": true }));
+        let hover = HoverContent::Markdown(json!({ "value": crate::nls::tr("Please refresh the graph using the refresh action ($(refresh))."), "supportThemeIcons": true }));
         let badge = div()
             .id("scm-graph-view-badge")
             .relative()
@@ -181,7 +181,7 @@ impl Workbench {
             .font_weight(gpui::FontWeight::NORMAL)
             .bg(self.color("badge.background"))
             .text_color(self.color("badge.foreground"))
-            .child("Outdated")
+            .child(crate::nls::tr("Outdated"))
             .child(self.hover_target("scm-graph-view-badge-hover", hover, HoverOptions::action_item()));
         Some(badge.into_any_element())
     }
@@ -335,7 +335,7 @@ impl Workbench {
         }
         let body = self.scrollable("scm-graph-list", Some(&graph.scroll), div().id("scm-graph-list").children(rows), cx).flex_1().into_any_element();
         // scmHistoryViewPane.ts `ViewPaneShowActions.WhenExpanded`: the actions show while the pane is expanded.
-        ViewPane { id: SCM_HISTORY_VIEW, title: "Graph".into(), description: None, actions: Some(self.scm_graph_title_actions(provider, window, cx).into_any_element()), draws_more: true, show_actions: true, body }
+        ViewPane { id: SCM_HISTORY_VIEW, title: crate::nls::tr("Graph").into(), description: None, actions: Some(self.scm_graph_title_actions(provider, window, cx).into_any_element()), draws_more: true, show_actions: true, body }
     }
 
     /// `HistoryItemRenderer.renderElement`: the graph, the subject with the author as description, the badges.
@@ -463,7 +463,7 @@ impl Workbench {
             }))
             .child(placeholder)
             .child(self.icon(icon, 16., 16., foreground).mr(px(4.)))
-            .child("Load More...")
+            .child(crate::nls::tr("Load More..."))
     }
 
     fn resolve_paths(&self, paths: &[GraphPath]) -> Vec<(Rgba, f32, Vec<Segment>)> {
@@ -540,13 +540,13 @@ fn current_refs(provider: &Provider) -> CurrentRefs {
 pub(super) fn refs_filter_label(filter: &RefsFilter, filter_refs: &[HistoryItemRef], current: &CurrentRefs) -> (String, String) {
     let names = |refs: Vec<&HistoryItemRef>| refs.iter().map(|reference| reference.name.as_str()).collect::<Vec<_>>().join(", ");
     match filter {
-        RefsFilter::All => ("All".into(), "All history item references".into()),
-        RefsFilter::Auto => ("Auto".into(), names(current.iter().flatten().collect())),
+        RefsFilter::All => (crate::nls::tr("All").into(), crate::nls::tr("All history item references").into()),
+        RefsFilter::Auto => (crate::nls::tr("Auto").into(), names(current.iter().flatten().collect())),
         RefsFilter::Refs(ids) if ids.len() == 1 => {
             let name = filter_refs.first().map_or(ids[0].clone(), |reference| reference.name.clone());
             (name.clone(), name)
         }
-        RefsFilter::Refs(ids) => (format!("{} Items", ids.len()), names(filter_refs.iter().collect())),
+        RefsFilter::Refs(ids) => (crate::nls::format("{0} Items", &[&ids.len().to_string()]), names(filter_refs.iter().collect())),
     }
 }
 
@@ -625,8 +625,8 @@ fn sort_history_item_changes(changes: &mut [Value]) {
 fn change_title(history_item: &HistoryItem, original: &Value, modified: &Value) -> String {
     let base_name = |uri: &Value| uri["path"].as_str().unwrap_or_default().rsplit('/').next().unwrap_or_default().to_string();
     let display_id = match history_item.id.as_str() {
-        SCM_INCOMING_HISTORY_ITEM_ID => "Incoming Changes".to_string(),
-        SCM_OUTGOING_HISTORY_ITEM_ID => "Outgoing Changes".to_string(),
+        SCM_INCOMING_HISTORY_ITEM_ID => crate::nls::tr("Incoming Changes").to_string(),
+        SCM_OUTGOING_HISTORY_ITEM_ID => crate::nls::tr("Outgoing Changes").to_string(),
         id => history_item.display_id.clone().unwrap_or_else(|| id.to_string()),
     };
     let parent_id = history_item.parent_ids.first().cloned().unwrap_or_default();

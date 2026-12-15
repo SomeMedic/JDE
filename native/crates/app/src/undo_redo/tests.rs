@@ -331,3 +331,12 @@ fn a_failed_element_drops_its_stacks() {
     assert!(!service.has_elements("a") && !service.has_elements("b"));
     assert!(service.elements.is_empty());
 }
+
+#[test]
+fn russian_undo_warning_preserves_file_names() {
+    let _ru = crate::nls::test_pack::russian();
+    let removed = [("file:///example".into(), "Delete {0}.md".into(), RemovedResourceReason::ExternalRemoval)];
+    assert_eq!(removed_message(&removed), "Следующие файлы были закрыты и изменены на диске: Delete {0}.md.");
+    assert_eq!(verb(Direction::Undo), "отменить");
+    assert_eq!(verb(Direction::Redo), "повторить");
+}

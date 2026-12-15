@@ -151,7 +151,7 @@ impl Workbench {
             .child(option_toggle("regex", view.regex, SearchOption::Regex));
         let open_editors = option_toggle("book", view.only_open_editors, SearchOption::OnlyOpenEditors);
         let excludes = option_toggle("exclude", view.use_excludes_and_ignore_files, SearchOption::UseExcludes);
-        let query = self.search_input_box(InputId::SearchEditor(SearchField::Query), "Search", 26., query_toggles, window, cx);
+        let query = self.search_input_box(InputId::SearchEditor(SearchField::Query), crate::nls::tr("Search"), 26., query_toggles, window, cx);
         // searchEditor.css `.context-lines-input`: 5px left and 2px right of the 50px number input.
         let context_lines = div().ml(px(5.)).mr(px(2.)).w(px(50.)).flex_none().child(self.search_input_box(InputId::SearchEditor(SearchField::ContextLines), "", 26., div(), window, cx));
         let context_toggle = self.search_toggle("list-selection", view.show_context, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_editor_context_lines(window, cx)));
@@ -177,10 +177,10 @@ impl Workbench {
                 .pb(px(10.))
                 .flex()
                 .flex_col()
-                .child(heading("files to include"))
-                .child(self.search_input_box(InputId::SearchEditor(SearchField::Include), "e.g. *.ts, src/**/include", 25., div().flex().gap(px(2.)).child(changed_files).child(open_editors), window, cx))
-                .child(heading("files to exclude"))
-                .child(self.search_input_box(InputId::SearchEditor(SearchField::Exclude), "e.g. *.ts, src/**/exclude", 25., div().child(excludes), window, cx))
+                .child(heading(crate::nls::tr("files to include")))
+                .child(self.search_input_box(InputId::SearchEditor(SearchField::Include), crate::nls::tr("e.g. *.ts, src/**/include"), 25., div().flex().gap(px(2.)).child(changed_files).child(open_editors), window, cx))
+                .child(heading(crate::nls::tr("files to exclude")))
+                .child(self.search_input_box(InputId::SearchEditor(SearchField::Exclude), crate::nls::tr("e.g. *.ts, src/**/exclude"), 25., div().child(excludes), window, cx))
         });
         let includes_excludes = div().relative().min_h(px(13.)).child(more).children(details);
         // The empty `.messages` box after the details has `margin-top: -5px`, pulling the results up by 5px.

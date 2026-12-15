@@ -159,13 +159,13 @@ impl Workbench {
             return self.show_no_editor_pick(window, cx);
         };
         if self.readonly(&editor.document().scheme, &editor.document().path).is_some() {
-            return self.show_label_pick(NOT_WRITABLE, window, cx);
+            return self.show_label_pick(crate::nls::tr(NOT_WRITABLE), window, cx);
         }
-        let mut rows: Vec<(Entry, StatusPick)> = INDENTATION_ACTIONS.iter().map(|(id, label)| (Entry::Item(label_item(label)), StatusPick::Command(id))).collect();
-        rows.insert(3, (Entry::Separator(Some("convert file".into())), StatusPick::Nothing));
-        rows.insert(0, (Entry::Separator(Some("change view".into())), StatusPick::Nothing));
+        let mut rows: Vec<(Entry, StatusPick)> = INDENTATION_ACTIONS.iter().map(|(id, label)| (Entry::Item(label_item(crate::nls::tr(label))), StatusPick::Command(id))).collect();
+        rows.insert(3, (Entry::Separator(Some(crate::nls::tr("convert file").into())), StatusPick::Nothing));
+        rows.insert(0, (Entry::Separator(Some(crate::nls::tr("change view").into())), StatusPick::Nothing));
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Action".into());
+        input.placeholder = Some(crate::nls::tr("Select Action").into());
         input.match_on_detail = true;
         self.show_status_picker(input, rows, window, cx);
     }
@@ -178,9 +178,9 @@ impl Workbench {
         let rows = (1..=8)
             .map(|size| {
                 let description = match (size == configured, size == current) {
-                    (true, true) => Some("Configured Tab Size"),
-                    (true, false) => Some("Default Tab Size"),
-                    (false, true) => Some("Current Tab Size"),
+                    (true, true) => Some(crate::nls::tr("Configured Tab Size")),
+                    (true, false) => Some(crate::nls::tr("Default Tab Size")),
+                    (false, true) => Some(crate::nls::tr("Current Tab Size")),
                     (false, false) => None,
                 };
                 let item = Item { description: description.map(str::to_string), ..label_item(&size.to_string()) };
@@ -188,7 +188,7 @@ impl Workbench {
             })
             .collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Tab Size for Current File".into());
+        input.placeholder = Some(crate::nls::tr("Select Tab Size for Current File").into());
         let id = self.show_status_picker(input, rows, window, cx);
         self.activate_status_pick(id, current.min(8) - 1, window, cx);
     }
@@ -199,12 +199,12 @@ impl Workbench {
             return self.show_no_editor_pick(window, cx);
         };
         if self.readonly(&editor.document().scheme, &editor.document().path).is_some() {
-            return self.show_label_pick(NOT_WRITABLE, window, cx);
+            return self.show_label_pick(crate::nls::tr(NOT_WRITABLE), window, cx);
         }
         let selected = if editor.document().eol == "\n" { 0 } else { 1 };
         let rows = vec![(Entry::Item(label_item("LF")), StatusPick::Eol(0)), (Entry::Item(label_item("CRLF")), StatusPick::Eol(1))];
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select End of Line Sequence".into());
+        input.placeholder = Some(crate::nls::tr("Select End of Line Sequence").into());
         let id = self.show_status_picker(input, rows, window, cx);
         self.activate_status_pick(id, selected, window, cx);
     }
@@ -219,21 +219,21 @@ impl Workbench {
         let mut rows = Vec::new();
         // Auto Detect only for a document with text.
         if document.lines.len() > 1 || !document.lines[0].is_empty() {
-            rows.push((Entry::Item(label_item("Auto Detect")), StatusPick::AutoDetectLanguage));
+            rows.push((Entry::Item(label_item(crate::nls::tr("Auto Detect"))), StatusPick::AutoDetectLanguage));
         }
         // An untitled document without an associated file has no settings to configure (e.g. "Untitled-1").
         if document.scheme != "untitled" || editor.text_model().associated_file {
-            rows.push((Entry::Item(label_item(&format!("Configure File Association for '{}'...", association_name(&document.path)))), StatusPick::ConfigureFileAssociation));
-            rows.push((Entry::Item(label_item(&format!("Configure '{current_name}' language based settings..."))), StatusPick::ConfigureLanguageSettings));
+            rows.push((Entry::Item(label_item(&crate::nls::format("Configure File Association for '{0}'...", &[&association_name(&document.path)]))), StatusPick::ConfigureFileAssociation));
+            rows.push((Entry::Item(label_item(&crate::nls::format("Configure '{0}' language based settings...", &[&current_name]))), StatusPick::ConfigureLanguageSettings));
         }
-        rows.push((Entry::Separator(Some("languages (identifier)".into())), StatusPick::Nothing));
+        rows.push((Entry::Separator(Some(crate::nls::tr("languages (identifier)").into())), StatusPick::Nothing));
         for (name, id) in self.languages.sorted_names() {
-            let description = if name == current_name { format!("({id}) - Configured Language") } else { format!("({id})") };
+            let description = if name == current_name { crate::nls::format("({0}) - Configured Language", &[&id]) } else { format!("({id})") };
             let item = Item { description: Some(description), language_icon: Some(id.to_string()), ..label_item(name) };
             rows.push((Entry::Item(item), StatusPick::Language(id.to_string())));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Language Mode".into());
+        input.placeholder = Some(crate::nls::tr("Select Language Mode").into());
         input.match_on_description = true;
         drop(document);
         self.show_status_picker(input, rows, window, cx);
@@ -250,12 +250,12 @@ impl Workbench {
             .sorted_names()
             .into_iter()
             .map(|(name, id)| {
-                let description = (current.as_deref() == Some(id)).then(|| "Current Association".to_string());
+                let description = (current.as_deref() == Some(id)).then(|| crate::nls::tr("Current Association").to_string());
                 (Entry::Item(Item { description, language_icon: Some(id.to_string()), ..label_item(name) }), StatusPick::Associate(id.to_string()))
             })
             .collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(format!("Select Language Mode to Associate with '{}'", association_name(&editor.document().path)));
+        input.placeholder = Some(crate::nls::format("Select Language Mode to Associate with '{0}'", &[&association_name(&editor.document().path)]));
         self.show_status_picker(input, rows, window, cx);
     }
 
@@ -267,9 +267,9 @@ impl Workbench {
         if editor.document().scheme == "untitled" {
             return self.show_encoding_picker(false, window, cx);
         }
-        let rows = vec![(Entry::Item(label_item("Reopen with Encoding")), StatusPick::EncodingAction { reopen: true }), (Entry::Item(label_item("Save with Encoding")), StatusPick::EncodingAction { reopen: false })];
+        let rows = vec![(Entry::Item(label_item(crate::nls::tr("Reopen with Encoding"))), StatusPick::EncodingAction { reopen: true }), (Entry::Item(label_item(crate::nls::tr("Save with Encoding"))), StatusPick::EncodingAction { reopen: false })];
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Action".into());
+        input.placeholder = Some(crate::nls::tr("Select Action").into());
         input.match_on_detail = true;
         self.show_status_picker(input, rows, window, cx);
     }
@@ -299,13 +299,13 @@ impl Workbench {
             .collect();
         let mut active = direct.or(alias);
         if let Some(guessed) = guessed.filter(|guessed| *guessed != configured).and_then(|guessed| SUPPORTED_ENCODINGS.iter().find(|supported| supported.id == guessed)) {
-            let item = Item { description: Some("Guessed from content".into()), ..label_item(guessed.label_long) };
+            let item = Item { description: Some(crate::nls::tr("Guessed from content").into()), ..label_item(guessed.label_long) };
             rows.insert(0, (Entry::Separator(None), StatusPick::Nothing));
             rows.insert(0, (Entry::Item(item), StatusPick::Encoding { id: guessed.id.to_string(), reopen }));
             active = active.map(|index| index + 2);
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(if reopen { "Select File Encoding to Reopen File" } else { "Select File Encoding to Save with" }.into());
+        input.placeholder = Some(if reopen { crate::nls::tr("Select File Encoding to Reopen File") } else { crate::nls::tr("Select File Encoding to Save with") }.into());
         drop(document);
         let id = self.show_status_picker(input, rows, window, cx);
         if let Some(active) = active {
@@ -315,7 +315,7 @@ impl Workbench {
 
     /// The single "No text editor active at this time" pick.
     fn show_no_editor_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_label_pick(NO_EDITOR, window, cx);
+        self.show_label_pick(crate::nls::tr(NO_EDITOR), window, cx);
     }
 
     fn show_label_pick(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -421,7 +421,7 @@ impl Workbench {
                 // `preferencesService.openUserSettings` runs as the command the preferences contribution registers.
                 let args = vec![json!({ "revealSetting": { "key": format!("[{}]", editor.document().language_id), "edit": true } })];
                 let outcome = self.execute_command("workbench.action.openSettingsJson", args, window, cx);
-                show_failure("Preferences: Open User Settings (JSON)".into(), outcome, window, cx);
+                show_failure(crate::nls::tr("Preferences: Open User Settings (JSON)").into(), outcome, window, cx);
             }
             StatusPick::Associate(language_id) => self.write_file_association(&language_id, cx),
             StatusPick::EncodingAction { reopen } => self.show_encoding_picker(reopen, window, cx),
@@ -494,8 +494,8 @@ impl Workbench {
         let Some(index) = self.editors.active_index() else { return };
         if reopen && self.editors.editors[index].is_dirty() {
             cx.spawn_in(window, async move |workbench, cx| {
-                let message = "Do you want to revert the active text editor and reopen with a different encoding?".to_string();
-                if !confirm(&workbench, cx, PromptLevel::Warning, message, Some("This will discard any unsaved changes.".into()), "Discard Changes and Reopen").await {
+                let message = crate::nls::tr("Do you want to revert the active text editor and reopen with a different encoding?").to_string();
+                if !confirm(&workbench, cx, PromptLevel::Warning, message, Some(crate::nls::tr("This will discard any unsaved changes.").into()), crate::nls::tr("Discard Changes and Reopen")).await {
                     return;
                 }
                 let _ = workbench.update_in(cx, |workbench, window, cx| {
@@ -517,7 +517,7 @@ impl Workbench {
             drop(document);
             if scheme == "untitled" || crate::editor::on_disk(&scheme) {
                 if let Err(error) = self.set_model_encoding(&uri, &scheme, &path, encoding, None, cx) {
-                    show_failure("Change File Encoding".into(), Outcome::error(error), window, cx);
+                    show_failure(crate::nls::tr("Change File Encoding").into(), Outcome::error(error), window, cx);
                 }
                 return;
             }
@@ -535,7 +535,7 @@ impl Workbench {
                         Err(error) => Err(error["message"].as_str().unwrap_or_default().to_string()),
                     };
                     if let Err(error) = result {
-                        show_failure("Change File Encoding".into(), Outcome::error(error), window, cx);
+                        show_failure(crate::nls::tr("Change File Encoding").into(), Outcome::error(error), window, cx);
                     }
                 });
             })

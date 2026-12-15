@@ -138,13 +138,13 @@ impl Workbench {
             }
             None if editor.document().scheme == super::extension_editor::EXTENSION_EDITOR_SCHEME => self.extension_editor_name(&editor.document().path),
             None if editor.document().scheme == super::welcome_page::WALKTHROUGH_SCHEME => self.walkthrough_editor_name(&editor.document().path),
-            None if editor.document().scheme == super::disassembly_view::DISASSEMBLY_SCHEME => "Disassembly".into(),
+            None if editor.document().scheme == super::disassembly_view::DISASSEMBLY_SCHEME => crate::nls::tr("Disassembly").into(),
             None if editor.document().scheme == super::terminal_editor::TERMINAL_EDITOR_SCHEME => self.terminal_editor_name(&editor.document().path),
             None if editor.document().scheme == super::modal_editor_group::PREFERENCES_EDITOR_SCHEME => match editor.document().path.to_str() {
-                Some(super::modal_editor_group::SETTINGS_EDITOR_PATH) => "Settings".into(),
-                Some(super::modal_editor_group::PROFILES_EDITOR_PATH) => "Profiles".into(),
-                Some(super::modal_editor_group::WORKSPACE_TRUST_EDITOR_PATH) => "Workspace Trust".into(),
-                _ => "Keyboard Shortcuts".into(),
+                Some(super::modal_editor_group::SETTINGS_EDITOR_PATH) => crate::nls::tr("Settings").into(),
+                Some(super::modal_editor_group::PROFILES_EDITOR_PATH) => crate::nls::tr("Profiles").into(),
+                Some(super::modal_editor_group::WORKSPACE_TRUST_EDITOR_PATH) => crate::nls::tr("Workspace Trust").into(),
+                _ => crate::nls::tr("Keyboard Shortcuts").into(),
             },
             None => super::preferences::editor_label(&editor.document())
                 .or_else(|| self.diff_name(editor))

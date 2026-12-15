@@ -117,7 +117,7 @@ impl Workbench {
     /// The views with `canMoveView`, in their containers' order: the side bar's, the panel's, then the extensions'
     /// tree views.
     pub(super) fn movable_views(&self) -> Vec<MovableView> {
-        let view = |id, name, default_container, icon| MovableView { id, name, default_container, icon };
+        let view = |id, name, default_container, icon| MovableView { id, name: crate::nls::tr(name), default_container, icon };
         let mut views = vec![
             view(OPEN_EDITORS_VIEW, "Open Editors", EXPLORER_CONTAINER, "book"),
             view(EMPTY_VIEW, "No Folder Opened", EXPLORER_CONTAINER, "files"),
@@ -138,7 +138,7 @@ impl Workbench {
         views.extend(self.panel.views.iter().map(|panel_view| view(panel_view.view_id, panel_view.title, panel_view.id, panel_view_icon(panel_view.id))));
         for tree_view in &self.tree_views.views {
             let Some((container, icon)) = self.tree_view_default_container(&tree_view.container) else { continue };
-            views.push(view(tree_view.id, static_id(&tree_view.name), container, icon));
+            views.push(MovableView { id: tree_view.id, name: static_id(&tree_view.name), default_container: container, icon });
         }
         views
     }
@@ -554,7 +554,7 @@ impl Workbench {
         });
         self.commands.register("workbench.action.resetFocusedViewLocation", |workbench, _, window, cx| {
             let Some(view) = workbench.focused_movable_view(window).and_then(|id| workbench.movable_view(id)) else {
-                drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "There is no view currently focused.", None, &["OK"], None, cx));
+                drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, crate::nls::tr("There is no view currently focused."), None, &["OK"], None, cx));
                 return Outcome::done();
             };
             if workbench.view_container(&view) != view.default_container {
@@ -583,13 +583,13 @@ impl Workbench {
             return container.title.clone();
         }
         match id {
-            EXPLORER_CONTAINER => "Explorer".into(),
-            SEARCH_CONTAINER => "Search".into(),
-            SCM_CONTAINER => "Source Control".into(),
-            DEBUG_CONTAINER => "Run and Debug".into(),
-            TESTING_CONTAINER => "Testing".into(),
+            EXPLORER_CONTAINER => crate::nls::tr("Explorer").into(),
+            SEARCH_CONTAINER => crate::nls::tr("Search").into(),
+            SCM_CONTAINER => crate::nls::tr("Source Control").into(),
+            DEBUG_CONTAINER => crate::nls::tr("Run and Debug").into(),
+            TESTING_CONTAINER => crate::nls::tr("Testing").into(),
             _ if is_generated_container(id) => self.generated_container_view(id).map_or_else(String::new, |view| view.name.into()),
-            _ => self.panel.views.iter().find(|view| view.id == id).map_or_else(String::new, |view| view.title.into()),
+            _ => self.panel.views.iter().find(|view| view.id == id).map_or_else(String::new, |view| crate::nls::tr(view.title).into()),
         }
     }
 
@@ -621,14 +621,14 @@ impl Workbench {
                 Part::Panel => "Panel",
                 _ => "Secondary Side Bar",
             };
-            entries.push(Entry::Separator(Some(format!("{location} / {title}"))));
+            entries.push(Entry::Separator(Some(format!("{} / {title}", crate::nls::tr(location)))));
             for view in shown {
                 entries.push(Entry::Item(Item { handle: views.len() as i64, label: view.name.into(), ..Item::default() }));
                 views.push(view.id);
             }
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a View to Move".into());
+        input.placeholder = Some(crate::nls::tr("Select a View to Move").into());
         input.set_items(entries);
         let picked = self.choose(input, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
@@ -662,11 +662,11 @@ impl Workbench {
     /// MoveFocusedViewAction: new entries in the locations the view is not alone in, then the other containers.
     fn move_focused_view(&mut self, view: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = view else {
-            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "There is no view currently focused.", None, &["OK"], None, cx));
+            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, crate::nls::tr("There is no view currently focused."), None, &["OK"], None, cx));
             return;
         };
         let Some(view) = self.movable_view(view) else {
-            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "The currently focused view is not movable.", None, &["OK"], None, cx));
+            drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, crate::nls::tr("The currently focused view is not movable."), None, &["OK"], None, cx));
             return;
         };
         let current = self.view_container(&view);
@@ -680,8 +680,8 @@ impl Workbench {
         }
         let destinations: Vec<Destination> = destinations.into_iter().map(|(_, _, destination)| destination).collect();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select a Destination for the View".into());
-        input.title = Some(format!("View: Move {}", view.name));
+        input.placeholder = Some(crate::nls::tr("Select a Destination for the View").into());
+        input.title = Some(crate::nls::format("View: Move {0}", &[view.name]));
         input.set_items(entries);
         let picked = self.choose(input, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
@@ -708,12 +708,12 @@ impl Workbench {
         let mut picks = Vec::new();
         for (part, label) in [(Part::Panel, "New Panel Entry"), (Part::SideBar, "New Side Bar Entry"), (Part::AuxiliaryBar, "New Secondary Side Bar Entry")] {
             if !(solo && current_location == part) {
-                picks.push((None, label.to_owned(), Destination::NewEntry(part)));
+                picks.push((None, crate::nls::tr(label).to_owned(), Destination::NewEntry(part)));
             }
         }
         let containers = self.containers_by_location();
         for (part, separator) in [(Part::SideBar, "Side Bar"), (Part::Panel, "Panel"), (Part::AuxiliaryBar, "Secondary Side Bar")] {
-            let mut separator = Some(separator);
+            let mut separator = Some(crate::nls::tr(separator));
             for (_, id, title) in containers.iter().filter(|(location, id, _)| *location == part && *id != current) {
                 let draws_only_own_views = *id == TESTING_CONTAINER || self.tree_views.containers.iter().any(|container| container.id == *id);
                 let accepts = !draws_only_own_views || *id == view.default_container;

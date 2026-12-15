@@ -102,12 +102,13 @@ def main():
         shutil.copy(host, app / "out-exthost" / host.name)
         for notice in ("NOTICE.txt", "LICENSE.txt"):
             shutil.copyfile(notice, app / notice)
+        shutil.copyfile(root / "native/i18n/ru/LICENSE.md", app / "LICENSE-vscode-loc.txt")
         (app / "product.json").write_text(json.dumps(product, indent=2))
         cli = (vscode / "resources/darwin/bin/code.sh").read_text()
         (app / "bin/code").write_text(cli.replace("@@NAME@@", "jde").replace("@@APPNAME@@", "jde"))
         (app / "bin/code").chmod(0o755)
         info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-        info.update(CFBundleName=product["nameShort"], CFBundleDisplayName=product["nameLong"],
+        info.update(CFBundleLocalizations=["en", "ru"], CFBundleDevelopmentRegion="en", CFBundleName=product["nameShort"], CFBundleDisplayName=product["nameLong"],
                     CFBundleIdentifier=product["darwinBundleIdentifier"], CFBundleExecutable="jde",
                     NSHumanReadableCopyright=product["jdeCopyright"] + " " + product["jdeBasis"],
                     CFBundleShortVersionString=version, CFBundleVersion=version + "." + str(product["release"]),

@@ -327,7 +327,7 @@ impl Workbench {
                     None => command_link,
                 });
             }
-            let (icon, command, pin_title) = if row.pinned { ("pinned", UNPIN, "Remove from Status Bar") } else { ("pin", PIN, "Add to Status Bar") };
+            let (icon, command, pin_title) = if row.pinned { ("pinned", UNPIN, crate::nls::tr("Remove from Status Bar")) } else { ("pin", PIN, crate::nls::tr("Add to Status Bar")) };
             let id = row.id;
             let pin = div()
                 .id(("language-status-pin", index))
@@ -391,21 +391,21 @@ impl Workbench {
 impl Workbench {
     /// limitIndicator.contribution.ts: a Warning for each feature of the active editor its limit cut short.
     fn limit_indicator_statuses(&self, editor: &crate::editor::OpenEditor) -> Vec<Status> {
-        let only_shown = |limit: Option<usize>| limit.map(|limit| format!("only {limit} shown for performance reasons"));
+        let only_shown = |limit: Option<usize>| limit.map(|limit| crate::nls::tr("only {0} shown for performance reasons").replace("{0}", &limit.to_string()));
         let colors = only_shown(self.color_detector.editors.get(&editor.model_id).and_then(|detector| detector.limited));
         let folding = only_shown(editor.folding_limited);
         let source_truncated = self.diagnostics.service.is_source_truncated(&editor.document().uri_string());
         let shown = !self.filters_validation_decorations();
         let problems = match (shown && source_truncated, shown && editor.text_model().markers_truncated) {
-            (true, true) => Some(format!("Some problems are not shown in the problems view, and only {MAX_MARKER_DECORATIONS} problems are rendered in the editor for performance reasons.")),
-            (true, false) => Some("Some problems are not shown in the problems view for performance reasons.".to_string()),
-            (false, true) => Some(format!("Only {MAX_MARKER_DECORATIONS} problems are rendered in the editor for performance reasons.")),
+            (true, true) => Some(crate::nls::tr("Some problems are not shown in the problems view, and only {0} problems are rendered in the editor for performance reasons.").replace("{0}", &MAX_MARKER_DECORATIONS.to_string())),
+            (true, false) => Some(crate::nls::tr("Some problems are not shown in the problems view for performance reasons.").to_string()),
+            (false, true) => Some(crate::nls::tr("Only {0} problems are rendered in the editor for performance reasons.").replace("{0}", &MAX_MARKER_DECORATIONS.to_string())),
             (false, false) => None,
         };
         let entries = [
-            ("decoratorsLimitInfo", "Color Decorator Status", "Color decorators", "Color Decorators", Some("editor.colorDecoratorsLimit"), colors),
-            ("foldingLimitInfo", "Folding Status", "Folding ranges", "Folding", Some("editor.foldingMaximumRegions"), folding),
-            ("diagnosticsLimitInfo", "Problems Status", "Problems", "Problems", None, problems),
+            ("decoratorsLimitInfo", crate::nls::tr("Color Decorator Status"), crate::nls::tr("Color decorators"), crate::nls::tr("Color Decorators"), Some("editor.colorDecoratorsLimit"), colors),
+            ("foldingLimitInfo", crate::nls::tr("Folding Status"), crate::nls::tr("Folding ranges"), crate::nls::tr("Folding"), Some("editor.foldingMaximumRegions"), folding),
+            ("diagnosticsLimitInfo", crate::nls::tr("Problems Status"), crate::nls::tr("Problems"), crate::nls::tr("Problems"), None, problems),
         ];
         let mut statuses = Vec::new();
         for (id, name, label, source, setting, detail) in entries {
@@ -419,7 +419,7 @@ impl Workbench {
                 detail,
                 busy: false,
                 source: source.into(),
-                command: setting.map(|setting| json!({ "id": "workbench.action.openSettings", "title": "Configure", "arguments": [setting] })),
+                command: setting.map(|setting| json!({ "id": "workbench.action.openSettings", "title": crate::nls::tr("Configure"), "arguments": [setting] })),
             });
         }
         statuses
@@ -430,14 +430,14 @@ impl Workbench {
 fn formatter_conflict_status(detail: String) -> Status {
     Status {
         id: "formatter.conflict".into(),
-        name: "Formatter Conflicts".into(),
+        name: crate::nls::tr("Formatter Conflicts").into(),
         severity: ERROR,
-        label: "Formatting".into(),
-        short_label: "Formatting".into(),
+        label: crate::nls::tr("Formatting").into(),
+        short_label: crate::nls::tr("Formatting").into(),
         detail,
         busy: false,
         source: String::new(),
-        command: Some(json!({ "id": super::format::CONFIGURE_DEFAULT_FORMATTER, "title": "Configure..." })),
+        command: Some(json!({ "id": super::format::CONFIGURE_DEFAULT_FORMATTER, "title": crate::nls::tr("Configure...") })),
     }
 }
 
@@ -449,7 +449,7 @@ pub(super) fn dedicated_entry(status: &Status) -> StatusEntry {
         entry_id: format!("{ID}.{}", status.id),
         extension_id: None,
         id: status.id.clone(),
-        name: format!("{} (Language Status)", status.name),
+        name: crate::nls::tr("{0} (Language Status)").replace("{0}", &status.name),
         text: compute_text(&status.short_label, status.busy),
         tooltip,
         command: status.command.as_ref().map(|command| json!({ "id": command["id"], "arguments": command["arguments"] })),

@@ -57,7 +57,7 @@ impl Workbench {
     fn open_url_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let last = self.workspace_storage.lock().unwrap().get(OPEN_URL_STORAGE_KEY).unwrap_or_default().to_owned();
         let mut input = QuickInput::new(0, Kind::InputBox);
-        input.prompt = Some("URL to open".into());
+        input.prompt = Some(crate::nls::tr("URL to open").into());
         input.set_value(last);
         let answer = self.ask_input(input, window, cx);
         cx.spawn_in(window, async move |workbench, cx| {
@@ -106,8 +106,8 @@ impl Workbench {
         let trusted = self.trusted_domains();
         let stored = self.application_storage.lock().unwrap().get(trusted_domains::CONTENT_STORAGE_KEY).map(str::to_owned);
         if let Some(stored) = stored {
-            let current = stored.contains(CONFIG_HELP_TEXT_PRE)
-                && stored.contains(CONFIG_HELP_TEXT_AFTER)
+            let current = stored.contains(crate::nls::tr(CONFIG_HELP_TEXT_PRE))
+                && stored.contains(crate::nls::tr(CONFIG_HELP_TEXT_AFTER))
                 && stored.contains(configuring.as_deref().unwrap_or_default())
                 && trusted.iter().all(|domain| stored.contains(domain.as_str()));
             if current {
@@ -135,11 +135,11 @@ impl Workbench {
 
 /// `computeTrustedDomainContent` with no default trusted domains.
 fn compute_trusted_domain_content(trusted: &[String], configuring: Option<&str>) -> String {
-    let mut content = CONFIG_HELP_TEXT_PRE.to_owned();
-    content.push_str(&format!("// By default, {} trusts \"localhost\".\n", crate::product::name_long()));
-    content.push_str(CONFIG_HELP_TEXT_AFTER);
+    let mut content = crate::nls::tr(CONFIG_HELP_TEXT_PRE).to_owned();
+    content.push_str(&crate::nls::tr("// By default, {0} trusts \"localhost\".\n").replace("{0}", crate::product::name_long()));
+    content.push_str(crate::nls::tr(CONFIG_HELP_TEXT_AFTER));
     if let Some(configuring) = configuring {
-        content.push_str(&format!("\n// Currently configuring trust for {configuring}\n"));
+        content.push_str(&crate::nls::tr("\n// Currently configuring trust for {0}\n").replace("{0}", configuring));
     }
     if trusted.is_empty() {
         content.push_str(CONFIG_PLACEHOLDER_TEXT);
@@ -169,6 +169,15 @@ fn first_entry_offset(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn russian_help_preserves_trusted_domains_and_the_configured_url() {
+        let _ru = crate::nls::test_pack::russian();
+        let content = compute_trusted_domain_content(&["https://a.com".into()], Some("https://b.com/"));
+        assert!(content.contains("// Примеры правил:"));
+        assert!(content.contains("// Настройка доверия для https://b.com/\n"));
+        assert_eq!(config::json::parse(&content, &mut Vec::new(), ParseOptions::default()), Some(json!(["https://a.com"])));
+    }
 
     #[test]
     fn the_caret_goes_after_the_bracket_of_an_empty_list() {

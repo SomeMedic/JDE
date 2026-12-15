@@ -132,12 +132,12 @@ impl Workbench {
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some(match kind {
-            RecentKind::Command => "Select a command to run (hold Option-key to edit the command)".into(),
-            RecentKind::Cwd => "Select a directory to go to (hold Option-key to edit the command)".into(),
+            RecentKind::Command => crate::nls::tr("Select a command to run (hold Option-key to edit the command)").into(),
+            RecentKind::Cwd => crate::nls::tr("Select a directory to go to (hold Option-key to edit the command)").into(),
         });
         input.sort_by_label = false;
         input.match_on_label_contiguous = !fuzzy;
-        input.buttons = vec![Button { handle: FUZZY_BUTTON, codicon: Some("search-fuzzy".into()), tooltip: Some("Fuzzy search".into()), toggle: Some(fuzzy), location: Some(3), ..Button::default() }];
+        input.buttons = vec![Button { handle: FUZZY_BUTTON, codicon: Some("search-fuzzy".into()), tooltip: Some(crate::nls::tr("Fuzzy search").into()), toggle: Some(fuzzy), location: Some(3), ..Button::default() }];
         input.set_items(entries);
         if !value.is_empty() {
             input.set_value(value);
@@ -177,17 +177,17 @@ impl Workbench {
             }
             let mut description = collapse_tilde_path(command.cwd.as_deref(), &home);
             match command.exit_code {
-                Some(-1) => description.push_str(" failed"),
-                Some(code) if code != 0 => description.push_str(&format!(" exitCode: {code}")),
+                Some(-1) => description.push_str(crate::nls::tr(" failed")),
+                Some(code) if code != 0 => description.push_str(&crate::nls::format(" exitCode: {0}", &[&code.to_string()])),
                 _ => {}
             }
-            let buttons = if command.output.is_empty() { Vec::new() } else { vec![button(OUTPUT_BUTTON, "output", "View Command Output")] };
+            let buttons = if command.output.is_empty() { Vec::new() } else { vec![button(OUTPUT_BUTTON, "output", crate::nls::tr("View Command Output"))] };
             entries.push(Entry::Item(Item { handle: picks.len() as i64, id: Some(command.timestamp.to_string()), label: format_label(&label), description: Some(description.trim().to_owned()).filter(|description| !description.is_empty()), buttons, ..Item::default() }));
             picks.push(RecentPick { raw_label: label.clone(), command: Some(index), previous_session: false });
             seen.push(label);
         }
         if !entries.is_empty() {
-            entries.insert(0, Entry::Header(header("current session", None, Vec::new())));
+            entries.insert(0, Entry::Header(header(crate::nls::tr("current session"), None, Vec::new())));
         }
         let shell_type = instance.shell_type;
         let previous: Vec<String> = self.terminal_view.history.commands.as_ref().map_or_else(Vec::new, |history| {
@@ -198,10 +198,10 @@ impl Workbench {
             if seen.contains(&label) {
                 continue;
             }
-            previous_entries.push((label.clone(), vec![button(REMOVE_BUTTON, "close", "Remove from Command History")], true));
+            previous_entries.push((label.clone(), vec![button(REMOVE_BUTTON, "close", crate::nls::tr("Remove from Command History"))], true));
             seen.push(label);
         }
-        push_section(&mut entries, &mut picks, Entry::Header(header("previous session", None, Vec::new())), previous_entries);
+        push_section(&mut entries, &mut picks, Entry::Header(header(crate::nls::tr("previous session"), None, Vec::new())), previous_entries);
         let file_history = shell_type.and_then(|shell_type| history::fetch_shell_file_history(shell_type, &PathBuf::from(&home), &crate::user_env::var).ok().flatten());
         self.terminal_view.history.shell_file = None;
         if let Some(ShellFileHistory { commands, source_label, source_resource }) = file_history {
@@ -215,8 +215,8 @@ impl Workbench {
             if !file_entries.is_empty() {
                 self.terminal_view.history.shell_file = Some(source_resource);
             }
-            let open_file = button(OPEN_FILE_BUTTON, "go-to-file", "Open File");
-            push_section(&mut entries, &mut picks, Entry::Header(Header { handle: SHELL_FILE_HEADER, ..header(&format!("{} history", shell_type.unwrap_or_default()), Some(source_label), vec![open_file]) }), file_entries);
+            let open_file = button(OPEN_FILE_BUTTON, "go-to-file", crate::nls::tr("Open File"));
+            push_section(&mut entries, &mut picks, Entry::Header(Header { handle: SHELL_FILE_HEADER, ..header(&crate::nls::format("{0} history", &[shell_type.unwrap_or_default()]), Some(source_label), vec![open_file]) }), file_entries);
         }
         (entries, picks)
     }
@@ -227,7 +227,7 @@ impl Workbench {
         let mut picks = Vec::new();
         let mut seen: Vec<String> = Vec::new();
         if !instance.cwds.is_empty() {
-            entries.push(Entry::Separator(Some("current session".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("current session").into())));
             for cwd in instance.cwds.iter().rev() {
                 seen.push(cwd.clone());
                 entries.push(Entry::Item(Item { handle: picks.len() as i64, label: cwd.clone(), ..Item::default() }));
@@ -239,10 +239,10 @@ impl Workbench {
         for label in previous.into_iter().rev() {
             if !seen.contains(&label) {
                 seen.push(label.clone());
-                previous_entries.push((label, vec![button(REMOVE_BUTTON, "close", "Remove from Command History")], true));
+                previous_entries.push((label, vec![button(REMOVE_BUTTON, "close", crate::nls::tr("Remove from Command History"))], true));
             }
         }
-        push_section(&mut entries, &mut picks, Entry::Separator(Some("previous session".into())), previous_entries);
+        push_section(&mut entries, &mut picks, Entry::Separator(Some(crate::nls::tr("previous session").into())), previous_entries);
         (entries, picks)
     }
 
@@ -412,11 +412,11 @@ pub(super) fn from_now(timestamp: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64);
     let seconds = now.saturating_sub(timestamp) / 1000;
     match seconds {
-        0..30 => "now".into(),
-        30..60 => format!("{seconds} secs ago"),
-        60..3600 => format!("{} mins ago", seconds / 60),
-        3600..86400 => format!("{} hrs ago", seconds / 3600),
-        _ => format!("{} days ago", seconds / 86400),
+        0..30 => crate::nls::tr("now").into(),
+        30..60 => crate::nls::format("{0} secs ago", &[&seconds.to_string()]),
+        60..3600 => crate::nls::format("{0} mins ago", &[&(seconds / 60).to_string()]),
+        3600..86400 => crate::nls::format("{0} hrs ago", &[&(seconds / 3600).to_string()]),
+        _ => crate::nls::format("{0} days ago", &[&(seconds / 86400).to_string()]),
     }
 }
 

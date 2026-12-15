@@ -452,10 +452,12 @@ impl Workbench {
         let provider_index = provider_changes.iter().position(|&at| at == widget.index).unwrap_or(0) + 1;
         let noun = if changes.len() > 1 { "changes" } else { "change" };
         let pickable = self.quick_diffs_containing(editor, change);
-        let detail = match pickable.len() > 1 {
-            false => format!("{} - {provider_index} of {} {noun}", entry.quick_diffs[widget.provider].label, provider_changes.len()),
-            true => format!("{provider_index} of {} {noun}", provider_changes.len()),
+        let position = if crate::nls::is_russian() {
+            format!("Изменение {provider_index} из {}", provider_changes.len())
+        } else {
+            format!("{provider_index} of {} {noun}", provider_changes.len())
         };
+        let detail = if pickable.len() > 1 { position } else { format!("{} - {position}", entry.quick_diffs[widget.provider].label) };
         let picker = (pickable.len() > 1).then(|| self.quick_diff_picker(&entry.quick_diffs[widget.provider].label, pickable, widget.provider, cx));
         let title = div()
             .ml(px(20.))
@@ -590,9 +592,9 @@ impl Workbench {
                     .child(self.hover_target(gpui::SharedString::from(format!("quick-diff-hover-{id}")), super::super::hover::HoverContent::Text(title), HoverOptions::mouse())),
             );
         }
-        bar.child(self.peek_action("arrow-down", "Show Next Change", "editor.action.dirtydiff.next", cx))
-            .child(self.peek_action("arrow-up", "Show Previous Change", "editor.action.dirtydiff.previous", cx))
-            .child(self.peek_action("close", "Close", "closeQuickDiff", cx))
+        bar.child(self.peek_action("arrow-down", crate::nls::tr("Show Next Change"), "editor.action.dirtydiff.next", cx))
+            .child(self.peek_action("arrow-up", crate::nls::tr("Show Previous Change"), "editor.action.dirtydiff.previous", cx))
+            .child(self.peek_action("close", crate::nls::tr("Close"), "closeQuickDiff", cx))
     }
 
     /// `_fillBody`: the embedded inline diff editor (no indicators, no overview ruler, no minimap), below the head's

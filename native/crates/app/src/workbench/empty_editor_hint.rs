@@ -42,15 +42,16 @@ impl Workbench {
         }
         let context = std::collections::HashMap::new();
         let label = self.keybindings.resolver.lookup_primary_keybinding(CHANGE_LANGUAGE, &context).map(|item| keybindings::label(&item.keybinding));
-        let after_link = match label {
-            Some(label) => format!(" ({label}) to get started. Start typing to dismiss or "),
-            None => " to get started. Start typing to dismiss or ".to_string(),
-        };
+        let language_link = crate::nls::tr("Select a language");
+        let shortcut = label.map(|label| format!(" ({label})")).unwrap_or_default();
+        let explanation = crate::nls::tr(" to get started. Start typing to dismiss or ");
+        let hide_link = crate::nls::tr("don't show");
+        let suffix = crate::nls::tr(" this again.");
         let link = gpui::HighlightStyle { color: Some(self.color("textLink.foreground").into()), ..Default::default() };
-        let text = format!("Select a language{after_link}don't show this again.");
-        let language = 0.."Select a language".len();
-        let dont_show_start = "Select a language".len() + after_link.len();
-        let dont_show = dont_show_start..dont_show_start + "don't show".len();
+        let text = format!("{language_link}{shortcut}{explanation}{hide_link}{suffix}");
+        let language = 0..language_link.len();
+        let dont_show_start = language_link.len() + shortcut.len() + explanation.len();
+        let dont_show = dont_show_start..dont_show_start + hide_link.len();
         let top = editor.line_top(0, self.editors.viewport) - editor.scroll.top;
         let weak = cx.entity().downgrade();
         let styled = StyledText::new(text).with_highlights([(language.clone(), link), (dont_show.clone(), link)]);

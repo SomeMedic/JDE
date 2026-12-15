@@ -222,7 +222,7 @@ impl Workbench {
         let version = update_of(&self.update_state).map_or_else(crate::product::display_version, |update| update.product_version.clone());
         let mut buttons = Vec::new();
         if !version.is_empty() {
-            buttons.push(("Release Notes", "update.showCurrentReleaseNotes", vec![json!(version)]));
+            buttons.push((crate::nls::tr("Release Notes"), "update.showCurrentReleaseNotes", vec![json!(version)]));
         }
         if let Some((label, command)) = self.update_tooltip_action() {
             buttons.push((label, command, Vec::new()));
@@ -232,9 +232,9 @@ impl Workbench {
 
     fn update_tooltip_action(&self) -> Option<(&'static str, &'static str)> {
         match self.update_state {
-            State::AvailableForDownload { .. } => Some(("Download", "update.downloadNow")),
-            State::Downloaded { .. } => Some(("Install", "update.install")),
-            State::Ready { .. } if self.setting("update.mode") == json!("manual") => Some(("Restart", "update.restart")),
+            State::AvailableForDownload { .. } => Some((crate::nls::tr("Download"), "update.downloadNow")),
+            State::Downloaded { .. } => Some((crate::nls::tr("Install"), "update.install")),
+            State::Ready { .. } if self.setting("update.mode") == json!("manual") => Some((crate::nls::tr("Restart"), "update.restart")),
             _ => None,
         }
     }
@@ -266,18 +266,18 @@ impl Workbench {
         let mut details = div().flex_1().min_w_0().flex().flex_col().justify_center().child(div().mb(px(4.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(foreground).child(crate::product::name_long().to_owned()));
         let mut details_height = LINE + 4.;
         if !product.is_empty() {
-            let (label, copy) = version_label("Current Version", &product, &commit);
+            let (label, copy) = version_label(crate::nls::tr("Current Version"), &product, &commit);
             details_height += version_row_lines(&label, window) * LINE;
             details = details.child(self.version_row("current-version", label, copy, cx));
         }
         if let Some(update) = update.filter(|update| !update.product_version.is_empty()) {
-            let (label, copy) = version_label("Latest Version", &update.product_version, &update.version);
+            let (label, copy) = version_label(crate::nls::tr("Latest Version"), &update.product_version, &update.version);
             details_height += version_row_lines(&label, window) * LINE;
             details = details.child(self.version_row("latest-version", label, copy, cx));
         }
         let released = update.map(|update| update.timestamp).filter(|timestamp| *timestamp > 0).or_else(product_date).and_then(format_date);
         if let Some(date) = released {
-            details = details.child(div().child(format!("Released {date}")));
+            details = details.child(div().child(crate::nls::format("Released {0}", &[&date])));
             details_height += LINE;
         }
         tooltip = tooltip.child(div().flex().gap(px(LOGO_GAP)).child(div().id("update-tooltip-logo").flex_none().size(px(48.)).p(px(5.)).role(gpui::Role::Image).aria_label(crate::product::name_long().to_owned()).child(img(self.app_logo.clone()).size_full())).child(details));
@@ -317,7 +317,7 @@ impl Workbench {
                 .debug_selector(move || id.into())
                 .flex_none()
                 .role(gpui::Role::Button)
-                .aria_label("Copy")
+                .aria_label(crate::nls::tr("Copy"))
                 .mt(px(-2.))
                 .cursor_pointer()
                 .opacity(0.)
@@ -395,12 +395,12 @@ fn update_of(state: &State) -> Option<&Update> {
 /// `UpdateTitleBarEntry.onStateChange`.
 fn entry_label(state: &State) -> (&'static str, Look) {
     match state {
-        State::Disabled(_) => ("Update", Look::Disabled),
-        State::CheckingForUpdates { .. } => ("Checking...", Look::Indefinite),
-        State::AvailableForDownload { .. } | State::Downloaded { .. } | State::Ready { .. } => ("Update", Look::Prominent),
-        State::Downloading { downloaded_bytes, total_bytes, .. } => ("Downloading...", progress_percent(*downloaded_bytes, *total_bytes).map_or(Look::Indefinite, |percent| Look::Percent(percent as f32))),
-        State::Restarting { .. } => ("Restarting...", Look::Indefinite),
-        State::Uninitialized | State::Idle { .. } => ("Update", Look::Plain),
+        State::Disabled(_) => (crate::nls::tr("Update"), Look::Disabled),
+        State::CheckingForUpdates { .. } => (crate::nls::tr("Checking..."), Look::Indefinite),
+        State::AvailableForDownload { .. } | State::Downloaded { .. } | State::Ready { .. } => (crate::nls::tr("Update"), Look::Prominent),
+        State::Downloading { downloaded_bytes, total_bytes, .. } => (crate::nls::tr("Downloading..."), progress_percent(*downloaded_bytes, *total_bytes).map_or(Look::Indefinite, |percent| Look::Percent(percent as f32))),
+        State::Restarting { .. } => (crate::nls::tr("Restarting..."), Look::Indefinite),
+        State::Uninitialized | State::Idle { .. } => (crate::nls::tr("Update"), Look::Plain),
     }
 }
 
@@ -424,44 +424,44 @@ struct Progress {
 fn tooltip_content(state: &State, mode: &str) -> TooltipContent {
     let content = |title: &str, message: Option<(&str, Option<&'static str>)>| TooltipContent { title: title.into(), message: message.map(|(text, icon)| (text.into(), icon)), progress: None };
     match state {
-        State::Uninitialized => content("Initializing", Some(("Initializing update service...", None))),
+        State::Uninitialized => content(crate::nls::tr("Initializing"), Some((crate::nls::tr("Initializing update service..."), None))),
         State::Disabled(reason) => content(
-            "Updates Disabled",
+            crate::nls::tr("Updates Disabled"),
             Some(match reason {
-                DisablementReason::NotBuilt => ("Updates are not available for this build.", Some("info")),
-                DisablementReason::ManuallyDisabled => ("Updates are manually disabled. Change the \"update.mode\" setting to enable.", Some("warning")),
-                DisablementReason::MissingConfiguration => ("Updates are disabled because no update URL is configured.", Some("info")),
+                DisablementReason::NotBuilt => (crate::nls::tr("Updates are not available for this build."), Some("info")),
+                DisablementReason::ManuallyDisabled => (crate::nls::tr("Updates are manually disabled. Change the \"update.mode\" setting to enable."), Some("warning")),
+                DisablementReason::MissingConfiguration => (crate::nls::tr("Updates are disabled because no update URL is configured."), Some("info")),
             }),
         ),
-        State::Idle { error: Some(error), .. } => TooltipContent { title: "Update Error".into(), message: Some((error.clone(), Some("error"))), progress: None },
-        State::Idle { not_available: true, .. } => content("No Update Available", Some(("There are no updates currently available.", Some("info")))),
+        State::Idle { error: Some(error), .. } => TooltipContent { title: crate::nls::tr("Update Error").into(), message: Some((error.clone(), Some("error"))), progress: None },
+        State::Idle { not_available: true, .. } => content(crate::nls::tr("No Update Available"), Some((crate::nls::tr("There are no updates currently available."), Some("info")))),
         State::Idle { .. } => content(
-            "Up to Date",
+            crate::nls::tr("Up to Date"),
             match mode {
-                "none" => Some(("Automatic updates are disabled.", Some("warning"))),
-                "manual" => Some(("Automatic updates will be checked but not installed automatically.", None)),
-                "start" => Some(("Updates will be applied on restart.", None)),
-                "default" => Some(("Automatic updates are enabled. Happy Coding!", Some("smiley"))),
+                "none" => Some((crate::nls::tr("Automatic updates are disabled."), Some("warning"))),
+                "manual" => Some((crate::nls::tr("Automatic updates will be checked but not installed automatically."), None)),
+                "start" => Some((crate::nls::tr("Updates will be applied on restart."), None)),
+                "default" => Some((crate::nls::tr("Automatic updates are enabled. Happy Coding!"), Some("smiley"))),
                 _ => None,
             },
         ),
-        State::CheckingForUpdates { .. } => content("Checking for Updates", Some(("Checking for updates, please wait...", None))),
-        State::AvailableForDownload { .. } => content("Update Available", None),
+        State::CheckingForUpdates { .. } => content(crate::nls::tr("Checking for Updates"), Some((crate::nls::tr("Checking for updates, please wait..."), None))),
+        State::AvailableForDownload { .. } => content(crate::nls::tr("Update Available"), None),
         State::Downloading { downloaded_bytes, total_bytes: Some(total), started_at, .. } if *total > 0 => {
             let elapsed = started_at.elapsed();
             let progress = Progress {
                 percent: progress_percent(*downloaded_bytes, Some(*total)).unwrap_or(0),
                 size: format!("{} / {}", format_bytes(*downloaded_bytes as f64), format_bytes(*total as f64)),
-                speed: download_speed(*downloaded_bytes, elapsed).map(|speed| format!("{}/s", format_bytes(speed))).unwrap_or_default(),
-                time_remaining: time_remaining(*downloaded_bytes, *total, elapsed).filter(|seconds| *seconds > 0).map(|seconds| format!("~{} remaining", format_time_remaining(seconds))).unwrap_or_default(),
+                speed: download_speed(*downloaded_bytes, elapsed).map(|speed| crate::nls::format("{0}/s", &[&format_bytes(speed)])).unwrap_or_default(),
+                time_remaining: time_remaining(*downloaded_bytes, *total, elapsed).filter(|seconds| *seconds > 0).map(|seconds| crate::nls::format("~{0} remaining", &[&format_time_remaining(seconds)])).unwrap_or_default(),
             };
-            TooltipContent { title: "Downloading Update".into(), message: None, progress: Some(progress) }
+            TooltipContent { title: crate::nls::tr("Downloading Update").into(), message: None, progress: Some(progress) }
         }
-        State::Downloading { .. } => content("Downloading Update", Some(("Downloading update, please wait...", None))),
-        State::Downloaded { .. } => content("Update is Ready to Install", None),
-        State::Ready { .. } if mode == "manual" => content("Update Installed", None),
-        State::Ready { .. } => content("Restart to Update", None),
-        State::Restarting { .. } => content(&format!("Restarting {}", crate::product::name_short()), Some(("Restarting to update, please wait...", None))),
+        State::Downloading { .. } => content(crate::nls::tr("Downloading Update"), Some((crate::nls::tr("Downloading update, please wait..."), None))),
+        State::Downloaded { .. } => content(crate::nls::tr("Update is Ready to Install"), None),
+        State::Ready { .. } if mode == "manual" => content(crate::nls::tr("Update Installed"), None),
+        State::Ready { .. } => content(crate::nls::tr("Restart to Update"), None),
+        State::Restarting { .. } => content(&crate::nls::format("Restarting {0}", &[crate::product::name_short()]), Some((crate::nls::tr("Restarting to update, please wait..."), None))),
     }
 }
 
@@ -503,33 +503,33 @@ fn format_time_remaining(seconds: u64) -> String {
     let hours = seconds as f64 / 3600.;
     if hours >= 1. {
         let hours = format_decimal(hours);
-        return if hours == "1" { format!("{hours} hour") } else { format!("{hours} hours") };
+        return crate::nls::format(if hours == "1" { "{0} hour" } else { "{0} hours" }, &[&hours]);
     }
     match seconds / 60 {
-        0 => format!("{seconds}s"),
-        minutes => format!("{minutes} min"),
+        0 => crate::nls::format("{0}s", &[&seconds.to_string()]),
+        minutes => crate::nls::format("{0} min", &[&minutes.to_string()]),
     }
 }
 
 /// `formatBytes`.
 fn format_bytes(bytes: f64) -> String {
     if bytes < 1024. {
-        return format!("{bytes} B");
+        return crate::nls::format("{0} B", &[&bytes.to_string()]);
     }
     let mut value = bytes / 1024.;
     for unit in ["KB", "MB"] {
         if value < 1024. {
-            return format!("{} {unit}", format_decimal(value));
+            return format!("{} {}", format_decimal(value), crate::nls::tr(unit));
         }
         value /= 1024.;
     }
-    format!("{} GB", format_decimal(value))
+    crate::nls::format("{0} GB", &[&format_decimal(value)])
 }
 
 /// `formatDecimal`: one decimal, without ".0".
 fn format_decimal(value: f64) -> String {
     let rounded = (value * 10.).round() / 10.;
-    if rounded.fract() == 0. { format!("{rounded:.0}") } else { format!("{rounded:.1}") }
+    if rounded.fract() == 0. { format!("{rounded:.0}") } else if crate::nls::is_russian() { format!("{rounded:.1}").replace('.', ",") } else { format!("{rounded:.1}") }
 }
 
 /// product.json `date` (`tryParseDate`), in ms since the epoch.
@@ -538,9 +538,10 @@ fn product_date() -> Option<i64> {
     Some(chrono::DateTime::parse_from_rfc3339(date.as_str()?).ok()?.timestamp_millis())
 }
 
-/// `formatDate`: `toLocaleDateString` with a short month, as en-US writes it ("Jun 5, 2026").
+/// `formatDate`: show the local date in the selected display language.
 fn format_date(timestamp: i64) -> Option<String> {
-    Some(chrono::DateTime::from_timestamp_millis(timestamp)?.with_timezone(&chrono::Local).format("%b %-d, %Y").to_string())
+    let pattern = if crate::nls::is_russian() { "%d.%m.%Y" } else { "%b %-d, %Y" };
+    Some(chrono::DateTime::from_timestamp_millis(timestamp)?.with_timezone(&chrono::Local).format(pattern).to_string())
 }
 
 /// `.progress-indefinite .indicator-progress`: a 1px line clipping a strip of two gradient tiles, each twice the

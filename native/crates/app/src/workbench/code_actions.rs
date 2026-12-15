@@ -154,19 +154,19 @@ pub(super) struct RowLook {
 impl Workbench {
     pub(super) fn register_code_actions(&mut self) {
         self.commands.register("editor.action.quickFix", |workbench, _, window, cx| {
-            workbench.manual_trigger_code_actions("No code actions available", Source::QuickFix, None, None, window, cx);
+            workbench.manual_trigger_code_actions(crate::nls::tr("No code actions available"), Source::QuickFix, None, None, window, cx);
             Outcome::done()
         });
         self.commands.register("editor.action.codeAction", |workbench, args, window, cx| {
             let (kind, apply, preferred) = command_args(args.first(), "", AutoApply::IfSingle);
-            let message = none_message(args.first(), preferred, "code actions");
+            let message = none_message(args.first(), preferred, crate::nls::tr("code actions"));
             let filter = Filter { include: Some(kind), include_source_actions: true, only_preferred: preferred, ..Default::default() };
             workbench.manual_trigger_code_actions(&message, Source::Default, Some(filter), Some(apply), window, cx);
             Outcome::done()
         });
         self.commands.register("editor.action.refactor", |workbench, args, window, cx| {
             let (kind, apply, preferred) = command_args(args.first(), "refactor", AutoApply::Never);
-            let message = none_message(args.first(), preferred, "refactorings");
+            let message = none_message(args.first(), preferred, crate::nls::tr("refactorings"));
             let include = if contains("refactor", &kind) { kind } else { NONE_KIND.to_owned() };
             let filter = Filter { include: Some(include), only_preferred: preferred, ..Default::default() };
             workbench.manual_trigger_code_actions(&message, Source::Default, Some(filter), Some(apply), window, cx);
@@ -174,16 +174,16 @@ impl Workbench {
         });
         self.commands.register("editor.action.sourceAction", |workbench, args, window, cx| {
             let (kind, apply, preferred) = command_args(args.first(), SOURCE, AutoApply::Never);
-            let message = none_message(args.first(), preferred, "source actions");
+            let message = none_message(args.first(), preferred, crate::nls::tr("source actions"));
             let include = if contains(SOURCE, &kind) { kind } else { NONE_KIND.to_owned() };
             let filter = Filter { include: Some(include), include_source_actions: true, only_preferred: preferred, ..Default::default() };
             workbench.manual_trigger_code_actions(&message, Source::Default, Some(filter), Some(apply), window, cx);
             Outcome::done()
         });
         let fixed = [
-            ("editor.action.organizeImports", "source.organizeImports", "No organize imports action available", true, false),
-            ("editor.action.fixAll", "source.fixAll", "No fix all action available", true, false),
-            ("editor.action.autoFix", QUICK_FIX, "No auto fixes available", false, true),
+            ("editor.action.organizeImports", "source.organizeImports", crate::nls::tr("No organize imports action available"), true, false),
+            ("editor.action.fixAll", "source.fixAll", crate::nls::tr("No fix all action available"), true, false),
+            ("editor.action.autoFix", QUICK_FIX, crate::nls::tr("No auto fixes available"), false, true),
         ];
         for (id, kind, message, include_source_actions, only_preferred) in fixed {
             self.commands.register(id, move |workbench, _, window, cx| {
@@ -495,7 +495,7 @@ impl Workbench {
             };
             let _ = workbench.update(cx, |workbench, cx| {
                 if let Err(error) = result {
-                    let message = error["message"].as_str().or(error.as_str()).unwrap_or("An unknown error occurred while applying the code action");
+                    let message = error["message"].as_str().or(error.as_str()).unwrap_or(crate::nls::tr("An unknown error occurred while applying the code action"));
                     workbench.notify_error(message.to_owned());
                 }
                 workbench.release_code_action_set(set);
@@ -526,7 +526,7 @@ impl Workbench {
     /// the first `itemResolveCount` resolved.
     fn execute_code_action_provider(&mut self, args: &[Value], cx: &mut Context<Self>) -> Outcome {
         let Some(editor) = super::host_requests::uri_parts(&args.first().cloned().unwrap_or_default()).ok().and_then(|(scheme, path)| self.editors.model(scheme, &path)) else {
-            return Outcome::Ready(Err(crate::commands::error_value("Illegal argument")));
+            return Outcome::Ready(Err(crate::commands::error_value(crate::nls::tr("Illegal argument"))));
         };
         let range = args.get(1).cloned().unwrap_or_default();
         let filter = Filter { include: args.get(2).and_then(Value::as_str).map(String::from), include_source_actions: true, ..Default::default() };
@@ -687,13 +687,13 @@ impl Workbench {
         };
         let label = |command: &str| self.keybindings.resolver.lookup_primary_keybinding(command, &self.context_keys).map(|item| crate::keybindings::label(&item.keybinding));
         let title = if auto_run {
-            format!("Run: {}", set.valid[0].action["title"].as_str().unwrap_or_default())
+            crate::nls::format("Run: {0}", &[set.valid[0].action["title"].as_str().unwrap_or_default()])
         } else if let Some(preferred) = label("editor.action.autoFix").filter(|_| set.has_auto_fix) {
-            format!("Show Code Actions. Preferred Quick Fix Available ({preferred})")
+            crate::nls::format("Show Code Actions. Preferred Quick Fix Available ({0})", &[&preferred])
         } else if let Some(quick_fix) = label("editor.action.quickFix").filter(|_| !set.has_auto_fix) {
-            format!("Show Code Actions ({quick_fix})")
+            crate::nls::format("Show Code Actions ({0})", &[&quick_fix])
         } else {
-            "Show Code Actions".to_owned()
+            crate::nls::tr("Show Code Actions").to_owned()
         };
         (icon, color, title)
     }
@@ -775,7 +775,7 @@ impl Workbench {
         if !from_lightbulb {
             bar.extend(set.documentation.iter().map(|command| (command["title"].as_str().unwrap_or_default().to_owned(), Some(command.clone()))));
             if include_disabled && !set.valid.is_empty() && set.all.len() != set.valid.len() {
-                bar.push((if show_disabled { "Hide Disabled" } else { "Show Disabled" }.to_owned(), None));
+                bar.push((if show_disabled { crate::nls::tr("Hide Disabled") } else { crate::nls::tr("Show Disabled") }.to_owned(), None));
             }
         }
         self.show_action_widget(items, looks, anchor, bar, super::action_widget::Owner::CodeActions { set, include_disabled, from_lightbulb }, cx);
@@ -811,7 +811,7 @@ impl Workbench {
             if entries.is_empty() {
                 continue;
             }
-            items.push(Item { label: Some(group.1.to_owned()), ..Item::new(ItemKind::Header) });
+            items.push(Item { label: Some(crate::nls::tr(group.1).to_owned()), ..Item::new(ItemKind::Header) });
             looks.push(RowLook { icon: "", color: None, keybinding: None });
             for (index, item) in entries {
                 let title = item.action["title"].as_str().unwrap_or_default();
@@ -920,9 +920,9 @@ impl Workbench {
         }
         let none_before = fixes.recent.as_ref().is_some_and(|(recent, has)| **recent == *marker && !has);
         if fixes.answered || none_before {
-            QuickFixStatus::Text("No quick fixes available")
+            QuickFixStatus::Text(crate::nls::tr("No quick fixes available"))
         } else if fixes.checking {
-            QuickFixStatus::Text("Checking for quick fixes...")
+            QuickFixStatus::Text(crate::nls::tr("Checking for quick fixes..."))
         } else {
             QuickFixStatus::Text("\u{a0}")
         }
@@ -1006,10 +1006,10 @@ fn command_args(arg: Option<&Value>, default_kind: &str, default_apply: AutoAppl
 
 /// The commands' `notAvailableMessage`s: "No code actions available", with `preferred` and the kind asked for.
 fn none_message(arg: Option<&Value>, preferred: bool, what: &str) -> String {
-    let preferred_word = if preferred { "preferred " } else { "" };
+    let preferred_word = if preferred { crate::nls::tr("preferred ") } else { "" };
     match arg.and_then(|arg| arg["kind"].as_str()) {
-        Some(kind) => format!("No {preferred_word}{what} for '{kind}' available"),
-        None => format!("No {preferred_word}{what} available"),
+        Some(kind) => crate::nls::format("No {0}{1} for '{2}' available", &[preferred_word, what, kind]),
+        None => crate::nls::format("No {0}{1} available", &[preferred_word, what]),
     }
 }
 

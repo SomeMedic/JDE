@@ -144,7 +144,7 @@ impl WorkspaceTrust {
     /// window's trust changed; trusting a window whose source is unresolved is refused, as it throws upstream.
     pub fn set_workspace_trust(&mut self, trusted: bool, workspace_storage: &mut Storage, empty_window_trusted: bool) -> Result<bool, &'static str> {
         if trusted && self.enabled && self.workspace_uris.iter().any(|uri| matches!(uri, TrustUri::Other(uri) if is_unresolved_virtual(uri))) {
-            return Err(UNRESOLVED_SOURCE);
+            return Err(crate::nls::tr(UNRESOLVED_SOURCE));
         }
         if self.is_empty() {
             return Ok(self.update(Some(trusted), workspace_storage, empty_window_trusted));
@@ -175,7 +175,7 @@ impl WorkspaceTrust {
         let canonical = uris.iter().map(|uri| match uri {
             TrustUri::Other(uri) if uri.scheme == "vscode-vfs" => match self.stored_trust_uri(uri) {
                 Some(stored) => Ok(TrustUri::Other(stored)),
-                None if trusted && is_unresolved_virtual(uri) => Err(UNRESOLVED_SOURCE),
+                None if trusted && is_unresolved_virtual(uri) => Err(crate::nls::tr(UNRESOLVED_SOURCE)),
                 None => Ok(TrustUri::Other(uri.clone())),
             },
             uri => Ok(uri.clone()),

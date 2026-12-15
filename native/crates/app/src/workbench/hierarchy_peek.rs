@@ -209,12 +209,12 @@ impl Workbench {
         let roots: Vec<HierarchyItem> = match answer {
             Some(Ok(items)) => items.as_array().into_iter().flatten().filter_map(HierarchyItem::from_dto).collect(),
             _ => {
-                widget.state = State::Message(spec(widget.kind).failed.into());
+                widget.state = State::Message(crate::nls::tr(spec(widget.kind).failed).into());
                 return cx.notify();
             }
         };
         if roots.is_empty() {
-            widget.state = State::Message("No results".into());
+            widget.state = State::Message(crate::nls::tr("No results").into());
             return cx.notify();
         }
         // `CallHierarchyModel.create`: the session's first root.
@@ -443,18 +443,18 @@ impl Workbench {
     pub(super) fn hierarchy_peek_widget(&self, editor: &OpenEditor, content_left: f32, char_width: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let widget = self.hierarchy_peek.widget.as_ref().filter(|widget| widget.layout.model_id == editor.model_id)?;
         let label = match (&widget.state, &widget.tree) {
-            (State::Loading, _) => "Loading...".to_string(),
+            (State::Loading, _) => crate::nls::tr("Loading...").to_string(),
             (State::Data, Some(tree)) => widget.direction.title(&tree.root().name),
             _ => String::new(),
         };
         let title = self.peek_title_parts(div().id("hierarchy-peek-title"), label, String::new(), String::new());
         let (flip, close) = match widget.direction {
-            Direction::CallsTo => (("call-outgoing", "Show Outgoing Calls", "editor.showOutgoingCalls"), "editor.closeCallHierarchy"),
-            Direction::CallsFrom => (("call-incoming", "Show Incoming Calls", "editor.showIncomingCalls"), "editor.closeCallHierarchy"),
-            Direction::Subtypes => (("type-hierarchy-super", "Show Supertypes", "editor.showSupertypes"), "editor.closeTypeHierarchy"),
-            Direction::Supertypes => (("type-hierarchy-sub", "Show Subtypes", "editor.showSubtypes"), "editor.closeTypeHierarchy"),
+            Direction::CallsTo => (("call-outgoing", crate::nls::tr("Show Outgoing Calls"), "editor.showOutgoingCalls"), "editor.closeCallHierarchy"),
+            Direction::CallsFrom => (("call-incoming", crate::nls::tr("Show Incoming Calls"), "editor.showIncomingCalls"), "editor.closeCallHierarchy"),
+            Direction::Subtypes => (("type-hierarchy-super", crate::nls::tr("Show Supertypes"), "editor.showSupertypes"), "editor.closeTypeHierarchy"),
+            Direction::Supertypes => (("type-hierarchy-sub", crate::nls::tr("Show Subtypes"), "editor.showSubtypes"), "editor.closeTypeHierarchy"),
         };
-        let actions = vec![self.peek_action(flip.0, flip.1, flip.2, cx).into_any_element(), self.peek_action("close", "Close", close, cx).into_any_element()];
+        let actions = vec![self.peek_action(flip.0, flip.1, flip.2, cx).into_any_element(), self.peek_action("close", crate::nls::tr("Close"), close, cx).into_any_element()];
         let head = self.peek_head(title, actions);
         self.peek_zone(PeekKind::Hierarchy, editor, content_left, char_width, head, |preview_width, body_height, cx| match &widget.state {
             State::Loading => (div().into_any_element(), false),

@@ -105,9 +105,9 @@ fn composite_arg(args: &[Value]) -> Option<&'static str> {
 impl Workbench {
     /// The containers the activity bar can show (`visibleItems`), pinned or not, in its order: id and title.
     pub(super) fn activity_bar_containers(&self) -> Vec<(&'static str, &'static str)> {
-        let mut containers: Vec<_> = VIEW_CONTAINERS.into_iter().filter(|(_, _, _, command, _)| !self.container_hidden_if_empty(command) && self.container_location(command) == super::layout::Part::SideBar).map(|(_, _, title, command, _)| (command, title)).collect();
+        let mut containers: Vec<_> = VIEW_CONTAINERS.into_iter().filter(|(_, _, _, command, _)| !self.container_hidden_if_empty(command) && self.container_location(command) == super::layout::Part::SideBar).map(|(_, _, title, command, _)| (command, crate::nls::tr(title))).collect();
         if self.testing_container_shown() && self.container_location(super::view_locations::TESTING_CONTAINER) == super::layout::Part::SideBar {
-            containers.push(("workbench.view.testing", "Testing"));
+            containers.push(("workbench.view.testing", crate::nls::tr("Testing")));
         }
         for container in &self.tree_views.containers {
             if self.container_location(container.id) == super::layout::Part::SideBar && !self.shown_views_of(&container.key).is_empty() {
@@ -321,18 +321,18 @@ impl Workbench {
         actions.push(MenuAction::Separator);
         // Unchecked unless toggled: the port has no accounts UI (port/notes.md), as if upstream's default were false.
         let accounts_visible = self.profile_storage.lock().unwrap().get(ACCOUNTS_VISIBILITY_KEY) == Some("true");
-        actions.push(MenuAction::Command { id: "toggleAccountsVisibility".into(), title: "Accounts".into(), enabled: true, checked: accounts_visible, alt: None });
+        actions.push(MenuAction::Command { id: "toggleAccountsVisibility".into(), title: crate::nls::tr("Accounts").into(), enabled: true, checked: accounts_visible, alt: None });
         actions.push(MenuAction::Separator);
         let position_actions = menu_actions(&self.menus, MenuId::ActivityBarPositionMenu, context).into_iter().filter(|action| !matches!(action, MenuAction::Separator)).collect();
-        actions.push(MenuAction::Submenu { title: "Activity Bar Position".into(), actions: position_actions, checked: false });
+        actions.push(MenuAction::Submenu { title: crate::nls::tr("Activity Bar Position").into(), actions: position_actions, checked: false });
         if self.setting("workbench.activityBar.location") == "default" {
             let compact = self.setting("workbench.activityBar.compact") == true;
             let size = |id: &str, title: &str, checked: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked, alt: None };
-            let sizes = vec![size("workbench.action.activityBar.size.default", "Default", !compact), size("workbench.action.activityBar.size.compact", "Compact", compact)];
-            actions.push(MenuAction::Submenu { title: "Activity Bar Size".into(), actions: sizes, checked: false });
+            let sizes = vec![size("workbench.action.activityBar.size.default", crate::nls::tr("Default"), !compact), size("workbench.action.activityBar.size.compact", crate::nls::tr("Compact"), compact)];
+            actions.push(MenuAction::Submenu { title: crate::nls::tr("Activity Bar Size").into(), actions: sizes, checked: false });
         }
         let side_bar_right = self.arrangement().side_bar == super::layout::Position::Right;
-        let title = if side_bar_right { "Move Primary Side Bar Left" } else { "Move Primary Side Bar Right" };
+        let title = if side_bar_right { crate::nls::tr("Move Primary Side Bar Left") } else { crate::nls::tr("Move Primary Side Bar Right") };
         actions.push(MenuAction::Command { id: "workbench.action.toggleSidebarPosition".into(), title: title.into(), enabled: true, checked: false, alt: None });
     }
 
@@ -340,11 +340,11 @@ impl Workbench {
     fn fill_panel_menu(&mut self, actions: &mut Vec<MenuAction>, context: &HashMap<String, Value>) {
         self.push_views_submenu(Part::Panel, actions);
         let submenu = |menu, title: &str| MenuAction::Submenu { title: title.into(), actions: menu_actions(&self.menus, menu, context).into_iter().filter(|action| !matches!(action, MenuAction::Separator)).collect(), checked: false };
-        let position = submenu(MenuId::PanelPositionMenu, "Panel Position");
-        let align = submenu(MenuId::PanelAlignmentMenu, "Align Panel");
-        let labels = if self.setting("workbench.panel.showLabels") == false { "Show Labels" } else { "Show Icons" };
+        let position = submenu(MenuId::PanelPositionMenu, crate::nls::tr("Panel Position"));
+        let align = submenu(MenuId::PanelAlignmentMenu, crate::nls::tr("Align Panel"));
+        let labels = if self.setting("workbench.panel.showLabels") == false { crate::nls::tr("Show Labels") } else { crate::nls::tr("Show Icons") };
         let command = |id: &str, title: &str| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked: false, alt: None };
-        actions.extend([MenuAction::Separator, position, align, command(PANEL_SHOW_LABELS, labels), command("workbench.action.togglePanel", "Hide Panel")]);
+        actions.extend([MenuAction::Separator, position, align, command(PANEL_SHOW_LABELS, labels), command("workbench.action.togglePanel", crate::nls::tr("Hide Panel"))]);
     }
 
     /// auxiliaryBarPart.ts `fillExtraContextMenuActions`; labels show only beside a side activity bar (`canShowLabels`).
@@ -352,17 +352,17 @@ impl Workbench {
         self.push_views_submenu(Part::AuxiliaryBar, actions);
         let position_actions = menu_actions(&self.menus, MenuId::ActivityBarPositionMenu, context).into_iter().filter(|action| !matches!(action, MenuAction::Separator)).collect();
         let side_bar_left = self.arrangement().side_bar == super::layout::Position::Left;
-        let move_title = if side_bar_left { "Move Secondary Side Bar Left" } else { "Move Secondary Side Bar Right" };
+        let move_title = if side_bar_left { crate::nls::tr("Move Secondary Side Bar Left") } else { crate::nls::tr("Move Secondary Side Bar Right") };
         let location = self.setting("workbench.activityBar.location");
         let can_show_labels = location != "top" && location != "bottom";
-        let labels = if can_show_labels && self.setting("workbench.secondarySideBar.showLabels") != false { "Show Icons" } else { "Show Labels" };
+        let labels = if can_show_labels && self.setting("workbench.secondarySideBar.showLabels") != false { crate::nls::tr("Show Icons") } else { crate::nls::tr("Show Labels") };
         let command = |id: &str, title: &str, enabled: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled, checked: false, alt: None };
         actions.extend([
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Activity Bar Position".into(), actions: position_actions, checked: false },
+            MenuAction::Submenu { title: crate::nls::tr("Activity Bar Position").into(), actions: position_actions, checked: false },
             command("workbench.action.toggleSidebarPosition", move_title, true),
             command(AUXILIARY_BAR_SHOW_LABELS, labels, can_show_labels),
-            command("workbench.action.toggleAuxiliaryBar", "Hide Secondary Side Bar", true),
+            command("workbench.action.toggleAuxiliaryBar", crate::nls::tr("Hide Secondary Side Bar"), true),
         ]);
     }
 
@@ -373,7 +373,7 @@ impl Workbench {
         let views = self.views_submenu(super::view_locations::pane_container(container).key());
         if views.len() > 1 && views.iter().any(|action| matches!(action, MenuAction::Command { enabled: true, .. })) {
             actions.push(MenuAction::Separator);
-            actions.push(MenuAction::Submenu { title: "Views".into(), actions: views, checked: false });
+            actions.push(MenuAction::Submenu { title: crate::nls::tr("Views").into(), actions: views, checked: false });
         }
     }
 
@@ -399,29 +399,29 @@ impl Workbench {
                     workbench.execute_command(super::keybindings_editor_view::OPEN_COMMAND, vec![json!(format!("@command:{open_command}"))], window, cx)
                 });
             }
-            actions.push(command(&id, "Configure Keybinding".into()));
+            actions.push(command(&id, crate::nls::tr("Configure Keybinding").into()));
         }
         let items = self.bar_items(part);
         let unpinned = self.unpinned_containers(part);
         let name = items.iter().find(|(id, _)| *id == item).map_or(item, |(_, title)| *title);
         let pinned_count = items.iter().filter(|(id, _)| !unpinned.iter().any(|other| other == id)).count();
         actions.push(match unpinned.iter().any(|other| other == item) {
-            true => command(TOGGLE_COMPOSITE_PINNED, format!("Keep '{name}'")),
-            false => MenuAction::Command { id: TOGGLE_COMPOSITE_PINNED.into(), title: format!("Hide '{name}'"), enabled: pinned_count > 1, checked: false, alt: None },
+            true => command(TOGGLE_COMPOSITE_PINNED, crate::nls::format("Keep '{0}'", &[name])),
+            false => MenuAction::Command { id: TOGGLE_COMPOSITE_PINNED.into(), title: crate::nls::format("Hide '{0}'", &[name]), enabled: pinned_count > 1, checked: false, alt: None },
         });
-        let badge = if self.badges_enabled(container) { "Hide Badge" } else { "Show Badge" };
+        let badge = if self.badges_enabled(container) { crate::nls::tr("Hide Badge") } else { crate::nls::tr("Show Badge") };
         actions.push(command(TOGGLE_COMPOSITE_BADGE, badge.into()));
         let current = self.container_location(container);
         let default = self.default_container_location(container);
-        let moves = [(Part::SideBar, "Primary Side Bar"), (Part::AuxiliaryBar, "Secondary Side Bar"), (Part::Panel, "Panel")]
+        let moves = [(Part::SideBar, crate::nls::tr("Primary Side Bar")), (Part::AuxiliaryBar, crate::nls::tr("Secondary Side Bar")), (Part::Panel, crate::nls::tr("Panel"))]
             .into_iter()
             .filter(|(location, _)| *location != current)
             .map(|(location, label)| command(&format!("{MOVE_CONTAINER_PREFIX}{}", location_code(location)), label.into()))
             .collect();
         actions.push(MenuAction::Separator);
-        actions.push(MenuAction::Submenu { title: "Move To".into(), actions: moves, checked: false });
+        actions.push(MenuAction::Submenu { title: crate::nls::tr("Move To").into(), actions: moves, checked: false });
         if default != current || self.view_to_reset(container).is_some() {
-            actions.push(command(RESET_LOCATION, "Reset Location".into()));
+            actions.push(command(RESET_LOCATION, crate::nls::tr("Reset Location").into()));
         }
         let (bar_actions, keybinding_commands) = self.bar_menu_actions(part, &context);
         actions.push(MenuAction::Separator);

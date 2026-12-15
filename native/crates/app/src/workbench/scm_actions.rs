@@ -377,7 +377,7 @@ impl Workbench {
         let terminal = setting.as_str().filter(|app| !app.is_empty()).unwrap_or("Terminal.app");
         match std::process::Command::new("/usr/bin/open").arg("-a").arg(terminal).arg(&root).current_dir(&root).spawn() {
             Ok(_) => Outcome::done(),
-            Err(error) => Outcome::error(format!("Opening {} in {terminal}: {error}", root.display())),
+            Err(error) => Outcome::error(crate::nls::format("Opening {0} in {1}: {2}", &[&root.display().to_string(), terminal, &error.to_string()])),
         }
     }
 
@@ -819,7 +819,7 @@ pub fn menu_items() -> Vec<MenuItem> {
             "" => Entry::Submenu { submenu: MenuId::ScmViewSort, toggled: None },
             id => Entry::Command { id: id.to_string(), precondition: precondition.and_then(Expr::deserialize), toggled: Toggled::when(toggled.and_then(Expr::deserialize)), alt: None },
         };
-        items.push(MenuItem { menu, entry, title: title.to_string(), group: group.to_string(), order, when: when.and_then(Expr::deserialize) });
+        items.push(MenuItem { menu, entry, title: crate::nls::tr(title).to_string(), group: group.to_string(), order, when: when.and_then(Expr::deserialize) });
     }
     items
 }

@@ -70,10 +70,10 @@ fn label_with_source(label: &str, provider: &str) -> String {
 }
 
 impl EditorTypes {
-    /// `editorTypeDisplayLabel`: a diff's text editor is the "Text Diff Editor".
+    /// `editorTypeDisplayLabel`: a diff's text editor is the crate::nls::tr("Text Diff Editor").
     fn label(&self, id: &str, label: &str) -> String {
         match self.diff.is_some() && id == "default" {
-            true => "Text Diff Editor".to_owned(),
+            true => crate::nls::tr("Text Diff Editor").to_owned(),
             false => label.to_owned(),
         }
     }
@@ -165,7 +165,7 @@ impl Workbench {
                 .child(measure)
                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label.clone()))
                 .child(chevron)
-                .child(self.hover_target("breadcrumbs-editor-type-hover", HoverContent::Text(format!("Editor: {label}")), HoverOptions::mouse()))
+                .child(self.hover_target("breadcrumbs-editor-type-hover", HoverContent::Text(crate::nls::format("Editor: {0}", &[&label])), HoverOptions::mouse()))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -263,13 +263,13 @@ impl Workbench {
         let mut actions = reopen;
         actions.push(MenuAction::Separator);
         let submenu_title = match diff {
-            true => format!("Set Default (Diff Only) for '{}'", types.pattern),
-            false => format!("Set Default for '{}'", types.pattern),
+            true => crate::nls::format("Set Default (Diff Only) for '{0}'", &[&types.pattern]),
+            false => crate::nls::format("Set Default for '{0}'", &[&types.pattern]),
         };
         actions.push(MenuAction::Submenu { title: submenu_title, actions: set_default, checked: false });
         if let Some((original, modified)) = types.diff {
             actions.push(MenuAction::Separator);
-            for (command, title, side) in [(OPEN_ORIGINAL, "Open Original", original), (OPEN_MODIFIED, "Open Modified", modified)] {
+            for (command, title, side) in [(OPEN_ORIGINAL, crate::nls::tr("Open Original"), original), (OPEN_MODIFIED, crate::nls::tr("Open Modified"), modified)] {
                 self.commands.register(command, move |workbench, _, window, cx| workbench.open_with_resolver(&side, None, json!({}), window, cx));
                 actions.push(MenuAction::Command { id: command.to_owned(), title: title.to_owned(), enabled: true, checked: false, alt: None });
             }

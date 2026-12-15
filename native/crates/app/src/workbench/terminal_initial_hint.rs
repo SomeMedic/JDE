@@ -66,7 +66,7 @@ impl Workbench {
                 }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    let action = MenuAction::Command { id: DISABLE_HINT.into(), title: "Disable Initial Hint".into(), enabled: true, checked: false, alt: None };
+                    let action = MenuAction::Command { id: DISABLE_HINT.into(), title: crate::nls::tr("Disable Initial Hint").into(), enabled: true, checked: false, alt: None };
                     let context = workbench.key_context(window);
                     workbench.show_context_menu_actions(vec![action], &context, Bounds { origin: event.position, size: Default::default() }, Vec::new(), window, cx);
                 }))
@@ -99,7 +99,7 @@ impl Workbench {
         let suggest = div()
             .flex()
             .items_center()
-            .child(link("terminal-initial-hint-suggest", "Show suggestions ", TRIGGER_SUGGEST, json!(null)))
+            .child(link("terminal-initial-hint-suggest", crate::nls::tr("Show suggestions "), TRIGGER_SUGGEST, json!(null)))
             // The hint's `KeybindingLabel` gets no styles: keybindingLabel.css keys bordered in currentColor, no fill.
             .children(keys.iter().enumerate().map(|(index, key)| {
                 div()
@@ -121,7 +121,7 @@ impl Workbench {
             }))
             .when(!compact, |line| line.child(link("terminal-initial-hint-suggest-after", ". ", TRIGGER_SUGGEST, json!(null))));
         if compact {
-            let dismiss = link("terminal-initial-hint-disable", "Don't show this again", DISABLE_HINT, json!(null));
+            let dismiss = link("terminal-initial-hint-disable", crate::nls::tr("Don't show this again"), DISABLE_HINT, json!(null));
             return div().flex().flex_col().child(suggest).child(div().flex().child(dismiss)).into_any_element();
         }
         // One inline line upstream: the prose shares the suggestion's baseline beside the 18px keys and wraps by
@@ -133,11 +133,11 @@ impl Workbench {
             .items_center()
             .child(suggest)
             // " Start typing..." in upstream; HTML collapses its space into the ". " before it.
-            .children(words("Start typing to dismiss or "))
-            .child(link("terminal-initial-hint-disable", "don't ", DISABLE_HINT, json!(null)))
-            .child(link("terminal-initial-hint-disable-show", "show", DISABLE_HINT, json!(null)))
-            .children(words(" this ").map(|word| word.italic()))
-            .child(div().debug_selector(|| "terminal-initial-hint-again".into()).italic().child("again."))
+            .children(words(crate::nls::tr("Start typing to dismiss or ")))
+            .child(link("terminal-initial-hint-disable", crate::nls::tr("don't "), DISABLE_HINT, json!(null)))
+            .child(link("terminal-initial-hint-disable-show", crate::nls::tr("show"), DISABLE_HINT, json!(null)))
+            .children(words(crate::nls::tr(" this ")).map(|word| word.italic()))
+            .child(div().debug_selector(|| "terminal-initial-hint-again".into()).italic().child(crate::nls::tr("again.")))
             .into_any_element()
     }
 }

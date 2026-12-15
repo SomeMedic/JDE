@@ -13,6 +13,15 @@ use crate::main_thread_quick_open::Owner;
 use crate::quick_input::Event;
 use crate::workbench::Workbench;
 
+#[test]
+fn russian_default_layout_label_does_not_change_custom_names() {
+    let _ru = crate::nls::test_pack::russian();
+    let mut layout = super::NamedLayout { id: super::DEFAULT_ID.into(), name: "Default".into() };
+    assert_eq!(layout.display_name(), "По умолчанию");
+    layout.id = "custom".into();
+    assert_eq!(layout.display_name(), "Default");
+}
+
 struct Window {
     workbench: gpui::Entity<Workbench>,
     stores: Stores,

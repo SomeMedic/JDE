@@ -40,7 +40,7 @@ impl Workbench {
     pub(super) fn extensions_title(&self) -> String {
         let container = crate::nls::localize_in(super::extensions_view::VIEWLET_ID, "Extensions");
         match self.extensions_viewlet.panes.as_slice() {
-            [pane] => format!("{container}: {}", crate::nls::localize_in(pane.descriptor.id, pane.descriptor.title)),
+            [pane] => format!("{container}: {}", crate::nls::localize_in(pane.descriptor.id, crate::nls::tr(pane.descriptor.title))),
             _ => container.into_owned(),
         }
     }
@@ -66,21 +66,21 @@ impl Workbench {
         let command = |id: &str, title: &str| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked: false, alt: None };
         let auto_update_on = self.auto_update_on();
         vec![
-            command("workbench.extensions.action.checkForUpdates", "Check for Extension Updates"),
+            command("workbench.extensions.action.checkForUpdates", crate::nls::tr("Check for Extension Updates")),
             match auto_update_on {
-                true => command("workbench.extensions.action.disableAutoUpdate", "Disable Auto Update for All Extensions"),
-                false => command("workbench.extensions.action.enableAutoUpdate", "Enable Auto Update for All Extensions"),
+                true => command("workbench.extensions.action.disableAutoUpdate", crate::nls::tr("Disable Auto Update for All Extensions")),
+                false => command("workbench.extensions.action.enableAutoUpdate", crate::nls::tr("Enable Auto Update for All Extensions")),
             },
-            command("workbench.extensions.action.updateAllExtensions", "Update All Extensions"),
+            command("workbench.extensions.action.updateAllExtensions", crate::nls::tr("Update All Extensions")),
             MenuAction::Separator,
-            command("workbench.extensions.action.enableAll", "Enable All Extensions"),
-            command("workbench.extensions.action.disableAll", "Disable All Installed Extensions"),
-            MenuAction::Command { id: "extension.bisect.start".into(), title: "Start Extension Bisect".into(), enabled: self.extensions_viewlet.bisect.is_none(), checked: false, alt: None },
+            command("workbench.extensions.action.enableAll", crate::nls::tr("Enable All Extensions")),
+            command("workbench.extensions.action.disableAll", crate::nls::tr("Disable All Installed Extensions")),
+            MenuAction::Command { id: "extension.bisect.start".into(), title: crate::nls::tr("Start Extension Bisect").into(), enabled: self.extensions_viewlet.bisect.is_none(), checked: false, alt: None },
             MenuAction::Separator,
-            MenuAction::Submenu { title: "Views".into(), actions: Vec::new(), checked: false },
+            MenuAction::Submenu { title: crate::nls::tr("Views").into(), actions: Vec::new(), checked: false },
             MenuAction::Separator,
-            command("workbench.extensions.action.installVSIX", "Install from VSIX..."),
-            command(super::manage_stores::MANAGE_STORES, "Manage Stores..."),
+            command("workbench.extensions.action.installVSIX", crate::nls::tr("Install from VSIX...")),
+            command(super::manage_stores::MANAGE_STORES, crate::nls::tr("Manage Stores...")),
         ]
         .into_iter()
         .filter(|action| !matches!(action, MenuAction::Submenu { actions, .. } if actions.is_empty()))
@@ -99,7 +99,7 @@ impl Workbench {
             _ => {
                 let view_panes = panes.iter().enumerate().map(|(index, pane)| ViewPane {
                     id: pane.descriptor.id,
-                    title: pane.descriptor.title.to_owned(),
+                    title: crate::nls::tr(pane.descriptor.title).to_owned(),
                     description: None,
                     actions: self.extensions_pane_actions(pane, cx),
                     draws_more: false,
@@ -122,7 +122,7 @@ impl Workbench {
             "workbench.views.extensions.searchOutdated" if !pane.extensions.is_empty() => {
                 let command = "workbench.extensions.action.updateAllExtensions";
                 // actionbar.css `.action-label` of an action without an icon: its title, 11px, 3px padding.
-                let label = div().id(command).px(px(3.)).rounded(px(4.)).text_size(px(11.)).cursor_pointer().hover(|label| label.bg(self.color("toolbar.hoverBackground"))).child("Update All Extensions").on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
+                let label = div().id(command).px(px(3.)).rounded(px(4.)).text_size(px(11.)).cursor_pointer().hover(|label| label.bg(self.color("toolbar.hoverBackground"))).child(crate::nls::tr("Update All Extensions")).on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     drop(workbench.execute_command(command, Vec::new(), window, cx));
                 }));
@@ -148,7 +148,7 @@ impl Workbench {
         let viewlet = &self.extensions_viewlet;
         let focused = viewlet.search_focus.is_focused(window);
         let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or(self.color("input.background")) };
-        let placeholder = Some("Search Extensions in Marketplace".to_owned());
+        let placeholder = Some(crate::nls::tr("Search Extensions in Marketplace").to_owned());
         let has_value = !viewlet.search.value.is_empty();
         let clear = self.search_action("clear-all", "workbench.extensions.action.clearExtensionsSearchResults", has_value, cx);
         let filter = self.icon("filter", 22., 16., self.foreground_or("icon.foreground")).id("extensions-filter").rounded(px(4.)).cursor_pointer().hover(|action| action.bg(self.color("toolbar.hoverBackground"))).on_mouse_down(
@@ -184,7 +184,7 @@ impl Workbench {
             _ if !pane.extensions.is_empty() => Some(self.extensions_list(index, pane, list_focused, cx)),
             _ if pane.loading => None,
             _ => pane.message.as_ref().map(|(_, message)| {
-                let manage = pane.no_stores.then(|| self.text_link("manage-stores", "Manage Stores", cx.listener(|workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command(super::manage_stores::MANAGE_STORES, Vec::new(), window, cx)))));
+                let manage = pane.no_stores.then(|| self.text_link("manage-stores", crate::nls::tr("Manage Stores"), cx.listener(|workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command(super::manage_stores::MANAGE_STORES, Vec::new(), window, cx)))));
                 div().flex_1().child(self.pane_message_line().child(message.clone()).children(manage.map(|link| link.ml(px(4.))))).into_any_element()
             }),
         };
@@ -196,10 +196,10 @@ impl Workbench {
             let store = &paging.store;
             let retry = {
                 let store = store.clone();
-                self.text_link(gpui::SharedString::from(format!("retry-store-{store}")), "Retry", cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.retry_store(index, &store, cx)))
+                self.text_link(gpui::SharedString::from(format!("retry-store-{store}")), crate::nls::tr("Retry"), cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.retry_store(index, &store, cx)))
             };
             let name = self.stores.get(store).map_or(store.as_str(), |store| store.name.as_str());
-            body = body.child(self.pane_message_line().flex_none().child(format!("{name}: couldn't connect.")).child(retry.ml(px(4.))));
+            body = body.child(self.pane_message_line().flex_none().child(crate::nls::tr("{0}: couldn't connect.").replace("{0}", name)).child(retry.ml(px(4.))));
         }
         Some(body.children(content).into_any_element())
     }
@@ -398,6 +398,8 @@ impl Workbench {
     fn install_count_small(&self, extension: &Extension) -> Option<Div> {
         let count = extension.install_count().filter(|count| *count > 0.)?;
         let label = match count {
+            count if count > 1_000_000. && crate::nls::is_russian() => format!("{} млн", (count / 100_000.).floor() / 10.).replace('.', ","),
+            count if count > 1000. && crate::nls::is_russian() => format!("{} тыс.", (count / 1000.).floor()),
             count if count > 1_000_000. => format!("{}M", (count / 100_000.).floor() / 10.),
             count if count > 1000. => format!("{}K", (count / 1000.).floor()),
             count => format!("{count}"),
@@ -410,7 +412,8 @@ impl Workbench {
     fn activation_time(&self, extension: &Extension) -> Option<Div> {
         let activation = crate::perf::activation(&extension.identifier().id)?;
         let foreground = self.foreground_or("sideBar.foreground");
-        let time = format!("{}ms", activation.code_loading + activation.activate_call);
+        let unit = if crate::nls::is_russian() { " мс" } else { "ms" };
+        let time = format!("{}{unit}", activation.code_loading + activation.activate_call);
         let selector = format!("activation-time {} {time}", extension.identifier().id);
         Some(div().debug_selector(move || selector).ml(px(2.)).flex().items_center().text_size(px(11.)).child(self.icon("history", 16., 16., foreground).mr(px(2.))).child(time))
     }
@@ -421,9 +424,10 @@ impl Workbench {
         if extension.rating_count().unwrap_or(0.) == 0. {
             return None;
         }
-        let rating = (rating * 2.).round() / 2.;
+        let rating = ((rating * 2.).round() / 2.).to_string();
+        let rating = if crate::nls::is_russian() { rating.replace('.', ",") } else { rating };
         let star = self.color("extensionIcon.starForeground");
-        Some(div().flex().items_center().text_size(px(10.4)).child(self.icon("star-full", 16., 16., star).mr(px(2.))).child(format!("{rating}")))
+        Some(div().flex().items_center().text_size(px(10.4)).child(self.icon("star-full", 16., 16., star).mr(px(2.))).child(rating))
     }
 
     /// The row's or the editor's action bar: status labels, Update, the install dropdown, Installing, and the
@@ -466,20 +470,20 @@ impl Workbench {
                 let has_pre_release = extension.gallery.as_ref().is_some_and(|gallery| gallery.has_pre_release_version);
                 buttons.push(install_dropdown(id, has_pre_release, extension.store()));
             }
-            ExtensionState::Installing => buttons.push(button("Installing", false, "", Vec::new())),
-            ExtensionState::Uninstalling => buttons.push(button("Uninstalling", false, "", Vec::new())),
+            ExtensionState::Installing => buttons.push(button(crate::nls::tr("Installing"), false, "", Vec::new())),
+            ExtensionState::Uninstalling => buttons.push(button(crate::nls::tr("Uninstalling"), false, "", Vec::new())),
             ExtensionState::Installed => {
                 if extension.restart_required && !extension.is_builtin() {
-                    buttons.push(button("Restart Extensions", true, "workbench.action.restartExtensionHost", Vec::new()));
+                    buttons.push(button(crate::nls::tr("Restart Extensions"), true, "workbench.action.restartExtensionHost", Vec::new()));
                 }
                 if extension.outdated() && extension.enablement.is_enabled() {
-                    let label = if in_editor { format!("Update to v{}", extension.latest_version()) } else { "Update".into() };
+                    let label = if in_editor { crate::nls::tr("Update to v{0}").replace("{0}", extension.latest_version()) } else { crate::nls::tr("Update").into() };
                     buttons.push(ButtonSpec { label, prominent: true, command: "extensions.update", args: vec![json!(id)], dropdown: Vec::new() });
                 }
                 if in_editor {
                     buttons.extend(self.enablement_buttons(extension));
                     if !extension.is_builtin() {
-                        buttons.push(button("Uninstall", false, "extensions.uninstall", vec![json!(id)]));
+                        buttons.push(button(crate::nls::tr("Uninstall"), false, "extensions.uninstall", vec![json!(id)]));
                     }
                 }
             }
@@ -496,16 +500,16 @@ impl Workbench {
             EnablementState::DisabledGlobally | EnablementState::DisabledWorkspace => {
                 let mut dropdown = Vec::new();
                 if has_workspace {
-                    dropdown.push(command("extensions.enableForWorkspace", "Enable (Workspace)"));
+                    dropdown.push(command("extensions.enableForWorkspace", crate::nls::tr("Enable (Workspace)")));
                 }
-                vec![ButtonSpec { label: "Enable".into(), prominent: false, command: "extensions.enableGlobally", args: vec![id], dropdown }]
+                vec![ButtonSpec { label: crate::nls::tr("Enable").into(), prominent: false, command: "extensions.enableGlobally", args: vec![id], dropdown }]
             }
             EnablementState::EnabledGlobally | EnablementState::EnabledWorkspace if !extension.is_language_pack() => {
                 let mut dropdown = Vec::new();
                 if has_workspace {
-                    dropdown.push(command("extensions.disableForWorkspace", "Disable (Workspace)"));
+                    dropdown.push(command("extensions.disableForWorkspace", crate::nls::tr("Disable (Workspace)")));
                 }
-                vec![ButtonSpec { label: "Disable".into(), prominent: false, command: "extensions.disableGlobally", args: vec![id], dropdown }]
+                vec![ButtonSpec { label: crate::nls::tr("Disable").into(), prominent: false, command: "extensions.disableGlobally", args: vec![id], dropdown }]
             }
             _ => Vec::new(),
         }
@@ -656,22 +660,22 @@ impl Workbench {
             let user_enabled = matches!(extension.enablement, EnablementState::EnabledGlobally | EnablementState::EnabledWorkspace);
             let action = |id: &str, title: &str, enabled: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled, checked: false, alt: None };
             groups.push(vec![
-                action("extensions.enableGlobally", "Enable", self.is_disabled_globally(&identifier) && can_change),
-                action("extensions.enableForWorkspace", "Enable (Workspace)", !extension.enablement.is_enabled() && can_change_workspace),
+                action("extensions.enableGlobally", crate::nls::tr("Enable"), self.is_disabled_globally(&identifier) && can_change),
+                action("extensions.enableForWorkspace", crate::nls::tr("Enable (Workspace)"), !extension.enablement.is_enabled() && can_change_workspace),
             ]);
             groups.push(vec![
-                action("extensions.disableGlobally", "Disable", extension.running && user_enabled && can_change),
-                action("extensions.disableForWorkspace", "Disable (Workspace)", extension.running && has_workspace && user_enabled && can_change_workspace),
+                action("extensions.disableGlobally", crate::nls::tr("Disable"), extension.running && user_enabled && can_change),
+                action("extensions.disableForWorkspace", crate::nls::tr("Disable (Workspace)"), extension.running && has_workspace && user_enabled && can_change_workspace),
             ]);
             if !extension.is_builtin() {
                 let checked = self.is_auto_update_enabled_for(extension);
-                update.push(MenuAction::Command { id: "workbench.extensions.action.toggleAutoUpdateForExtension".into(), title: "Auto Update".into(), enabled: true, checked, alt: None });
+                update.push(MenuAction::Command { id: "workbench.extensions.action.toggleAutoUpdateForExtension".into(), title: crate::nls::tr("Auto Update").into(), enabled: true, checked, alt: None });
             }
             let another_version = !extension.is_builtin() && identifier.uuid.is_some();
-            install.push(action("workbench.extensions.action.install.anotherVersion", "Install Specific Version...", another_version));
-            install.push(action("extensions.uninstall", "Uninstall", !extension.is_builtin()));
+            install.push(action("workbench.extensions.action.install.anotherVersion", crate::nls::tr("Install Specific Version..."), another_version));
+            install.push(action("extensions.uninstall", crate::nls::tr("Uninstall"), !extension.is_builtin()));
         } else if extension.state == ExtensionState::Uninstalled && gallery && !extension.gallery.as_ref().is_some_and(|gallery| needs_install_anyway(&self.stores, gallery)) {
-            install.insert(0, command("extensions.install", "Install"));
+            install.insert(0, command("extensions.install", crate::nls::tr("Install")));
         }
         update.extend(menu(&|group| group == UPDATE_ACTIONS_GROUP));
         groups.push(update);
@@ -715,10 +719,10 @@ impl Workbench {
 /// The button and its dropdown install from `store`, the store of the row.
 fn install_dropdown(id: String, has_pre_release: bool, store: Option<&str>) -> ButtonSpec {
     let prefer_pre_release = !crate::product::is_stable();
-    let (label, command) = if has_pre_release && prefer_pre_release { ("Install Pre-Release", "extensions.installPreRelease") } else { ("Install", "extensions.install") };
+    let (label, command) = if has_pre_release && prefer_pre_release { (crate::nls::tr("Install Pre-Release"), "extensions.installPreRelease") } else { (crate::nls::tr("Install"), "extensions.install") };
     let mut dropdown = Vec::new();
     if has_pre_release {
-        let (command, title) = if prefer_pre_release { ("extensions.install", "Install Release Version") } else { ("extensions.installPreRelease", "Install Pre-Release Version") };
+        let (command, title) = if prefer_pre_release { ("extensions.install", crate::nls::tr("Install Release Version")) } else { ("extensions.installPreRelease", crate::nls::tr("Install Pre-Release Version")) };
         dropdown.push(MenuAction::Command { id: command.into(), title: title.into(), enabled: true, checked: false, alt: None });
     }
     ButtonSpec { label: label.into(), prominent: true, command, args: vec![json!(id), json!(false), json!(store)], dropdown }
@@ -744,28 +748,28 @@ pub(super) fn row_publisher(stores: &exthost::stores::Stores, extension: &Extens
 /// Store submenu of the enabled stores when there is more than one.
 pub(super) fn extensions_filter_actions(stores: &exthost::stores::Stores) -> Vec<MenuAction> {
     let command = |id: String, title: &str| MenuAction::Command { id, title: title.into(), enabled: true, checked: false, alt: None };
-    let categories = crate::extensions_model::CATEGORIES.iter().map(|category| command(format!("extensions.actions.searchByCategory.{category}"), category)).collect();
-    let sorts = SORTS.iter().map(|(id, title)| command(format!("extensions.sort.{id}"), title)).collect();
+    let categories = crate::extensions_model::CATEGORIES.iter().map(|category| command(format!("extensions.actions.searchByCategory.{category}"), crate::nls::tr(category))).collect();
+    let sorts = SORTS.iter().map(|(id, title)| command(format!("extensions.sort.{id}"), crate::nls::tr(title))).collect();
     let store_searches: Vec<MenuAction> = stores.enabled().map(|store| command(format!("{}{}", super::manage_stores::SEARCH_BY_STORE, store.id), &store.name)).collect();
     let mut actions = vec![
-        command("extensions.filter.featured".into(), "Featured"),
-        command("workbench.extensions.action.showPopularExtensions".into(), "Most Popular"),
-        command("workbench.extensions.action.showRecommendedExtensions".into(), "Recommended"),
-        command("workbench.extensions.action.recentlyPublishedExtensions".into(), "Recently Published"),
+        command("extensions.filter.featured".into(), crate::nls::tr("Featured")),
+        command("workbench.extensions.action.showPopularExtensions".into(), crate::nls::tr("Most Popular")),
+        command("workbench.extensions.action.showRecommendedExtensions".into(), crate::nls::tr("Recommended")),
+        command("workbench.extensions.action.recentlyPublishedExtensions".into(), crate::nls::tr("Recently Published")),
         MenuAction::Separator,
-        MenuAction::Submenu { title: "Category".into(), actions: categories, checked: false },
+        MenuAction::Submenu { title: crate::nls::tr("Category").into(), actions: categories, checked: false },
         MenuAction::Separator,
-        command("workbench.extensions.action.listBuiltInExtensions".into(), "Built-in"),
-        command("workbench.extensions.action.extensionUpdates".into(), "Updates"),
-        command("workbench.extensions.action.listWorkspaceUnsupportedExtensions".into(), "Workspace Unsupported"),
-        command("workbench.extensions.action.showEnabledExtensions".into(), "Enabled"),
-        command("workbench.extensions.action.showDisabledExtensions".into(), "Disabled"),
-        command("workbench.extensions.action.installedExtensions".into(), "Installed"),
+        command("workbench.extensions.action.listBuiltInExtensions".into(), crate::nls::tr("Built-in")),
+        command("workbench.extensions.action.extensionUpdates".into(), crate::nls::tr("Updates")),
+        command("workbench.extensions.action.listWorkspaceUnsupportedExtensions".into(), crate::nls::tr("Workspace Unsupported")),
+        command("workbench.extensions.action.showEnabledExtensions".into(), crate::nls::tr("Enabled")),
+        command("workbench.extensions.action.showDisabledExtensions".into(), crate::nls::tr("Disabled")),
+        command("workbench.extensions.action.installedExtensions".into(), crate::nls::tr("Installed")),
         MenuAction::Separator,
-        MenuAction::Submenu { title: "Sort By".into(), actions: sorts, checked: false },
+        MenuAction::Submenu { title: crate::nls::tr("Sort By").into(), actions: sorts, checked: false },
     ];
     if store_searches.len() > 1 {
-        actions.insert(6, MenuAction::Submenu { title: "Store".into(), actions: store_searches, checked: false });
+        actions.insert(6, MenuAction::Submenu { title: crate::nls::tr("Store").into(), actions: store_searches, checked: false });
     }
     actions
 }

@@ -47,14 +47,14 @@ pub fn breakpoint_icon(breakpoint: &Breakpoint, model: &DebugModel, debug_active
     let log = breakpoint.base.log_message.is_some();
     if !breakpoint.base.enabled || !model.breakpoints_activated {
         let icon = if log { "debug-breakpoint-log-disabled" } else { "debug-breakpoint-disabled" };
-        return (icon, if log { "Disabled Logpoint".into() } else { "Disabled Breakpoint".into() });
+        return (icon, if log { crate::nls::tr("Disabled Logpoint").into() } else { crate::nls::tr("Disabled Breakpoint").into() });
     }
     if debug_active && breakpoint.pending() {
         return ("debug-breakpoint-pending", String::new());
     }
     if debug_active && !breakpoint.verified(dirty) {
         let icon = if log { "debug-breakpoint-log-unverified" } else { "debug-breakpoint-unverified" };
-        let message = breakpoint.message(dirty).unwrap_or_else(|| if log { "Unverified Logpoint".into() } else { "Unverified Breakpoint".into() });
+        let message = breakpoint.message(dirty).unwrap_or_else(|| if log { crate::nls::tr("Unverified Logpoint").into() } else { crate::nls::tr("Unverified Breakpoint").into() });
         return (icon, message);
     }
     let triggering = breakpoint.triggered_by.as_deref().and_then(|id| model.breakpoint(id));
@@ -67,20 +67,20 @@ pub fn breakpoint_icon(breakpoint: &Breakpoint, model: &DebugModel, debug_active
         let mut icon = if log { "debug-breakpoint-log" } else { "debug-breakpoint-conditional" };
         if !breakpoint.supported() {
             icon = "debug-breakpoint-unsupported";
-            messages.push("Breakpoints of this type are not supported by the debugger".to_owned());
+            messages.push(crate::nls::tr("Breakpoints of this type are not supported by the debugger").to_owned());
         }
         if let Some(message) = &breakpoint.base.log_message {
-            messages.push(format!("Log Message: {message}"));
+            messages.push(crate::nls::format("Log Message: {0}", &[message]));
         }
         if let Some(condition) = &breakpoint.base.condition {
-            messages.push(format!("Condition: {condition}"));
+            messages.push(crate::nls::format("Condition: {0}", &[condition]));
         }
         if let Some(hit_condition) = &breakpoint.base.hit_condition {
-            messages.push(format!("Hit Count: {hit_condition}"));
+            messages.push(crate::nls::format("Hit Count: {0}", &[hit_condition]));
         }
         if let Some(trigger) = triggering {
             let name = trigger.uri["path"].as_str().and_then(|path| path.rsplit('/').next()).unwrap_or_default();
-            messages.push(format!("Hit after breakpoint: {name}: {}", trigger.line_number()));
+            messages.push(crate::nls::format("Hit after breakpoint: {0}: {1}", &[name, &trigger.line_number().to_string()]));
         }
         return (icon, append(messages.join("\n")));
     }
@@ -125,9 +125,9 @@ pub fn icon_file_and_color(icon: &str) -> (&'static str, &'static str) {
 /// breakpointWidget.ts placeholders, by context.
 fn placeholder(context: WidgetContext) -> &'static str {
     match context {
-        WidgetContext::Condition | WidgetContext::TriggerPoint => "Break when expression evaluates to true. 'Enter' to accept, 'esc' to cancel.",
-        WidgetContext::HitCount => "Break when hit count condition is met. 'Enter' to accept, 'esc' to cancel.",
-        WidgetContext::LogMessage => "Message to log when breakpoint is hit. Expressions within {} are interpolated. 'Enter' to accept, 'esc' to cancel.",
+        WidgetContext::Condition | WidgetContext::TriggerPoint => crate::nls::tr("Break when expression evaluates to true. 'Enter' to accept, 'esc' to cancel."),
+        WidgetContext::HitCount => crate::nls::tr("Break when hit count condition is met. 'Enter' to accept, 'esc' to cancel."),
+        WidgetContext::LogMessage => crate::nls::tr("Message to log when breakpoint is hit. Expressions within {} are interpolated. 'Enter' to accept, 'esc' to cancel."),
     }
 }
 
@@ -214,16 +214,16 @@ impl Workbench {
             [] => {
                 let mut line_args = vec![uri.clone(), json!(line)];
                 line_args.extend(column.map(|column| json!(column)));
-                for (title, command) in [("Add Breakpoint", "_debug.gutter.addBreakpoint"), ("Add Conditional Breakpoint...", "_debug.gutter.addConditionalBreakpoint"), ("Add Logpoint...", "_debug.gutter.addLogpoint"), ("Add Triggered Breakpoint...", "_debug.gutter.addTriggeredBreakpoint")] {
+                for (title, command) in [(crate::nls::tr("Add Breakpoint"), "_debug.gutter.addBreakpoint"), (crate::nls::tr("Add Conditional Breakpoint..."), "_debug.gutter.addConditionalBreakpoint"), (crate::nls::tr("Add Logpoint..."), "_debug.gutter.addLogpoint"), (crate::nls::tr("Add Triggered Breakpoint..."), "_debug.gutter.addTriggeredBreakpoint")] {
                     actions.push(action(self, title.into(), command, line_args.clone()));
                 }
             }
             [breakpoint] => {
-                let kind = if breakpoint.base.log_message.is_some() { "Logpoint" } else { "Breakpoint" };
-                let toggle = if breakpoint.base.enabled { format!("Disable {kind}") } else { format!("Enable {kind}") };
+                let log = breakpoint.base.log_message.is_some();
+                let toggle = if breakpoint.base.enabled { crate::nls::tr(if log { "Disable Logpoint" } else { "Disable Breakpoint" }).to_owned() } else { crate::nls::tr(if log { "Enable Logpoint" } else { "Enable Breakpoint" }).to_owned() };
                 let id = vec![json!(breakpoint.id())];
-                actions.push(action(self, format!("Remove {kind}"), "_debug.gutter.removeBreakpoint", id.clone()));
-                actions.push(action(self, format!("Edit {kind}..."), "_debug.gutter.editBreakpoint", id.clone()));
+                actions.push(action(self, crate::nls::tr(if log { "Remove Logpoint" } else { "Remove Breakpoint" }).to_owned(), "_debug.gutter.removeBreakpoint", id.clone()));
+                actions.push(action(self, crate::nls::tr(if log { "Edit Logpoint..." } else { "Edit Breakpoint..." }).to_owned(), "_debug.gutter.editBreakpoint", id.clone()));
                 actions.push(action(self, toggle, "_debug.gutter.toggleBreakpoint", id));
             }
             _ => {
@@ -235,22 +235,22 @@ impl Workbench {
                 for breakpoint in &breakpoints {
                     let id = vec![json!(breakpoint.id())];
                     let (remove_title, edit_title, toggle_title) = match (breakpoint.column(), breakpoint.base.enabled) {
-                        (Some(column), true) => (format!("Remove Inline Breakpoint on Column {column}"), format!("Edit Inline Breakpoint on Column {column}"), format!("Disable Inline Breakpoint on Column {column}")),
-                        (Some(column), false) => (format!("Remove Inline Breakpoint on Column {column}"), format!("Edit Inline Breakpoint on Column {column}"), format!("Enable Inline Breakpoint on Column {column}")),
-                        (None, enabled) => ("Remove Line Breakpoint".into(), "Edit Line Breakpoint".into(), if enabled { "Disable Line Breakpoint".into() } else { "Enable Line Breakpoint".into() }),
+                        (Some(column), true) => (crate::nls::format("Remove Inline Breakpoint on Column {0}", &[&column.to_string()]), crate::nls::format("Edit Inline Breakpoint on Column {0}", &[&column.to_string()]), crate::nls::format("Disable Inline Breakpoint on Column {0}", &[&column.to_string()])),
+                        (Some(column), false) => (crate::nls::format("Remove Inline Breakpoint on Column {0}", &[&column.to_string()]), crate::nls::format("Edit Inline Breakpoint on Column {0}", &[&column.to_string()]), crate::nls::format("Enable Inline Breakpoint on Column {0}", &[&column.to_string()])),
+                        (None, enabled) => (crate::nls::tr("Remove Line Breakpoint").into(), crate::nls::tr("Edit Line Breakpoint").into(), if enabled { crate::nls::tr("Disable Line Breakpoint").into() } else { crate::nls::tr("Enable Line Breakpoint").into() }),
                     };
                     remove.push(action(self, remove_title, "_debug.gutter.removeBreakpoint", id.clone()));
                     edit.push(action(self, edit_title, "_debug.gutter.editBreakpoint", id.clone()));
                     toggle.push(action(self, toggle_title, "_debug.gutter.toggleBreakpoint", id));
                 }
-                actions.push(MenuAction::Submenu { title: "Remove Breakpoints".into(), actions: remove, checked: false });
-                actions.push(MenuAction::Submenu { title: "Edit Breakpoints".into(), actions: edit, checked: false });
-                actions.push(MenuAction::Submenu { title: "Enable/Disable Breakpoints".into(), actions: toggle, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::tr("Remove Breakpoints").into(), actions: remove, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::tr("Edit Breakpoints").into(), actions: edit, checked: false });
+                actions.push(MenuAction::Submenu { title: crate::nls::tr("Enable/Disable Breakpoints").into(), actions: toggle, checked: false });
             }
         }
         if self.debug.state() == crate::debug::session::State::Stopped {
             actions.push(MenuAction::Separator);
-            actions.push(action(self, "Run to Line".into(), "_debug.gutter.runToLine", vec![uri, json!(line)]));
+            actions.push(action(self, crate::nls::tr("Run to Line").into(), "_debug.gutter.runToLine", vec![uri, json!(line)]));
         }
         actions
     }
@@ -430,16 +430,16 @@ impl Workbench {
             self.breakpoints_changed(change, true, cx);
             return;
         }
-        let kind = if breakpoints.iter().all(|breakpoint| breakpoint.base.log_message.is_some()) { "Logpoint" } else { "Breakpoint" };
+        let log = breakpoints.iter().all(|breakpoint| breakpoint.base.log_message.is_some());
         let (message, toggle) = match enabled {
             true => {
-                let detail = if breakpoints.iter().any(|breakpoint| breakpoint.base.log_message.is_some()) { "log message" } else if breakpoints.iter().any(|breakpoint| breakpoint.base.condition.is_some()) { "condition" } else { "hit count" };
-                (format!("This {} has a {detail} that will get lost on remove. Consider disabling the {} instead.", kind.to_lowercase(), kind.to_lowercase()), format!("Disable {kind}"))
+                let detail = if breakpoints.iter().any(|breakpoint| breakpoint.base.log_message.is_some()) { crate::nls::tr("log message") } else if breakpoints.iter().any(|breakpoint| breakpoint.base.condition.is_some()) { crate::nls::tr("condition") } else { crate::nls::tr("hit count") };
+                (crate::nls::format(if log { "This logpoint has a {0} that will get lost on remove. Consider disabling the logpoint instead." } else { "This breakpoint has a {0} that will get lost on remove. Consider disabling the breakpoint instead." }, &[detail]), crate::nls::tr(if log { "Disable Logpoint" } else { "Disable Breakpoint" }).to_owned())
             }
-            false => (format!("Removing a disabled {} will lose its condition. Consider enabling the {} instead.", kind.to_lowercase(), kind.to_lowercase()), format!("Enable {kind}")),
+            false => (crate::nls::tr(if log { "Removing a disabled logpoint will lose its condition. Consider enabling the logpoint instead." } else { "Removing a disabled breakpoint will lose its condition. Consider enabling the breakpoint instead." }).to_owned(), crate::nls::tr(if log { "Enable Logpoint" } else { "Enable Breakpoint" }).to_owned()),
         };
-        let remove = format!("Remove {kind}");
-        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, gpui::PromptLevel::Warning, &message, None, &[&remove, &toggle, "Cancel"], None, cx);
+        let remove = crate::nls::tr(if log { "Remove Logpoint" } else { "Remove Breakpoint" }).to_owned();
+        let answer = crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, gpui::PromptLevel::Warning, &message, None, &[&remove, &toggle, crate::nls::tr("Cancel")], None, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok((choice, _)) = answer.await else { return };
             let _ = this.update(cx, |workbench, cx| {
@@ -558,7 +558,7 @@ impl Workbench {
         let top = editor.view_zone_top(widget.zone_id, viewport)? - editor.scroll.top;
         let border: Rgba = self.color("debugIcon.breakpointForeground");
         let focused = self.debug_view.widget_focus.is_focused(window);
-        let label = CONTEXT_LABELS.iter().find(|(context, _)| *context == widget.context).map(|(_, label)| *label).unwrap_or_default();
+        let label = CONTEXT_LABELS.iter().find(|(context, _)| *context == widget.context).map(|(_, label)| crate::nls::tr(label)).unwrap_or_default();
         let select = div()
             .id("breakpoint-widget-select")
             .flex_none()
@@ -630,7 +630,7 @@ impl Workbench {
     /// `createTriggerBreakpointInput`: a 300px select box of the candidates after a disabled None, then an OK button
     /// that accepts (breakpointWidget.css `.select-breakpoint-container`).
     fn trigger_breakpoint_select(&self, widget: &BreakpointWidget, cx: &mut Context<Self>) -> AnyElement {
-        let selected = widget.triggered_by.as_deref().and_then(|id| self.debug.model.breakpoint(id)).map_or_else(|| "None".to_owned(), |breakpoint| self.trigger_label(breakpoint));
+        let selected = widget.triggered_by.as_deref().and_then(|id| self.debug.model.breakpoint(id)).map_or_else(|| crate::nls::tr("None").to_owned(), |breakpoint| self.trigger_label(breakpoint));
         let select = div()
             .id("breakpoint-widget-trigger-select")
             .w(px(300.))
@@ -665,7 +665,7 @@ impl Workbench {
         let Some(widget) = self.breakpoint_widget.as_ref() else { return };
         let candidates: Vec<(String, String)> = trigger_candidates(&self.debug.model, widget.breakpoint.as_deref()).into_iter().map(|breakpoint| (breakpoint.id().to_owned(), self.trigger_label(breakpoint))).collect();
         let selected = widget.triggered_by.clone();
-        let mut actions = vec![MenuAction::Command { id: "_debug.breakpointWidget.selectTrigger".into(), title: "None".into(), enabled: false, checked: selected.is_none(), alt: None }];
+        let mut actions = vec![MenuAction::Command { id: "_debug.breakpointWidget.selectTrigger".into(), title: crate::nls::tr("None").into(), enabled: false, checked: selected.is_none(), alt: None }];
         for (id, label) in candidates {
             let checked = selected.as_deref() == Some(id.as_str());
             actions.push(MenuAction::Command { id: self.bound_command("_debug.breakpointWidget.selectTrigger", vec![json!(id)]), title: label, enabled: true, checked, alt: None });

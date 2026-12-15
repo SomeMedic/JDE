@@ -9,6 +9,14 @@ use crate::host_sync::{HostMessage, HostSync};
 use crate::menus::{MenuAction, MenuId};
 use crate::workbench::Workbench;
 
+#[test]
+fn russian_repository_menu_keeps_command_ids_and_groups() {
+    let _ru = crate::nls::test_pack::russian();
+    let command = super::menu_items().into_iter().find(|item| matches!(&item.entry, crate::menus::Entry::Command { id, .. } if id == "workbench.scm.action.setSortKey.status")).unwrap();
+    assert_eq!(command.title, "Сортировать изменения по состоянию");
+    assert_eq!(command.group, "2_sort");
+}
+
 fn workbench_in<'a>(name: &str, cx: &'a mut TestAppContext) -> (gpui::Entity<Workbench>, Receiver<HostMessage>, &'a mut VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();

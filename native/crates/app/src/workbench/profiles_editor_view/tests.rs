@@ -10,6 +10,18 @@ use crate::workbench::Workbench;
 use crate::workbench::user_data_profile::tests::{open_window, profile_names, profiles_service};
 
 #[test]
+fn russian_profile_labels_do_not_rename_user_profiles_or_change_resource_keys() {
+    let _ru = crate::nls::test_pack::russian();
+    let default = storage::profiles::Profile { is_default: true, name: "Default".into(), ..Default::default() };
+    let custom = storage::profiles::Profile { name: "Settings".into(), ..Default::default() };
+    assert_eq!(crate::workbench::user_data_profile::profile_label(&default), "По умолчанию");
+    assert_eq!(crate::workbench::user_data_profile::profile_label(&custom), "Settings");
+    assert_eq!(super::untitled_name(&[default, custom]), "Без имени 1");
+    assert_eq!(super::untitled_name(&[storage::profiles::Profile { name: "Без имени 7".into(), ..Default::default() }]), "Без имени 8");
+    assert!(copy_flags(Some("id"), None).contains("settings"));
+}
+
+#[test]
 fn a_template_copies_what_it_has_and_a_profile_everything() {
     let template = json!({ "name": "T", "settings": "{}", "extensions": "[]" });
     assert_eq!(copy_flags(None, Some(&template)), BTreeSet::from(["settings", "extensions"]));

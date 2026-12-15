@@ -102,7 +102,7 @@ impl Workbench {
     pub(super) fn testing_peek_widget(&self, editor: &OpenEditor, content_left: f32, char_width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (label, description, text) = self.testing_peek_message()?;
         let title = self.peek_title_parts(div().id("testing-peek-title"), label, description, String::new());
-        let actions = vec![self.peek_action("close", "Close", "editor.closeTestPeek", cx).into_any_element()];
+        let actions = vec![self.peek_action("close", crate::nls::tr("Close"), "editor.closeTestPeek", cx).into_any_element()];
         let head = self.peek_head(title, actions).bg(self.color("editor.background")).child(div().absolute().inset_0().bg(self.color("testing.peekHeaderBackground")));
         let lines: Vec<_> = text.lines().map(|line| div().whitespace_nowrap().child(line.to_owned())).collect();
         self.peek_zone(PeekKind::Testing, editor, content_left, char_width, head.relative(), |_, _, _| {

@@ -269,7 +269,7 @@ impl Workbench {
             Some(generic) => Task::ready(generic.locations.clone()),
             None => self.provide_locations(action.kind, editor, position, action.compact, cx),
         };
-        let title = if generic.is_some() { "Locations" } else { action.kind.title };
+        let title = crate::nls::tr(if generic.is_some() { "Locations" } else { action.kind.title });
         let task = self.show_editor_progress_while(task, super::editor_progress::SHOW_WHILE_DELAY, cx);
         let operation = self.start_cancellable_operation();
         cx.spawn_in(window, async move |workbench, cx| {
@@ -296,8 +296,8 @@ impl Workbench {
                     None => return,
                 },
                 None => match editor.document().word_at(&self.languages, head.line, head.column) {
-                    Some(word) => action.kind.no_result_word.replace("{0}", &line.chars().skip(word.start).take(word.len()).collect::<String>()),
-                    None => action.kind.no_result.to_string(),
+                    Some(word) => crate::nls::tr(action.kind.no_result_word).replace("{0}", &line.chars().skip(word.start).take(word.len()).collect::<String>()),
+                    None => crate::nls::tr(action.kind.no_result).to_string(),
                 },
             };
             return self.show_editor_message(vec![MessagePart::text(message)], cx);
@@ -460,8 +460,8 @@ impl Workbench {
         let (current, total) = (index + 1, model.references.len());
         let key = self.keybindings.resolver.lookup_primary_keybinding("editor.gotoNextSymbolFromResult", &self.key_context(window));
         let message = match key {
-            Some(item) => format!("Symbol {current} of {total}, {} for next", crate::keybindings::label(&item.keybinding)),
-            None => format!("Symbol {current} of {total}"),
+            Some(item) => crate::nls::format("Symbol {0} of {1}, {2} for next", &[&current.to_string(), &total.to_string(), &crate::keybindings::label(&item.keybinding)]),
+            None => crate::nls::format("Symbol {0} of {1}", &[&current.to_string(), &total.to_string()]),
         };
         // `INotificationService.status` without `hideAfter`: it stays until the navigation resets.
         self.status_message = Some((message, Task::ready(())));

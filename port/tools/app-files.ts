@@ -164,6 +164,7 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	notices += `\n${readFileSync(join(root, 'native/crates/ghostty_vt/NOTICES.txt'), 'utf8')}`;
 	writeFileSync(join(app, 'ThirdPartyNotices.txt'), notices);
 	cpSync(join(root, 'LICENSE.txt'), join(app, 'LICENSE.txt'));
+	cpSync(join(root, 'native/i18n/ru/LICENSE.md'), join(app, 'LICENSE-vscode-loc.txt'));
 	cpSync(join(root, 'NOTICE.txt'), join(app, 'NOTICE.txt'));
 
 	// A pnpm entry links its dev and peer dependencies too; the ones not copied would dangle.

@@ -254,7 +254,7 @@ impl TerminalInstance {
             }
             Err(error) => {
                 // terminalProcess.ts `_validateCwd` and `_validateExecutable` messages before the spawn fails.
-                let message = format!("The terminal process failed to launch: A native exception occurred during launch ({error}).");
+                let message = crate::nls::format("The terminal process failed to launch: A native exception occurred during launch ({0}).", &[&error.to_string()]);
                 self.spawn_error = Some(message);
                 None
             }
@@ -632,16 +632,16 @@ impl TerminalInstance {
         // An extension pty has no executable: the message names no command line.
         if self.launch.extension_pty {
             return Some(match self.failed_during_launch() {
-                true => format!("The terminal process failed to launch (exit code: {code})."),
-                false => format!("The terminal process terminated with exit code: {code}."),
+                true => crate::nls::format("The terminal process failed to launch (exit code: {0}).", &[&code.to_string()]),
+                false => crate::nls::format("The terminal process terminated with exit code: {0}.", &[&code.to_string()]),
             });
         }
         let mut command_line = self.launch.executable.to_string_lossy().into_owned();
         // `args.map(a => ` '${a}'`).join()`: Array.join's default separator is a comma.
         command_line += &self.launch.args.iter().map(|arg| format!(" '{arg}'")).collect::<Vec<_>>().join(",");
         Some(match self.failed_during_launch() {
-            true => format!("The terminal process \"{command_line}\" failed to launch (exit code: {code})."),
-            false => format!("The terminal process \"{command_line}\" terminated with exit code: {code}."),
+            true => crate::nls::format("The terminal process \"{0}\" failed to launch (exit code: {1}).", &[&command_line, &code.to_string()]),
+            false => crate::nls::format("The terminal process \"{0}\" terminated with exit code: {1}.", &[&command_line, &code.to_string()]),
         })
     }
 
@@ -878,7 +878,7 @@ const PASTE_PREVIEW_LINE_LENGTH: usize = 30;
 /// terminalClipboard.ts `shouldPasteTerminalText`'s prompt: its message for `count` lines and the preview of the
 /// first `PASTE_PREVIEW_LINES`, each cut at `PASTE_PREVIEW_LINE_LENGTH`.
 pub fn paste_prompt(count: usize, preview: &[String]) -> (String, String) {
-    let mut detail = "Preview:".to_owned();
+    let mut detail = crate::nls::tr("Preview:").to_owned();
     for line in preview.iter().take(PASTE_PREVIEW_LINES) {
         detail.push('\n');
         if line.encode_utf16().count() <= PASTE_PREVIEW_LINE_LENGTH {
@@ -902,7 +902,7 @@ pub fn paste_prompt(count: usize, preview: &[String]) -> (String, String) {
     if count > PASTE_PREVIEW_LINES {
         detail.push_str("\n…");
     }
-    (format!("Are you sure you want to paste {count} lines of text into the terminal?"), detail)
+    (crate::nls::format("Are you sure you want to paste {0} lines of text into the terminal?", &[&count.to_string()]), detail)
 }
 
 fn paste_data(text: &str, bracketed: bool) -> String {

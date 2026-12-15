@@ -219,7 +219,7 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .child(self.frosted_glass("editorHoverWidget.background", super::super::content_hover_view::RADIUS))
-            .child("Edit")
+            .child(crate::nls::tr("Edit"))
             .on_mouse_move(|_, _, cx| cx.stop_propagation());
         deferred(hover).with_priority(1)
     }

@@ -160,3 +160,13 @@ fn all_files_lists_the_files_with_entries_until_all_are_removed() {
     remove_all(&home).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn russian_history_localizes_registered_sources_only() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(source_label(None), "Файл сохранён");
+    assert_eq!(source_label(Some("localHistoryRestore.source")), "Файл восстановлен");
+    assert_eq!(source_label(Some("File Saved")), "File Saved");
+    assert_eq!(source_label(Some("Draft {0}")), "Draft {0}");
+    assert!(chrono::NaiveDateTime::parse_from_str(&date_label(0), "%d.%m.%Y, %H:%M").is_ok());
+}

@@ -277,7 +277,7 @@ impl Workbench {
             let mut result = None;
             for (_, args) in calls {
                 match call("ExtHostLanguageFeatures", "$provideRenameEdits", args).await {
-                    Ok(Ok(Value::Null)) => rejects.push("No result.".to_owned()),
+                    Ok(Ok(Value::Null)) => rejects.push(crate::nls::tr("No result.").to_owned()),
                     Ok(Ok(edit)) if edit["rejectReason"].is_string() => rejects.push(edit["rejectReason"].as_str().unwrap_or_default().to_owned()),
                     Ok(Ok(edit)) => {
                         result = Some(Ok(edit));
@@ -296,10 +296,10 @@ impl Workbench {
                     None => {
                         workbench.notify(Notification::new(Severity::Info, rejects.join("\n")));
                     }
-                    Some(Err(())) => workbench.notify_error("Rename failed to compute edits"),
+                    Some(Err(())) => workbench.notify_error(crate::nls::tr("Rename failed to compute edits")),
                     Some(Ok(edit)) => {
                         // rename.ts: the undo element's `quotableLabel`.
-                        let label = format!("Renaming {} to {new_name}", widget.current_name);
+                        let label = crate::nls::format("Renaming {0} to {1}", &[&widget.current_name, &new_name]);
                         workbench.apply_rename_edit(edit, show_preview, widget.model_id, label, window, cx)
                     }
                 }
@@ -329,7 +329,7 @@ impl Workbench {
             };
             if let Err(error) = apply_workspace_edit(&workbench, cx, &edit, Some(&label)).await {
                 eprintln!("rename: {error}");
-                let _ = workbench.update(cx, |workbench, _| workbench.notify_error("Rename failed to apply edits"));
+                let _ = workbench.update(cx, |workbench, _| workbench.notify_error(crate::nls::tr("Rename failed to apply edits")));
             }
         })
         .detach();
@@ -361,7 +361,7 @@ impl Workbench {
             let mut rejects = Vec::new();
             for args in calls {
                 match call("ExtHostLanguageFeatures", "$provideRenameEdits", args).await {
-                    Ok(Ok(Value::Null)) => rejects.push("No result.".to_owned()),
+                    Ok(Ok(Value::Null)) => rejects.push(crate::nls::tr("No result.").to_owned()),
                     Ok(Ok(edit)) if edit["rejectReason"].is_string() => rejects.push(edit["rejectReason"].as_str().unwrap_or_default().to_owned()),
                     Ok(result) => {
                         let _ = sender.send(result);

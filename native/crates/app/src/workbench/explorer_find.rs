@@ -316,8 +316,8 @@ impl Workbench {
         }
         let find = &mut self.explorer.find;
         find.message = match (result.matches.is_empty(), hit_max_results) {
-            (true, _) => Some("No results found.".to_string()),
-            (false, true) => Some("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.".to_string()),
+            (true, _) => Some(crate::nls::tr("No results found.").to_string()),
+            (false, true) => Some(crate::nls::tr("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.").to_string()),
             (false, false) => None,
         };
         find.session = true;
@@ -402,7 +402,7 @@ impl Workbench {
             (None, true) => self.color("focusBorder"),
             (None, false) => self.color("input.border"),
         };
-        let placeholder = if filter_mode { "Type to filter" } else { "Type to search" };
+        let placeholder = if filter_mode { crate::nls::tr("Type to filter") } else { crate::nls::tr("Type to search") };
         // inputBox.ts: the message shows only while the input has the focus.
         let message = message.filter(|_| focused).map(|message| {
             // inputBox.css `.monaco-inputbox-message`, in a context view over the rows.

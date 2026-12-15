@@ -106,7 +106,7 @@ impl Workbench {
         }
         ViewPane {
             id: OPEN_EDITORS_VIEW,
-            title: "Open Editors".into(),
+            title: crate::nls::tr("Open Editors").into(),
             description: None,
             actions: Some(self.open_editors_title_actions(window, cx).into_any_element()),
             draws_more: false,
@@ -247,8 +247,8 @@ impl Workbench {
             .cursor_pointer()
             .bg(self.color("badge.background"))
             .text_color(self.color("badge.foreground"))
-            .child(format!("{count} unsaved"))
-            .child(self.hover_target("open-editors-dirty-count-hover", HoverContent::Text("Open Unsaved Editor".into()), HoverOptions::element()))
+            .child(crate::nls::format("{0} unsaved", &[&count.to_string()]))
+            .child(self.hover_target("open-editors-dirty-count-hover", HoverContent::Text(crate::nls::tr("Open Unsaved Editor").into()), HoverOptions::element()))
             .on_click(cx.listener(|workbench, _: &gpui::ClickEvent, window, cx| {
                 cx.stop_propagation();
                 workbench.open_first_dirty_editor(window, cx);
@@ -273,10 +273,10 @@ impl Workbench {
     fn open_editors_title_actions(&self, _window: &Window, cx: &mut Context<Self>) -> Div {
         let multiple_groups = self.groups_in_grid_order().len() > 1;
         let actions = [
-            ("new-file", "New Untitled Text File", "workbench.action.files.newUntitledFile", true),
-            ("editor-layout", "Toggle Vertical/Horizontal Editor Layout", "workbench.action.toggleEditorGroupLayout", multiple_groups),
-            ("save-all", "Save All", "workbench.action.files.saveAll", true),
-            ("close-all", "Close All Editors", "workbench.action.closeAllEditors", true),
+            ("new-file", crate::nls::tr("New Untitled Text File"), "workbench.action.files.newUntitledFile", true),
+            ("editor-layout", crate::nls::tr("Toggle Vertical/Horizontal Editor Layout"), "workbench.action.toggleEditorGroupLayout", multiple_groups),
+            ("save-all", crate::nls::tr("Save All"), "workbench.action.files.saveAll", true),
+            ("close-all", crate::nls::tr("Close All Editors"), "workbench.action.closeAllEditors", true),
         ];
         let hover = self.color("toolbar.hoverBackground");
         let foreground = self.foreground_or("icon.foreground");
@@ -321,7 +321,7 @@ impl Workbench {
         }
         self.open_editors_row(position, &name)
             .children(self.open_editors_focus_outline(focused))
-            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().text_size(px(11.)).font_weight(gpui::FontWeight::BOLD).child(format!("GROUP {ordinal}")))
+            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().text_size(px(11.)).font_weight(gpui::FontWeight::BOLD).child(crate::nls::format("GROUP {0}", &[&ordinal.to_string()])))
             .child(actions)
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.show_open_editors_context_menu(position, Row::Group(group, ordinal), event.position, window, cx)))
             .on_drop(cx.listener(move |workbench, dragged: &DraggedTab, window, cx| workbench.move_dragged_tab(dragged, group, None, window, cx)))

@@ -337,6 +337,15 @@ fn a_power_shell_terminal_runs_a_path_with_its_call_operator() {
     assert_eq!(instance.prepare_path_for_shell("/a/b\u{7}.ps1"), "'/a/b.ps1'");
 }
 
+#[test]
+fn russian_paste_prompt_preserves_the_clipboard_preview_and_button_order() {
+    let _ru = crate::nls::test_pack::russian();
+    let (message, detail) = paste_prompt(2, &["Debug".into(), "echo {0}".into()]);
+    assert_eq!(message, "Вставить в терминал несколько строк текста (2)?");
+    assert_eq!(detail, "Предпросмотр:\nDebug\necho {0}");
+    assert_eq!(PASTE_BUTTONS.map(crate::nls::tr), ["&&Вставить", "Вставить в &&одну строку", "Отмена"]);
+}
+
 /// terminalClipboard.ts `shouldPasteTerminalText`.
 #[test]
 fn multi_line_pastes_follow_the_paste_warning() {

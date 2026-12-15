@@ -28,6 +28,10 @@ pub const SNIPPET_SCHEME: &str = "walkThroughSnippet";
 const MODULE_ID: &str = "vs/workbench/contrib/welcomeWalkthrough/browser/editor/vs_code_editor_walkthrough";
 /// vs_code_editor_walkthrough.ts on the desktop (`isServerless` false), its `|` already backticks.
 const CONTENT: &str = include_str!("walkthrough_part/vs_code_editor_walkthrough.md");
+fn playground_content() -> &'static str {
+    if crate::nls::is_russian() { include_str!("walkthrough_part/vs_code_editor_walkthrough.ru.md") } else { CONTENT }
+}
+
 const VIEW_STATE_STORAGE_KEY: &str = "memento/workbench.editor.walkThroughPart";
 const VIEW_STATE_MEMENTO_KEY: &str = "walkThroughEditorViewState";
 const UNBOUND_COMMAND: &str = "unbound";
@@ -132,7 +136,7 @@ impl Workbench {
     /// language its info string names (`getLanguageIdByLanguageName`).
     fn create_snippet_models(&mut self) {
         let page = self.playground_path().to_string_lossy().into_owned();
-        for (index, (lang, text)) in snippets(&parse(CONTENT)).into_iter().enumerate() {
+        for (index, (lang, text)) in snippets(&parse(playground_content())).into_iter().enumerate() {
             let path = PathBuf::from(format!("{page}#{}.{lang}", index + 1));
             if self.editors.model(SNIPPET_SCHEME, &path).is_some() {
                 continue;
@@ -218,7 +222,7 @@ impl Workbench {
         if expanded.as_ref().is_none_or(|(resolved, _)| *resolved != generation) {
             let context = self.key_context(window);
             let resolver = &self.keybindings.resolver;
-            let text = expand_macros(CONTENT, |command| resolver.lookup_primary_keybinding(command, &context).map(|item| crate::keybindings::label(&item.keybinding)));
+            let text = expand_macros(playground_content(), |command| resolver.lookup_primary_keybinding(command, &context).map(|item| crate::keybindings::label(&item.keybinding)));
             *expanded = Some((generation, text));
         }
         let text = &expanded.as_ref().expect("set above").1;
@@ -392,7 +396,7 @@ impl Workbench {
     fn click_snippet_at(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editors.active().filter(|editor| editor.document().scheme == SNIPPET_SCHEME) else { return };
         let Some(snippet) = self.snippet_models().iter().position(|snippet| std::ptr::eq(*snippet, editor)) else { return };
-        let Some(child) = snippet_block_index(&parse(CONTENT), snippet) else { return };
+        let Some(child) = snippet_block_index(&parse(playground_content()), snippet) else { return };
         // Child 0 is the spacer before the blocks; layout bounds leave out the scroll offset.
         let Some(bounds) = self.playground.scroll.bounds_for_item(child + 1) else { return };
         self.click_active_editor_at(bounds.origin + self.playground.scroll.offset(), event, window, cx);
@@ -450,7 +454,7 @@ impl Workbench {
             self.open_markdown_link(target, window, cx);
             return;
         };
-        let blocks = parse(CONTENT);
+        let blocks = parse(playground_content());
         let heading = blocks.iter().position(|block| matches!(block, Block::Heading(_, inline) if super::markdown_document::slugify(&inline.text) == hash));
         let Some(bounds) = heading.and_then(|index| self.playground.scroll.bounds_for_item(index + 1)) else { return };
         let container = self.playground.scroll.bounds();
@@ -564,7 +568,7 @@ fn expand_macros(text: &str, label: impl Fn(&str) -> Option<String>) -> String {
             continue;
         }
         expanded.push_str(&rest[..start]);
-        let shortcut = label(&after[..command_len]).unwrap_or_else(|| UNBOUND_COMMAND.to_owned());
+        let shortcut = label(&after[..command_len]).unwrap_or_else(|| crate::nls::tr(UNBOUND_COMMAND).to_owned());
         expanded.push_str(&format!("`` {shortcut} ``"));
         rest = &after[command_len + 1..];
     }

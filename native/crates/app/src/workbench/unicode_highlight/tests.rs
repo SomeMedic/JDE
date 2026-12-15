@@ -21,6 +21,9 @@ fn the_banner_action_takes_the_focus_out_of_the_editor_with_the_banner(cx: &mut 
     let theme = load_theme(&[themes], "Dark Modern").unwrap();
     let dir = std::env::temp_dir().join(format!("code-gpui-unicode-banner-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    // This test needs a confusable even on Macs whose system language allows Cyrillic.
+    std::fs::create_dir_all(dir.join("User")).unwrap();
+    std::fs::write(dir.join("User/settings.json"), r#"{"editor.unicodeHighlight.allowedLocales": {"_os":false, "_vscode":false, "en":true}}"#).unwrap();
     let file = dir.join("many.ts");
     std::fs::write(&file, format!("let a = {}\nlet b", "x\u{430}".repeat(1100))).unwrap();
     let settings = Arc::new(Mutex::new(Settings::load(Registry::with_extensions(&[]), dir.join("User"), None)));
@@ -37,6 +40,8 @@ fn the_banner_action_takes_the_focus_out_of_the_editor_with_the_banner(cx: &mut 
     let highlights = |cx: &mut gpui::VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.editors.active().unwrap().highlights.len());
     assert_eq!(highlights(cx), 2);
 
+    let locales = workbench.read_with(cx, |workbench, _| workbench.unicode_highlighter_options(workbench.editors.active().unwrap()).unwrap().allowed_locales);
+    assert_eq!(locales, ["en"]);
     let link = cx.debug_bounds("unicode-banner-action").expect("the banner shows past 1000 characters");
     cx.simulate_click(link.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -107,4 +112,16 @@ fn exclude_options_follow_the_reference_order_and_writes() {
             ("Disable highlighting of non basic ASCII characters".into(), "editor.unicodeHighlight.nonBasicASCII"),
         ]
     );
+}
+
+#[test]
+fn russian_unicode_exclusions_keep_setting_keys_and_code_points() {
+    let _ru = crate::nls::test_pack::russian();
+    let args = json!({ "codePoint": 0x430, "reason": { "kind": 0, "notAmbiguousInLocales": ["ru"] } });
+    let options = unicode_exclude_options(&args, None, Value::Null).unwrap();
+    assert_eq!(options[0], ("Разрешить символы Unicode, характерные для языка «ru».".into(), "editor.unicodeHighlight.allowedLocales", json!({ "ru": true })));
+    assert_eq!(options[1], ("Не выделять U+0430 «а»".into(), "editor.unicodeHighlight.allowedCharacters", json!({ "а": true })));
+    assert_eq!(options[2].2, false);
+    let allowed = crate::editor::unicode_highlighter::ambiguous_characters(&["ru".to_owned()]);
+    assert!(!allowed.contains_key(&0x430));
 }

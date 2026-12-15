@@ -18,6 +18,14 @@ fn markdown(value: &str) -> Cell {
 }
 
 #[test]
+fn russian_features_keep_manifest_keys_and_extension_supplied_labels() {
+    let _ru = crate::nls::test_pack::russian();
+    let manifest = json!({ "main": "./main.js", "contributes": { "themes": [{"label": "Settings"}] } });
+    assert_eq!(features(&manifest, true), [("runtimeStatus", "Состояние выполнения"), ("themes", "Темы")]);
+    assert_eq!(feature_data(&manifest, "themes"), FeatureData::Markdown("### Цветовые темы\n\n- Settings\n".into()));
+}
+
+#[test]
 fn the_features_are_sorted_by_label_after_the_runtime_status() {
     let manifest = json!({ "main": "./out/extension.js", "activationEvents": ["onLanguage:yaml"], "contributes": { "commands": [], "colors": [], "iconThemes": [], "grammars": [] } });
     let labels = |running| features(&manifest, running).into_iter().map(|(_, label)| label).collect::<Vec<_>>();

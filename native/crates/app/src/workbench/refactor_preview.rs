@@ -53,7 +53,7 @@ impl Workbench {
         self.register_panel_view(PanelView {
             id: REFACTOR_PREVIEW_ID,
             view_id: REFACTOR_PREVIEW_ID,
-            title: "Refactor Preview",
+            title: crate::nls::tr("Refactor Preview"),
             open: |workbench, _, cx| workbench.open_panel_view(REFACTOR_PREVIEW_ID, cx),
             render: |workbench, _, cx| workbench.refactor_preview_body(cx).into_any_element(),
             actions: |workbench, _, cx| workbench.refactor_preview_title_actions(cx).into_any_element(),
@@ -100,9 +100,9 @@ impl Workbench {
             window,
             crate::dialog::InTests::Confirm,
             PromptLevel::Info,
-            "Another refactoring is being previewed.",
-            Some("Press 'Continue' to discard the previous refactoring and continue with the current refactoring."),
-            &["Continue", "Cancel"],
+            crate::nls::tr("Another refactoring is being previewed."),
+            Some(crate::nls::tr("Press 'Continue' to discard the previous refactoring and continue with the current refactoring.")),
+            &[crate::nls::tr("Continue"), crate::nls::tr("Cancel")],
             None,
             cx,
         );
@@ -184,7 +184,7 @@ impl Workbench {
     /// The message without a preview, else the tree over the Apply and Discard buttons.
     fn refactor_preview_body(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(preview) = self.refactor_preview.preview.as_ref() else {
-            return div().px(px(20.)).py(px(10.)).child("Invoke a code action, like rename, to see a preview of its changes here.");
+            return div().px(px(20.)).py(px(10.)).child(crate::nls::tr("Invoke a code action, like rename, to see a preview of its changes here."));
         };
         let group_by_file = self.refactor_preview_group_by_file();
         let mut rows = Vec::new();
@@ -237,7 +237,7 @@ impl Workbench {
                 .child(label)
                 .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command(command, Vec::new(), window, cx))))
         };
-        let buttons = div().flex_none().h(px(50.)).pl(px(20.)).pt(px(10.)).flex().items_start().child(button("refactor-preview-apply", "Apply", true, "refactorPreview.apply")).child(button("refactor-preview-discard", "Discard", false, "refactorPreview.discard"));
+        let buttons = div().flex_none().h(px(50.)).pl(px(20.)).pt(px(10.)).flex().items_start().child(button("refactor-preview-apply", crate::nls::tr("Apply"), true, "refactorPreview.apply")).child(button("refactor-preview-discard", crate::nls::tr("Discard"), false, "refactorPreview.discard"));
         div().flex_1().min_h_0().flex().flex_col().child(self.scrollable("refactor-preview-tree", None, div().id("refactor-preview-tree").flex().flex_col().children(elements), cx).flex_1()).child(buttons)
     }
 
@@ -304,9 +304,9 @@ impl Workbench {
             .on_mouse_down(MouseButton::Right, cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                 // `MenuId.BulkEditContext`.
                 let actions = vec![
-                    MenuAction::Command { id: "refactorPreview.apply".into(), title: "Apply Refactoring".into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(Preview::has_checked_changes), checked: false, alt: None },
-                    MenuAction::Command { id: "refactorPreview.discard".into(), title: "Discard Refactoring".into(), enabled: true, checked: false, alt: None },
-                    MenuAction::Command { id: "refactorPreview.toggleGrouping".into(), title: "Group Changes By Type".into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(|preview| preview.categories.len() > 1), checked: !workbench.refactor_preview_group_by_file(), alt: None },
+                    MenuAction::Command { id: "refactorPreview.apply".into(), title: crate::nls::tr("Apply Refactoring").into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(Preview::has_checked_changes), checked: false, alt: None },
+                    MenuAction::Command { id: "refactorPreview.discard".into(), title: crate::nls::tr("Discard Refactoring").into(), enabled: true, checked: false, alt: None },
+                    MenuAction::Command { id: "refactorPreview.toggleGrouping".into(), title: crate::nls::tr("Group Changes By Type").into(), enabled: workbench.refactor_preview.preview.as_ref().is_some_and(|preview| preview.categories.len() > 1), checked: !workbench.refactor_preview_group_by_file(), alt: None },
                 ];
                 let context = workbench.key_context(window);
                 workbench.show_context_menu_actions(actions, &context, gpui::Bounds { origin: event.position, size: gpui::Size::default() }, Vec::new(), window, cx);
@@ -426,7 +426,7 @@ impl Workbench {
         self.set_refactor_preview_model(&path, &text, cx);
         let original = Side { scheme, path: path.clone() };
         let modified = Side { scheme: PREVIEW_SCHEME.into(), path };
-        let label = format!("{} (Refactor Preview)", original.name());
+        let label = crate::nls::tr("{0} (Refactor Preview)").replace("{0}", &original.name());
         self.show_diff_editor(original, modified, Some(label), None, &json!({ "preserveFocus": true, "selection": selection }), window, cx);
     }
 

@@ -198,7 +198,7 @@ async fn show_user_input(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowConte
                 let label = label.map_or_else(|| value.clone(), |label| format!("{label}: {value}"));
                 let mut item = Item { label, ..Item::default() };
                 if info["default"].as_str() == Some(value.as_str()) {
-                    item.description = Some("(Default)".into());
+                    item.description = Some(crate::nls::tr("(Default)").into());
                     picks.insert(0, (value, item));
                 } else if top.as_deref() == Some(value.as_str()) {
                     picks.insert(0, (value, item));

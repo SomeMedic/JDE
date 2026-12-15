@@ -226,7 +226,7 @@ impl Timeline {
     pub fn target_label(&self) -> String {
         match &self.uri {
             Some(uri) => uri_basename(uri),
-            None if self.workspace => "Workspace".into(),
+            None if self.workspace => crate::nls::tr("Workspace").into(),
             None => String::new(),
         }
     }
@@ -379,30 +379,30 @@ impl Timeline {
     /// `workbench.localHistory.enabled`, `scm_providers` `scm.providerCount`.
     pub fn message(&self, excluded: &HashSet<String>, local_history: bool, scm_providers: usize) -> Option<String> {
         if !self.has_target() {
-            return Some("The active editor cannot provide timeline information.".into());
+            return Some(crate::nls::tr("The active editor cannot provide timeline information.").into());
         }
         if self.rows(excluded, 0).iter().any(|row| matches!(row, Row::Item { .. })) {
             return None;
         }
         if !self.pending.is_empty() {
             return Some(match self.workspace {
-                true => "Loading workspace timeline...".into(),
-                false => format!("Loading timeline for {}...", self.target_label()),
+                true => crate::nls::tr("Loading workspace timeline...").into(),
+                false => crate::nls::format("Loading timeline for {0}...", &[&self.target_label()]),
             });
         }
         let sources = self.sources();
         let mut message = if !sources.is_empty() && sources.iter().all(|source| excluded.contains(&source.id)) {
-            "All timeline sources have been filtered out."
+            crate::nls::tr("All timeline sources have been filtered out.")
         } else if !self.workspace && local_history && !excluded.contains(LOCAL_HISTORY_SOURCE) {
-            "Local History will track recent changes as you save them unless the file has been excluded or is too large."
+            crate::nls::tr("Local History will track recent changes as you save them unless the file has been excluded or is too large.")
         } else if sources.iter().any(|source| excluded.contains(&source.id)) {
-            "No filtered timeline information was provided."
+            crate::nls::tr("No filtered timeline information was provided.")
         } else {
-            "No timeline information was provided."
+            crate::nls::tr("No timeline information was provided.")
         }
         .to_string();
         if scm_providers == 0 {
-            message.push_str(" Source Control has not been configured.");
+            message.push_str(crate::nls::tr(" Source Control has not been configured."));
         }
         Some(message)
     }
@@ -419,20 +419,27 @@ pub fn uri_basename(uri: &Value) -> String {
 
 /// date.ts `fromNow(date)` without the "ago" label, in its short words, as the pane shows `relativeTime`.
 pub fn from_now(timestamp_ms: i64, now_ms: i64) -> String {
+    relative_time(timestamp_ms, now_ms, false)
+}
+
+/// date.ts `fromNow(date, true)`: add the suffix only for a past event.
+pub fn from_now_ago(timestamp_ms: i64, now_ms: i64) -> String {
+    relative_time(timestamp_ms, now_ms, true)
+}
+
+fn relative_time(timestamp_ms: i64, now_ms: i64, ago: bool) -> String {
     const MINUTE: f64 = 60.;
     const HOUR: f64 = MINUTE * 60.;
     const DAY: f64 = HOUR * 24.;
     const WEEK: f64 = DAY * 7.;
     const MONTH: f64 = DAY * 30.;
     const YEAR: f64 = DAY * 365.;
-    let seconds = ((now_ms - timestamp_ms) as f64 / 1000.).round();
-    if seconds < -30. {
-        return format!("in {}", from_now(now_ms + (seconds * 1000.) as i64, now_ms));
+    let seconds = (now_ms.saturating_sub(timestamp_ms) as f64 / 1000.).round();
+    let future = seconds < -30.;
+    if seconds < 30. && !future {
+        return crate::nls::tr("now").into();
     }
-    if seconds < 30. {
-        return "now".into();
-    }
-    let (value, singular, plural) = match seconds {
+    let (value, singular, plural) = match seconds.abs() {
         s if s < MINUTE => (s, "sec", "secs"),
         s if s < HOUR => ((s / MINUTE).round(), "min", "mins"),
         s if s < DAY => ((s / HOUR).round(), "hr", "hrs"),
@@ -441,16 +448,13 @@ pub fn from_now(timestamp_ms: i64, now_ms: i64) -> String {
         s if s < YEAR => ((s / MONTH).round(), "mo", "mos"),
         s => ((s / YEAR).round(), "yr", "yrs"),
     };
-    format!("{value} {}", if value == 1. { singular } else { plural })
-}
-
-/// date.ts `fromNow(date, true)`: the relative time with " ago", "now" as it is.
-pub fn from_now_ago(timestamp_ms: i64, now_ms: i64) -> String {
-    let relative = from_now(timestamp_ms, now_ms);
-    match relative.as_str() {
-        "now" => relative,
-        _ if relative.starts_with("in ") => relative,
-        _ => format!("{relative} ago"),
+    let relative = format!("{value} {}", crate::nls::tr(if value == 1. { singular } else { plural }));
+    if future {
+        crate::nls::format("in {0}", &[&relative])
+    } else if ago {
+        crate::nls::format("{0} ago", &[&relative])
+    } else {
+        relative
     }
 }
 
@@ -603,6 +607,16 @@ mod tests {
         assert_eq!([ago(10), ago(45), ago(60), ago(150), ago(3600 * 5), ago(86400), ago(86400 * 14), ago(86400 * 60), ago(86400 * 365)], ["now", "45 secs", "1 min", "3 mins", "5 hrs", "1 day", "2 wks", "2 mos", "1 yr"]);
         assert_eq!(ago(-120), "in 2 mins");
         assert_eq!([from_now_ago(now - 150_000, now), from_now_ago(now, now)], ["3 mins ago", "now"]);
+    }
+
+    #[test]
+    fn russian_relative_times_keep_the_direction_and_units() {
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(from_now_ago(0, 0), "сейчас");
+        assert_eq!(from_now_ago(0, 60_000), "1 мин назад");
+        assert_eq!(from_now_ago(0, 150_000), "3 мин назад");
+        assert_eq!(from_now_ago(120_000, 0), "через 2 мин");
+        assert_eq!(from_now(0, 3_600_000), "1 ч");
     }
 
     #[test]

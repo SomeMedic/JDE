@@ -24,7 +24,7 @@ impl Workbench {
         }
         let group = undo.group;
         let element = UndoElement::File(undo);
-        self.editors.undo_redo.borrow_mut().push("Workspace Edit".into(), element.resources(), group, 0, false, element);
+        self.editors.undo_redo.borrow_mut().push(crate::nls::tr("Workspace Edit").into(), element.resources(), group, 0, false, element);
     }
 
     /// `UndoCommand` / `RedoCommand` in a text editor: `undo(model.uri)` / `redo(model.uri)`.
@@ -129,15 +129,15 @@ async fn continue_undo_steps(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWi
         next = match next {
             Next::Done => return,
             Next::Confirm(prompt) => {
-                if !confirm(workbench, cx, PromptLevel::Info, format!("Would you like to undo '{}'?", prompt.label), None, "Yes").await {
+                if !confirm(workbench, cx, PromptLevel::Info, crate::nls::format("Would you like to undo '{0}'?", &[&prompt.label]), None, crate::nls::tr("Yes")).await {
                     return;
                 }
                 service.borrow_mut().confirm_undo(prompt)
             }
             Next::ConfirmWorkspace(prompt) => {
-                let message = format!("Would you like to undo '{}' across all files?", prompt.label);
-                let all_files = format!("Undo in {} Files", prompt.files);
-                let buttons = [all_files.as_str(), "Undo this File", "Cancel"];
+                let message = crate::nls::format("Would you like to undo '{0}' across all files?", &[&prompt.label]);
+                let all_files = crate::nls::format("Undo in {0} Files", &[&prompt.files.to_string()]);
+                let buttons = [all_files.as_str(), crate::nls::tr("Undo this File"), crate::nls::tr("Cancel")];
                 let Ok(answer) = workbench.update_in(cx, |_, window, cx| crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, &message, None, &buttons, None, cx)) else { return };
                 match answer.await {
                     Ok((0, _)) => service.borrow_mut().undo_in_all_files(prompt),
@@ -182,7 +182,7 @@ async fn run_element(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowCont
             Ok(_) => Ok(service.borrow_mut().finish(running)),
             Err(error) => {
                 service.borrow_mut().fail(running);
-                Err(error["message"].as_str().unwrap_or("Error").to_owned())
+                Err(error["message"].as_str().unwrap_or(crate::nls::tr("Error")).to_owned())
             }
         });
         return match next.ok()? {
@@ -196,7 +196,7 @@ async fn run_element(workbench: &WeakEntity<Workbench>, cx: &mut AsyncWindowCont
     let UndoElement::File(undo) = &mut running.work else { unreachable!("checked above") };
     let undo = std::mem::take(undo);
     let receiver = workbench.update(cx, |workbench, _| workbench.host.run_files(FileJob::Reverse(undo))).ok()?;
-    let result = receiver.await.unwrap_or_else(|_| Err(files::FileError { name: "Error".into(), message: "Canceled".into(), operation: None }));
+    let result = receiver.await.unwrap_or_else(|_| Err(files::FileError { name: "Error".into(), message: crate::nls::tr("Canceled").into(), operation: None }));
     let next = workbench
         .update(cx, |workbench, cx| {
             cx.notify();

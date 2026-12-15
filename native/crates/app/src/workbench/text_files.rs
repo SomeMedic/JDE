@@ -236,7 +236,7 @@ impl Workbench {
             return false;
         }
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-        self.notify(Notification::new(Severity::Warning, format!("Cannot save '{name}' because it was not opened successfully. No file was written.")));
+        self.notify(Notification::new(Severity::Warning, crate::nls::format("Cannot save '{0}' because it was not opened successfully. No file was written.", &[&name])));
         true
     }
 
@@ -347,7 +347,7 @@ impl Workbench {
         cx.spawn(async move |workbench, cx| {
             let written = match write.await {
                 Ok(result) => result.map(drop).map_err(|error| SaveError::Other(error.to_string())),
-                Err(_) => Err(SaveError::Other("Canceled".to_string())),
+                Err(_) => Err(SaveError::Other(crate::nls::tr("Canceled").to_string())),
             };
             let saved = workbench.update(cx, |workbench, cx| {
                 let saved = workbench.finish_save(&scheme, &path, version, written, cx);
@@ -415,10 +415,10 @@ impl Workbench {
         let uri = document.uri_string();
         let args = vec![document.uri()];
         let action = |id: &str, label: &str| Action { id: id.into(), label: label.into(), run: Run::Command(id.into(), args.clone()) };
-        let mut notification = Notification::new(Severity::Warning, format!("Some characters in '{}' cannot be represented in {}. No file was written.", document.name(), document.encoding));
+        let mut notification = Notification::new(Severity::Warning, crate::nls::format("Some characters in '{0}' cannot be represented in {1}. No file was written.", &[&document.name(), &document.encoding]));
         notification.primary = vec![
-            if copy { action("workbench.files.action.saveUtf8Copy", "Save a UTF-8 Copy...") } else { action("workbench.files.action.saveUtf8", "Save as UTF-8") },
-            action("workbench.files.action.cancelEncodingSave", "Cancel"),
+            if copy { action("workbench.files.action.saveUtf8Copy", crate::nls::tr("Save a UTF-8 Copy...")) } else { action("workbench.files.action.saveUtf8", crate::nls::tr("Save as UTF-8")) },
+            action("workbench.files.action.cancelEncodingSave", crate::nls::tr("Cancel")),
         ];
         notification.id = Some(uri.clone());
         drop(document);
@@ -442,11 +442,11 @@ impl Workbench {
                 return self.show_conflict_editor_help(&uri, true);
             }
             SaveError::ModifiedSince => {
-                let message = format!("Failed to save '{name}': The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes.");
+                let message = crate::nls::format("Failed to save '{0}': The content of the file is newer. Please compare your version with the file contents or overwrite the content of the file with your changes.", &[&name]);
                 let mut notification = Notification::new(Severity::Error, message);
-                notification.primary = vec![action("workbench.files.action.resolveConflict", "Compare"), action("workbench.files.action.saveIgnoreModifiedSince", "Overwrite")];
+                notification.primary = vec![action("workbench.files.action.resolveConflict", crate::nls::tr("Compare")), action("workbench.files.action.saveIgnoreModifiedSince", crate::nls::tr("Overwrite"))];
                 let configure = Run::Command("workbench.action.openSettings".into(), vec![json!("files.saveConflictResolution")]);
-                notification.secondary = vec![Action { id: "workbench.files.action.configureSaveConflict".into(), label: "Configure".into(), run: configure }];
+                notification.secondary = vec![Action { id: "workbench.files.action.configureSaveConflict".into(), label: crate::nls::tr("Configure").into(), run: configure }];
                 notification
             }
             error => {
@@ -457,19 +457,19 @@ impl Workbench {
                 };
                 let (message, first) = match error {
                     SaveError::WriteLocked { tried_unlock: true } => {
-                        (format!("Failed to save '{name}': File is read-only. Select 'Overwrite as Sudo' to retry as superuser."), elevated("Overwrite as Sudo...", true))
+                        (crate::nls::format("Failed to save '{0}': File is read-only. Select 'Overwrite as Sudo' to retry as superuser.", &[&name]), elevated(crate::nls::tr("Overwrite as Sudo..."), true))
                     }
                     SaveError::WriteLocked { tried_unlock: false } => {
-                        (format!("Failed to save '{name}': File is read-only. Select 'Overwrite' to attempt to make it writeable."), action("workbench.files.action.unlock", "Overwrite"))
+                        (crate::nls::format("Failed to save '{0}': File is read-only. Select 'Overwrite' to attempt to make it writeable.", &[&name]), action("workbench.files.action.unlock", crate::nls::tr("Overwrite")))
                     }
                     SaveError::PermissionDenied => {
-                        (format!("Failed to save '{name}': Insufficient permissions. Select 'Retry as Sudo' to retry as superuser."), elevated("Retry as Sudo...", false))
+                        (crate::nls::format("Failed to save '{0}': Insufficient permissions. Select 'Retry as Sudo' to retry as superuser.", &[&name]), elevated(crate::nls::tr("Retry as Sudo..."), false))
                     }
-                    SaveError::Other(message) => (format!("Failed to save '{name}': {message}"), action("workbench.files.action.saveModel", "Retry")),
+                    SaveError::Other(message) => (crate::nls::format("Failed to save '{0}': {1}", &[&name, &message]), action("workbench.files.action.saveModel", crate::nls::tr("Retry"))),
                     SaveError::ModifiedSince => unreachable!("matched above"),
                 };
                 let mut notification = Notification::new(Severity::Error, message);
-                notification.primary = vec![first, action("workbench.files.action.saveModelAs", "Save As..."), action("workbench.files.action.revertModel", "Revert")];
+                notification.primary = vec![first, action("workbench.files.action.saveModelAs", crate::nls::tr("Save As...")), action("workbench.files.action.revertModel", crate::nls::tr("Revert"))];
                 notification
             }
         };
@@ -553,16 +553,16 @@ impl Workbench {
         let skip_dialogs = self.skip_dialogs;
         let this = cx.entity().downgrade();
         self.in_window(cx, move |_, window, cx| {
-            let readonly_message = (readonly && !skip_dialogs).then(|| (format!("'{name}' is marked as read-only. Do you want to save anyway?"), "Paths can be configured as read-only via settings.".to_owned(), "Save Anyway"));
+            let readonly_message = (readonly && !skip_dialogs).then(|| (crate::nls::format("'{0}' is marked as read-only. Do you want to save anyway?", &[&name]), crate::nls::tr("Paths can be configured as read-only via settings.").to_owned(), crate::nls::tr("Save Anyway")));
             let replace_message = (replace && !skip_dialogs).then(|| {
-                let detail = format!("A file or folder with the name '{name}' already exists in the folder '{folder}'. Replacing it will overwrite its current contents.");
-                (format!("'{name}' already exists. Do you want to replace it?"), detail, "Replace")
+                let detail = crate::nls::format("A file or folder with the name '{0}' already exists in the folder '{1}'. Replacing it will overwrite its current contents.", &[&name, &folder]);
+                (crate::nls::format("'{0}' already exists. Do you want to replace it?", &[&name]), detail, crate::nls::tr("Replace"))
             });
             window
                 .spawn(cx, async move |cx| {
                     // textFileService.ts `saveAs`: `confirmMakeWriteable` is answered before `confirmOverwrite` asks.
                     for (message, detail, primary) in [readonly_message, replace_message].into_iter().flatten() {
-                        let answer = cx.update(|window, cx| crate::dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &[primary, "Cancel"], None, cx));
+                        let answer = cx.update(|window, cx| crate::dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, &message, Some(&detail), &[primary, crate::nls::tr("Cancel")], None, cx));
                         let confirmed = match answer {
                             Ok(answer) => matches!(answer.await, Ok((0, _))),
                             Err(_) => false,
@@ -615,13 +615,13 @@ impl Workbench {
         let (selections, scroll) = (source.selections.clone(), source.scroll);
         let previous = if let Some(existing) = self.editors.model("file", &target) {
             if existing.is_dirty() || self.text_files.save_as_targets.contains_key(&existing.model_id) {
-                self.notify_error("The destination has unsaved changes. Save it first or choose another name.");
+                self.notify_error(crate::nls::tr("The destination has unsaved changes. Save it first or choose another name."));
                 return reject(sender, receiver);
             }
             if self.editors.all_tabs().any(|editor| editor.model_id == existing.model_id)
                 && !self.editors.editors.iter().any(|editor| editor.model_id == existing.model_id)
             {
-                self.notify_error("The destination is open in another group. Close that tab or choose a different name.");
+                self.notify_error(crate::nls::tr("The destination is open in another group. Close that tab or choose a different name."));
                 return reject(sender, receiver);
             }
             let doc = existing.document();
@@ -812,7 +812,7 @@ impl Workbench {
                 sent
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(error) => return Err(format!("Unable to read file '{}' ({error})", path.display())),
+            Err(error) => return Err(crate::nls::format("Unable to read file '{0}' ({1})", &[&path.display().to_string(), &error.to_string()])),
         };
         let model = self.editors.model_mut(scheme, path).expect("found above");
         model.mark_saved();
@@ -1098,7 +1098,11 @@ fn write_elevated(path: &Path, bytes: &[u8], unlock: bool, expected: Option<[u8;
         return Ok(());
     }
     let message = String::from_utf8_lossy(&output.stderr);
-    if message.contains("JDE_FILE_CHANGED") { Err(SaveError::ModifiedSince) } else { Err(SaveError::Other(message.trim().to_owned())) }
+    if message.contains("JDE_FILE_CHANGED") {
+        return Err(SaveError::ModifiedSince);
+    }
+    const LINK_WARNING: &str = "Use Save As to preserve existing links.";
+    Err(SaveError::Other(message.trim().replace(LINK_WARNING, crate::nls::tr(LINK_WARNING))))
 }
 
 /// The staged file inherits the original's metadata. A missing target must still be missing

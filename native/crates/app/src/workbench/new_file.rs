@@ -63,8 +63,8 @@ impl Workbench {
 
     fn show_new_file_picker(&mut self, entries: Vec<NewFileItem>, window: &mut Window, cx: &mut Context<Self>) {
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some("New File...".into());
-        input.placeholder = Some("Select File Type or Enter File Name...".into());
+        input.title = Some(crate::nls::tr("New File...").into());
+        input.placeholder = Some(crate::nls::tr("Select File Type or Enter File Name...").into());
         input.sort_by_label = false;
         input.match_on_description = true;
         input.match_on_detail = true;
@@ -83,8 +83,8 @@ impl Workbench {
         for (handle, entry) in entries.iter().enumerate() {
             if last_group != Some(&entry.group) {
                 let label = match entry.group.as_str() {
-                    "file" => "File".to_owned(),
-                    "notebook" => "Notebook".to_owned(),
+                    "file" => crate::nls::tr("File").to_owned(),
+                    "notebook" => crate::nls::tr("Notebook").to_owned(),
                     group => group.to_owned(),
                 };
                 items.push(Entry::Separator(Some(label)));
@@ -93,11 +93,11 @@ impl Workbench {
             let keybinding = self.keybindings.resolver.lookup_primary_keybinding(&entry.command, &context);
             items.push(Entry::Item(Item {
                 handle: handle as i64,
-                label: entry.title.clone(),
-                description: Some(entry.from.clone()),
+                label: if entry.command == "workbench.action.files.newUntitledFile" { crate::nls::text(&entry.title).into_owned() } else { entry.title.clone() },
+                description: Some(if entry.from == BUILT_IN { crate::nls::tr(BUILT_IN).into() } else { entry.from.clone() }),
                 detail: Some(String::new()),
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
-                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Configure Keybinding".into()), ..Button::default() }],
+                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Configure Keybinding").into()), ..Button::default() }],
                 ..Item::default()
             }));
         }
@@ -110,7 +110,7 @@ impl Workbench {
             Event::ChangeValue(value) => {
                 let mut entries = picker.entries.clone();
                 if !value.is_empty() {
-                    let typed = NewFileItem { command: "workbench.action.files.newFile".into(), args: Some(json!({ "languageId": null, "viewType": null, "fileName": value })), title: format!("Create New File ({value})"), group: "file".into(), from: BUILT_IN.into() };
+                    let typed = NewFileItem { command: "workbench.action.files.newFile".into(), args: Some(json!({ "languageId": null, "viewType": null, "fileName": value })), title: crate::nls::format("Create New File ({0})", &[&value]), group: "file".into(), from: BUILT_IN.into() };
                     entries.insert(0, typed);
                 }
                 let shown = sorted(entries);
@@ -134,7 +134,7 @@ impl Workbench {
                 let command = picker.shown[handle as usize].command.clone();
                 self.hide_quick_input_by_id(id, window, cx);
                 let outcome = self.execute_command("workbench.action.openGlobalKeybindings", vec![json!(command)], window, cx);
-                super::quick_access::show_failure("Preferences: Open Keyboard Shortcuts".into(), outcome, window, cx);
+                super::quick_access::show_failure(crate::nls::tr("Preferences: Open Keyboard Shortcuts").into(), outcome, window, cx);
             }
             Event::Hide => self.quick_inputs.remove(id),
             _ => {}

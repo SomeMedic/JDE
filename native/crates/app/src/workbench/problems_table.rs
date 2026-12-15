@@ -108,7 +108,7 @@ impl Workbench {
             .flex()
             .items_center()
             .font_weight(FontWeight::SEMIBOLD)
-            .children(COLUMNS.iter().zip(&columns).map(|((title, ..), width)| div().w(px(*width)).flex_none().pl(px(10.)).truncate().child(*title)));
+            .children(COLUMNS.iter().zip(&columns).map(|((title, ..), width)| div().w(px(*width)).flex_none().pl(px(10.)).truncate().child(crate::nls::tr(title))));
         // listView.ts renders only the rows in view; the rows out of it are one space of their height on each side.
         let view = self.list_view_range("problems-tree", window);
         let first = ((view.start / ROW_HEIGHT).floor().max(0.) as usize).min(items.len());
@@ -176,7 +176,7 @@ impl Workbench {
             .child(cell(columns[0]).child(self.icon(icon, 16., 16., color)))
             .child(cell(columns[1]).child(code))
             .child(cell(columns[2]).child(highlighted(&marker.message, &item.message, highlight)))
-            .child(cell(columns[3]).child(highlighted(&item.file, &item.file_matches, highlight).flex_none()).child(div().ml(px(6.)).opacity(0.7).min_w_0().truncate().child(format!("[Ln {}, Col {}]", marker.start_line, marker.start_column))))
+            .child(cell(columns[3]).child(highlighted(&item.file, &item.file_matches, highlight).flex_none()).child(div().ml(px(6.)).opacity(0.7).min_w_0().truncate().child(super::problems_view::marker_position(marker.start_line, marker.start_column))))
             .child(cell(columns[4]).child(highlighted(marker.source.as_deref().unwrap_or_default(), &item.source, highlight)))
             .on_click(cx.listener(move |workbench, _, window, cx| workbench.open_marker_related(&target, window, cx)))
             .into_any_element()

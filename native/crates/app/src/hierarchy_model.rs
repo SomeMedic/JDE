@@ -59,20 +59,20 @@ impl Direction {
     /// `_updatePreview`'s title.
     pub fn title(self, root: &str) -> String {
         match self {
-            Direction::CallsTo => format!("Callers of '{root}'"),
-            Direction::CallsFrom => format!("Calls from '{root}'"),
-            Direction::Supertypes => format!("Supertypes of '{root}'"),
-            Direction::Subtypes => format!("Subtypes of '{root}'"),
+            Direction::CallsTo => crate::nls::tr("Callers of '{0}'").replace("{0}", root),
+            Direction::CallsFrom => crate::nls::tr("Calls from '{0}'").replace("{0}", root),
+            Direction::Supertypes => crate::nls::tr("Supertypes of '{0}'").replace("{0}", root),
+            Direction::Subtypes => crate::nls::tr("Subtypes of '{0}'").replace("{0}", root),
         }
     }
 
     /// `showModel`'s message when the root has no children.
     pub fn empty_message(self, root: &str) -> String {
         match self {
-            Direction::CallsTo => format!("No callers of '{root}'"),
-            Direction::CallsFrom => format!("No calls from '{root}'"),
-            Direction::Supertypes => format!("No supertypes of '{root}'"),
-            Direction::Subtypes => format!("No subtypes of '{root}'"),
+            Direction::CallsTo => crate::nls::tr("No callers of '{0}'").replace("{0}", root),
+            Direction::CallsFrom => crate::nls::tr("No calls from '{0}'").replace("{0}", root),
+            Direction::Supertypes => crate::nls::tr("No supertypes of '{0}'").replace("{0}", root),
+            Direction::Subtypes => crate::nls::tr("No subtypes of '{0}'").replace("{0}", root),
         }
     }
 

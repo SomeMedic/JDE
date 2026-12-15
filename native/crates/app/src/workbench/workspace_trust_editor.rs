@@ -83,7 +83,7 @@ impl Workbench {
     }
 
     pub(super) fn workspace_trust_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = ModalHeader { icon: "shield", title: "Workspace Trust", json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
+        let header = ModalHeader { icon: "shield", title: crate::nls::tr("Workspace Trust"), json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
         let part_focus = self.trust_editor.part_focus.clone().expect("the editor is open");
         self.modal_editor_part(header, &part_focus, window, cx, |workbench, _, _, window, cx| workbench.workspace_trust_editor_part(window, cx).1)
     }
@@ -164,16 +164,16 @@ impl Workbench {
 
     fn trust_header(&self, trusted: bool, cx: &mut Context<Self>) -> Div {
         let title = match (trusted, self.trust_target()) {
-            (false, _) => "You are in Restricted Mode",
-            (true, "window") => "You trust this window",
-            (true, "folder") => "You trust this folder",
-            (true, _) => "You trust this workspace",
+            (false, _) => crate::nls::tr("You are in Restricted Mode"),
+            (true, "window") => crate::nls::tr("You trust this window"),
+            (true, "folder") => crate::nls::tr("You trust this folder"),
+            (true, _) => crate::nls::tr("You trust this workspace"),
         };
         let description = match trusted {
-            true => "All features are enabled because trust has been granted to the workspace.".to_owned(),
-            false => format!("{} is in a restricted mode intended for safe code browsing.", crate::product::get("nameShort").as_str().unwrap_or_default()),
+            true => crate::nls::tr("All features are enabled because trust has been granted to the workspace.").to_owned(),
+            false => crate::nls::format("{0} is in a restricted mode intended for safe code browsing.", &[crate::product::get("nameShort").as_str().unwrap_or_default()]),
         };
-        let actions = "[Configure your settings](command:workbench.trust.configure) or [learn more](https://aka.ms/vscode-workspace-trust).";
+        let actions = crate::nls::tr("[Configure your settings](command:workbench.trust.configure) or [learn more](https://aka.ms/vscode-workspace-trust).");
         div()
             .px(px(24.))
             .py(px(16.))
@@ -210,29 +210,29 @@ impl Workbench {
         let target = self.trust_target();
         let empty = target == "window";
         let (trusted_title, trusted_subtitle) = match target {
-            "window" => ("In a Trusted Window", "You trust the authors of the files in the current window. All features are enabled:"),
-            "folder" => ("In a Trusted Folder", "You trust the authors of the files in the current folder. All features are enabled:"),
-            _ => ("In a Trusted Workspace", "You trust the authors of the files in the current workspace. All features are enabled:"),
+            "window" => (crate::nls::tr("In a Trusted Window"), crate::nls::tr("You trust the authors of the files in the current window. All features are enabled:")),
+            "folder" => (crate::nls::tr("In a Trusted Folder"), crate::nls::tr("You trust the authors of the files in the current folder. All features are enabled:")),
+            _ => (crate::nls::tr("In a Trusted Workspace"), crate::nls::tr("You trust the authors of the files in the current workspace. All features are enabled:")),
         };
-        let untrusted_subtitle = format!("You do not trust the authors of the files in the current {target}. The following features are disabled:");
-        let mut trusted_items = vec!["Tasks are allowed to run".to_owned(), "Debugging is enabled".to_owned()];
-        let extensions = format!("[{} extensions](command:workbench.extensions.action.listWorkspaceUnsupportedExtensions) are disabled or have limited functionality", self.trust_limited_extension_count());
-        let mut untrusted_items = vec!["Tasks are not allowed to run".to_owned(), "Debugging is disabled".to_owned()];
+        let untrusted_subtitle = crate::nls::format("You do not trust the authors of the files in the current {0}. The following features are disabled:", &[self.trust_target_dative()]);
+        let mut trusted_items = vec![crate::nls::tr("Tasks are allowed to run").to_owned(), crate::nls::tr("Debugging is enabled").to_owned()];
+        let extensions = crate::nls::format("[{0} extensions](command:workbench.extensions.action.listWorkspaceUnsupportedExtensions) are disabled or have limited functionality", &[&self.trust_limited_extension_count().to_string()]);
+        let mut untrusted_items = vec![crate::nls::tr("Tasks are not allowed to run").to_owned(), crate::nls::tr("Debugging is disabled").to_owned()];
         if !empty {
-            trusted_items.push("All workspace settings are applied".to_owned());
+            trusted_items.push(crate::nls::tr("All workspace settings are applied").to_owned());
             untrusted_items.push(match self.restricted_settings_count() {
-                0 => "Workspace settings requiring trust are not applied".to_owned(),
-                count => format!("[{count} workspace settings](command:settings.filterUntrusted) are not applied"),
+                0 => crate::nls::tr("Workspace settings requiring trust are not applied").to_owned(),
+                count => crate::nls::format("[{0} workspace settings](command:settings.filterUntrusted) are not applied", &[&count.to_string()]),
             });
         }
-        trusted_items.push("All enabled extensions are activated".to_owned());
+        trusted_items.push(crate::nls::tr("All enabled extensions are activated").to_owned());
         untrusted_items.push(extensions);
 
         let mut trusted_box = self.trust_section(TRUSTED, self.trust_limitations(trusted, trusted_title, trusted_subtitle), window).child(self.trust_list("trusted", &trusted_items, "check", self.color("debugIcon.startForeground"), cx));
-        let mut untrusted_box = self.trust_section(UNTRUSTED, self.trust_limitations(!trusted, "In Restricted Mode", &untrusted_subtitle), window).child(self.trust_list("untrusted", &untrusted_items, "close", self.color("editorError.foreground"), cx));
+        let mut untrusted_box = self.trust_section(UNTRUSTED, self.trust_limitations(!trusted, crate::nls::tr("In Restricted Mode"), &untrusted_subtitle), window).child(self.trust_list("untrusted", &untrusted_items, "close", self.color("editorError.foreground"), cx));
         match trusted {
-            true => untrusted_box = untrusted_box.child(self.trust_button("trust-deny", "Don't Trust", false, window, cx)),
-            false => trusted_box = trusted_box.child(self.trust_button("trust-grant", "Trust", true, window, cx)),
+            true => untrusted_box = untrusted_box.child(self.trust_button("trust-deny", crate::nls::tr("Don't Trust"), false, window, cx)),
+            false => trusted_box = trusted_box.child(self.trust_button("trust-grant", crate::nls::tr("Trust"), true, window, cx)),
         }
         div().p(px(24.)).flex().flex_wrap().justify_center().gap(px(16.)).child(trusted_box).child(untrusted_box)
     }
@@ -347,12 +347,12 @@ impl Workbench {
         let workspace_uris: Vec<PathBuf> = self.workspace().map(|workspace| workspace.folders.iter().filter_map(|folder| folder.local_path().map(Path::to_path_buf)).chain(workspace.file.clone()).collect()).unwrap_or_default();
         let entries = trusted_entries(self.workspace_trust.trusted_paths().collect(), &workspace_uris);
         let description = match entries.is_empty() {
-            true => "You haven't trusted any folders or workspace files yet.",
-            false => "You trust the following folders, their subfolders, and workspace files.",
+            true => crate::nls::tr("You haven't trusted any folders or workspace files yet."),
+            false => crate::nls::tr("You trust the following folders, their subfolders, and workspace files."),
         };
         let header_background = self.color("keybindingTable.headerBackground");
         let mut table = div().mt(px(16.)).flex().flex_col().child(
-            div().h(px(HEADER_ROW_HEIGHT)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w_1_5().pl(px(5.)).child("Host")).child(div().flex_1().pl(px(5.)).child("Path")),
+            div().h(px(HEADER_ROW_HEIGHT)).flex().items_center().bg(header_background).font_weight(FontWeight::SEMIBOLD).child(div().w_1_5().pl(px(5.)).child(crate::nls::tr("Host"))).child(div().flex_1().pl(px(5.)).child(crate::nls::tr("Path"))),
         );
         for (index, (path, related)) in entries.iter().enumerate() {
             table = table.child(self.trusted_folder_row(index, path, *related, window, cx));
@@ -363,10 +363,10 @@ impl Workbench {
             .py(px(24.))
             .border_t_1()
             .border_color(self.color("editorWidget.border"))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Trusted Folders & Workspaces"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(crate::nls::tr("Trusted Folders & Workspaces")))
             .child(div().child(description))
             .when(!entries.is_empty(), |settings| settings.child(table))
-            .child(div().mt(px(8.)).flex().child(self.trust_text_button("trust-add-folder", "Add Folder", cx, |workbench, window, cx| workbench.add_trusted_folders(window, cx)).mx(px(4.)).my(px(8.))))
+            .child(div().mt(px(8.)).flex().child(self.trust_text_button("trust-add-folder", crate::nls::tr("Add Folder"), cx, |workbench, window, cx| workbench.add_trusted_folders(window, cx)).mx(px(4.)).my(px(8.))))
     }
 
     fn trusted_folder_row(&self, index: usize, path: &Path, related: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -384,9 +384,9 @@ impl Workbench {
             .pr(px(3.))
             .flex()
             .justify_end()
-            .child(self.trust_action_button(format!("trust-pick-{index}"), "folder", "Open File Picker", cx, move |workbench, window, cx| workbench.pick_trusted_folder(picked.clone(), window, cx)))
-            .child(self.trust_action_button(format!("trust-edit-{index}"), "edit", "Edit Path", cx, move |workbench, window, cx| workbench.edit_trusted_folder(edited.clone(), window, cx)))
-            .child(self.trust_action_button(format!("trust-delete-{index}"), "close", "Delete Path", cx, move |workbench, window, cx| workbench.delete_trusted_folder(&deleted, window, cx)))
+            .child(self.trust_action_button(format!("trust-pick-{index}"), "folder", crate::nls::tr("Open File Picker"), cx, move |workbench, window, cx| workbench.pick_trusted_folder(picked.clone(), window, cx)))
+            .child(self.trust_action_button(format!("trust-edit-{index}"), "edit", crate::nls::tr("Edit Path"), cx, move |workbench, window, cx| workbench.edit_trusted_folder(edited.clone(), window, cx)))
+            .child(self.trust_action_button(format!("trust-delete-{index}"), "close", crate::nls::tr("Delete Path"), cx, move |workbench, window, cx| workbench.delete_trusted_folder(&deleted, window, cx)))
             .when(!selected, |actions| actions.invisible().group_hover(group.clone(), |actions| actions.visible()));
         div()
             .id(group.clone())
@@ -405,7 +405,7 @@ impl Workbench {
                 }
                 cx.notify();
             }))
-            .child(div().w_1_5().pl(px(5.)).truncate().child("Local"))
+            .child(div().w_1_5().pl(px(5.)).truncate().child(crate::nls::tr("Local")))
             .child(match editing {
                 // `.path.input-mode`: the input replaces the label and the cell loses its 5px padding.
                 true => self.trusted_path_input(window, cx).into_any_element(),
@@ -447,7 +447,7 @@ impl Workbench {
     /// Add Folder: "Select Folders to Trust", trusted together (`setUrisTrust`), the topmost row selected.
     fn add_trusted_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let default_path = self.workspace().and_then(|workspace| workspace.folders.first()).and_then(|folder| folder.local_path()).map_or_else(|| PathBuf::from("/"), Path::to_path_buf);
-        let dialog = FileDialog { title: Some("Select Folders to Trust".into()), button_label: Some("Trust Folders".into()), default_path: Some(default_path), folders: true, multiple: true, ..FileDialog::default() };
+        let dialog = FileDialog { title: Some(crate::nls::tr("Select Folders to Trust").into()), button_label: Some(crate::nls::tr("Trust Folders").into()), default_path: Some(default_path), folders: true, multiple: true, ..FileDialog::default() };
         let picked = self.show_open_dialog(dialog, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(paths) = picked.await else { return };
@@ -467,7 +467,7 @@ impl Workbench {
 
     /// `edit(item, true)`: the picked folder replaces the row's (`acceptEdit`).
     fn pick_trusted_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let dialog = FileDialog { title: Some("Select Folder To Trust".into()), button_label: Some("Trust Folder".into()), default_path: Some(path.clone()), folders: true, ..FileDialog::default() };
+        let dialog = FileDialog { title: Some(crate::nls::tr("Select Folder To Trust").into()), button_label: Some(crate::nls::tr("Trust Folder").into()), default_path: Some(path.clone()), folders: true, ..FileDialog::default() };
         let picked = self.show_open_dialog(dialog, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(paths) = picked.await else { return };

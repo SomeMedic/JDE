@@ -59,7 +59,7 @@ impl Workbench {
                 let _ = workbench.update(cx, |workbench, cx| match workbench.detected_language(detection) {
                     Some(language) if workbench.editors.model(&scheme, &path).is_some() => workbench.set_model_language(&scheme, &path, &language, cx),
                     Some(_) => {}
-                    None => workbench.notify_warning("Unable to detect editor language"),
+                    None => workbench.notify_warning(crate::nls::tr("Unable to detect editor language")),
                 });
             })
             .detach();
@@ -208,7 +208,7 @@ impl Workbench {
     /// The compact `$(lightbulb-autofix)` entry right of the language entry; a click runs `editor.detectLanguage`.
     pub(super) fn language_detection_status_item(&self, foreground: Rgba, cx: &mut Context<Self>) -> Option<AnyElement> {
         let language = self.language_detection.offered.as_ref()?;
-        let tooltip = format!("Accept Detected Language: {}", self.languages.name(language));
+        let tooltip = crate::nls::format("Accept Detected Language: {0}", &[&self.languages.name(language)]);
         let tooltip = self.keybindings.resolver.append_keybinding(&tooltip, DETECT_COMMAND, &HashMap::new());
         let item = div()
             .id("status-language-detection")

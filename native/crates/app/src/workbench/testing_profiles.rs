@@ -105,7 +105,7 @@ impl Workbench {
         // `ConfigureTestProfilesAction`: testProfileService.ts `configure` of the picked profile.
         self.commands.register("testing.configureProfile", |workbench, args, window, cx| {
             let group = args.first().and_then(Value::as_u64);
-            let picked = workbench.pick_test_profiles(group, true, None, Some("Select a profile to update"), window, cx);
+            let picked = workbench.pick_test_profiles(group, true, None, Some(crate::nls::tr("Select a profile to update")), window, cx);
             cx.spawn_in(window, async move |this, cx| {
                 let Some(profile) = picked.await.and_then(|profiles| profiles.into_iter().next()) else { return };
                 let request = vec![json!(profile.controller_id), json!(profile.profile_id)];
@@ -149,7 +149,7 @@ impl Workbench {
         }
         let (sender, receiver) = futures::channel::oneshot::channel();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some(placeholder.unwrap_or("Pick a test profile to use").into());
+        input.placeholder = Some(placeholder.unwrap_or(crate::nls::tr("Pick a test profile to use")).into());
         input.can_select_many = selected.is_some();
         input.set_items(entries);
         input.select_picked_items();
@@ -196,10 +196,10 @@ impl Workbench {
         let menu = menu_actions(&self.menus, MenuId::TestProfilesContext, &context);
         let mut post_actions = Vec::new();
         if participating > 1 {
-            post_actions.push(self.group_command_action("testing.selectDefaultTestProfiles", "Select Default Profile", group));
+            post_actions.push(self.group_command_action("testing.selectDefaultTestProfiles", crate::nls::tr("Select Default Profile"), group));
         }
         if has_configurable {
-            post_actions.push(self.group_command_action("testing.configureProfile", "Configure Test Profiles", group));
+            post_actions.push(self.group_command_action("testing.configureProfile", crate::nls::tr("Configure Test Profiles"), group));
         }
         let mut actions = Vec::new();
         for part in [profile_actions, menu, post_actions] {

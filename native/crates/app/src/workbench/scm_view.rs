@@ -804,7 +804,7 @@ impl Workbench {
                     entry_id: format!("status.scm.{index}"),
                     extension_id: None,
                     id: format!("status.scm.{index}"),
-                    name: "Source Control".into(),
+                    name: crate::nls::tr("Source Control").into(),
                     text: command["title"].as_str().unwrap_or_default().to_string(),
                     tooltip: Some(tooltip),
                     command: command["id"].as_str().map(|id| json!({ "id": id, "arguments": command["arguments"] })),
@@ -927,7 +927,7 @@ impl Workbench {
         let mut panes: Vec<ViewPane> = laid_out.then(|| self.scm_repositories_pane(window, cx)).into_iter().collect();
         panes.push(self.scm_changes_pane(window, cx));
         panes.extend(self.active_scm_provider().filter(|provider| provider.has_history_provider).map(|provider| self.scm_graph_pane(provider, window, cx)));
-        self.view_pane_container(PaneContainer::Scm, "Source Control", panes, window, cx).child(div().h(px(5.)).flex_none())
+        self.view_pane_container(PaneContainer::Scm, crate::nls::tr("Source Control"), panes, window, cx).child(div().h(px(5.)).flex_none())
     }
 
     pub(in crate::workbench) fn scm_changes_pane(&self, window: &Window, cx: &mut Context<Self>) -> ViewPane {
@@ -1008,7 +1008,7 @@ impl Workbench {
                 self.scrollable("scm-list", None, div().id("scm-list").debug_selector(|| "scm-list".into()).group(group).track_focus(&self.scm.list_focus).children(children), cx).flex_1().into_any_element()
             }
         };
-        ViewPane { id: SCM_CHANGES_VIEW, title: "Changes".into(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions, body }
+        ViewPane { id: SCM_CHANGES_VIEW, title: crate::nls::tr("Changes").into(), description: None, actions: Some(actions.into_any_element()), draws_more: true, show_actions, body }
     }
 
     /// A repository's input, action button (`scm.showActionButton`) and groups; the groups show when some has
@@ -1189,7 +1189,7 @@ impl Workbench {
                         cx.stop_propagation();
                         workbench.show_context_menu_actions(secondary.clone(), &context, Bounds::new(event.position, Default::default()), args.clone(), window, cx);
                     }))
-                    .child(self.hover_target(gpui::SharedString::from(format!("scm-repository-more-hover-{menu:?}-{handle}")), HoverContent::Text("More Actions...".into()), HoverOptions::action_item())),
+                    .child(self.hover_target(gpui::SharedString::from(format!("scm-repository-more-hover-{menu:?}-{handle}")), HoverContent::Text(crate::nls::tr("More Actions...").into()), HoverOptions::action_item())),
             );
         }
         let count = provider.count();

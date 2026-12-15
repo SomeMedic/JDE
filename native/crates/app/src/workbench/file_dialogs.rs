@@ -11,6 +11,7 @@ use super::Workbench;
 use crate::commands::Outcome;
 use crate::file_dialog::{self, FileDialog};
 use crate::languages::Languages;
+use crate::nls::tr;
 use crate::uri::Uri;
 
 /// dialogMainService.ts `WORKSPACE_FILTER`.
@@ -67,7 +68,7 @@ impl Workbench {
     /// `pickFileToSave`: the Save As dialog at `default`; a picked file goes into the recently opened list.
     pub(super) fn pick_file_to_save(&mut self, default: PathBuf, cx: &mut Context<Self>) -> oneshot::Receiver<Option<PathBuf>> {
         let filters = save_filters(&self.languages, &default);
-        let dialog = FileDialog { title: Some("Save As".into()), filters, default_path: Some(default), ..FileDialog::default() };
+        let dialog = FileDialog { title: Some(tr("Save As").into()), filters, default_path: Some(default), ..FileDialog::default() };
         let picked = self.show_save_panel(dialog, cx);
         let (sender, receiver) = oneshot::channel();
         cx.spawn(async move |workbench, cx| {
@@ -88,28 +89,28 @@ impl Workbench {
     /// of `doPick`, at the default path the kind of pick takes.
     pub(super) fn pick_to_open(&mut self, pick: Pick, cx: &mut Context<Self>) -> oneshot::Receiver<Vec<PathBuf>> {
         let (title, default_path) = match pick {
-            Pick::FileFolder => ("Open", self.default_file_path()),
-            Pick::File => ("Open File", self.default_file_path()),
-            Pick::Folder => ("Open Folder", self.default_folder_path()),
-            Pick::Workspace => ("Open Workspace from File", self.default_workspace_path()),
+            Pick::FileFolder => (tr("Open"), self.default_file_path()),
+            Pick::File => (tr("Open File"), self.default_file_path()),
+            Pick::Folder => (tr("Open Folder"), self.default_folder_path()),
+            Pick::Workspace => (tr("Open Workspace from File"), self.default_workspace_path()),
         };
         let mut dialog = FileDialog { title: Some(title.into()), default_path: Some(default_path), multiple: true, packages_as_directories: true, ..FileDialog::default() };
         dialog.files = pick != Pick::Folder;
         dialog.folders = matches!(pick, Pick::FileFolder | Pick::Folder);
         if pick == Pick::Workspace {
-            dialog.button_label = Some("Open".into());
-            dialog.filters = vec![(WORKSPACE_FILTER.0.into(), vec![WORKSPACE_FILTER.1.into()])];
+            dialog.button_label = Some(tr("Open").into());
+            dialog.filters = vec![(tr(WORKSPACE_FILTER.0).into(), vec![WORKSPACE_FILTER.1.into()])];
         }
         if !self.uses_simple_file_dialog() {
             return file_dialog::show_open_dialog(dialog, cx);
         }
         // The `*Simplified` picks: one resource, their own titles and workspace filter name.
         let title = match pick {
-            Pick::FileFolder => "Open File or Folder",
+            Pick::FileFolder => tr("Open File or Folder"),
             _ => title,
         };
         let filters = match pick {
-            Pick::Workspace => vec![("Workspace".into(), vec![WORKSPACE_FILTER.1.into()])],
+            Pick::Workspace => vec![(tr("Workspace").into(), vec![WORKSPACE_FILTER.1.into()])],
             _ => Vec::new(),
         };
         let dialog = FileDialog { title: Some(title.into()), multiple: false, button_label: None, filters, ..dialog };
@@ -202,6 +203,7 @@ fn save_filters(languages: &Languages, default: &Path) -> Vec<(String, Vec<Strin
     let mut matching = None;
     let mut language_filters = Vec::new();
     for (name, id) in languages.sorted_names() {
+        let name = if id == crate::languages::PLAINTEXT && name == "Plain Text" { tr("Plain Text") } else { name };
         let extensions = languages.extensions(id);
         if extensions.is_empty() {
             continue;
@@ -223,10 +225,10 @@ fn save_filters(languages: &Languages, default: &Path) -> Vec<(String, Vec<Strin
             (extension.to_uppercase(), vec![extension])
         });
     }
-    let mut filters = vec![("All Files".to_owned(), vec!["*".to_owned()])];
+    let mut filters = vec![(tr("All Files").to_owned(), vec!["*".to_owned()])];
     filters.extend(matching);
     filters.extend(language_filters);
-    filters.push(("No Extension".into(), vec![String::new()]));
+    filters.push((tr("No Extension").into(), vec![String::new()]));
     filters
 }
 
@@ -271,5 +273,18 @@ mod tests {
         assert_eq!(filters[1].1[0], "txt");
         assert_eq!(filters.last().unwrap(), &("No Extension".to_owned(), vec![String::new()]));
         assert_eq!(save_filters(&languages, Path::new("/x/a.zzz"))[1], ("ZZZ".to_owned(), vec!["zzz".to_owned()]));
+    }
+
+    #[test]
+    fn russian_filters_keep_extensions_and_explicit_api_labels() {
+        let _ru = crate::nls::test_pack::russian();
+        let filters = save_filters(&Languages::new(&[]), Path::new("/x/a.txt"));
+        assert_eq!(filters[0], ("Все файлы".into(), vec!["*".into()]));
+        assert_eq!(filters[1], ("Обычный текст".into(), vec!["txt".into()]));
+        assert_eq!(filters.last().unwrap().0, "Без расширения");
+        let dialog = api_dialog(&json!({"title": "Open", "saveLabel": "Save", "filters": {"All Files": ["*"]}}), "saveLabel");
+        assert_eq!(dialog.title.as_deref(), Some("Open"));
+        assert_eq!(dialog.button_label.as_deref(), Some("Save"));
+        assert_eq!(dialog.filters[0].0, "All Files");
     }
 }

@@ -119,7 +119,7 @@ impl Workbench {
         let (entries, picks) = product_icon_theme_entries(&crate::product_icons::product_icon_themes(&self.extensions));
         let current = self.product_icons.as_ref().map_or(crate::product_icons::DEFAULT_PRODUCT_ICON_THEME, |theme| theme.settings_id.as_str()).to_string();
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select Product Icon Theme (Up/Down Keys to Preview)".into());
+        input.placeholder = Some(crate::nls::tr("Select Product Icon Theme (Up/Down Keys to Preview)").into());
         input.match_on_description = true;
         input.set_items(entries);
         if let Some(handle) = picks.iter().position(|id| *id == current) {
@@ -149,9 +149,9 @@ impl Workbench {
             return;
         }
         let (current, placeholder) = match theme_type {
-            ThemeType::Color => (self.theme.settings_id.clone(), "Select Color Theme"),
-            ThemeType::FileIcon => (self.file_icons.as_ref().map_or_else(String::new, |theme| theme.id.clone()), "Select File Icon Theme"),
-            ThemeType::ProductIcon => (self.product_icons.as_ref().map_or(crate::product_icons::DEFAULT_PRODUCT_ICON_THEME, |theme| theme.settings_id.as_str()).to_string(), "Select Product Icon Theme"),
+            ThemeType::Color => (self.theme.settings_id.clone(), crate::nls::tr("Select Color Theme")),
+            ThemeType::FileIcon => (self.file_icons.as_ref().map_or_else(String::new, |theme| theme.id.clone()), crate::nls::tr("Select File Icon Theme")),
+            ThemeType::ProductIcon => (self.product_icons.as_ref().map_or(crate::product_icons::DEFAULT_PRODUCT_ICON_THEME, |theme| theme.settings_id.as_str()).to_string(), crate::nls::tr("Select Product Icon Theme")),
         };
         let mut input = QuickInput::new(0, Kind::QuickPick);
         input.placeholder = Some(placeholder.into());
@@ -196,7 +196,7 @@ impl Workbench {
         let (entries, picks) = file_icon_theme_entries(&crate::file_icons::file_icon_themes(&self.extensions));
         let current = self.file_icons.as_ref().map_or_else(String::new, |theme| theme.id.clone());
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select File Icon Theme (Up/Down Keys to Preview)".into());
+        input.placeholder = Some(crate::nls::tr("Select File Icon Theme (Up/Down Keys to Preview)").into());
         input.match_on_description = true;
         input.set_items(entries);
         if let Some(handle) = picks.iter().position(|id| *id == current) {
@@ -251,12 +251,12 @@ impl Workbench {
         let current = self.theme.settings_id.clone();
         let mut input = QuickInput::new(0, Kind::QuickPick);
         // getTitle with `getPreferredColorScheme()` undefined: the port does not read window.autoDetectColorScheme.
-        input.placeholder = Some("Select Color Theme (detect system color mode disabled)".into());
+        input.placeholder = Some(crate::nls::tr("Select Color Theme (detect system color mode disabled)").into());
         input.match_on_description = true;
         input.buttons = vec![Button {
             handle: 0,
             codicon: Some("color-mode".into()),
-            tooltip: Some("Detect system color mode disabled. Click to configure.".into()),
+            tooltip: Some(crate::nls::tr("Detect system color mode disabled. Click to configure.").into()),
             location: Some(2),
             ..Button::default()
         }];
@@ -300,7 +300,7 @@ impl Workbench {
                 self.hide_quick_input_by_id(id, window, cx);
                 // `preferencesService.openSettings({ query })` runs as the command the Settings editor registers.
                 let outcome = self.execute_command("workbench.action.openSettings", vec![json!("window.autoDetectColorScheme")], window, cx);
-                show_failure("Preferences: Open Settings (UI)".into(), outcome, window, cx);
+                show_failure(crate::nls::tr("Preferences: Open Settings (UI)").into(), outcome, window, cx);
             }
             Event::TriggerItemButton(handle, ..) => {
                 let theme = &picker.picks[handle as usize];
@@ -314,7 +314,7 @@ impl Workbench {
                 let Some(extension) = extension else { return };
                 // `extensionsWorkbenchService.openSearch` runs as the command the Extensions view registers.
                 let outcome = self.execute_command("workbench.extensions.search", vec![json!(format!("@id:{extension}"))], window, cx);
-                show_failure("Search Extensions".into(), outcome, window, cx);
+                show_failure(crate::nls::tr("Search Extensions").into(), outcome, window, cx);
             }
             Event::Hide => {
                 let restore = (!picker.completed).then(|| picker.current.clone());
@@ -420,9 +420,9 @@ impl Workbench {
 /// group headed by a separator (`toEntries`), with the settings id of each item by handle.
 fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) {
     let groups: [(&str, fn(ThemeKind) -> bool); 3] = [
-        ("light themes", |kind| kind == ThemeKind::Light),
-        ("dark themes", |kind| kind == ThemeKind::Dark),
-        ("high contrast themes", ThemeKind::is_high_contrast),
+        (crate::nls::tr("light themes"), |kind| kind == ThemeKind::Light),
+        (crate::nls::tr("dark themes"), |kind| kind == ThemeKind::Dark),
+        (crate::nls::tr("high contrast themes"), ThemeKind::is_high_contrast),
     ];
     let (mut entries, mut picks) = (Vec::new(), Vec::new());
     for (label, in_group) in groups {
@@ -437,7 +437,7 @@ fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) 
                 label: theme.label.clone(),
                 description: theme_description(theme),
                 // `manageExtensionIcon` is registered with `Codicon.gear` as its glyph.
-                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Manage Extension".into()), ..Button::default() }],
+                buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Manage Extension").into()), ..Button::default() }],
                 ..Item::default()
             }));
             picks.push(theme.settings_id.clone());
@@ -448,8 +448,8 @@ fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) 
 
 /// The `selectIconTheme` picks: the "file icon themes" separator, None, then the themes by label (`toEntries`).
 fn file_icon_theme_entries(themes: &[crate::file_icons::FileIconThemeEntry]) -> (Vec<Entry>, Vec<String>) {
-    let none = Item { handle: 0, label: "None".into(), description: Some("Disable File Icons".into()), ..Item::default() };
-    let mut entries = vec![Entry::Separator(Some("file icon themes".into())), Entry::Item(none)];
+    let none = Item { handle: 0, label: crate::nls::tr("None").into(), description: Some(crate::nls::tr("Disable File Icons").into()), ..Item::default() };
+    let mut entries = vec![Entry::Separator(Some(crate::nls::tr("file icon themes").into())), Entry::Item(none)];
     let mut picks = vec![String::new()];
     let mut sorted: Vec<_> = themes.iter().collect();
     sorted.sort_by(|a, b| locale_compare(&a.label, &b.label));
@@ -458,7 +458,7 @@ fn file_icon_theme_entries(themes: &[crate::file_icons::FileIconThemeEntry]) -> 
             handle: picks.len() as i64,
             label: theme.label.clone(),
             description: theme.description.clone().or_else(|| (theme.label != theme.id).then(|| theme.id.clone())),
-            buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Manage Extension".into()), ..Button::default() }],
+            buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Manage Extension").into()), ..Button::default() }],
             ..Item::default()
         }));
         picks.push(theme.id.clone());
@@ -468,8 +468,8 @@ fn file_icon_theme_entries(themes: &[crate::file_icons::FileIconThemeEntry]) -> 
 
 /// The `selectProductIconTheme` picks: the "product icon themes" separator, Default, then the themes by label.
 fn product_icon_theme_entries(themes: &[crate::product_icons::ProductIconThemeEntry]) -> (Vec<Entry>, Vec<String>) {
-    let default = Item { handle: 0, label: "Default".into(), ..Item::default() };
-    let mut entries = vec![Entry::Separator(Some("product icon themes".into())), Entry::Item(default)];
+    let default = Item { handle: 0, label: crate::nls::tr("Default").into(), ..Item::default() };
+    let mut entries = vec![Entry::Separator(Some(crate::nls::tr("product icon themes").into())), Entry::Item(default)];
     let mut picks = vec![crate::product_icons::DEFAULT_PRODUCT_ICON_THEME.to_string()];
     let mut sorted: Vec<_> = themes.iter().collect();
     sorted.sort_by(|a, b| locale_compare(&a.label, &b.label));
@@ -478,7 +478,7 @@ fn product_icon_theme_entries(themes: &[crate::product_icons::ProductIconThemeEn
             handle: picks.len() as i64,
             label: theme.label.clone(),
             description: theme.description.clone().or_else(|| (theme.label != theme.settings_id).then(|| theme.settings_id.clone())),
-            buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Manage Extension".into()), ..Button::default() }],
+            buttons: vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Manage Extension").into()), ..Button::default() }],
             ..Item::default()
         }));
         picks.push(theme.settings_id.clone());
@@ -493,8 +493,8 @@ fn is_pinned(theme: &ColorThemeEntry) -> bool {
 /// `toEntry`: the default themes' names, else the theme's description, else its settings id when the label differs.
 fn theme_description(theme: &ColorThemeEntry) -> Option<String> {
     match theme.settings_id.as_str() {
-        DEFAULT_LIGHT => Some("Default Light".into()),
-        DEFAULT_DARK => Some("Default Dark".into()),
+        DEFAULT_LIGHT => Some(crate::nls::tr("Default Light").into()),
+        DEFAULT_DARK => Some(crate::nls::tr("Default Dark").into()),
         _ => theme.description.clone().or_else(|| (theme.label != theme.settings_id).then(|| theme.settings_id.clone())),
     }
 }

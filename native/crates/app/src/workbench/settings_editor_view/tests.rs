@@ -204,6 +204,16 @@ fn a_policy_setting_disables_its_select_and_its_hover_applies_the_policy_filter(
 }
 
 #[test]
+fn russian_filter_titles_and_validation_leave_queries_and_typed_values_alone() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(filter_title("Preview"), "Предварительная версия");
+    assert_eq!(apply_filter_action("", "previewSettingsSearch"), "@tag:preview");
+    let integer = json!({ "type": "integer", "minimum": 1 });
+    assert_eq!(parse_typed_value(&integer, ValueType::Integer, "0"), Err("Значение должно быть не меньше 1.".to_string()));
+    assert_eq!(parse_typed_value(&json!({ "type": "string" }), ValueType::String, "Settings"), Ok(json!("Settings")));
+}
+
+#[test]
 fn filter_toggles_add_and_remove_their_word() {
     assert_eq!(apply_filter_action("", "modifiedSettingsSearch"), "@modified");
     assert_eq!(apply_filter_action("editor", "modifiedSettingsSearch"), "editor @modified");
@@ -281,4 +291,14 @@ fn dragging_the_toc_sash_resizes_the_toc_and_stores_its_width(cx: &mut TestAppCo
     });
     cx.run_until_parked();
     assert_eq!(toc_width(&workbench, cx), 150., "reopening starts at the stored width");
+}
+
+#[test]
+fn russian_enum_labels_do_not_change_settings_values_or_extension_data() {
+    let value = serde_json::json!("afterDelay");
+    assert_eq!(super::enum_label(&value, true), "afterDelay");
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(super::enum_label(&value, true), "После задержки");
+    assert_eq!(super::enum_label(&value, false), "afterDelay");
+    assert_eq!(super::text_of(&value), "afterDelay");
 }

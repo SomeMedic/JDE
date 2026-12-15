@@ -2,6 +2,14 @@ use serde_json::json;
 
 use super::*;
 
+#[test]
+fn russian_test_run_names_keep_the_original_test_label() {
+    let _ru = crate::nls::test_pack::russian();
+    let result = TestResult::new("id".into(), json!({ "targets": [{ "testIds": ["Run {1}", "Debug"] }] }));
+    assert_eq!(result.name(), "Run {1} и ещё 1");
+    assert_eq!(TestResult::new("id".into(), json!({})).name(), "Запуск тестов");
+}
+
 fn add(id: &str, expand: u8) -> Value {
     json!({ "op": 0, "item": { "expand": expand, "item": { "extId": id, "label": id.rsplit('\0').next().unwrap(), "tags": [], "uri": { "scheme": "file", "path": "/w/a.test.js" }, "range": { "startLineNumber": 3, "startColumn": 1, "endLineNumber": 5, "endColumn": 1 } } } })
 }

@@ -17,7 +17,7 @@ const KILL_BUTTON: i64 = 1;
 impl Workbench {
     /// `_getPicks`: the panel's terminals by group (`1`, or `1.2` in a split group), each `$(icon) index: title`.
     pub(super) fn terminal_picks(&self, filter: &str) -> (Vec<Entry>, Vec<Accept>) {
-        let mut entries = vec![Entry::Separator(Some("panel".into()))];
+        let mut entries = vec![Entry::Separator(Some(crate::nls::tr("panel").into()))];
         let mut accepts = Vec::new();
         for (group_index, group) in self.terminal_view.group_instances().iter().enumerate() {
             for (terminal_index, &id) in group.iter().enumerate() {
@@ -26,17 +26,17 @@ impl Workbench {
                 let icon = instance.icon();
                 let label = format!("$({icon}) {index}: {}", instance.title());
                 let Some(highlights) = matches_fuzzy_icon_aware(filter, &parse_label_with_icons(&label)) else { continue };
-                let buttons = vec![button(RENAME_BUTTON, "edit", "Rename Terminal"), button(KILL_BUTTON, "trash", "Kill Terminal")];
+                let buttons = vec![button(RENAME_BUTTON, "edit", crate::nls::tr("Rename Terminal")), button(KILL_BUTTON, "trash", crate::nls::tr("Kill Terminal"))];
                 entries.push(Entry::Item(Item { handle: accepts.len() as i64, label, label_highlights: highlights, buttons, ..Item::default() }));
                 accepts.push(Accept::Terminal(id));
             }
         }
         // No terminal editors in the port: the "editor" separator only shows after the panel's picks.
         if entries.len() > 1 {
-            entries.push(Entry::Separator(Some("editor".into())));
+            entries.push(Entry::Separator(Some(crate::nls::tr("editor").into())));
             entries.push(Entry::Separator(None));
         }
-        for (label, command) in [("Create New Terminal", "workbench.action.terminal.new"), ("Create New Terminal With Profile...", "workbench.action.terminal.newWithProfile")] {
+        for (label, command) in [(crate::nls::tr("Create New Terminal"), "workbench.action.terminal.new"), (crate::nls::tr("Create New Terminal With Profile..."), "workbench.action.terminal.newWithProfile")] {
             entries.push(Entry::Item(Item { handle: accepts.len() as i64, label: format!("$(plus) {label}"), ..Item::default() }));
             accepts.push(Accept::Command { id: command.into(), label: label.into() });
         }

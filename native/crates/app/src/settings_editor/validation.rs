@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::nls::tr;
 use crate::theme::parse_hex;
 
 /// `createValidator(prop)(value)`: the error messages for `value`, or "" when it is valid.
@@ -27,7 +28,7 @@ pub fn validate(schema: &Value, value: &Value) -> String {
         errors.push(error);
     }
     if schema["type"] == "boolean" && !value.is_boolean() {
-        errors.push("Incorrect type. Expected \"boolean\".".to_string());
+        errors.push(tr("Incorrect type. Expected \"boolean\".").to_string());
     }
     if numeric {
         let number = match value {
@@ -37,15 +38,15 @@ pub fn validate(schema: &Value, value: &Value) -> String {
         };
         match number {
             Some(number) => errors.extend(numeric_errors(schema, number)),
-            None => errors.push("Value must be a number.".to_string()),
+            None => errors.push(tr("Value must be a number.").to_string()),
         }
     }
     if schema["type"] == "string" {
         let string_enum = schema["enum"].as_array().is_none_or(|values| values.iter().all(Value::is_string));
         match value {
-            _ if !string_enum => errors.push("The enum options should be strings, but there is a non-string option. Please file an issue with the extension author.".to_string()),
+            _ if !string_enum => errors.push(tr("The enum options should be strings, but there is a non-string option. Please file an issue with the extension author.").to_string()),
             Value::String(text) => errors.extend(string_errors(schema, text)),
-            _ => errors.push("Incorrect type. Expected \"string\".".to_string()),
+            _ => errors.push(tr("Incorrect type. Expected \"string\".").to_string()),
         }
     }
 
@@ -59,7 +60,7 @@ pub fn invalid_type_error(value: &Value, schema_type: &Value) -> Option<String> 
         Value::Array(types) => types.iter().any(|type_| validates_as_type(value, type_.as_str().unwrap_or_default())),
         type_ => validates_as_type(value, type_.as_str().unwrap_or_default()),
     };
-    (!valid).then(|| format!("Setting has an invalid type, expected {schema_type}. Fix in JSON."))
+    (!valid).then(|| crate::nls::format("Setting has an invalid type, expected {0}. Fix in JSON.", &[&schema_type.to_string()]))
 }
 
 /// `validatePropertyName`.
@@ -96,7 +97,7 @@ fn join_errors(schema: &Value, errors: Vec<String>) -> String {
         return String::new();
     }
     match schema["errorMessage"].as_str() {
-        Some(message) => [message.to_string()].into_iter().chain(errors).collect::<Vec<_>>().join(" "),
+        Some(message) => [crate::nls::text(message).into_owned()].into_iter().chain(errors).collect::<Vec<_>>().join(" "),
         None => errors.join(" "),
     }
 }
@@ -155,30 +156,30 @@ fn numeric_errors(schema: &Value, value: f64) -> Vec<String> {
     if let Some(max) = exclusive_max.filter(|max| maximum.is_none_or(|maximum| *max <= maximum))
         && value >= max
     {
-        errors.push(format!("Value must be strictly less than {}.", js_number_text(max)));
+        errors.push(crate::nls::format("Value must be strictly less than {0}.", &[&js_number_text(max)]));
     }
     if let Some(min) = exclusive_min.filter(|min| minimum.is_none_or(|minimum| *min >= minimum))
         && value <= min
     {
-        errors.push(format!("Value must be strictly greater than {}.", js_number_text(min)));
+        errors.push(crate::nls::format("Value must be strictly greater than {0}.", &[&js_number_text(min)]));
     }
     if let Some(maximum) = maximum.filter(|maximum| exclusive_max.is_none_or(|max| max > *maximum))
         && value > maximum
     {
-        errors.push(format!("Value must be less than or equal to {}.", js_number_text(maximum)));
+        errors.push(crate::nls::format("Value must be less than or equal to {0}.", &[&js_number_text(maximum)]));
     }
     if let Some(minimum) = minimum.filter(|minimum| exclusive_min.is_none_or(|min| min < *minimum))
         && value < minimum
     {
-        errors.push(format!("Value must be greater than or equal to {}.", js_number_text(minimum)));
+        errors.push(crate::nls::format("Value must be greater than or equal to {0}.", &[&js_number_text(minimum)]));
     }
     if let Some(multiple_of) = number_of(schema, "multipleOf")
         && value % multiple_of != 0.0
     {
-        errors.push(format!("Value must be a multiple of {}.", js_number_text(multiple_of)));
+        errors.push(crate::nls::format("Value must be a multiple of {0}.", &[&js_number_text(multiple_of)]));
     }
     if integral && value % 1.0 != 0.0 {
-        errors.push("Value must be an integer.".to_string());
+        errors.push(tr("Value must be an integer.").to_string());
     }
     errors
 }
@@ -197,36 +198,36 @@ fn string_errors(schema: &Value, value: &str) -> Vec<String> {
     if let Some(max_length) = number_of(schema, "maxLength")
         && length > max_length
     {
-        errors.push(format!("Value must be {} or fewer characters long.", js_number_text(max_length)));
+        errors.push(crate::nls::format("Value must be {0} or fewer characters long.", &[&js_number_text(max_length)]));
     }
     if let Some(min_length) = number_of(schema, "minLength")
         && length < min_length
     {
-        errors.push(format!("Value must be {} or more characters long.", js_number_text(min_length)));
+        errors.push(crate::nls::format("Value must be {0} or more characters long.", &[&js_number_text(min_length)]));
     }
     if let Some(pattern) = schema["pattern"].as_str()
         && !to_regex(pattern).is_match(value)
     {
         errors.push(match schema["patternErrorMessage"].as_str() {
-            Some(message) => message.to_string(),
-            None => format!("Value must match regex `{pattern}`."),
+            Some(message) => crate::nls::text(message).into_owned(),
+            None => crate::nls::format("Value must match regex `{0}`.", &[pattern]),
         });
     }
     if schema["format"] == "color-hex" && parse_hex(value).is_none() {
-        errors.push("Invalid color format. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.".to_string());
+        errors.push(tr("Invalid color format. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.").to_string());
     }
     // The upstream `uriRegex` matches every string, so "URI is expected." never shows.
     if uri_reference && value.is_empty() {
-        errors.push("URI expected.".to_string());
+        errors.push(tr("URI expected.").to_string());
     }
     if uri && uri_scheme(value).is_none() {
-        errors.push("URI with a scheme is expected.".to_string());
+        errors.push(tr("URI with a scheme is expected.").to_string());
     }
     if let Some(values) = schema["enum"].as_array()
         && !values.iter().any(|item| item == value)
     {
         let quoted: Vec<_> = values.iter().map(|item| format!("\"{}\"", item.as_str().unwrap_or_default())).collect();
-        errors.push(format!("Value is not accepted. Valid values: {}.", quoted.join(", ")));
+        errors.push(crate::nls::format("Value is not accepted. Valid values: {0}.", &[&quoted.join(", ")]));
     }
     errors
 }
@@ -251,43 +252,43 @@ fn validate_array(schema: &Value, value: &Value) -> Option<String> {
         return Some(String::new());
     }
     let Value::Array(array) = value else {
-        return Some("Incorrect type. Expected an array.\n".to_string());
+        return Some(tr("Incorrect type. Expected an array.\n").to_string());
     };
 
     let mut message = String::new();
     if schema["uniqueItems"] == true && has_duplicates(array) {
-        message += "Array has duplicate items\n";
+        message += tr("Array has duplicate items\n");
     }
     if let Some(min_items) = number_of(schema, "minItems").filter(|min| *min != 0.0)
         && (array.len() as f64) < min_items
     {
-        message += &format!("Array must have at least {} items\n", js_number_text(min_items));
+        message += &crate::nls::format("Array must have at least {0} items\n", &[&js_number_text(min_items)]);
     }
     if let Some(max_items) = number_of(schema, "maxItems").filter(|max| *max != 0.0)
         && array.len() as f64 > max_items
     {
-        message += &format!("Array must have at most {} items\n", js_number_text(max_items));
+        message += &crate::nls::format("Array must have at most {0} items\n", &[&js_number_text(max_items)]);
     }
 
     match items["type"].as_str() {
         Some("string") => {
             let Some(strings) = array.iter().map(Value::as_str).collect::<Option<Vec<_>>>() else {
-                message += "Incorrect type. Expected a string array.\n";
+                message += tr("Incorrect type. Expected a string array.\n");
                 return Some(message);
             };
             if let Some(pattern) = items["pattern"].as_str() {
                 let regex = to_regex(pattern);
                 for item in strings.iter().filter(|item| !regex.is_match(item)) {
                     message += &match items["patternErrorMessage"].as_str() {
-                        Some(error) => error.to_string(),
-                        None => format!("Value '{item}' must match regex '{pattern}'."),
+                        Some(error) => crate::nls::text(error).into_owned(),
+                        None => crate::nls::format("Value '{0}' must match regex '{1}'.", &[item, pattern]),
                     };
                 }
             }
             if let Some(values) = items["enum"].as_array() {
                 let quoted: Vec<_> = values.iter().map(|value| format!("'{}'", value.as_str().unwrap_or_default())).collect();
                 for item in strings.iter().filter(|item| !values.iter().any(|value| value == **item)) {
-                    message += &format!("Value '{item}' is not one of [{}]\n", quoted.join(", "));
+                    message += &crate::nls::format("Value '{0}' is not one of [{1}]\n", &[item, &quoted.join(", ")]);
                 }
             }
         }
@@ -312,7 +313,7 @@ fn validate_object(schema: &Value, value: &Value) -> Option<String> {
         return Some(String::new());
     }
     let Value::Object(object) = value else {
-        return Some(join_errors(schema, vec!["Incorrect type. Expected an object.".to_string()]));
+        return Some(join_errors(schema, vec![tr("Incorrect type. Expected an object.").to_string()]));
     };
     Some(join_errors(schema, object_errors(schema, object)))
 }
@@ -323,8 +324,8 @@ fn object_errors(schema: &Value, object: &Map<String, Value>) -> Vec<String> {
     for (key, data) in object {
         if !property_names_error_shown && !validate_property_name(&schema["propertyNames"], key) {
             let message = match schema["propertyNames"]["patternErrorMessage"].as_str() {
-                Some(message) => message.to_string(),
-                None => format!("Property name must match pattern `{}`.", schema["propertyNames"]["pattern"].as_str().unwrap_or_default()),
+                Some(message) => crate::nls::text(message).into_owned(),
+                None => crate::nls::format("Property name must match pattern `{0}`.", &[schema["propertyNames"]["pattern"].as_str().unwrap_or_default()]),
             };
             errors.push(format!("{message}\n"));
             property_names_error_shown = true;
@@ -343,7 +344,7 @@ fn object_errors(schema: &Value, object: &Map<String, Value>) -> Vec<String> {
         }
 
         match &schema["additionalProperties"] {
-            Value::Bool(false) => errors.push(format!("Property {key} is not allowed.\n")),
+            Value::Bool(false) => errors.push(crate::nls::format("Property {0} is not allowed.\n", &[key])),
             additional @ Value::Object(_) => {
                 let error = validate(additional, data);
                 if !error.is_empty() {

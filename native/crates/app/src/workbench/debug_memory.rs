@@ -46,11 +46,11 @@ pub(super) fn memory_uri(session_id: &str, memory_reference: &str) -> Value {
 fn parse_memory_uri(uri: &Value) -> Result<MemoryResource, Value> {
     let scheme = uri["scheme"].as_str().unwrap_or_default();
     if scheme != DEBUG_MEMORY_SCHEME {
-        return Err(provider_error(files::FILE_NOT_FOUND, format!("Cannot open file with scheme {scheme}")));
+        return Err(provider_error(files::FILE_NOT_FOUND, crate::nls::format("Cannot open file with scheme {0}", &[scheme])));
     }
     let memory_reference = uri["path"].as_str().unwrap_or_default().split('/').nth(1).map(crate::uri::percent_decode).unwrap_or_default();
     if memory_reference.is_empty() {
-        return Err(provider_error(files::FILE_NOT_FOUND, "Memory reference not found"));
+        return Err(provider_error(files::FILE_NOT_FOUND, crate::nls::tr("Memory reference not found")));
     }
     let range = match RANGE.captures(uri["query"].as_str().unwrap_or_default()) {
         None => None,
@@ -58,7 +58,7 @@ fn parse_memory_uri(uri: &Value) -> Result<MemoryResource, Value> {
             let (from, to) = (captures[1].parse::<u64>(), captures[2].parse::<u64>());
             match (from, to) {
                 (Ok(from), Ok(to)) if from <= to && to <= MAX_OFFSET && to - from <= MAX_RANGE => Some((from, to)),
-                _ => return Err(provider_error(files::FILE_NOT_FOUND, format!("Invalid memory range {}", &captures[0]))),
+                _ => return Err(provider_error(files::FILE_NOT_FOUND, crate::nls::format("Invalid memory range {0}", &[&captures[0]]))),
             }
         }
     };
@@ -77,7 +77,7 @@ fn memory_bytes(body: &Value, length: usize) -> Result<Vec<u8>, String> {
     if data.is_empty() {
         return Ok(Vec::new());
     }
-    let mut bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Invalid base64 data from debug adapter".to_owned())?;
+    let mut bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| crate::nls::tr("Invalid base64 data from debug adapter").to_owned())?;
     let unreadable = usize::try_from(body["unreadableBytes"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
     bytes.resize(length.saturating_sub(unreadable), 0);
     Ok(bytes)
@@ -107,7 +107,7 @@ impl Workbench {
             return self.open_memory(resource, window, cx);
         }
         // `tryInstallHexEditor`: the install shows its own errors, a refused prompt opens nothing.
-        let justification = json!("Inspecting binary data requires this extension.");
+        let justification = json!(crate::nls::tr("Inspecting binary data requires this extension."));
         let Outcome::Pending(installed) = self.install_with_justification(HEX_EDITOR_EXTENSION_ID.to_owned(), None, !crate::product::is_stable(), justification, window, cx) else { return Outcome::done() };
         cx.spawn_in(window, async move |this, cx| {
             if matches!(installed.await, Ok(Ok(_))) {
@@ -131,15 +131,15 @@ impl Workbench {
         let memory = match args.get(1).map(parse_memory_uri) {
             Some(Ok(memory)) => memory,
             Some(Err(error)) => return Outcome::Ready(Err(error)),
-            None => return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, "Missing resource"))),
+            None => return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, crate::nls::tr("Missing resource")))),
         };
-        let Some(session) = self.debug.session(&memory.session_id) else { return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, "Debug session not found"))) };
+        let Some(session) = self.debug.session(&memory.session_id) else { return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, crate::nls::tr("Debug session not found")))) };
         let (can_read, can_write) = (session.capabilities["supportsReadMemoryRequest"] == true, session.capabilities["supportsWriteMemoryRequest"] == true);
         let operation = args[0].as_str().unwrap_or_default();
         if operation == "stat" {
             return Outcome::Ready(Ok(json!({ "readonly": !can_write })));
         }
-        let Some((from, to)) = memory.range else { return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, "Range must be present to read a file"))) };
+        let Some((from, to)) = memory.range else { return Outcome::Ready(Err(provider_error(files::FILE_NOT_FOUND, crate::nls::tr("Range must be present to read a file")))) };
         let reply = match operation {
             // rawDebugSession.ts `readMemory` answers nothing without the capability: the memory is unreadable.
             "readFile" if !can_read => return Outcome::Ready(Ok(json!([]))),
@@ -154,16 +154,16 @@ impl Workbench {
             "writeFile" => {
                 let data = match serde_json::from_value::<Vec<u8>>(args.get(2).cloned().unwrap_or_default()) {
                     Ok(data) if data.len() as u64 <= MAX_RANGE => data,
-                    _ => return Outcome::Ready(Err(provider_error(files::UNKNOWN, "Invalid memory contents"))),
+                    _ => return Outcome::Ready(Err(provider_error(files::UNKNOWN, crate::nls::tr("Invalid memory contents")))),
                 };
                 if !can_write {
-                    return Outcome::Ready(Err(provider_error(files::NO_PERMISSIONS, "Not allowed")));
+                    return Outcome::Ready(Err(provider_error(files::NO_PERMISSIONS, crate::nls::tr("Not allowed"))));
                 }
                 let data = base64::engine::general_purpose::STANDARD.encode(data);
                 let request = self.dap_request(&memory.session_id, "writeMemory", json!({ "memoryReference": memory.memory_reference, "offset": from, "data": data, "allowPartial": true }));
                 spawn_answer(cx, async move { answer(request).await.map(|_| Value::Null).map_err(|error| provider_error(files::UNKNOWN, error)) })
             }
-            _ => return Outcome::Ready(Err(provider_error(files::NO_PERMISSIONS, "Not allowed"))),
+            _ => return Outcome::Ready(Err(provider_error(files::NO_PERMISSIONS, crate::nls::tr("Not allowed")))),
         };
         Outcome::Pending(reply)
     }

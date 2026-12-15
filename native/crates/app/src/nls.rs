@@ -1,70 +1,77 @@
-//! The display language (mainImpl.ts, base/node/nls.ts): the locale from `--locale`, argv.json `locale` or the OS,
-//! the language pack it resolves to, and the workbench strings that pack translates. Upstream looks each message up by
-//! module and key. Command Palette items carry the `module#key` of the reference's call (port/tools/ref-commands), and
-//! its `nlsKeys` give the keys of the menu bar's items and the views' titles; for a palette item without one, the index
-//! of src/vs `localize` calls (build.rs) maps the English message to its module and key. The pack's `vscode`
-//! translation file gives the text.
+//! JDE has two offline display languages. Resolve the preferred one once at startup.
+//! The build script compiles the Russian pack into sorted, immutable lookup tables.
+//! Look up module#key first for contextual labels. Only known UI text should use tr/text.
+//! User paths, identifiers, contributed names and process output must pass through unchanged.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 
 use config::json::{self, ParseOptions, Segment};
 use config::json_edit::{FormattingOptions, apply_edits, set_property};
-use exthost::language_packs::Nls;
 use serde_json::Value;
 
+include!(concat!(env!("OUT_DIR"), "/ru.rs"));
+
+#[cfg(test)]
+mod index;
+#[cfg(test)]
+use index::{translations_from, unescape};
+
+#[cfg(test)]
 const INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/nls_index.tsv"));
 
-static TRANSLATIONS: OnceLock<HashMap<String, String>> = OnceLock::new();
-static CONTENTS: OnceLock<Value> = OnceLock::new();
-
-/// The window's translations: the language pack's main translation file read through the index.
-pub fn init(nls: &Nls) {
-    let main = nls.translations.get("vscode").and_then(Value::as_str);
-    let Some(text) = main.and_then(|path| std::fs::read_to_string(path).ok()) else { return };
-    let Ok(pack) = serde_json::from_str::<Value>(&text) else { return };
-    let _ = TRANSLATIONS.set(translations_from(INDEX, &pack["contents"]));
-    let _ = CONTENTS.set(pack["contents"].clone());
+pub fn is_russian() -> bool {
+    #[cfg(test)]
+    if test_pack::RUSSIAN.get() {
+        return true;
+    }
+    exthost::language_packs::nls().language == "ru"
 }
 
-/// English message to translation; the first module translating a message wins.
-// shortcut: a message two modules translate differently gets the first module's text; surfaces whose strings carry
-// the reference's key use `localize_key` or `localize_in`.
-fn translations_from(index: &str, contents: &Value) -> HashMap<String, String> {
-    let mut translations = HashMap::new();
-    for line in index.lines() {
-        let mut fields = line.splitn(3, '\t');
-        let (Some(module), Some(key), Some(message)) = (fields.next(), fields.next(), fields.next()) else { continue };
-        let Some(translated) = contents[module][key].as_str().filter(|translated| !translated.is_empty()) else { continue };
-        translations.entry(unescape(message)).or_insert_with(|| translated.to_owned());
-    }
-    translations
+pub fn system_language() -> &'static str {
+    static SYSTEM: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    SYSTEM.get_or_init(|| exthost::language_packs::display_language(&os_locale()))
 }
 
-/// A TypeScript string literal's body as text.
-fn unescape(literal: &str) -> String {
-    let mut text = String::with_capacity(literal.len());
-    let mut chars = literal.chars();
-    while let Some(char) = chars.next() {
-        if char != '\\' {
-            text.push(char);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => text.push('\n'),
-            Some('t') => text.push('\t'),
-            Some('r') => text.push('\r'),
-            Some('u') => {
-                let hex: String = chars.by_ref().take(4).collect();
-                text.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
-            }
-            Some(other) => text.push(other),
-            None => {}
+fn lookup(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
+    table.binary_search_by(|(name, _)| name.cmp(&key)).ok().map(|index| table[index].1)
+}
+
+/// Only an explicit key can localize identifiers that double as an option label.
+pub fn keyed_message(key: &str) -> Option<&'static str> {
+    if is_russian() { lookup(KEYS, key) } else { None }
+}
+
+/// Native UI literals. A borrowed result avoids allocations on the render path.
+pub fn tr(english: &'static str) -> &'static str {
+    if is_russian() { lookup(MESSAGES, english).unwrap_or(english) } else { english }
+}
+
+pub fn text(english: &str) -> Cow<'_, str> {
+    Cow::Borrowed(if is_russian() { lookup(MESSAGES, english).unwrap_or(english) } else { english })
+}
+
+/// Substitute indexed parameters in a single pass so literal braces in a filename or
+/// a user-entered search term are never interpreted as additional arguments.
+pub fn format(english: &'static str, args: &[&str]) -> String {
+    let template = tr(english);
+    let mut result = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((before, after)) = rest.split_once('{') {
+        result.push_str(before);
+        if let Some((number, tail)) = after.split_once('}')
+            && let Ok(index) = number.parse::<usize>()
+            && let Some(value) = args.get(index)
+        {
+            result.push_str(value);
+            rest = tail;
+        } else {
+            result.push('{');
+            rest = after;
         }
     }
-    text
+    result.push_str(rest);
+    result
 }
 
 /// `localize` of the call `key` (`module#key`) names: the pack's text for it, else `english`; with no key, the
@@ -74,11 +81,10 @@ pub fn localize_key<'a>(key: Option<&str>, english: &'a str) -> Cow<'a, str> {
     if let (Some(key), Some(contents)) = (key, test_pack::CONTENTS.with_borrow(Clone::clone)) {
         return Cow::Owned(keyed(&contents, key, english).into_owned());
     }
-    match (key, CONTENTS.get()) {
-        (None, _) => localize(english),
-        (Some(key), Some(contents)) => keyed(contents, key, english),
-        (Some(_), None) => Cow::Borrowed(english),
+    if is_russian() && let Some(value) = key.and_then(|key| lookup(KEYS, key)) {
+        return Cow::Borrowed(value);
     }
+    text(english)
 }
 
 /// `localize` of a menu bar item or a view title: the reference's key for `english` in `scope` (a menu bar menu, view
@@ -89,12 +95,15 @@ pub fn localize_in<'a>(scope: &str, english: &'a str) -> Cow<'a, str> {
     if let Some(contents) = test_pack::CONTENTS.with_borrow(Clone::clone) {
         return Cow::Owned(scoped(&contents, scope, english).into_owned());
     }
-    match CONTENTS.get() {
-        Some(contents) => scoped(contents, scope, english),
-        None => Cow::Borrowed(english),
+    if is_russian()
+        && let Some(key) = crate::command_palette::REFERENCE["nlsKeys"][scope][english].as_str()
+    {
+        return localize_key(Some(key), english);
     }
+    Cow::Borrowed(english)
 }
 
+#[cfg(test)]
 fn scoped<'a>(contents: &Value, scope: &str, english: &'a str) -> Cow<'a, str> {
     match crate::command_palette::REFERENCE["nlsKeys"][scope][english].as_str() {
         Some(key) => keyed(contents, key, english),
@@ -102,18 +111,11 @@ fn scoped<'a>(contents: &Value, scope: &str, english: &'a str) -> Cow<'a, str> {
     }
 }
 
+#[cfg(test)]
 fn keyed<'a>(contents: &Value, key: &str, english: &'a str) -> Cow<'a, str> {
     let (module, key) = key.split_once('#').expect("a module#key");
     match contents[module][key].as_str().filter(|translated| !translated.is_empty()) {
         Some(translated) => Cow::Owned(translated.to_owned()),
-        None => Cow::Borrowed(english),
-    }
-}
-
-/// `localize`: the active language pack's text for an English workbench message.
-fn localize(english: &str) -> Cow<'_, str> {
-    match TRANSLATIONS.get().and_then(|translations| translations.get(english)) {
-        Some(translated) => Cow::Owned(translated.clone()),
         None => Cow::Borrowed(english),
     }
 }
@@ -188,14 +190,15 @@ pub fn write_argv_locale(argv_file: &Path, locale: Option<&str>, options: impl F
     std::fs::write(argv_file, apply_edits(&content, &edits))
 }
 
-/// A language pack for tests: the window's pack is a process-wide `OnceLock`, set once at startup.
+/// Simulated packs stay local to the current test thread. Production has two built-in languages.
 #[cfg(test)]
 pub mod test_pack {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use serde_json::Value;
 
     thread_local! {
+        pub(super) static RUSSIAN: Cell<bool> = const { Cell::new(false) };
         pub(super) static CONTENTS: RefCell<Option<Value>> = const { RefCell::new(None) };
     }
 
@@ -204,6 +207,19 @@ pub mod test_pack {
     pub fn set(contents: Value) -> impl Drop {
         CONTENTS.set(Some(contents));
         Reset
+    }
+
+    pub fn russian() -> impl Drop {
+        let previous = RUSSIAN.replace(true);
+        ResetRussian(previous)
+    }
+
+    struct ResetRussian(bool);
+
+    impl Drop for ResetRussian {
+        fn drop(&mut self) {
+            RUSSIAN.set(self.0);
+        }
     }
 
     struct Reset;

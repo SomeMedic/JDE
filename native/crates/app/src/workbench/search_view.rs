@@ -407,7 +407,7 @@ impl Workbench {
 
     pub(super) fn search_view_pane(&self, window: &Window, cx: &mut Context<Self>) -> super::view_panes::ViewPane {
         let body = self.search_view(window, cx).into_any_element();
-        super::view_panes::ViewPane { id: super::view_locations::SEARCH_VIEW, title: "Search".into(), description: None, actions: Some(self.search_title_actions(cx).into_any_element()), draws_more: false, show_actions: self.focused_movable_view(window) == Some(super::view_locations::SEARCH_VIEW), body }
+        super::view_panes::ViewPane { id: super::view_locations::SEARCH_VIEW, title: crate::nls::tr("Search").into(), description: None, actions: Some(self.search_title_actions(cx).into_any_element()), draws_more: false, show_actions: self.focused_movable_view(window) == Some(super::view_locations::SEARCH_VIEW), body }
     }
 
     /// The Search view's content below the title: the widgets, the message line and the results tree.
@@ -440,14 +440,14 @@ impl Workbench {
             .child(self.search_toggle("case-sensitive", view.match_case, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::MatchCase, window, cx))))
             .child(self.search_toggle("whole-word", view.whole_word, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::WholeWord, window, cx))))
             .child(self.search_toggle("regex", view.regex, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::Regex, window, cx))));
-        let query = self.search_input_box(InputId::Search(SearchField::Query), "Search", 26., query_toggles, window, cx);
+        let query = self.search_input_box(InputId::Search(SearchField::Query), crate::nls::tr("Search"), 26., query_toggles, window, cx);
         let replace = view.replace_active.then(|| {
             let preserve_case = self.search_toggle("preserve-case", view.preserve_case, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::PreserveCase, window, cx)));
             let replace_all = self.search_action("replace-all", "search.action.replaceAll", !view.result.is_empty(), cx);
             div()
                 .mt(px(6.))
                 .flex()
-                .child(div().w(px(198.)).child(self.search_input_box(InputId::Search(SearchField::Replace), "Replace", 26., div().child(preserve_case), window, cx)))
+                .child(div().w(px(198.)).child(self.search_input_box(InputId::Search(SearchField::Replace), crate::nls::tr("Replace"), 26., div().child(preserve_case), window, cx)))
                 .child(div().ml(px(4.)).pt(px(1.5)).child(replace_all))
         });
         let widget = div().relative().pl(px(18.)).child(toggle_replace).child(query).children(replace);
@@ -474,10 +474,10 @@ impl Workbench {
                 .pb(px(4.))
                 .flex()
                 .flex_col()
-                .child(heading("files to include"))
-                .child(self.search_input_box(InputId::Search(SearchField::Include), "e.g. *.ts, src/**/include", 25., div().flex().gap(px(2.)).child(changed_files).child(open_editors), window, cx))
-                .child(heading("files to exclude"))
-                .child(self.search_input_box(InputId::Search(SearchField::Exclude), "e.g. *.ts, src/**/exclude", 25., div().child(excludes), window, cx))
+                .child(heading(crate::nls::tr("files to include")))
+                .child(self.search_input_box(InputId::Search(SearchField::Include), crate::nls::tr("e.g. *.ts, src/**/include"), 25., div().flex().gap(px(2.)).child(changed_files).child(open_editors), window, cx))
+                .child(heading(crate::nls::tr("files to exclude")))
+                .child(self.search_input_box(InputId::Search(SearchField::Exclude), crate::nls::tr("e.g. *.ts, src/**/exclude"), 25., div().child(excludes), window, cx))
         });
         let query_details = div().relative().ml(px(18.)).min_h(px(13.)).child(more).children(details);
         // searchview.css .search-widgets-container: margin 0 12px 0 2px inside the pane's 4px wider body.
@@ -528,7 +528,7 @@ impl Workbench {
         // `addSuffix` names the Up and Down keys on a focused input with a history (`showHistoryKeybindingHint`).
         let pattern = matches!(field, SearchField::Include | SearchField::Exclude);
         let placeholder = match focused && !view.input(field).history.elements().is_empty() && self.show_history_keybinding_hint() {
-            true => format!("{placeholder} (\u{21C5} for history)"),
+            true => crate::nls::format("{0} (⇅ for history)", &[placeholder]),
             false => placeholder.to_string(),
         };
         let placeholder = Some(placeholder).filter(|_| focused || !pattern);

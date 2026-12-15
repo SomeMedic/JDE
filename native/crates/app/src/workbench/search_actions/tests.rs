@@ -16,6 +16,47 @@ use crate::theme::load_theme;
 use crate::workbench::Workbench;
 use crate::workbench::search_view::{MessagePart, RowKey, SearchField, SideBarView, keep_before_ellipsis};
 
+#[test]
+fn russian_search_counts_and_replacements_preserve_user_input() {
+    use crate::search_model::{MessageLink, after_replace_all_message, no_results_message, replace_all_confirmation_message, result_count_message};
+
+    let _ru = crate::nls::test_pack::russian();
+    for (count, files, expected) in [
+        (0, 0, "0 результатов в 0 файлах"),
+        (1, 1, "1 результат в 1 файле"),
+        (4, 2, "4 результата в 2 файлах"),
+        (11, 11, "11 результатов в 11 файлах"),
+        (14, 3, "14 результатов в 3 файлах"),
+        (21, 21, "21 результат в 21 файле"),
+        (102, 11, "102 результата в 11 файлах"),
+    ] {
+        assert_eq!(result_count_message(count, files), expected);
+    }
+    let (message, link) = no_results_message(true, false, "src/{1}", "*.rs");
+    assert_eq!(message, "В «src/{1}» с исключением «*.rs» ничего не найдено — ");
+    assert_eq!(link, MessageLink::SearchAgainInAllFiles);
+    assert_eq!(link.label(), "Повторить поиск во всех файлах");
+    assert_eq!(replace_all_confirmation_message(2, 1, "Search {0}"), "Заменить 2 совпадения в 1 файле на «Search {0}»?");
+    assert_eq!(after_replace_all_message(15, 5, ""), "Заменено 15 совпадений в 5 файлах.");
+}
+
+#[test]
+fn russian_search_editor_keeps_portable_headers_and_query() {
+    use crate::search_editor::{SearchConfiguration, parse_serialized_search_editor, search_editor_name, serialize_search_configuration, serialize_search_result_for_editor};
+
+    let _ru = crate::nls::test_pack::russian();
+    let config = SearchConfiguration { query: "Search {0}".into(), files_to_include: "*.rs".into(), ..Default::default() };
+    assert_eq!(search_editor_name(None, &config.query), "Поиск: Search {0}");
+    let header = serialize_search_configuration(&config);
+    assert_eq!(header, "# Query: Search {0}\n# Including: *.rs\n");
+    let results = serialize_search_result_for_editor(&Default::default(), false, |_| unreachable!());
+    assert_eq!(results.text, "Нет результатов\n");
+    let (parsed, body) = parse_serialized_search_editor(&format!("{header}\n{}", results.text)).unwrap();
+    assert_eq!(parsed.query, config.query);
+    assert_eq!(parsed.files_to_include, config.files_to_include);
+    assert_eq!(body, results.text);
+}
+
 fn search<'a>(name: &str, cx: &'a mut TestAppContext) -> (PathBuf, gpui::Entity<Workbench>, &'a mut VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();

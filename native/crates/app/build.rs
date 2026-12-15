@@ -5,6 +5,9 @@
 
 use std::path::Path;
 
+#[path = "src/nls/index.rs"]
+mod index;
+
 include!("../../vscode_src.rs");
 
 fn main() {
@@ -28,7 +31,9 @@ fn main() {
             index.push_str(&format!("{module}\t{key}\t{message}\n"));
         }
     }
-    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("nls_index.tsv"), index).unwrap();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    compile_russian(&index, &out);
+    std::fs::write(out.join("nls_index.tsv"), index).unwrap();
     match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         "macos" => {
             embed_info_plist();
@@ -118,4 +123,51 @@ fn collect_ts(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
             files.push(path);
         }
     }
+}
+
+/// Keep JSON parsing and the join against TypeScript out of the application's startup.
+fn compile_russian(index: &str, out: &Path) {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    let pack_path = manifest_dir().join("../../i18n/ru/main.i18n.json");
+    let local = manifest_dir().join("i18n");
+    for path in [&pack_path, &local, &manifest_dir().join("src/nls/index.rs")] {
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
+    let pack: serde_json::Value = serde_json::from_slice(&std::fs::read(pack_path).unwrap()).unwrap();
+    let mut messages = index::translations_from(index, &pack["contents"]);
+    let mut keys = BTreeMap::new();
+    for (module, entries) in pack["contents"].as_object().unwrap() {
+        for (key, value) in entries.as_object().unwrap() {
+            if let Some(value) = value.as_str().filter(|s| !s.is_empty()) {
+                keys.insert(format!("{module}#{key}"), value.to_owned());
+            }
+        }
+    }
+    let mut files: Vec<_> = std::fs::read_dir(local).unwrap().map(|entry| entry.unwrap().path()).collect();
+    files.sort();
+    let mut seen = std::collections::BTreeSet::new();
+    for path in files.iter().filter(|path| path.to_string_lossy().ends_with(".ru.json")) {
+        let additions: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        for (key, value) in additions {
+            assert!(seen.insert(key.clone()), "Duplicate Russian translation for {key} in {}", path.display());
+            assert!(!value.trim().is_empty(), "Empty Russian translation for {key}");
+            if key.starts_with("vs/") && key.contains('#') {
+                keys.insert(key, value);
+            } else {
+                messages.insert(key, value);
+            }
+        }
+    }
+
+    let mut code = String::new();
+    for (name, table) in [("KEYS", keys), ("MESSAGES", messages)] {
+        writeln!(code, "static {name}: &[(&str, &str)] = &[").unwrap();
+        for (key, value) in table {
+            writeln!(code, "({key:?}, {value:?}),").unwrap();
+        }
+        code.push_str("];\n");
+    }
+    std::fs::write(out.join("ru.rs"), code).unwrap();
 }

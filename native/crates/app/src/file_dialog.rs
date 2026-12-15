@@ -35,8 +35,19 @@ pub struct FileDialog {
     pub packages_as_directories: bool,
 }
 
+/// A native chooser may use a different locale from JDE. Only fill the labels a caller left to the platform.
+fn localized_defaults(mut dialog: FileDialog, action: &'static str) -> FileDialog {
+    if crate::nls::is_russian() {
+        let label = crate::nls::tr(action);
+        dialog.title.get_or_insert_with(|| label.to_owned());
+        dialog.button_label.get_or_insert_with(|| label.to_owned());
+    }
+    dialog
+}
+
 /// The picked paths, empty when cancelled or when the same dialog already shows for this window.
 pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<PathBuf>> {
+    let dialog = localized_defaults(dialog, "Open");
     #[cfg(target_os = "macos")]
     if !cfg!(test) {
         return macos::show_open_dialog(dialog, cx);
@@ -57,6 +68,7 @@ pub fn show_open_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Vec<P
 
 /// The picked path, `None` when cancelled or when the same dialog already shows for this window.
 pub fn show_save_dialog(dialog: FileDialog, cx: &App) -> oneshot::Receiver<Option<PathBuf>> {
+    let dialog = localized_defaults(dialog, "Save");
     #[cfg(target_os = "macos")]
     if !cfg!(test) {
         return macos::show_save_dialog(dialog, cx);
@@ -139,7 +151,7 @@ fn default_location(path: Option<&Path>) -> (Option<PathBuf>, Option<String>) {
 #[cfg(any(target_os = "windows", test))]
 fn filter_specs(filters: &[(String, Vec<String>)]) -> Vec<(String, String)> {
     if filters.is_empty() {
-        return vec![("All Files (*.*)".to_owned(), "*.*".to_owned())];
+        return vec![(crate::nls::tr("All Files (*.*)").to_owned(), "*.*".to_owned())];
     }
     let mut specs = Vec::new();
     for (name, extensions) in filters {
@@ -158,6 +170,17 @@ fn default_filter(specs: &[(String, String)]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn russian_native_chooser_defaults_only_fill_missing_labels() {
+        assert_eq!(localized_defaults(FileDialog::default(), "Open"), FileDialog::default());
+        let _ru = crate::nls::test_pack::russian();
+        let dialog = localized_defaults(FileDialog::default(), "Open");
+        assert_eq!(dialog.title.as_deref(), Some("Открыть"));
+        assert_eq!(dialog.button_label.as_deref(), Some("Открыть"));
+        let custom = FileDialog { title: Some("Save As".into()), button_label: Some("&&Pick".into()), ..FileDialog::default() };
+        assert_eq!(localized_defaults(custom.clone(), "Save"), custom);
+    }
 
     #[test]
     fn a_default_file_opens_its_folder_with_its_name() {

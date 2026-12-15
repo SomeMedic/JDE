@@ -181,7 +181,7 @@ fn unescape_newlines(text: &str) -> Result<String, String> {
         match chars.next() {
             Some('n') => out.push('\n'),
             Some('\\') => out.push('\\'),
-            _ => return Err("All backslashes in Query string must be escaped (\\\\)".to_string()),
+            _ => return Err(crate::nls::tr("All backslashes in Query string must be escaped (\\\\)").to_string()),
         }
     }
     Ok(out)
@@ -214,11 +214,18 @@ pub struct SerializedResults {
 /// file's label, its match lines (`  <line>: `) and context lines (`  <line>  `), one empty line after each file.
 pub fn serialize_search_result_for_editor(result: &SearchResult, limit_hit: bool, label: impl Fn(&Path) -> String) -> SerializedResults {
     let (count, files) = (result.count(), result.file_count());
-    let file_count = if files > 1 { format!("{files} files") } else { "1 file".to_string() };
-    let result_count = if count > 1 { format!("{count} results") } else { "1 result".to_string() };
-    let mut info = vec![if count > 0 { format!("{result_count} - {file_count}") } else { "No Results".to_string() }];
+    let summary = if count == 0 {
+        crate::nls::tr("No Results").to_string()
+    } else if crate::nls::is_russian() {
+        crate::search_model::result_count_message(count, files)
+    } else {
+        let file_count = if files > 1 { format!("{files} files") } else { "1 file".to_string() };
+        let result_count = if count > 1 { format!("{count} results") } else { "1 result".to_string() };
+        format!("{result_count} - {file_count}")
+    };
+    let mut info = vec![summary];
     if limit_hit {
-        info.push("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.".to_string());
+        info.push(crate::nls::tr("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.").to_string());
     }
     info.push(String::new());
     let mut text = Vec::new();
@@ -310,17 +317,17 @@ fn match_to_search_result_format(found: &Match, longest_line_number: usize) -> V
 pub fn search_editor_name(backing_file: Option<&Path>, query: &str) -> String {
     if let Some(file) = backing_file {
         let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        return format!("Search: {}", name.strip_suffix(SEARCH_EDITOR_EXT).unwrap_or(&name));
+        return crate::nls::format("Search: {0}", &[name.strip_suffix(SEARCH_EDITOR_EXT).unwrap_or(&name)]);
     }
     let query = query.trim();
     if query.is_empty() {
-        return "Search".to_string();
+        return crate::nls::tr("Search").to_string();
     }
     let trimmed = match query.chars().count() < 12 {
         true => query.to_string(),
         false => format!("{}...", query.chars().take(9).collect::<String>()),
     };
-    format!("Search: {trimmed}")
+    crate::nls::format("Search: {0}", &[&trimmed])
 }
 
 /// `suggestFileName`: the query with every run of characters other than `\w`, space, `-` and `_` as `_`.

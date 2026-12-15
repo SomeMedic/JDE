@@ -349,7 +349,7 @@ impl Workbench {
     fn open_scm_history_item_multi_diff(&mut self, options: Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let query: Value = options["multiDiffSourceUri"]["query"].as_str().and_then(|query| serde_json::from_str(query).ok()).unwrap_or(Value::Null);
         let handle = query["repositoryId"].as_str().and_then(|id| id.strip_prefix("scm")).and_then(|handle| handle.parse::<u64>().ok());
-        let (Some(handle), Some(item)) = (handle, query["historyItemId"].as_str()) else { return Outcome::Ready(Err(exthost::main_thread::serialized_error("Invalid scm-history-item source"))) };
+        let (Some(handle), Some(item)) = (handle, query["historyItemId"].as_str()) else { return Outcome::Ready(Err(exthost::main_thread::serialized_error(crate::nls::tr("Invalid scm-history-item source")))) };
         let call = self.host.call_cancellable("ExtHostSCM", "$provideHistoryItemChanges", vec![json!(handle), json!(item), query["historyItemParentId"].clone()]);
         let (sender, receiver) = futures::channel::oneshot::channel();
         cx.spawn_in(window, async move |workbench, cx| {
@@ -960,7 +960,7 @@ impl Workbench {
         let mut actions = Vec::new();
         for (command, icon, title, order, when) in TITLE_ACTIONS {
             if Expr::deserialize(when).is_some_and(|when| when.evaluate(context)) {
-                actions.push((order, self.multi_diff_action(command, icon, title, Vec::new(), cx)));
+                actions.push((order, self.multi_diff_action(command, icon, crate::nls::tr(title), Vec::new(), cx)));
             }
         }
         actions
@@ -1610,7 +1610,7 @@ impl Workbench {
     /// The `MultiDiffEditorFileToolbar` primary group by order: the `navigation*` items whose `when` holds, with
     /// actions.ts Open File at order 22.
     fn multi_diff_toolbar(&self, resource: Value, context: &HashMap<String, Value>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut items: Vec<(f64, AnyElement)> = vec![(22., self.multi_diff_action("multiDiffEditor.goToFile", "go-to-file", "Open File", vec![resource.clone()], cx).into_any_element())];
+        let mut items: Vec<(f64, AnyElement)> = vec![(22., self.multi_diff_action("multiDiffEditor.goToFile", "go-to-file", crate::nls::tr("Open File"), vec![resource.clone()], cx).into_any_element())];
         let foreground = self.color("icon.foreground");
         for item in self.menus.iter().filter(|item| item.menu == MenuId::MultiDiffEditorFileToolbar && item.group.starts_with("navigation") && item.when.as_ref().is_none_or(|when| when.evaluate(context))) {
             let Entry::Command { id, .. } = &item.entry else { continue };
@@ -1652,7 +1652,7 @@ impl Workbench {
                 .bg(self.color("button.secondaryBackground"))
                 .text_color(self.color("button.secondaryForeground"))
                 .hover(|button| button.bg(self.color("button.secondaryHoverBackground")))
-                .child("Open Diff")
+                .child(crate::nls::tr("Open Diff"))
                 .on_click(cx.listener(move |workbench, _, window, cx| {
                     drop(workbench.execute_command("_workbench.diff", vec![original.clone(), modified.clone(), Value::Null, json!([null, { "pinned": true }])], window, cx));
                 }))
@@ -1667,7 +1667,7 @@ impl Workbench {
             .text_size(px(13.))
             .bg(self.color("editor.background"))
             .text_color(self.color("descriptionForeground"))
-            .child("Binary file changed")
+            .child(crate::nls::tr("Binary file changed"))
             .children(open_diff)
     }
 
@@ -1810,7 +1810,7 @@ impl Workbench {
         let unchanged = file.unchanged[region];
         let compact = self.multi_diff_variant().cards;
         let bar = |top: bool| {
-            let title = if top { "Click or drag to show more above" } else { "Click or drag to show more below" };
+            let title = if top { crate::nls::tr("Click or drag to show more above") } else { crate::nls::tr("Click or drag to show more below") };
             let group = format!("multi-diff-bar-{index}-{region}-{top}");
             let fill = match compact {
                 true => div().absolute().inset_0(),
@@ -1858,8 +1858,8 @@ impl Workbench {
                 *separator = div().child("\u{a0}\u{b7}\u{a0}").into_any_element();
             }
             let revealed = unchanged.is_fully_revealed();
-            let text = if revealed { "Collapse unchanged lines".to_string() } else { format!("{hidden_count} hidden lines") };
-            let action = if revealed { "Collapse unchanged lines".to_string() } else { format!("Show {hidden_count} hidden lines") };
+            let text = if revealed { crate::nls::tr("Collapse unchanged lines").to_string() } else { crate::nls::format("{0} hidden lines", &[&hidden_count.to_string()]) };
+            let action = if revealed { crate::nls::tr("Collapse unchanged lines").to_string() } else { crate::nls::format("Show {0} hidden lines", &[&hidden_count.to_string()]) };
             let border = self.theme.color("widget.border").or_else(|| self.theme.color("contrastBorder"));
             let line = || div().flex_1().min_w(px(12.)).h(px(1.)).when_some(border, |line, color| line.bg(color));
             let center = div()
@@ -1890,13 +1890,13 @@ impl Workbench {
             .id(element_id("unfold"))
             .cursor_pointer()
             .child(self.icon("unfold", 16., 16., self.color("diffEditor.unchangedRegionForeground")))
-            .child(self.hover_target(element_id("unfold-hover"), HoverContent::Text("Show Unchanged Region".into()), HoverOptions::mouse()))
+            .child(self.hover_target(element_id("unfold-hover"), HoverContent::Text(crate::nls::tr("Show Unchanged Region").into()), HoverOptions::mouse()))
             .on_click(cx.listener(move |workbench, _, _, cx| change(workbench, cx, &|region, _| region.show_all())));
         let label = div()
             .id(element_id("label"))
             .cursor_pointer()
-            .child(format!("{hidden_count} hidden lines"))
-            .child(self.hover_target(element_id("label-hover"), HoverContent::Text("Double click to unfold".into()), HoverOptions::mouse()))
+            .child(crate::nls::format("{0} hidden lines", &[&hidden_count.to_string()]))
+            .child(self.hover_target(element_id("label-hover"), HoverContent::Text(crate::nls::tr("Double click to unfold").into()), HoverOptions::mouse()))
             .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, _, cx| {
                 if event.click_count() == 2 {
                     change(workbench, cx, &|region, _| region.show_all());

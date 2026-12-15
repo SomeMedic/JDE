@@ -35,10 +35,10 @@ impl Workbench {
         let mut entries = Vec::new();
         let mut picks = Vec::new();
         let choices = [
-            ("Continue without scanning the task output".to_owned(), MatcherChoice::Continue),
-            ("Never scan the task output for this task".to_owned(), MatcherChoice::Never),
-            (format!("Never scan the task output for {task_type} tasks"), MatcherChoice::NeverForType(task_type.clone())),
-            ("Learn more about scanning the task output".to_owned(), MatcherChoice::LearnMore),
+            (crate::nls::tr("Continue without scanning the task output").to_owned(), MatcherChoice::Continue),
+            (crate::nls::tr("Never scan the task output for this task").to_owned(), MatcherChoice::Never),
+            (crate::nls::format("Never scan the task output for {0} tasks", &[&task_type]), MatcherChoice::NeverForType(task_type.clone())),
+            (crate::nls::tr("Learn more about scanning the task output").to_owned(), MatcherChoice::LearnMore),
         ];
         for (label, choice) in choices {
             push_entry(&mut entries, &mut picks, Item { label, ..Item::default() }, TaskPick::Matcher(task.clone(), choice));
@@ -54,7 +54,7 @@ impl Workbench {
             push_entry(&mut entries, &mut picks, Item { label, description, ..Item::default() }, TaskPick::Matcher(task.clone(), choice));
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select for which kind of errors and warnings to scan the task output".into());
+        input.placeholder = Some(crate::nls::tr("Select for which kind of errors and warnings to scan the task output").into());
         input.match_on_description = true;
         input.set_items(entries);
         let id = self.quick_inputs.add(input, Owner::Tasks(TaskPicker { picks, action: PickAction::AttachMatcher, pins: None }));

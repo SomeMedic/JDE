@@ -138,7 +138,7 @@ impl Workbench {
     pub(crate) fn register_uri_opener(&mut self, args: &[Value]) -> Outcome {
         let id = args[0].as_str().unwrap_or_default().to_owned();
         if self.urls.openers.iter().any(|opener| opener.id == id) {
-            return Outcome::Ready(Err(error_value(&format!("Opener with id '{id}' already registered"))));
+            return Outcome::Ready(Err(error_value(&crate::nls::format("Opener with id '{0}' already registered", &[&id]))));
         }
         let schemes = args[1].as_array().into_iter().flatten().filter_map(|scheme| scheme.as_str().map(str::to_owned)).collect();
         let label = args[3].as_str().unwrap_or_default().to_owned();
@@ -240,7 +240,7 @@ fn open_in_editor(workbench: &mut Workbench, uri: Uri, open_to_side: bool, windo
         options["position"] = json!(SIDE_GROUP);
     }
     if let Err(error) = workbench.try_show_text_document(&uri.to_json(), &options, window, cx) {
-        workbench.notify_error(error["message"].as_str().unwrap_or("Unable to open the editor").to_owned());
+        workbench.notify_error(error["message"].as_str().unwrap_or(crate::nls::tr("Unable to open the editor")).to_owned());
         cx.notify();
     }
     true
@@ -278,7 +278,7 @@ pub(super) fn extract_selection(uri: Uri) -> (Option<Value>, Uri) {
 /// outside the trusted domains asks first.
 async fn validate(workbench: &WeakEntity<Workbench>, target: &Target, uri: &Uri, options: &OpenOptions, cx: &mut AsyncWindowContext) -> bool {
     if uri.scheme == "command" && options.allow_commands && options.from_workspace {
-        let message = json!({ "message": "Running a command from a link requires trusting this workspace." });
+        let message = json!({ "message": crate::nls::tr("Running a command from a link requires trusting this workspace.") });
         let Ok(trust) = workbench.update_in(cx, |workbench, window, cx| workbench.request_workspace_trust(&message, window, cx)) else { return false };
         let answer = match trust {
             Outcome::Ready(answer) => answer,
@@ -301,8 +301,8 @@ async fn validate(workbench: &WeakEntity<Workbench>, target: &Target, uri: &Uri,
         Target::Text(text) => text.clone(),
         Target::Uri(_) => formatted_link(uri),
     };
-    let buttons = ["Open", "Copy", "Configure Trusted Domains", "Cancel"];
-    let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, &format!("Do you want {} to open the external website?", crate::product::name_long()), Some(&detail), &buttons, None, cx)) else {
+    let buttons = [crate::nls::tr("Open"), crate::nls::tr("Copy"), crate::nls::tr("Configure Trusted Domains"), crate::nls::tr("Cancel")];
+    let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, &crate::nls::format("Do you want {0} to open the external website?", &[crate::product::name_long()]), Some(&detail), &buttons, None, cx)) else {
         return false;
     };
     match answer.await {
@@ -349,15 +349,15 @@ async fn configure_trusted_domains(workbench: &WeakEntity<Workbench>, trusted: V
     let domain_end = segments[segments.len().saturating_sub(2)..].join(".");
     let is_number = |text: &str| !text.is_empty() && text.chars().all(|char| char.is_ascii_digit());
     let is_ip = segments.len() == 4 && segments.iter().all(|segment| is_number(segment) || is_number(segment.split(':').next().unwrap_or_default()));
-    let mut choices = vec![(format!("Trust {domain}"), Some(domain.clone()))];
+    let mut choices = vec![(crate::nls::format("Trust {0}", &[&domain]), Some(domain.clone()))];
     if !is_ip {
-        choices.push((format!("Trust {domain_end} and all its subdomains"), Some(format!("*.{domain_end}"))));
+        choices.push((crate::nls::format("Trust {0} and all its subdomains", &[&domain_end]), Some(format!("*.{domain_end}"))));
     } else if authority.contains(':') {
         let base = authority.split(':').next().unwrap_or_default();
-        choices.push((format!("Trust {base} on all ports"), Some(format!("{base}:*"))));
+        choices.push((crate::nls::format("Trust {0} on all ports", &[base]), Some(format!("{base}:*"))));
     }
-    choices.push(("Trust all domains (disables link protection)".into(), Some("*".into())));
-    choices.push(("Manage Trusted Domains".into(), None));
+    choices.push((crate::nls::tr("Trust all domains (disables link protection)").into(), Some("*".into())));
+    choices.push((crate::nls::tr("Manage Trusted Domains").into(), None));
     let items = choices.iter().enumerate().map(|(handle, (label, _))| Entry::Item(Item { handle: handle as i64, label: label.clone(), ..Item::default() })).collect();
     let mut input = QuickInput::new(0, Kind::QuickPick);
     input.set_items(items);
@@ -513,11 +513,11 @@ fn choose_opener(valid: &[ValidOpener]) -> Choice<'_> {
 async fn prompt_for_opener(workbench: &WeakEntity<Workbench>, openers: &[ValidOpener], context: &OpenContext<'_>, cx: &mut AsyncWindowContext) -> bool {
     let mut items: Vec<Entry> = openers.iter().enumerate().map(|(handle, valid)| Entry::Item(Item { handle: handle as i64, label: valid.opener.label.clone(), ..Item::default() })).collect();
     let default_handle = openers.len() as i64;
-    items.push(Entry::Item(Item { handle: default_handle, label: "Open in Default Browser".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: default_handle, label: crate::nls::tr("Open in Default Browser").into(), ..Item::default() }));
     items.push(Entry::Separator(None));
-    items.push(Entry::Item(Item { handle: default_handle + 1, label: "Configure default opener...".into(), ..Item::default() }));
+    items.push(Entry::Item(Item { handle: default_handle + 1, label: crate::nls::tr("Configure default opener...").into(), ..Item::default() }));
     let mut input = QuickInput::new(0, Kind::QuickPick);
-    input.placeholder = Some(format!("How would you like to open: {}", Uri::parse(context.href).map(|uri| uri.to_string(false)).unwrap_or_else(|_| context.href.to_owned())));
+    input.placeholder = Some(crate::nls::format("How would you like to open: {0}", &[&Uri::parse(context.href).map(|uri| uri.to_string(false)).unwrap_or_else(|_| context.href.to_owned())]));
     input.set_items(items);
     let Ok(picked) = workbench.update_in(cx, |workbench, window, cx| workbench.choose(input, window, cx)) else { return true };
     // A dismissed prompt still cancels the default opener.
@@ -556,10 +556,10 @@ async fn open_with(workbench: &WeakEntity<Workbench>, valid: &ValidOpener, conte
     }
     let Ok(answer) = workbench.update(cx, |workbench, _| workbench.host.call("ExtHostUriOpeners", "$openUri", vec![json!(opener.id), open_context])) else { return true };
     let Ok(Err(error)) = answer.await else { return true };
-    let error = error["message"].as_str().map_or_else(|| error.to_string(), |message| format!("Error: {message}"));
-    let message = format!("Could not open uri with '{}': {error}", opener.id);
+    let error = error["message"].as_str().map_or_else(|| error.to_string(), |message| crate::nls::format("Error: {0}", &[message]));
+    let message = crate::nls::format("Could not open uri with '{0}': {1}", &[&opener.id, &error]);
     let Ok(choice) = workbench.update(cx, |workbench, cx| {
-        let choice = workbench.prompt_notification(Severity::Error, message, &["Open using default opener"]);
+        let choice = workbench.prompt_notification(Severity::Error, message, &[crate::nls::tr("Open using default opener")]);
         cx.notify();
         choice
     }) else {

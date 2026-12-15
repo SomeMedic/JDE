@@ -21,6 +21,16 @@ fn download_progress_is_formatted_as_upstream() {
     assert_eq!(download_speed(0, Duration::from_secs(1)), None);
 }
 
+#[test]
+fn russian_download_progress_uses_local_units_and_decimal_separator() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(format_bytes(1536.), "1,5 КБ");
+    assert_eq!(format_bytes(10. * 1024. * 1024.), "10 МБ");
+    assert_eq!(format_time_remaining(5400), "1,5 ч");
+    assert_eq!(format_time_remaining(45), "45 с");
+    assert_eq!(entry_label(&State::Uninitialized).0, "Обновить");
+}
+
 /// updateTooltip.css `.product-details`: a version too long for the line wraps beside the logo, its copy button still
 /// inside the tooltip.
 #[gpui::test]

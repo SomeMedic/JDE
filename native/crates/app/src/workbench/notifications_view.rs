@@ -559,7 +559,7 @@ impl Workbench {
                 }
             }).into_any_element())
         }).collect::<Vec<_>>();
-        let container = div().id("notification-toasts").debug_selector(|| "notification-toasts".into()).role(gpui::Role::List).aria_label("Notification Toast").flex().flex_col().occlude().track_focus(&self.notifications.focus).children(toasts);
+        let container = div().id("notification-toasts").debug_selector(|| "notification-toasts".into()).role(gpui::Role::List).aria_label(crate::nls::tr("Notification Toast")).flex().flex_col().occlude().track_focus(&self.notifications.focus).children(toasts);
         Some(place(container, position, TOASTS_OFFSET, self.is_status_bar_visible()).into_any_element())
     }
 
@@ -578,7 +578,7 @@ impl Workbench {
         let top_right = self.notifications_position() == Position::TopRight;
         let list_height: f32 = items.iter().map(|item| self.notification_height(item, window)).sum::<f32>().min(CENTER_MAX_HEIGHT.min(available));
         // notificationsCenter.ts "No new notifications", which Modern UI's fontRamp.css shows `text-transform: capitalize`.
-        let title = if items.is_empty() { "No New Notifications" } else { "Notifications" };
+        let title = if items.is_empty() { crate::nls::tr("No New Notifications") } else { crate::nls::tr("Notifications") };
         let dnd = self.notifications.model.do_not_disturb;
         let header = div()
             .h(px(CENTER_HEADER_HEIGHT))
@@ -592,16 +592,16 @@ impl Workbench {
             .when(items.is_empty(), |header| header.rounded_b(px(CENTER_INNER_RADIUS)))
             .when_some(self.theme.color("notificationCenterHeader.foreground"), |header, color| header.text_color(color))
             .child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(self.notification_toolbar_button("notifications-clear-all", "clear-all", "Clear All Notifications", Some("notifications.clearAll"), cx, |workbench, _, window, cx| {
+            .child(self.notification_toolbar_button("notifications-clear-all", "clear-all", crate::nls::tr("Clear All Notifications"), Some("notifications.clearAll"), cx, |workbench, _, window, cx| {
                 workbench.clear_all_notifications(window, cx)
             }))
-            .child(self.notification_toolbar_button("notifications-dnd", "bell-slash", "Configure Do Not Disturb...", None, cx, move |workbench, event, window, cx| {
+            .child(self.notification_toolbar_button("notifications-dnd", "bell-slash", crate::nls::tr("Configure Do Not Disturb..."), None, cx, move |workbench, event, window, cx| {
                 workbench.show_do_not_disturb_menu(event, dnd, window, cx)
             }))
-            .child(self.notification_toolbar_button("notifications-position", "arrow-swap", "Configure Notifications Position...", None, cx, |workbench, event, window, cx| {
+            .child(self.notification_toolbar_button("notifications-position", "arrow-swap", crate::nls::tr("Configure Notifications Position..."), None, cx, |workbench, event, window, cx| {
                 workbench.show_notifications_position_menu(event, window, cx)
             }))
-            .child(self.notification_toolbar_button("notifications-hide", if top_right { "chevron-up" } else { "chevron-down" }, "Hide Notifications", Some("notifications.hideList"), cx, |workbench, _, window, cx| {
+            .child(self.notification_toolbar_button("notifications-hide", if top_right { "chevron-up" } else { "chevron-down" }, crate::nls::tr("Hide Notifications"), Some("notifications.hideList"), cx, |workbench, _, window, cx| {
                 workbench.hide_notifications_center(window, cx)
             }));
         let focused = self.notifications.focus.is_focused(window).then_some(self.notifications.focused).flatten();
@@ -624,7 +624,7 @@ impl Workbench {
             .text_color(self.color("notifications.foreground"))
             .occlude()
             .role(gpui::Role::List)
-            .aria_label("Notifications List")
+            .aria_label(crate::nls::tr("Notifications List"))
             .track_focus(&self.notifications.focus)
             .child(header)
             .child(self.scrollable("notifications-center-list", None, div().id("notifications-center-list").children(rows), cx).h(px(list_height)))
@@ -681,7 +681,7 @@ impl Workbench {
                         .text_size(px(12.))
                         .text_color(self.color("descriptionForeground"))
                         .truncate()
-                        .children(item.source.as_ref().map(|source| format!("Source: {source}"))),
+                        .children(item.source.as_ref().map(|source| crate::nls::format("Source: {0}", &[source]))),
                 )
                 .child(div().flex().children(buttons))
         });
@@ -715,7 +715,7 @@ impl Workbench {
                 }
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {
-                let copy = MenuAction::Command { id: "workbench.action.copyNotificationMessage".into(), title: "Copy Text".into(), enabled: true, checked: false, alt: None };
+                let copy = MenuAction::Command { id: "workbench.action.copyNotificationMessage".into(), title: crate::nls::tr("Copy Text").into(), enabled: true, checked: false, alt: None };
                 let context = workbench.key_context(window);
                 workbench.show_context_menu_actions(vec![copy], &context, Bounds { origin: event.position, size: Default::default() }, vec![json!(key)], window, cx);
             }))
@@ -785,7 +785,7 @@ impl Workbench {
         // notificationsViewer.ts `renderSecondaryActions`: the gear only with secondary actions; its menu adds the
         // source's filter.
         if !item.secondary.is_empty() {
-            toolbar = toolbar.child(self.notification_toolbar_button(("notification-configure", key), "gear", "More Actions...", None, cx, move |workbench, event, window, cx| {
+            toolbar = toolbar.child(self.notification_toolbar_button(("notification-configure", key), "gear", crate::nls::tr("More Actions..."), None, cx, move |workbench, event, window, cx| {
                 workbench.show_notification_actions_menu(key, event, window, cx)
             }));
         }
@@ -794,8 +794,8 @@ impl Workbench {
             // notificationsActions.ts: the top right position flips the chevrons.
             let top_right = self.notifications_position() == Position::TopRight;
             let (icon, title, command) = match expanded {
-                true => (if top_right { "chevron-up" } else { "chevron-down" }, "Collapse Notification", "notification.collapse"),
-                false => (if top_right { "chevron-down" } else { "chevron-up" }, "Expand Notification", "notification.expand"),
+                true => (if top_right { "chevron-up" } else { "chevron-down" }, crate::nls::tr("Collapse Notification"), "notification.collapse"),
+                false => (if top_right { "chevron-down" } else { "chevron-up" }, crate::nls::tr("Expand Notification"), "notification.expand"),
             };
             toolbar = toolbar.child(self.notification_toolbar_button(("notification-toggle", key), icon, title, Some(command), cx, move |workbench, _, _, cx| {
                 if workbench.notifications.model.item_mut(key).is_some_and(Item::toggle) {
@@ -804,7 +804,7 @@ impl Workbench {
             }));
         }
         if !item.has_active_progress() {
-            toolbar = toolbar.child(self.notification_toolbar_button(("notification-clear", key), "close", "Clear Notification", Some("notification.clear"), cx, move |workbench, _, window, cx| {
+            toolbar = toolbar.child(self.notification_toolbar_button(("notification-clear", key), "close", crate::nls::tr("Clear Notification"), Some("notification.clear"), cx, move |workbench, _, window, cx| {
                 workbench.close_notification(key, window, cx)
             }));
         }
@@ -880,8 +880,8 @@ impl Workbench {
         if let (Some(id), Some(label)) = (&item.source_id, &item.source) {
             let muted = self.notifications.model.muted_sources.contains(id);
             let title = match muted {
-                true => format!("Turn On All Notifications from '{label}'"),
-                false => format!("Turn Off Info and Warning Notifications from '{label}'"),
+                true => crate::nls::format("Turn On All Notifications from '{0}'", &[label]),
+                false => crate::nls::format("Turn Off Info and Warning Notifications from '{0}'", &[label]),
             };
             items.push(Some((title, true, false, "_notifications.setSourceFilter".to_owned(), vec![json!(id), json!(!muted)])));
             if !item.secondary.is_empty() {
@@ -897,7 +897,7 @@ impl Workbench {
     /// ConfigureNotificationsPositionAction's dropdown: `MenuId.NotificationsCenterPositionMenu`.
     fn show_notifications_position_menu(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let position = self.notifications_position();
-        let items = [(Position::BottomRight, "Bottom Right", "bottomRight"), (Position::BottomLeft, "Bottom Left", "bottomLeft"), (Position::TopRight, "Top Right", "topRight")]
+        let items = [(Position::BottomRight, crate::nls::tr("Bottom Right"), "bottomRight"), (Position::BottomLeft, crate::nls::tr("Bottom Left"), "bottomLeft"), (Position::TopRight, crate::nls::tr("Top Right"), "topRight")]
             .into_iter()
             .map(|(each, title, id)| Some((title.to_owned(), true, each == position, format!("workbench.action.setNotificationsPosition.{id}"), Vec::new())))
             .collect();
@@ -906,7 +906,7 @@ impl Workbench {
 
     /// The center's Do Not Disturb dropdown: the global toggle, then each source's checked state.
     fn show_do_not_disturb_menu(&mut self, event: &ClickEvent, dnd: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let title = if dnd { "Disable Do Not Disturb Mode" } else { "Enable Do Not Disturb Mode" };
+        let title = if dnd { crate::nls::tr("Disable Do Not Disturb Mode") } else { crate::nls::tr("Enable Do Not Disturb Mode") };
         let mut items = vec![Some((title.to_owned(), true, false, "notifications.toggleDoNotDisturbMode".to_owned(), Vec::new()))];
         let mut sources = self.notifications.sources.clone();
         sources.sort_by(|a, b| a.1.cmp(&b.1));
@@ -958,8 +958,8 @@ impl Workbench {
         };
         let dot = in_progress > 0 || ui.unread > 0;
         let (icon, tooltip) = match (ui.model.do_not_disturb, dot) {
-            (true, true) => ("bell-slash-dot", "Do Not Disturb Mode is Enabled".to_owned()),
-            (true, false) => ("bell-slash", "Do Not Disturb Mode is Enabled".to_owned()),
+            (true, true) => ("bell-slash-dot", crate::nls::tr("Do Not Disturb Mode is Enabled").to_owned()),
+            (true, false) => ("bell-slash", crate::nls::tr("Do Not Disturb Mode is Enabled").to_owned()),
             (false, dot) => (if dot { "bell-dot" } else { "bell" }, self.notifications_tooltip(in_progress)),
         };
         // floatingPanels.css: the right edge label's padding is 4px in compact density.
@@ -983,25 +983,25 @@ impl Workbench {
             .id("titlebar.notifications")
             .cursor_pointer()
             .on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| drop(workbench.execute_command("notifications.toggleList", Vec::new(), window, cx))))
-            .child(self.action_hover("Toggle Notifications", "notifications.toggleList", HoverOptions::instant()))
+            .child(self.action_hover(crate::nls::tr("Toggle Notifications"), "notifications.toggleList", HoverOptions::instant()))
     }
 
     fn notifications_tooltip(&self, in_progress: usize) -> String {
         let ui = &self.notifications;
         if ui.center_visible {
-            return "Hide Notifications".into();
+            return crate::nls::tr("Hide Notifications").into();
         }
         if ui.model.items.is_empty() {
-            return "No Notifications".into();
+            return crate::nls::tr("No Notifications").into();
         }
         let new = match ui.unread {
-            0 => "No New Notifications".to_owned(),
-            1 => "1 New Notification".to_owned(),
-            count => format!("{count} New Notifications"),
+            0 => crate::nls::tr("No New Notifications").to_owned(),
+            1 => crate::nls::tr("1 New Notification").to_owned(),
+            count => crate::nls::format("{0} New Notifications", &[&count.to_string()]),
         };
         match in_progress {
             0 => new,
-            count => format!("{new} ({count} in progress)"),
+            count => crate::nls::format("{0} ({1} in progress)", &[&new, &count.to_string()]),
         }
     }
 }

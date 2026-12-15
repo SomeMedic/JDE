@@ -9,6 +9,7 @@ use super::Workbench;
 use super::dialog_view::{CustomDialog, DialogButton};
 use crate::commands::Outcome;
 use crate::dialog;
+use crate::nls::tr;
 
 impl Workbench {
     pub(super) fn register_dialog_commands(&mut self) {
@@ -48,7 +49,7 @@ impl Workbench {
     /// `dialogService.about`: the product name and its details with Copy and OK; Copy puts the details on the clipboard.
     fn show_about_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let details = about_details(&os_properties());
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, crate::product::name_long(), Some(&format!("\n{details}")), &["Copy", "OK"], None, cx);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, crate::product::name_long(), Some(&format!("\n{details}")), &[tr("Copy"), tr("OK")], None, cx);
         cx.spawn(async move |_, cx| {
             if let Ok((0, _)) = answer.await {
                 let _ = cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(details)));
@@ -92,11 +93,11 @@ fn about_details((os_type, arch, release): &(String, String, String)) -> String 
         Some(_) => format!("{version} (Universal)"),
         None => version,
     };
-    let commit = product("commit").unwrap_or_else(|| "Unknown".into());
-    let date = product("date").unwrap_or_else(|| "Unknown".into());
-    let creator = product("jdeCreator").map(|name| format!("Created by {name}\n")).unwrap_or_default();
-    let basis = product("jdeBasis").map(|line| format!("{line}\n\n")).unwrap_or_default();
-    format!("{creator}{basis}Version: {version}\nCommit: {commit}\nDate: {date}\nOS: {os_type} {arch} {release}")
+    let commit = product("commit").unwrap_or_else(|| tr("Unknown").into());
+    let date = product("date").unwrap_or_else(|| tr("Unknown").into());
+    let creator = product("jdeCreator").map(|name| tr("Created by {0}").replace("{0}", &name) + "\n").unwrap_or_default();
+    let basis = product("jdeBasis").map(|line| format!("{}\n\n", crate::nls::text(&line))).unwrap_or_default();
+    format!("{creator}{basis}{} {version}\n{} {commit}\n{} {date}\n{} {os_type} {arch} {release}", tr("Version:"), tr("Commit:"), tr("Date:"), tr("OS:"))
 }
 
 #[cfg(test)]
@@ -114,6 +115,12 @@ mod tests {
         assert_eq!(lines[2], "");
         assert_eq!(lines[3], format!("Version: 1.150.0.{release}"));
         assert_eq!(&lines[4..], ["Commit: Unknown", "Date: Unknown", "OS: Test OS test-arch 1.0"]);
+
+        let _ru = crate::nls::test_pack::russian();
+        let translated = about_details(&("Test OS".into(), "test-arch".into(), "1.0".into()));
+        assert!(translated.starts_with("Автор JDE — Maxim Gurevich (@SomeMedic)\nПроект основан на RSCode (Artur Rok) и VS Code (Microsoft).\n\n"));
+        assert!(translated.contains(&format!("Версия: 1.150.0.{release}\n")));
+        assert!(translated.ends_with("ОС: Test OS test-arch 1.0"));
     }
 
     #[gpui::test]

@@ -114,13 +114,13 @@ impl Workbench {
         };
         let last_editor = self.profile_storage.lock().unwrap().get(LAST_UNTITLED_EDITOR).map(str::to_owned);
         let primary = other_editors.iter().find(|(id, _)| Some(id) == last_editor.as_ref()).or_else(|| other_editors.iter().find(|(id, _)| id == MARKDOWN_EDITOR));
-        let select_language = Entry { label: "Select a Language".into(), icon: "json", keybinding_command: Some(CHANGE_LANGUAGE), run: Run::SelectLanguage, editor_picker: false };
+        let select_language = Entry { label: crate::nls::tr("Select a Language").into(), icon: "json", keybinding_command: Some(CHANGE_LANGUAGE), run: Run::SelectLanguage, editor_picker: false };
         let open = match primary {
             Some((id, label)) => {
                 let icon = if id == MARKDOWN_EDITOR { "markdown" } else { "files" };
-                Entry { label: format!("Open in {label}"), icon, keybinding_command: None, run: Run::ReopenWith(id.clone()), editor_picker: true }
+                Entry { label: crate::nls::format("Open in {0}", &[label]), icon, keybinding_command: None, run: Run::ReopenWith(id.clone()), editor_picker: true }
             }
-            None => Entry { label: "Open With Another Editor...".into(), icon: "files", keybinding_command: None, run: Run::ShowEditorPicker, editor_picker: false },
+            None => Entry { label: crate::nls::tr("Open With Another Editor...").into(), icon: "files", keybinding_command: None, run: Run::ShowEditorPicker, editor_picker: false },
         };
         vec![vec![select_language], vec![open]]
     }
@@ -192,7 +192,7 @@ impl Workbench {
                 None => entry.label,
             });
         }
-        format!("Empty editor actions: {}. Start typing to dismiss. Toggle {VERBOSITY_SETTING} in settings to disable this hint.", labels.join(", "))
+        crate::nls::format("Empty editor actions: {0}. Start typing to dismiss. Toggle {1} in settings to disable this hint.", &[&labels.join(", "), VERBOSITY_SETTING])
     }
 
     /// `EmptyEditorHintActionsWidget`: centered over the editor (without its vertical scrollbar) at `top`.
@@ -222,8 +222,8 @@ impl Workbench {
                 .child(self.hover_target(format!("{id}-hover"), HoverContent::Text(hover_text.into()), HoverOptions::element()))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
-        let dismiss = link("empty-editor-hint-actions-dismiss", "dismiss", "Hide for this editor").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.close_empty_editor_hint(window, cx)));
-        let dont_show = link("empty-editor-hint-actions-dont-show", "Don't Show Again", "Disable the empty editor hint").on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
+        let dismiss = link("empty-editor-hint-actions-dismiss", crate::nls::tr("dismiss"), crate::nls::tr("Hide for this editor")).on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.close_empty_editor_hint(window, cx)));
+        let dont_show = link("empty-editor-hint-actions-dont-show", crate::nls::tr("Don't Show Again"), crate::nls::tr("Disable the empty editor hint")).on_click(cx.listener(|workbench, _: &ClickEvent, window, cx| {
             window.focus(&workbench.editor_focus, cx);
             workbench.update_setting(SETTING, json!("hidden"));
             cx.notify();
@@ -238,7 +238,7 @@ impl Workbench {
             .text_color(description)
             .opacity(0.6)
             .hover(|footer| footer.opacity(1.))
-            .child(div().flex().child("Start typing to\u{a0}").child(dismiss))
+            .child(div().flex().child(crate::nls::tr("Start typing to ")).child(dismiss))
             .child("\u{b7}")
             .child(dont_show);
         div()

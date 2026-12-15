@@ -7,6 +7,7 @@ use gpui::{Context, Window};
 use serde_json::Value;
 
 use super::Workbench;
+use crate::nls::tr;
 use crate::commands::Outcome;
 use crate::extension_enablement::{Enablement, EnablementState, Identifier};
 use crate::notifications::Severity;
@@ -33,7 +34,7 @@ impl Workbench {
             return;
         }
         self.application_storage.lock().unwrap().set(OFFERED_KEY, "true".into());
-        let reply = self.prompt_notification(Severity::Info, "Import settings, keyboard shortcuts, snippets and extensions from VS Code, Cursor or VSCodium?", &["Import", "Not Now"]);
+        let reply = self.prompt_notification(Severity::Info, tr("Import settings, keyboard shortcuts, snippets and extensions from VS Code, Cursor or VSCodium?"), &[tr("Import"), tr("Not Now")]);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Ok(Value::Number(choice))) = reply.await else { return };
             if choice.as_u64() == Some(0) {
@@ -46,11 +47,11 @@ impl Workbench {
     fn pick_settings_import_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sources = import_sources();
         if sources.is_empty() {
-            self.notify_error("No VS Code, Cursor or VSCodium user data was found.");
+            self.notify_error(tr("No VS Code, Cursor or VSCodium user data was found."));
             return;
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select the editor to import from".into());
+        input.placeholder = Some(tr("Select the editor to import from").into());
         let items = sources.iter().enumerate().map(|(handle, source)| {
             Entry::Item(Item { handle: handle as i64, label: source.name.into(), description: Some(source.user_dir.display().to_string()), ..Item::default() })
         });
@@ -68,16 +69,16 @@ impl Workbench {
     fn pick_settings_import_contents(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
         let import = settings_import::read(&source);
         let parts = [
-            ("Settings", import.settings.len()),
-            ("Keyboard Shortcuts", import.keybindings.len()),
-            ("Snippets", import.snippets.len()),
-            ("Extensions", import.extensions.len()),
-            ("UI State", import.ui_state.len()),
-            ("Recently Opened", import.recently_opened.len()),
+            (tr("Settings"), import.settings.len()),
+            (tr("Keyboard Shortcuts"), import.keybindings.len()),
+            (tr("Snippets"), import.snippets.len()),
+            (tr("Extensions"), import.extensions.len()),
+            (tr("UI State"), import.ui_state.len()),
+            (tr("Recently Opened"), import.recently_opened.len()),
         ];
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.title = Some(format!("Import from {}", source.name));
-        input.placeholder = Some("Select what to import into the current profile".into());
+        input.title = Some(crate::nls::format("Import from {0}", &[source.name]));
+        input.placeholder = Some(tr("Select what to import into the current profile").into());
         input.can_select_many = true;
         let items: Vec<Entry> = parts
             .iter()
@@ -86,7 +87,7 @@ impl Workbench {
             .map(|(handle, (label, count))| Entry::Item(Item { handle: handle as i64, label: (*label).into(), description: Some(count.to_string()), picked: true, ..Item::default() }))
             .collect();
         if items.is_empty() {
-            self.notify_error(format!("{} has nothing to import.", source.name));
+            self.notify_error(crate::nls::format("{0} has nothing to import.", &[source.name]));
             return;
         }
         input.set_items(items);
@@ -137,13 +138,17 @@ impl Workbench {
                 enablement.set_user_state(&Identifier { id: id.clone(), uuid: None }, EnablementState::DisabledGlobally);
             }
         }
-        let message = format!(
-            "Imported from {name}: {} settings, {} keyboard shortcuts, {} snippet files, {} UI state entries, {recently_opened} recently opened entries; installing {} extensions from Open VSX, else from {name}'s extensions folder.",
-            written.settings,
-            written.keybindings,
-            written.snippets,
-            import.ui_state.len(),
-            missing.len()
+        let message = crate::nls::format(
+            "Imported from {0}: {1} settings, {2} keyboard shortcuts, {3} snippet files, {4} UI state entries, {5} recently opened entries; installing {6} extensions from Open VSX, else from {0}'s extensions folder.",
+            &[
+                name,
+                &written.settings.to_string(),
+                &written.keybindings.to_string(),
+                &written.snippets.to_string(),
+                &import.ui_state.len().to_string(),
+                &recently_opened.to_string(),
+                &missing.len().to_string(),
+            ],
         );
         drop(self.prompt_notification(Severity::Info, message, &[]));
         cx.notify();
@@ -162,16 +167,16 @@ impl Workbench {
                     continue;
                 };
                 let Ok(reply) = workbench.update(cx, |workbench, _| workbench.host.run_extensions(Job::InstallFolder(folder))) else { return };
-                match reply.await.unwrap_or_else(|_| Err("The extension host is not running.".into())) {
+                match reply.await.unwrap_or_else(|_| Err(tr("The extension host is not running.").into())) {
                     Ok(running) => drop(workbench.update(cx, |workbench, cx| workbench.set_running_extensions(running, cx))),
-                    Err(error) => failed.push((id, format!("{reason} Copying it from {name} failed: {error}"))),
+                    Err(error) => failed.push((id, crate::nls::format("{0} Copying it from {1} failed: {2}", &[&reason, name, &error]))),
                 }
             }
             if failed.is_empty() {
                 return;
             }
             let lines: Vec<String> = failed.iter().map(|(id, reason)| format!("{id}: {reason}")).collect();
-            let message = format!("Extensions from {name} that were not installed:\n{}", lines.join("\n"));
+            let message = crate::nls::format("Extensions from {0} that were not installed:\n{1}", &[name, &lines.join("\n")]);
             let _ = workbench.update(cx, |workbench, _| workbench.notify_error(message));
         })
         .detach();

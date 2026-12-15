@@ -471,8 +471,8 @@ impl Workbench {
         let record_column = column_bounds.clone();
         let mut icons = div().absolute().left_0().px(px(5.)).flex().flex_col().child(canvas(move |bounds, _, _| record_column.set(Some(bounds)), |_, _, _, _| ()).absolute().inset_0());
         for (delta, icon, title, command) in [
-            (1, "hover-increase-verbosity", "Increase Hover Verbosity", "editor.action.increaseHoverVerbosityLevel"),
-            (-1, "hover-decrease-verbosity", "Decrease Hover Verbosity", "editor.action.decreaseHoverVerbosityLevel"),
+            (1, "hover-increase-verbosity", crate::nls::tr("Increase Hover Verbosity"), "editor.action.increaseHoverVerbosityLevel"),
+            (-1, "hover-decrease-verbosity", crate::nls::tr("Decrease Hover Verbosity"), "editor.action.decreaseHoverVerbosityLevel"),
         ] {
             let enabled = source.supports(delta);
             let color = if enabled { self.color("textLink.foreground") } else { self.foreground_or("editorHoverWidget.foreground") };
@@ -547,7 +547,7 @@ impl Workbench {
         let marker_for_fixes = marker.clone();
         let mut actions = div().w_full().flex().px(px(8.)).bg(self.color("editorHoverWidget.statusBarBackground"));
         if matches!(marker.severity, ERROR | WARNING | INFO) {
-            let label = self.hover_action_label("View Problem", "editor.action.marker.next", window);
+            let label = self.hover_action_label(crate::nls::tr("View Problem"), "editor.action.marker.next", window);
             let action = div()
                 .id("content-hover-view-problem")
                 .relative()
@@ -569,7 +569,7 @@ impl Workbench {
             actions = match self.marker_quick_fix_status(&marker_for_fixes) {
                 super::code_actions::QuickFixStatus::Text(text) => actions.child(div().child(text)),
                 super::code_actions::QuickFixStatus::QuickFix => {
-                    let label = self.hover_action_label("Quick Fix...", "editor.action.quickFix", window);
+                    let label = self.hover_action_label(crate::nls::tr("Quick Fix..."), "editor.action.quickFix", window);
                     let bounds = self.code_actions.marker_fixes.label_bounds.clone();
                     let measure = gpui::canvas(move |element_bounds, _, _| bounds.set(element_bounds.map(f32::from)), |_, _, _, _| ()).absolute().inset_0();
                     let action = div()
@@ -609,17 +609,17 @@ impl Workbench {
     pub(super) fn marker_status_bar_accessible_content(&self, marker: &Marker, window: &Window) -> String {
         let mut actions = Vec::new();
         if matches!(marker.severity, ERROR | WARNING | INFO) {
-            actions.push(("View Problem", "editor.action.marker.next"));
+            actions.push((crate::nls::tr("View Problem"), "editor.action.marker.next"));
         }
         if self.active_editor_readonly().is_none() && matches!(self.marker_quick_fix_status(marker), super::code_actions::QuickFixStatus::QuickFix) {
-            actions.push(("Quick Fix...", "editor.action.quickFix"));
+            actions.push((crate::nls::tr("Quick Fix..."), "editor.action.quickFix"));
         }
         let context = self.key_context(window);
-        let mut description = vec!["This is a hover status bar.".to_owned()];
+        let mut description = vec![crate::nls::tr("This is a hover status bar.").to_owned()];
         for (label, command) in actions {
             description.push(match self.keybindings.resolver.lookup_primary_keybinding(command, &context) {
-                Some(item) => format!("It has an action with label {label} and keybinding {}.", crate::keybindings::label(&item.keybinding)),
-                None => format!("It has an action with label {label}."),
+                Some(item) => crate::nls::format("It has an action with label {0} and keybinding {1}.", &[label, &crate::keybindings::label(&item.keybinding)]),
+                None => crate::nls::tr("It has an action with label {0}.").replace("{0}", label),
             });
         }
         description.join("\n")
@@ -671,10 +671,10 @@ fn highlight_range(parts: &[Part]) -> Option<(Position, Position)> {
 /// markerHoverParticipant.ts `getAccessibleContent`.
 pub(super) fn marker_accessible_content(marker: &Marker) -> String {
     let severity = match marker.severity {
-        ERROR => "Error",
-        WARNING => "Warning",
-        INFO => "Info",
-        HINT => "Hint",
+        ERROR => crate::nls::tr("Error"),
+        WARNING => crate::nls::tr("Warning"),
+        INFO => crate::nls::tr("Info"),
+        HINT => crate::nls::tr("Hint"),
         _ => "",
     };
     let mut lines = vec![format!("{severity}: {}", marker.message)];

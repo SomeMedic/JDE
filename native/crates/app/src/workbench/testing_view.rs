@@ -125,9 +125,9 @@ impl Workbench {
     /// testingExplorerView.ts `getLocalizedBadgeString`.
     pub(super) fn testing_badge_description(&self, count: u64) -> String {
         match self.setting("testing.countBadge").as_str() {
-            Some("passed") => format!("{count} passed tests"),
-            Some("skipped") => format!("{count} skipped tests"),
-            _ => format!("{count} failed tests"),
+            Some("passed") => crate::nls::format("{0} passed tests", &[&count.to_string()]),
+            Some("skipped") => crate::nls::format("{0} skipped tests", &[&count.to_string()]),
+            _ => crate::nls::format("{0} failed tests", &[&count.to_string()]),
         }
     }
 
@@ -239,7 +239,7 @@ impl Workbench {
     /// The command's tests, else testExplorerActions.ts's "No tests found here" notification.
     pub(super) fn run_or_notify(&mut self, ids: &[String], group: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.run_tests(ids, None, group, window, cx).is_none() {
-            self.notify_error("No tests found here");
+            self.notify_error(crate::nls::tr("No tests found here"));
         }
         cx.notify();
     }
@@ -287,7 +287,7 @@ impl Workbench {
         self.register_panel_view(PanelView {
             id: TEST_RESULTS_VIEW_ID,
             view_id: "workbench.panel.testResults.view",
-            title: "Test Results",
+            title: crate::nls::tr("Test Results"),
             open: |workbench, _, cx| workbench.open_panel_view(TEST_RESULTS_VIEW_ID, cx),
             render: |workbench, window, cx| workbench.test_results_body(window, cx).into_any_element(),
             actions: |_, _, _| gpui::Empty.into_any_element(),
@@ -374,8 +374,8 @@ impl Workbench {
         let mut body = div().id("testing-tree").debug_selector(|| "testing-tree".into()).track_focus(&self.testing_view.tree_focus).flex().flex_col();
         if !has_tests {
             // testing.contribution.ts `registerViewWelcomeContent` of the Test Explorer.
-            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).child("No tests have been found in this workspace yet."));
-            body = body.child(div().px(px(20.)).child(self.testing_button("Install Additional Test Extensions...", "testing.searchForTestExtension", cx)));
+            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).child(crate::nls::tr("No tests have been found in this workspace yet.")));
+            body = body.child(div().px(px(20.)).child(self.testing_button(crate::nls::tr("Install Additional Test Extensions..."), "testing.searchForTestExtension", cx)));
         } else {
             let mut rows = Vec::new();
             let visible = self.testing_filtered_tests().map(|(visible, _)| visible);
@@ -388,13 +388,13 @@ impl Workbench {
         let filter = has_tests.then(|| self.testing_filter_box(window, cx));
         let summary = has_tests.then(|| self.result_summary()).flatten();
         let body = div().flex_1().min_h_0().flex().flex_col().children(filter).children(summary).child(self.scrollable("testing-tree", Some(&self.testing_view.scroll), body, cx).flex_1()).into_any_element();
-        super::view_panes::ViewPane { id: TESTING_VIEW, title: "Test Explorer".into(), description: None, actions: has_tests.then(|| actions.into_any_element()), draws_more: has_tests, show_actions: false, body }
+        super::view_panes::ViewPane { id: TESTING_VIEW, title: crate::nls::tr("Test Explorer").into(), description: None, actions: has_tests.then(|| actions.into_any_element()), draws_more: has_tests, show_actions: false, body }
     }
 
     /// testingExplorerView.ts `ResultSummaryView` while no result exists: "No test results yet." in its 27px
     /// container (testing.css `.result-summary-container`).
     fn result_summary(&self) -> Option<Div> {
-        self.testing.results.is_empty().then(|| div().h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).child("No test results yet."))
+        self.testing.results.is_empty().then(|| div().h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).child(crate::nls::tr("No test results yet.")))
     }
 
     /// The view title's "...": the `viewAs`, `sortBy` and `displayAction` groups of testExplorerActions.ts.
@@ -415,7 +415,7 @@ impl Workbench {
                     workbench.show_testing_more_menu(event.position(), window, cx);
                 }
             }))
-            .child(self.hover_target("testing-more-hover", super::hover::HoverContent::Text("More Actions...".into()), super::hover::HoverOptions::action_item()))
+            .child(self.hover_target("testing-more-hover", super::hover::HoverContent::Text(crate::nls::tr("More Actions...").into()), super::hover::HoverOptions::action_item()))
     }
 
     pub(super) fn show_testing_more_menu(&mut self, position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -430,15 +430,15 @@ impl Workbench {
         let sorting = self.testing_sorting();
         let command = |id: &str, title: &str, checked: bool| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked, alt: None };
         vec![
-            command("testing.viewAsList", "View as List", list),
-            command("testing.viewAsTree", "View as Tree", !list),
+            command("testing.viewAsList", crate::nls::tr("View as List"), list),
+            command("testing.viewAsTree", crate::nls::tr("View as Tree"), !list),
             MenuAction::Separator,
-            command("testing.sortByStatus", "Sort by Status", sorting == SORT_BY_STATUS),
-            command("testing.sortByLocation", "Sort by Location", sorting == SORT_BY_LOCATION),
-            command("testing.sortByDuration", "Sort by Duration", sorting == SORT_BY_DURATION),
+            command("testing.sortByStatus", crate::nls::tr("Sort by Status"), sorting == SORT_BY_STATUS),
+            command("testing.sortByLocation", crate::nls::tr("Sort by Location"), sorting == SORT_BY_LOCATION),
+            command("testing.sortByDuration", crate::nls::tr("Sort by Duration"), sorting == SORT_BY_DURATION),
             MenuAction::Separator,
-            command("testing.collapseAll", "Collapse All Tests", false),
-            command("testing.clearTestResults", "Clear All Results", false),
+            command("testing.collapseAll", crate::nls::tr("Collapse All Tests"), false),
+            command("testing.clearTestResults", crate::nls::tr("Clear All Results"), false),
         ]
     }
 

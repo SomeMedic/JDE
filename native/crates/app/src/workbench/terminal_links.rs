@@ -198,14 +198,14 @@ impl Workbench {
 
     /// `_getLinkHoverString`: "[Follow link](target) (cmd + click)", the click label after the modifier.
     fn terminal_link_hover_text(&self, hovered: &HoveredLink) -> String {
-        let click = if self.setting(MULTI_CURSOR_MODIFIER.key) == "ctrlCmd" { "option + click" } else { "cmd + click" };
+        let click = if self.setting(MULTI_CURSOR_MODIFIER.key) == "ctrlCmd" { crate::nls::tr("option + click") } else { crate::nls::tr("cmd + click") };
         // The hover's markdown only links schemes, so a path links through its file URI. Terminal output is
         // untrusted: characters that could end the link and start another are percent-encoded.
         let (target, label) = match &hovered.link {
             TerminalLink::Url(url) => (url.clone(), None),
             TerminalLink::File { path, .. } => (crate::editor_history::file_uri_string(path), None),
             TerminalLink::Extension { text, label, .. } => {
-                let target = if text.chars().any(char::is_whitespace) { "Link".to_owned() } else { text.clone() };
+                let target = if text.chars().any(char::is_whitespace) { crate::nls::tr("Link").to_owned() } else { text.clone() };
                 (target, label.as_deref().map(escape_markdown))
             }
         };
@@ -221,7 +221,7 @@ impl Workbench {
                 c => encoded.push(c),
             }
         }
-        let label = label.unwrap_or_else(|| "Follow link".to_owned());
+        let label = label.unwrap_or_else(|| crate::nls::tr("Follow link").to_owned());
         format!("[{label}]({encoded}) ({click})")
     }
 

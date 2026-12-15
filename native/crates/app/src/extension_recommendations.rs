@@ -75,8 +75,8 @@ pub fn workspace_recommendations(configs: &[ExtensionsConfig]) -> WorkspaceRecom
         result.recommendations.extend(config.recommendations.iter().flatten().filter(|id| !invalid.contains(&id.as_str())).cloned());
     }
     if !invalid.is_empty() {
-        let message: String = invalid.iter().map(|id| format!("{id} (bad format) Expected: <provider>.<name>\n")).collect();
-        result.warning = Some(format!("The {} extension(s) below, in workspace recommendations have issues:\n{message}", invalid.len()));
+        let message: String = invalid.iter().map(|id| crate::nls::format("{0} (bad format) Expected: <provider>.<name>\n", &[id])).collect();
+        result.warning = Some(crate::nls::format("The {0} extension(s) below, in workspace recommendations have issues:\n{1}", &[&invalid.len().to_string(), &message]));
     }
     result
 }
@@ -103,7 +103,7 @@ pub fn parse_ignored(stored: Option<&str>) -> Vec<String> {
 /// extension and its publisher, else up to two publishers.
 pub fn prompt_message(extensions: &[(String, String)]) -> String {
     let what = match extensions {
-        [(name, publisher)] => format!("'{name}' extension from {publisher}"),
+        [(name, publisher)] => crate::nls::format("'{0}' extension from {1}", &[name, publisher]),
         _ => {
             let mut publishers: Vec<&str> = Vec::new();
             for (_, publisher) in extensions {
@@ -112,14 +112,14 @@ pub fn prompt_message(extensions: &[(String, String)]) -> String {
                 }
             }
             match publishers.as_slice() {
-                [one] => format!("extensions from {one}"),
-                [first, second] => format!("extensions from {first} and {second}"),
-                [first, second, ..] => format!("extensions from {first}, {second} and others"),
+                [one] => crate::nls::format("extensions from {0}", &[one]),
+                [first, second] => crate::nls::format("extensions from {0} and {1}", &[first, second]),
+                [first, second, ..] => crate::nls::format("extensions from {0}, {1} and others", &[first, second]),
                 [] => String::new(),
             }
         }
     };
-    format!("Do you want to install the recommended {what} for this repository?")
+    crate::nls::format("Do you want to install the recommended {0} for this repository?", &[&what])
 }
 
 #[cfg(test)]

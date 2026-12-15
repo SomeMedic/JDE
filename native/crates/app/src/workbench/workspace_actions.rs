@@ -122,7 +122,7 @@ impl Workbench {
                     // fileCommands.ts `openWindowCommand`: an untitled workspace is its file in `untitledWorkspacesHome`.
                     "untitled" if index == 0 => match &user_data {
                         Some(user_data) => Openable::Workspace(user_data.join("Workspaces").join(uri.path.trim_start_matches('/')).join(UNTITLED_WORKSPACE_NAME)),
-                        None => return Outcome::error("Unable to open an untitled workspace without a user data folder"),
+                        None => return Outcome::error(crate::nls::tr("Unable to open an untitled workspace without a user data folder")),
                     },
                     // A folder of another scheme opens as a virtual workspace, in this window unless `forceNewWindow`.
                     _ if index == 0 => {
@@ -135,7 +135,7 @@ impl Workbench {
                         return workbench.relaunch_with(ShutdownReason::Load, request.workspace, FilesToOpen::default(), &config, window, cx);
                     }
                     // shortcut: a `filesToOpen` entry of another scheme is refused; open it through its provider when one is needed.
-                    _ => return Outcome::error(format!("Unable to open '{}': only files on the disk open with a folder", uri.to_string(false))),
+                    _ => return Outcome::error(crate::nls::format("Unable to open '{0}': only files on the disk open with a folder", &[&uri.to_string(false)])),
                 });
             }
             workbench.open_window_with(openables, None, config, window, cx);
@@ -166,12 +166,12 @@ impl Workbench {
         self.commands.register("workbench.action.files.newFile", |workbench, args, window, cx| {
             let name = args.first().and_then(|args| args["fileName"].as_str()).unwrap_or("Untitled.txt");
             let default_path = Some(workbench.default_file_path().join(name));
-            let picked = workbench.show_save_dialog(FileDialog { title: Some("Create File".into()), button_label: Some("Create File".into()), default_path, ..FileDialog::default() }, cx);
+            let picked = workbench.show_save_dialog(FileDialog { title: Some(crate::nls::tr("Create File").into()), button_label: Some(crate::nls::tr("Create File").into()), default_path, ..FileDialog::default() }, cx);
             cx.spawn_in(window, async move |workbench, cx| {
                 let Ok(Some(file)) = picked.await else { return };
                 let _ = workbench.update_in(cx, |workbench, window, cx| match std::fs::write(&file, "") {
                     Ok(()) => workbench.open_file(file, true, window, cx),
-                    Err(error) => workbench.notify_error(&format!("Unable to create '{}': {error}", file.display())),
+                    Err(error) => workbench.notify_error(&crate::nls::format("Unable to create '{0}': {1}", &[&file.display().to_string(), &error.to_string()])),
                 });
             })
             .detach();
@@ -181,7 +181,7 @@ impl Workbench {
         self.commands.register("workbench.action.files.showOpenedFileInNewWindow", |workbench, _, window, cx| {
             let file = workbench.editors.active().filter(|editor| editor.document().scheme == "file").map(|editor| editor.document().path.clone());
             let Some(file) = file else {
-                let _ = dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "The active editor must contain an openable resource.", None, &["OK"], None, cx);
+                let _ = dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, crate::nls::tr("The active editor must contain an openable resource."), None, &["OK"], None, cx);
                 return Outcome::done();
             };
             super::host::open_new_window(Some(file), cx);
@@ -235,8 +235,8 @@ impl Workbench {
         let mut workspaces = Vec::new();
         for openable in openables {
             if !openable.path().exists() {
-                let detail = format!("The path '{}' does not exist on this computer.", path_label(openable.path(), None));
-                let _ = dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Info, "Path does not exist", Some(&detail), &["OK"], None, cx);
+                let detail = crate::nls::format("The path '{0}' does not exist on this computer.", &[&path_label(openable.path(), None)]);
+                let _ = dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Info, crate::nls::tr("Path does not exist"), Some(&detail), &["OK"], None, cx);
                 continue;
             }
             opened = true;
@@ -287,12 +287,12 @@ impl Workbench {
     fn confirm_unc_host(&self, mut openables: Vec<Openable>, refused: usize, at: Option<(u32, u32)>, config: OpenConfig, window: &mut Window, cx: &mut Context<Self>) {
         let path = openables[refused].path().to_path_buf();
         let host = files::unc::unc_host(&path.to_string_lossy().replace('/', "\\")).unwrap_or_default().to_owned();
-        let message = format!("The host '{host}' was not found in the list of allowed hosts. Do you want to allow it anyway?");
-        let detail = format!("The path '{}' uses a host that is not allowed. Unless you trust the host, you should press 'Cancel'", path_label(&path, None));
-        let checkbox = format!("Permanently allow host '{host}'");
+        let message = crate::nls::format("The host '{0}' was not found in the list of allowed hosts. Do you want to allow it anyway?", &[&host]);
+        let detail = crate::nls::format("The path '{0}' uses a host that is not allowed. Unless you trust the host, you should press 'Cancel'", &[&path_label(&path, None)]);
+        let checkbox = crate::nls::format("Permanently allow host '{0}'", &[&host]);
         cx.spawn_in(window, async move |workbench, cx| {
             loop {
-                let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Warning, &message, Some(&detail), &["Allow", "Learn More", "Cancel"], Some(&checkbox), cx)) else { return };
+                let Ok(answer) = workbench.update_in(cx, |_, window, cx| dialog::show_message_box(window, crate::dialog::InTests::Show, PromptLevel::Warning, &message, Some(&detail), &[crate::nls::tr("Allow"), crate::nls::tr("Learn More"), crate::nls::tr("Cancel")], Some(&checkbox), cx)) else { return };
                 let Ok((button, permanently)) = answer.await else { return };
                 match button {
                     0 => {
@@ -337,7 +337,7 @@ impl Workbench {
         let recent = recently_opened::load(&mut self.shared_storage.lock().unwrap());
         let current = self.workspace_location();
         let has_workspaces = recent.workspaces.iter().any(|entry| recently_opened::kind(entry) == Some(RecentKind::Workspace));
-        let folders_label = if has_workspaces { "folders & workspaces" } else { "folders" };
+        let folders_label = if has_workspaces { crate::nls::tr("folders & workspaces") } else { crate::nls::tr("folders") };
         let mut entries = vec![Entry::Separator(Some(folders_label.into()))];
         let mut picks = Vec::new();
         // Entries of other schemes (remote) are left out: the port opens `file` paths only.
@@ -346,13 +346,13 @@ impl Workbench {
             picks.push(entry);
         }
         let workspace_picks = picks.len();
-        entries.push(Entry::Separator(Some("files".into())));
+        entries.push(Entry::Separator(Some(crate::nls::tr("files").into())));
         for entry in recent.files.into_iter().filter(|entry| recently_opened::path(entry).is_some()) {
             entries.push(Entry::Item(recent_pick(&entry, picks.len() as i64, current.as_deref())));
             picks.push(entry);
         }
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select to open (hold Cmd-key to force new window or Option-key for same window)".into());
+        input.placeholder = Some(crate::nls::tr("Select to open (hold Cmd-key to force new window or Option-key for same window)").into());
         input.match_on_description = true;
         input.set_items(entries);
         let first_is_current = workspace_picks > 0 && recently_opened::path(&picks[0]) == current;
@@ -395,7 +395,7 @@ impl Workbench {
 
     /// `ClearRecentFilesAction`: after the confirmation, the global list and the editor history are cleared.
     fn clear_recently_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, "Do you want to clear all recently opened files and workspaces?", Some("This action is irreversible!"), &["Clear", "Cancel"], None, cx);
+        let answer = dialog::show_message_box(window, crate::dialog::InTests::Confirm, PromptLevel::Warning, crate::nls::tr("Do you want to clear all recently opened files and workspaces?"), Some(crate::nls::tr("This action is irreversible!")), &[crate::nls::tr("Clear"), crate::nls::tr("Cancel")], None, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok((0, _)) = answer.await else { return };
             let _ = workbench.update_in(cx, |workbench, window, cx| {
@@ -445,13 +445,13 @@ fn recent_pick(entry: &Value, handle: i64, current: Option<&Path>) -> Item {
         Some(kind) if Some(path.as_path()) == current => Some(Button {
             handle: 0,
             codicon: Some("window-active".into()),
-            tooltip: Some(if kind == RecentKind::Workspace { "Workspace Opened in Active Window" } else { "Folder Opened in Active Window" }.into()),
+            tooltip: Some(if kind == RecentKind::Workspace { crate::nls::tr("Workspace Opened in Active Window") } else { crate::nls::tr("Folder Opened in Active Window") }.into()),
             always_visible: true,
             ..Button::default()
         }),
         Some(_) => None,
     };
-    let button = button.unwrap_or_else(|| Button { handle: 0, codicon: Some("close".into()), tooltip: Some("Remove from Recently Opened".into()), ..Button::default() });
+    let button = button.unwrap_or_else(|| Button { handle: 0, codicon: Some("close".into()), tooltip: Some(crate::nls::tr("Remove from Recently Opened").into()), ..Button::default() });
     Item {
         handle,
         label: name,

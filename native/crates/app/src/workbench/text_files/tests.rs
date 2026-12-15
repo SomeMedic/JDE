@@ -104,6 +104,22 @@ fn revert_reads_the_file_again_without_writing_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn russian_save_conflict_preserves_file_name_and_action_ids(cx: &mut TestAppContext) {
+    let _ru = crate::nls::test_pack::russian();
+    let (dir, workbench, cx) = workbench_in("russian-conflict", "{}", cx);
+    workbench.update(cx, |workbench, _| {
+        workbench.show_save_error("file", &dir.join("Save{1}.txt"), super::SaveError::ModifiedSince);
+        let item = workbench.notifications.model.items.first().unwrap();
+        assert!(item.message.text().starts_with("Не удалось сохранить «Save{1}.txt»."));
+        assert_eq!(item.primary[0].label, "Сравнить");
+        assert_eq!(item.primary[0].id, "workbench.files.action.resolveConflict");
+        assert_eq!(item.primary[1].label, "Перезаписать");
+        assert_eq!(item.primary[1].id, "workbench.files.action.saveIgnoreModifiedSince");
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
 fn a_file_changed_on_disk_fails_the_save_until_overwrite(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_in("conflict", "{}", cx);
     let file = dir.join("a.txt");

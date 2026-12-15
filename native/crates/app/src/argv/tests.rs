@@ -42,6 +42,7 @@ fn parses_the_command_line_as_upstream_argv() {
     assert_parse(&["-a", "folder", "-r"], json!({ "_": ["folder"], "add": true, "reuse-window": true }), &[]);
     assert_parse(&["-", "--wait"], json!({ "_": ["-"], "wait": true }), &[]);
     assert_parse(&["-wn", "x"], json!({ "_": ["x"], "new-window": true, "wait": true }), &[]);
+    assert_parse(&["--locale=ru-RU", "file"], json!({ "_": ["file"], "locale": "ru-RU" }), &[]);
     assert_parse(&["--locale", "de", "file"], json!({ "_": ["file"], "locale": "de" }), &[]);
     assert_parse(&["--locale"], json!({ "_": [] }), &["Option 'locale' requires a non empty value. Ignoring the option."]);
     assert_parse(&["--profile", "p", "--profile", "q"], json!({ "_": [], "profile": "q" }), &["Option 'profile' is defined more than once. Using value 'q'."]);

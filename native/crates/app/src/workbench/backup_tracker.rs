@@ -211,7 +211,7 @@ impl Workbench {
                 }
             }
             let Ok(content) = std::str::from_utf8(&backup.content) else {
-                self.notify_error(format!("Cannot restore a damaged backup for '{}'.", model_path.display()));
+                self.notify_error(crate::nls::format("Cannot restore a damaged backup for '{0}'.", &[&model_path.display().to_string()]));
                 continue;
             };
             let meta = backup.meta.as_ref();
@@ -461,7 +461,7 @@ impl Workbench {
             }
             Err(error) => {
                 if self.lifecycle.backups.failed.insert(key.clone(), version).is_none() {
-                    self.notify_error(format!("Could not back up '{}': {error}", key.1.display()));
+                    self.notify_error(crate::nls::format("Could not back up '{0}': {1}", &[&key.1.display().to_string(), &error.to_string()]));
                 }
                 false
             }

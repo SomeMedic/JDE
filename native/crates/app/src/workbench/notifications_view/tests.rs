@@ -57,6 +57,20 @@ fn extension_message_answers_the_picked_item_and_shows_in_the_bell(cx: &mut Test
 }
 
 #[gpui::test]
+fn russian_notification_tooltip_keeps_extension_messages_and_buttons_verbatim(cx: &mut TestAppContext) {
+    let (workbench, cx) = workbench(cx);
+    let _language = crate::nls::test_pack::russian();
+    let commands = json!([{ "title": "Show Output", "handle": 0, "isCloseAffordance": false }]);
+    let _reply = show_message(&workbench, vec![json!(1), json!("Task not found"), json!({}), commands], cx);
+    workbench.update(cx, |workbench, _| {
+        let item = &workbench.notifications.model.items[0];
+        assert_eq!(item.message.raw, "Task not found");
+        assert_eq!(item.primary[0].label, "Show Output");
+        assert_eq!(workbench.notifications_tooltip(2), "Одно новое уведомление (в процессе: 2)");
+    });
+}
+
+#[gpui::test]
 fn closing_a_message_answers_undefined_and_center_hides_toasts(cx: &mut TestAppContext) {
     let (workbench, cx) = workbench(cx);
     let mut reply = show_message(&workbench, vec![json!(3), json!("Broken"), json!({}), json!([])], cx);

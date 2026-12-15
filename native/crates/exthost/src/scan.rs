@@ -44,7 +44,7 @@ pub fn scan_dev_system_extensions<'a>(app_root: &Path, names: impl IntoIterator<
 }
 
 pub fn scan_extension(folder: &Path, is_builtin: bool) -> anyhow::Result<ScannedExtension> {
-    if is_builtin && crate::language_packs::nls().translations.is_empty() && folder.starts_with(env!("VSCODE_SRC")) {
+    if is_builtin && crate::language_packs::nls().language == "en" && folder.starts_with(env!("VSCODE_SRC")) {
         static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, ScannedExtension>>> = std::sync::LazyLock::new(Default::default);
         if let Some(extension) = CACHE.lock().unwrap().get(folder).cloned() {
             return Ok(extension);
@@ -61,7 +61,10 @@ fn scan_extension_uncached(folder: &Path, is_builtin: bool) -> anyhow::Result<Sc
     let publisher = manifest["publisher"].as_str().unwrap_or("undefined_publisher");
     let name = manifest["name"].as_str().ok_or_else(|| anyhow::anyhow!("{} has no name", folder.display()))?;
     let id = format!("{publisher}.{name}");
-    if let Some(messages) = crate::language_packs::localized_messages(folder, &id, crate::language_packs::nls()) {
+    if is_builtin && crate::language_packs::nls().language == "ru" {
+        crate::language_packs::localize_builtin_labels(&id, &mut manifest);
+    }
+    if let Some(messages) = crate::language_packs::localized_messages(folder, &id, crate::language_packs::nls(), is_builtin) {
         replace_nls_placeholders(&mut manifest, &messages);
     }
 

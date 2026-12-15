@@ -109,7 +109,7 @@ pub const OPTIONS: &[Opt] = &[
     string("session-title-base64"),
     boolean("wait").cat('o').alias("w").desc("Wait for the files to be closed before returning."),
     string("waitMarkerFilePath"),
-    string("locale").cat('o').args(&["locale"]).desc("The locale to use (e.g. en-US or zh-TW)."),
+    string("locale").cat('o').args(&["locale"]).desc("Display language (en or ru)."),
     string("user-data-dir").cat('o').args(&["dir"]).desc("Specifies the directory that user data is kept in. Can be used to open multiple distinct instances of Code."),
     string("profile").cat('o').args(&["profileName"]).desc(PROFILE),
     boolean("help").cat('o').alias("h").desc("Print usage."),

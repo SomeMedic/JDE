@@ -12,10 +12,10 @@ use super::lifecycle::ConfirmResult;
 use super::host_requests::uri_parts;
 use super::search_editor_view::SEARCH_EDITOR_SCHEME;
 use crate::commands::Outcome;
+use crate::file_actions::file_names_message;
 use crate::host_sync::tab_id;
+use crate::nls::tr;
 
-/// `MAX_CONFIRM_FILES` of platform/dialogs/common/dialogs.ts.
-const MAX_CONFIRM_FILES: usize = 10;
 /// editorService.ts `ACTIVE_GROUP`, as a `viewColumn` of `$moveTab`.
 const ACTIVE_GROUP_COLUMN: i64 = -1;
 
@@ -503,23 +503,11 @@ pub(super) fn when_saved(saves: Vec<oneshot::Receiver<bool>>, answer: impl FnOnc
 
 /// `doShowSaveConfirm` and `getFileNamesMessage`.
 pub(super) fn save_confirm_text(names: &[String]) -> (String, String) {
-    let detail = "Your changes will be lost if you don't save them.";
+    let detail = tr("Your changes will be lost if you don't save them.");
     if let [name] = names {
-        return (format!("Do you want to save the changes you made to {name}?"), detail.into());
+        return (tr("Do you want to save the changes you made to {0}?").replace("{0}", name), detail.into());
     }
-    (format!("Do you want to save the changes to the following {} files?", names.len()), format!("{}\n{detail}", file_names_message(names)))
-}
-
-/// dialogs.ts `getFileNamesMessage`: up to ten names, then how many are not shown, each on a line.
-pub(super) fn file_names_message(names: &[String]) -> String {
-    let mut lines: Vec<String> = names.iter().take(MAX_CONFIRM_FILES).cloned().collect();
-    match names.len().saturating_sub(MAX_CONFIRM_FILES) {
-        0 => {}
-        1 => lines.push("...1 additional file not shown".into()),
-        more => lines.push(format!("...{more} additional files not shown")),
-    }
-    lines.push(String::new());
-    lines.join("\n")
+    (tr("Do you want to save the changes to the following {0} files?").replace("{0}", &names.len().to_string()), format!("{}\n{detail}", file_names_message(names)))
 }
 
 #[cfg(test)]
@@ -534,5 +522,16 @@ mod tests {
         assert_eq!(message, "Do you want to save the changes to the following 12 files?");
         assert!(detail.starts_with("0.txt\n1.txt\n"));
         assert!(detail.ends_with("9.txt\n...2 additional files not shown\n\nYour changes will be lost if you don't save them."));
+    }
+
+    #[test]
+    fn russian_save_confirmation_keeps_names_and_truncates_long_lists() {
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(save_confirm_text(&["Cancel".into()]).0, "Сохранить изменения в «Cancel»?");
+        let names: Vec<String> = (0..12).map(|index| format!("{index}.txt")).collect();
+        assert!(save_confirm_text(&names[..11]).1.contains("9.txt\n…и ещё один файл\n\n"));
+        let (message, detail) = save_confirm_text(&names);
+        assert_eq!(message, "Сохранить изменения в перечисленных файлах (12)?");
+        assert!(detail.ends_with("9.txt\n…и ещё 2\n\nНесохранённые изменения будут потеряны."));
     }
 }

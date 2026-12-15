@@ -418,30 +418,30 @@ impl Workbench {
         let mut add = |menu, entry, title: &str, group: &str, order, when: Option<&str>| {
             items.push(MenuItem { menu, entry, title: title.to_string(), group: group.to_string(), order, when: when.and_then(Expr::deserialize) });
         };
-        add(MenuId::TimelineTitle, command("timeline.refresh", None), "Refresh", "navigation", 99., None);
-        add(MenuId::TimelineTitle, command("timeline.toggleFollowActiveEditor", None), "Pin Current Timeline", "navigation", 98., Some("timelineFollowActiveEditor"));
-        add(MenuId::TimelineTitle, command("timeline.toggleFollowActiveEditor", None), "Unpin Current Timeline", "navigation", 98., Some("!timelineFollowActiveEditor"));
-        add(MenuId::TimelineTitle, Entry::Submenu { submenu: MenuId::TimelineFilterSubMenu, toggled: None }, "Filter Timeline", "navigation", 100., None);
-        add(MenuId::TimelineTitle, command("timeline.showWorkspaceTimeline", None), "Pin Workspace Timeline", "1_workspace", 0., Some("timelineHasWorkspaceProvider && !timelineForWorkspace"));
-        add(MenuId::TimelineItemContext, command("timeline.compareSelected", None), "Compare Selected", "3_compare", 0., Some("timelineCanCompareSelection"));
+        add(MenuId::TimelineTitle, command("timeline.refresh", None), crate::nls::tr("Refresh"), "navigation", 99., None);
+        add(MenuId::TimelineTitle, command("timeline.toggleFollowActiveEditor", None), crate::nls::tr("Pin Current Timeline"), "navigation", 98., Some("timelineFollowActiveEditor"));
+        add(MenuId::TimelineTitle, command("timeline.toggleFollowActiveEditor", None), crate::nls::tr("Unpin Current Timeline"), "navigation", 98., Some("!timelineFollowActiveEditor"));
+        add(MenuId::TimelineTitle, Entry::Submenu { submenu: MenuId::TimelineFilterSubMenu, toggled: None }, crate::nls::tr("Filter Timeline"), "navigation", 100., None);
+        add(MenuId::TimelineTitle, command("timeline.showWorkspaceTimeline", None), crate::nls::tr("Pin Workspace Timeline"), "1_workspace", 0., Some("timelineHasWorkspaceProvider && !timelineForWorkspace"));
+        add(MenuId::TimelineItemContext, command("timeline.compareSelected", None), crate::nls::tr("Compare Selected"), "3_compare", 0., Some("timelineCanCompareSelection"));
         // localHistoryCommands.ts: the entry actions and the title's Find Entry to Restore.
         let single = "timelineItem == 'localHistory:item' && !listMultiSelection";
         let compare_with_selected = format!("{single} && localHistoryItemSelectedForCompare");
         let reveal = format!("{single} && resourceScheme == 'file'");
         for (id, title, group, order, when) in [
-            ("compareWithFile", "Compare with File", "1_compare", 1., single),
-            ("compareWithPrevious", "Compare with Previous", "1_compare", 2., single),
-            ("compareWithSelected", "Compare with Selected", "2_compare_with", 1., &compare_with_selected),
-            ("selectForCompare", "Select for Compare", "2_compare_with", 2., single),
-            ("open", "Show Contents", "3_contents", 1., single),
-            ("restore", "Restore Contents", "3_contents", 2., single),
-            ("revealInOS", "Reveal in Finder", "4_reveal", 1., &reveal),
-            ("rename", "Rename", "5_edit", 1., single),
-            ("delete", "Delete", "5_edit", 2., "timelineItem == 'localHistory:item'"),
+            ("compareWithFile", crate::nls::tr("Compare with File"), "1_compare", 1., single),
+            ("compareWithPrevious", crate::nls::tr("Compare with Previous"), "1_compare", 2., single),
+            ("compareWithSelected", crate::nls::tr("Compare with Selected"), "2_compare_with", 1., &compare_with_selected),
+            ("selectForCompare", crate::nls::tr("Select for Compare"), "2_compare_with", 2., single),
+            ("open", crate::nls::tr("Show Contents"), "3_contents", 1., single),
+            ("restore", crate::nls::tr("Restore Contents"), "3_contents", 2., single),
+            ("revealInOS", crate::nls::tr("Reveal in Finder"), "4_reveal", 1., &reveal),
+            ("rename", crate::nls::tr("Rename"), "5_edit", 1., single),
+            ("delete", crate::nls::tr("Delete"), "5_edit", 2., "timelineItem == 'localHistory:item'"),
         ] {
             add(MenuId::TimelineItemContext, command(&format!("workbench.action.localHistory.{id}"), None), title, group, order, Some(when));
         }
-        add(MenuId::TimelineTitle, command("workbench.action.localHistory.restoreViaPicker", None), "Local History: Find Entry to Restore...", "submenu", 1., Some("config.workbench.localHistory.enabled"));
+        add(MenuId::TimelineTitle, command("workbench.action.localHistory.restoreViaPicker", None), crate::nls::tr("Local History: Find Entry to Restore..."), "submenu", 1., Some("config.workbench.localHistory.enabled"));
         for source in self.timeline.model.sources() {
             let excluded = JsRegex::new(&format!(r"\b{}\b", regex::escape(&source.id)), "").map(|regex| Expr::regex("timelineExcludeSources", regex).negate());
             add(MenuId::TimelineFilterSubMenu, command(&format!("timeline.toggleExcludeSource:{}", source.id), excluded), &source.label, "navigation", 0., None);
@@ -660,13 +660,13 @@ impl Workbench {
         // timelinePane.ts `updateFilename`.
         let label = model.target_label();
         let description = match self.timeline.pinned {
-            true if !label.is_empty() => format!("{label} (pinned)"),
+            true if !label.is_empty() => crate::nls::format("{0} (pinned)", &[&label]),
             _ => label,
         };
         // timelinePane.ts draws while its body is visible (`onDidChangeBodyVisibility`): a collapsed pane is its header.
         if !self.is_view_visible(TIMELINE_VIEW_ID) {
             let description = Some(description).filter(|description| !description.is_empty());
-            return super::view_panes::ViewPane { id: TIMELINE_VIEW_ID, title: "Timeline".into(), description, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
+            return super::view_panes::ViewPane { id: TIMELINE_VIEW_ID, title: crate::nls::tr("Timeline").into(), description, actions: None, draws_more: true, show_actions: false, body: div().into_any_element() };
         }
         let excluded = self.timeline_excluded_sources();
         let local_history = self.setting("workbench.localHistory.enabled") == json!(true);
@@ -696,7 +696,7 @@ impl Workbench {
         let body = div().relative().size_full().flex().flex_col().children(message).child(tree).children(self.high_contrast_list_outline(tree_focused, self.timeline.focused.is_some()));
         super::view_panes::ViewPane {
             id: TIMELINE_VIEW_ID,
-            title: "Timeline".into(),
+            title: crate::nls::tr("Timeline").into(),
             description: Some(description).filter(|description| !description.is_empty()),
             actions: Some(self.timeline_title_actions(window, cx).into_any_element()),
             draws_more: self.timeline_toolbar(window).iter().any(|(_, _, run)| matches!(run, ToolbarRun::More(..))),
@@ -730,7 +730,7 @@ impl Workbench {
         }
         let secondary_actions = menu_actions(&secondary, MenuId::TimelineTitle, &context);
         if !secondary_actions.is_empty() {
-            items.push((Some("ellipsis"), "More Actions...".into(), ToolbarRun::More(secondary_actions, context)));
+            items.push((Some("ellipsis"), crate::nls::tr("More Actions...").into(), ToolbarRun::More(secondary_actions, context)));
         }
         items
     }
@@ -931,7 +931,7 @@ impl Workbench {
         self.timeline_row("timeline-load-more".into(), LOAD_MORE_HANDLE, selected, tree_focused)
             .on_click(cx.listener(|workbench, event: &ClickEvent, window, cx| workbench.click_timeline_row(LOAD_MORE_HANDLE, event.modifiers(), event.click_count(), window, cx)))
             .child(div().w(px(22.)).flex_none())
-            .child(if loading { "Loading..." } else { "Load more" })
+            .child(if loading { crate::nls::tr("Loading...") } else { crate::nls::tr("Load more") })
             .when(page_on_scroll && !loading, |row| row.child(scrolled_to_end))
     }
 

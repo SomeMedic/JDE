@@ -179,12 +179,12 @@ impl Workbench {
     pub(crate) fn register_run_commands(&mut self) {
         self.commands.register("runCommands", |workbench, args, window, cx| {
             let Some(commands) = runnable_commands(args.first()) else {
-                workbench.notify_error("'runCommands' has received an argument with incorrect type. Please, review the argument passed to the command.");
+                workbench.notify_error(crate::nls::tr("'runCommands' has received an argument with incorrect type. Please, review the argument passed to the command."));
                 cx.notify();
                 return Outcome::done();
             };
             if commands.is_empty() {
-                workbench.notify_warning("'runCommands' has not received commands to run. Did you forget to pass commands in the 'runCommands' argument?");
+                workbench.notify_warning(crate::nls::tr("'runCommands' has not received commands to run. Did you forget to pass commands in the 'runCommands' argument?"));
                 cx.notify();
                 return Outcome::done();
             }

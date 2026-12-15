@@ -165,7 +165,7 @@ impl Workbench {
         self.commands.register("workbench.action.toggleMaximizedPanel", |workbench, _, _, cx| {
             let arrangement = workbench.arrangement();
             if arrangement.alignment != Alignment::Center && arrangement.panel.is_horizontal() {
-                workbench.notify_warning("Maximizing the panel is only supported when it is center aligned.");
+                workbench.notify_warning(crate::nls::tr("Maximizing the panel is only supported when it is center aligned."));
                 return Outcome::done();
             }
             if !workbench.is_part_visible(Part::Panel) {
@@ -358,7 +358,7 @@ impl Workbench {
         let mut tabs = Vec::new();
         for view in &self.panel.views {
             if self.container_location(view.id) == part && self.moved_panel_view(view.id).is_none() {
-                tabs.push(CompositeTab { id: view.id, title: view.title, view: view.view_id });
+                tabs.push(CompositeTab { id: view.id, title: crate::nls::tr(view.title), view: view.view_id });
             }
         }
         // viewsExtensionPoint.ts: an extension's panel containers order after the built-in ones and `hideIfEmpty`.
@@ -370,10 +370,10 @@ impl Workbench {
         }
         // The side bar's Extensions and Testing moved here.
         if self.container_location(super::extensions_view::VIEWLET_ID) == part {
-            tabs.push(CompositeTab { id: super::extensions_view::VIEWLET_ID, title: "Extensions", view: super::extensions_view::VIEW_IDS[0] });
+            tabs.push(CompositeTab { id: super::extensions_view::VIEWLET_ID, title: crate::nls::tr("Extensions"), view: super::extensions_view::VIEW_IDS[0] });
         }
         if self.testing_container_shown() && self.container_location(super::view_locations::TESTING_CONTAINER) == part {
-            tabs.push(CompositeTab { id: super::view_locations::TESTING_CONTAINER, title: "Testing", view: super::testing_view::TESTING_VIEW });
+            tabs.push(CompositeTab { id: super::view_locations::TESTING_CONTAINER, title: crate::nls::tr("Testing"), view: super::testing_view::TESTING_VIEW });
         }
         for id in self.generated_containers_in(part) {
             let view = self.generated_container_view(id).expect("a container with a view");
@@ -418,13 +418,13 @@ impl Workbench {
     /// The panel card: the views' tabs, maximize and close, and the active view.
     pub(super) fn panel_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let (maximize_icon, maximize_title) = match self.is_panel_maximized() {
-            true => ("screen-normal", "Restore Panel Size"),
-            false => ("screen-full", "Maximize Panel Size"),
+            true => ("screen-normal", crate::nls::tr("Restore Panel Size")),
+            false => ("screen-full", crate::nls::tr("Maximize Panel Size")),
         };
         let arrangement = self.arrangement();
         // panelActions.ts `panelMaximizationSupportedWhen`.
         let maximizes = arrangement.alignment == Alignment::Center || !arrangement.panel.is_horizontal();
-        let mut actions = vec![(maximize_icon, maximize_title, "workbench.action.toggleMaximizedPanel", false), ("close", "Hide Panel", "workbench.action.closePanel", false)];
+        let mut actions = vec![(maximize_icon, maximize_title, "workbench.action.toggleMaximizedPanel", false), ("close", crate::nls::tr("Hide Panel"), "workbench.action.closePanel", false)];
         if !maximizes {
             actions.remove(0);
         }
@@ -436,10 +436,10 @@ impl Workbench {
     /// `workbench.activityBar.location` is `default`.
     pub(super) fn auxiliary_bar_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let maximized = self.is_auxiliary_bar_maximized();
-        let maximize_title = if maximized { "Restore Secondary Side Bar" } else { "Maximize Secondary Side Bar" };
+        let maximize_title = if maximized { crate::nls::tr("Restore Secondary Side Bar") } else { crate::nls::tr("Maximize Secondary Side Bar") };
         let mut actions = vec![("screen-full", maximize_title, "workbench.action.toggleMaximizedAuxiliaryBar", maximized)];
         if self.setting("workbench.activityBar.location") == "default" {
-            actions.push(("close", "Hide Secondary Side Bar", "workbench.action.closeAuxiliaryBar", false));
+            actions.push(("close", crate::nls::tr("Hide Secondary Side Bar"), "workbench.action.closeAuxiliaryBar", false));
         }
         self.pane_composite_part(Part::AuxiliaryBar, actions, window, cx)
     }
@@ -964,7 +964,7 @@ impl Workbench {
             .items_center()
             .cursor_pointer()
             .child(self.icon("ellipsis", 22., 16., foreground))
-            .child(self.action_hover("Additional Views", OVERFLOW_ITEM, HoverOptions::instant()))
+            .child(self.action_hover(crate::nls::tr("Additional Views"), OVERFLOW_ITEM, HoverOptions::instant()))
             .child(super::output_view::bounds_tracker(bounds.clone()))
             .on_mouse_down(MouseButton::Left, cx.listener({
                 let (actions, bounds) = (actions.clone(), bounds.clone());
@@ -990,7 +990,7 @@ impl Workbench {
             .justify_center()
             .text_color(self.foreground_or("foreground"))
             .when(drop_feedback, |message| message.bg(self.color("editorGroup.dropBackground")))
-            .child("Drag a view here to display.")
+            .child(crate::nls::tr("Drag a view here to display."))
     }
 }
 

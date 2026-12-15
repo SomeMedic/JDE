@@ -87,13 +87,13 @@ pub(super) async fn run_task_and_check_errors(this: &WeakEntity<Workbench>, cx: 
     }
     let label = task_id.as_str().or(task_id["name"].as_str()).unwrap_or_default();
     let message = match (error_count, exit_code) {
-        (2.., _) => format!("Errors exist after running preLaunchTask '{label}'."),
-        (1, _) => format!("Error exists after running preLaunchTask '{label}'."),
-        (_, Some(code)) => format!("The preLaunchTask '{label}' terminated with exit code {code}."),
-        _ => format!("The preLaunchTask '{label}' terminated."),
+        (2.., _) => crate::nls::format("Errors exist after running preLaunchTask '{0}'.", &[label]),
+        (1, _) => crate::nls::format("Error exists after running preLaunchTask '{0}'.", &[label]),
+        (_, Some(code)) => crate::nls::format("The preLaunchTask '{0}' terminated with exit code {1}.", &[label, &code.to_string()]),
+        _ => crate::nls::format("The preLaunchTask '{0}' terminated.", &[label]),
     };
     let answer = on_workbench(this, cx, |_, window, cx| {
-        crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &message, None, &[DEBUG_ANYWAY_LABEL, "Show Errors", ABORT_LABEL], Some("Remember my choice in user settings"), cx)
+        crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Warning, &message, None, &[crate::nls::tr(DEBUG_ANYWAY_LABEL), crate::nls::tr("Show Errors"), crate::nls::tr(ABORT_LABEL)], Some(crate::nls::tr("Remember my choice in user settings")), cx)
     })?;
     let (choice, remember) = answer.await.unwrap_or((2, false));
     on_workbench(this, cx, |workbench, _, cx| {
@@ -118,7 +118,7 @@ async fn task_error_choice(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowCon
         Some(choice) => choice as usize,
         None => {
             let answer = on_workbench(this, cx, |_, window, cx| {
-                crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &message, None, &[DEBUG_ANYWAY_LABEL, "Configure Task", "Cancel"], Some("Remember my choice for this task"), cx)
+                crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &message, None, &[crate::nls::tr(DEBUG_ANYWAY_LABEL), crate::nls::tr("Configure Task"), crate::nls::tr("Cancel")], Some(crate::nls::tr("Remember my choice for this task")), cx)
             })?;
             let (choice, remember) = answer.await.unwrap_or((2, false));
             if remember {
@@ -147,8 +147,8 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
     let task = match candidates.as_slice() {
         [] => {
             return Err(match task_id.as_str() {
-                Some(name) => format!("Could not find the task '{name}'."),
-                None => "Could not find the specified task.".into(),
+                Some(name) => crate::nls::format("Could not find the task '{0}'.", &[name]),
+                None => crate::nls::tr("Could not find the specified task.").into(),
             });
         }
         [only] => &tasks[*only],
@@ -158,7 +158,7 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
                     let task = &tasks[index];
                     Entry::Item(Item { handle: index as i64, label: task.label.clone(), description: task.workspace_folder.as_deref().map(|path| path.display().to_string()), ..Item::default() })
                 }).collect();
-                workbench.debug_pick("Select the task to run", entries, window, cx)
+                workbench.debug_pick(crate::nls::tr("Select the task to run"), entries, window, cx)
             })?;
             let Some(task) = picked.await.ok().flatten().and_then(|handle| handle.parse::<usize>().ok()).and_then(|index| tasks.get(index)) else { return Ok(Some(CANCELLED)) };
             task
@@ -215,7 +215,7 @@ pub(super) async fn run_task(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowC
             }
             _ = not_tracked => match on_workbench(this, cx, |workbench, _, _| workbench.debug_task_started(task))? {
                 Some(true) => {}
-                Some(false) => break Err(format!("The task '{}' has not exited and doesn't have a 'problemMatcher' defined. Make sure to define a problem matcher for watch tasks.", task_label(task_id))),
+                Some(false) => break Err(crate::nls::format("The task '{0}' has not exited and doesn't have a 'problemMatcher' defined. Make sure to define a problem matcher for watch tasks.", &[&task_label(task_id)])),
                 None => not_tracked = timer(cx, wait_time),
             },
             _ = slow => {
@@ -273,11 +273,11 @@ impl Workbench {
     /// "Waiting for preLaunchTask '{0}'...": a notification with progress and Debug Anyway, Configure Task (for a
     /// tasks.json task) and Abort; it answers the pressed button's index.
     fn show_slow_task_notification(&mut self, name: &str, can_configure: bool, cx: &mut gpui::Context<Self>) -> (Option<u64>, oneshot::Receiver<Result<Value, Value>>) {
-        let mut buttons = vec![DEBUG_ANYWAY_LABEL, ABORT_LABEL];
+        let mut buttons = vec![crate::nls::tr(DEBUG_ANYWAY_LABEL), crate::nls::tr(ABORT_LABEL)];
         if can_configure {
-            buttons.insert(1, "Configure Task");
+            buttons.insert(1, crate::nls::tr("Configure Task"));
         }
-        let mut notification = Notification::new(Severity::Info, format!("Waiting for preLaunchTask '{name}'..."));
+        let mut notification = Notification::new(Severity::Info, crate::nls::format("Waiting for preLaunchTask '{0}'...", &[name]));
         notification.primary = buttons.iter().enumerate().map(|(index, label)| Action { id: format!("workbench.notification.choice.{index}"), label: (*label).into(), run: Run::Reply(index as u64) }).collect();
         notification.progress = Some(Progress { infinite: true, ..Progress::default() });
         let (sender, receiver) = oneshot::channel();

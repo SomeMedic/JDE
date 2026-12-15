@@ -26,7 +26,7 @@ impl Workbench {
         let Some((handle, _)) = self.scm_graph.loaded_for.as_ref() else { return Outcome::done() };
         let call = self.host.call_cancellable("ExtHostSCM", "$provideHistoryItemRefs", vec![json!(handle), Value::Null]);
         let mut input = QuickInput::new(0, Kind::QuickPick);
-        input.placeholder = Some("Select one/more history item references to view, type to filter".into());
+        input.placeholder = Some(crate::nls::tr("Select one/more history item references to view, type to filter").into());
         input.can_select_many = true;
         input.hide_check_all = true;
         input.busy = true;
@@ -93,8 +93,8 @@ pub(super) fn ref_picker_items(mut refs: Vec<HistoryItemRef>, filter: &RefsFilte
         Entry::Item(Item { handle, label: reference.name.clone(), description: reference.description.clone(), icon, ..Item::default() })
     };
     let mut entries = vec![
-        Entry::Item(Item { handle: ALL, label: "All".into(), description: Some("All history item references".into()), ..Item::default() }),
-        Entry::Item(Item { handle: AUTO, label: "Auto".into(), description: Some("Current history item reference(s)".into()), ..Item::default() }),
+        Entry::Item(Item { handle: ALL, label: crate::nls::tr("All").into(), description: Some(crate::nls::tr("All history item references").into()), ..Item::default() }),
+        Entry::Item(Item { handle: AUTO, label: crate::nls::tr("Auto").into(), description: Some(crate::nls::tr("Current history item reference(s)").into()), ..Item::default() }),
     ];
     let picked = |reference: &HistoryItemRef| matches!(filter, RefsFilter::Refs(ids) if ids.contains(&reference.id));
     let mut selected = match filter {

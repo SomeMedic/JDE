@@ -153,16 +153,16 @@ impl Provider {
 
     fn placeholder(self) -> Option<String> {
         match self {
-            Provider::Commands => Some("Type the name of a command to run.".into()),
-            Provider::Files => Some(quick_open::PLACEHOLDER.into()),
-            Provider::GotoLine | Provider::GotoOffset => Some(goto_line::PLACEHOLDER.into()),
-            Provider::Help => Some("Type '?' to get help on the actions you can take from here.".into()),
-            Provider::Terminal => Some(terminal_quick_access::PLACEHOLDER.into()),
-            Provider::Editors(_) => Some(editor_quick_access::PLACEHOLDER.into()),
-            Provider::Symbols => Some(goto_symbol::PLACEHOLDER.into()),
-            Provider::WorkspaceSymbols => Some(workspace_symbols::PLACEHOLDER.into()),
-            Provider::Views => Some(views::PLACEHOLDER.into()),
-            Provider::Debug => Some(start_debug::PLACEHOLDER.into()),
+            Provider::Commands => Some(crate::nls::tr("Type the name of a command to run.").into()),
+            Provider::Files => Some(crate::nls::tr(quick_open::PLACEHOLDER).into()),
+            Provider::GotoLine | Provider::GotoOffset => Some(crate::nls::tr(goto_line::PLACEHOLDER).into()),
+            Provider::Help => Some(crate::nls::tr("Type '?' to get help on the actions you can take from here.").into()),
+            Provider::Terminal => Some(crate::nls::tr(terminal_quick_access::PLACEHOLDER).into()),
+            Provider::Editors(_) => Some(crate::nls::tr(editor_quick_access::PLACEHOLDER).into()),
+            Provider::Symbols => Some(crate::nls::tr(goto_symbol::PLACEHOLDER).into()),
+            Provider::WorkspaceSymbols => Some(crate::nls::tr(workspace_symbols::PLACEHOLDER).into()),
+            Provider::Views => Some(crate::nls::tr(views::PLACEHOLDER).into()),
+            Provider::Debug => Some(crate::nls::tr(start_debug::PLACEHOLDER).into()),
         }
     }
 }
@@ -367,7 +367,7 @@ impl Workbench {
             let keybinding = command.and_then(|command| self.keybindings.resolver.lookup_primary_keybinding(command, &context));
             entries.push(Entry::Item(Item {
                 handle: accepts.len() as i64,
-                label: label.into(),
+                label: crate::nls::tr(label).into(),
                 description: Some(provider.prefix().into()).filter(|prefix: &String| !prefix.is_empty()),
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
                 ..Item::default()
@@ -392,7 +392,7 @@ impl Workbench {
             entries.push(Entry::Item(Item {
                 handle: accepts.len() as i64,
                 label: label.into(),
-                description: Some(description.into()),
+                description: Some(crate::nls::tr(description).into()),
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
                 ..Item::default()
             }));
@@ -414,15 +414,15 @@ impl Workbench {
         for entry in command_palette::command_picks(&commands, filter, &self.quick_access.history, &mut self.quick_access.tf_idf) {
             let pick = match entry {
                 PaletteEntry::Separator(label) => {
-                    entries.push(Entry::Separator(Some(label.to_owned())));
+                    entries.push(Entry::Separator(Some(crate::nls::tr(label).to_owned())));
                     continue;
                 }
                 PaletteEntry::Pick(pick) => pick,
             };
             let keybinding = self.keybindings.resolver.lookup_primary_keybinding(&pick.id, &context);
-            let mut buttons = vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some("Configure Keybinding".into()), ..Button::default() }];
+            let mut buttons = vec![Button { handle: 0, codicon: Some("gear".into()), tooltip: Some(crate::nls::tr("Configure Keybinding").into()), ..Button::default() }];
             if pick.recently_used {
-                buttons.push(Button { handle: 1, codicon: Some("close".into()), tooltip: Some("Remove from Recently Used".into()), ..Button::default() });
+                buttons.push(Button { handle: 1, codicon: Some("close".into()), tooltip: Some(crate::nls::tr("Remove from Recently Used").into()), ..Button::default() });
             }
             entries.push(Entry::Item(Item {
                 handle: accepts.len() as i64,
@@ -437,7 +437,7 @@ impl Workbench {
             accepts.push(Accept::Command { id: pick.id, label: pick.label });
         }
         if accepts.is_empty() && !filter.is_empty() {
-            entries = vec![Entry::Item(Item { handle: 0, label: "No matching commands".into(), ..Item::default() })];
+            entries = vec![Entry::Item(Item { handle: 0, label: crate::nls::tr("No matching commands").into(), ..Item::default() })];
             accepts = vec![Accept::Nothing];
         }
         (entries, accepts)
@@ -516,7 +516,7 @@ impl Workbench {
                     let when = self.quick_access.menu.iter().find(|item| item.id == command).and_then(|item| item.precondition.as_ref()).map(|when| format!(" +when:{}", when.serialize()));
                     let query = format!("@command:{command}{}", when.unwrap_or_default());
                     let outcome = self.execute_command(super::keybindings_editor_view::OPEN_COMMAND, vec![Value::String(query)], window, cx);
-                    show_failure("Open Keyboard Shortcuts".into(), outcome, window, cx);
+                    show_failure(crate::nls::tr("Open Keyboard Shortcuts").into(), outcome, window, cx);
                     return;
                 }
                 self.quick_access.history.remove(&command);
@@ -579,9 +579,9 @@ impl Workbench {
             window,
             crate::dialog::InTests::Confirm,
             PromptLevel::Warning,
-            "Do you want to clear the history of recently used commands?",
-            Some("This action is irreversible!"),
-            &["Clear", "Cancel"],
+            crate::nls::tr("Do you want to clear the history of recently used commands?"),
+            Some(crate::nls::tr("This action is irreversible!")),
+            &[crate::nls::tr("Clear"), crate::nls::tr("Cancel")],
             None,
             cx,
         );
@@ -634,10 +634,10 @@ pub(super) fn show_failure(label: String, outcome: Outcome, window: &mut Window,
 
 /// `dialogService.error(localize('canNotRun', ...), toErrorMessage(error))`.
 fn show_command_error(label: &str, error: &Value, window: &mut Window, cx: &mut gpui::App) {
-    let message = format!("Command '{label}' resulted in an error");
+    let message = crate::nls::format("Command '{0}' resulted in an error", &[&label]);
     let detail = error["message"].as_str().unwrap_or_default().to_owned();
     // The only button closes the dialog, so the answer is not needed.
-    drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &message, Some(&detail), &["OK"], None, cx));
+    drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, &message, Some(&detail), &[crate::nls::tr("OK")], None, cx));
 }
 
 mod goto_line;

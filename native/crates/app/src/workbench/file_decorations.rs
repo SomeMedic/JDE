@@ -104,7 +104,7 @@ impl Workbench {
             let data = folder.root_error(path).map(|error| DecorationData {
                 weight: 0,
                 bubble: false,
-                tooltip: Some(format!("Unable to resolve workspace folder ({error})")),
+                tooltip: Some(crate::nls::format("Unable to resolve workspace folder ({0})", &[&error.to_string()])),
                 letter: Some("!".to_owned()),
                 color: Some("list.invalidItemForeground".to_owned()),
             });
