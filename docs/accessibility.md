@@ -1,8 +1,21 @@
-# Accessibility
+# Accessibility in JDE
 
-How the port talks to assistive technology and to a keyboard-only user: the roles, labels and state a view gives the OS accessibility tree, screen reader mode, the live region, the accessible view and accessibility help, the signals, focus and Tab rules, and High Contrast themes. The code is `app/src/workbench/accessibility.rs`, `app/src/workbench/accessible_view.rs`, `app/src/accessibility_signals.rs` and the `role` calls in the views. This file goes one level under [ARCHITECTURE.md](../ARCHITECTURE.md). Upstream is `src/vs/platform/accessibility`, `src/vs/workbench/contrib/accessibility`, `src/vs/platform/accessibilitySignal` and `src/vs/base/browser/ui/aria`.
+[JDE — Just Development Environment](../README.md) supports keyboard navigation, screen readers, accessibility signals and High Contrast themes. This guide covers how to use those features and how to preserve them when changing the interface.
 
-Accessibility is never cut for size or speed. The section "What a new view provides" is the rule for every new row, button and view.
+## Using JDE with a keyboard or screen reader
+
+- Press **F6** or **Shift+F6** to move between parts of the window. Use **Toggle Tab Key Moves Focus** to move focus with Tab in the editor and terminal.
+- Press **Alt+F1** for Accessibility Help or **Alt+F2** for the Accessible View where available. On a Mac, use **Option** for Alt.
+- Set `editor.accessibilitySupport` to `auto` for screen reader detection or `on` to enable screen reader mode explicitly.
+- Use `workbench.reduceMotion` to control animation and `window.autoDetectHighContrast` to follow the system contrast preference on macOS.
+
+To [report an accessibility problem in JDE](https://github.com/SomeMedic/JDE/issues/new/choose), include the JDE version, operating system, interface language, assistive technology, keys pressed and what you expected to hear or see. Remove private text from screenshots and transcripts.
+
+## Contributing to JDE
+
+Preserve accessibility when optimizing for size or speed. Apply [the view requirements](#what-a-new-view-provides) to each new row, button and view. Check the visible label and accessible name in both English and Russian. A decorative icon beside a setting should share the row's meaning without creating a second tab stop or repeating the label.
+
+This guide expands on [JDE's architecture](../ARCHITECTURE.md). The reference implementations in Code-OSS are `src/vs/platform/accessibility`, `src/vs/workbench/contrib/accessibility`, `src/vs/platform/accessibilitySignal` and `src/vs/base/browser/ui/aria`.
 
 ## What lives where
 
@@ -43,7 +56,7 @@ Text has no element per line. `app/src/workbench/accessibility.rs::editor_access
 
 `accessibility_frame` runs on every render of the workbench. It notices the mode change (status entry "Screen Reader Optimized", the prompt once per window, accessibilityStatus.ts) and runs `line_signals`. It is a hot path: `line_signals` compares the cursor and the model version, and while a line or position signal is enabled it also reads the watched properties (markers, folds, breakpoints) at the cursor on every frame. Add no other work to it.
 
-**Trap:** the GUI tools drive the app with cua-driver, which sets `AXManualAccessibility` or `AXEnhancedUserInterface` (`port/notes.md`), so the port and the reference both detect a screen reader under them. `port/tools/ui-pair` writes `editor.accessibilitySupport: off` unless `SETTINGS` sets it. A frame that differs only under a tool is this.
+When testing JDE with cua-driver, remember that the driver sets `AXManualAccessibility` or `AXEnhancedUserInterface` (`port/notes.md`). Both JDE and the reference editor can detect a screen reader as a result. For consistent comparisons, `port/tools/ui-pair` sets `editor.accessibilitySupport` to `off` unless overridden in `SETTINGS`.
 
 ## Announcements and signals
 

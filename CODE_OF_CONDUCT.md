@@ -1,4 +1,6 @@
-# Contributor Covenant Code of Conduct
+# JDE Code of Conduct
+
+This code of conduct applies to everyone participating in [JDE — Just Development Environment](README.md), including contributors, reviewers and maintainers.
 
 ## Our Pledge
 
@@ -32,11 +34,13 @@ Community leaders have the right and responsibility to remove, edit, or reject c
 
 ## Scope
 
-This Code of Conduct applies within all community spaces, and also applies when an individual is officially representing the community in public spaces. Examples of representing our community include using an official e-mail address, posting via an official social media account, or acting as an appointed representative at an online or offline event.
+These standards apply in JDE issues, pull requests, code reviews, team conversations and other community spaces. They also apply when someone officially represents JDE in public, including at online or in-person events.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainer, [@rokartur](https://github.com/rokartur) on GitHub. Content on GitHub can also be reported to GitHub with [Report content](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). All complaints will be reviewed and investigated promptly and fairly.
+Report harassment or other unacceptable behavior privately to the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic), through the channel you used to arrange project access. Include the relevant dates and links if you can share them safely. Avoid posting personal details in issues or pull requests.
+
+You can also [report abuse directly to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam), including when a complaint concerns the maintainer. The project will review and investigate complaints promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

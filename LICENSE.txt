@@ -1,3 +1,7 @@
+JDE — Just Development Environment
+Copyright © 2026 Maxim Gurevich. Original JDE contributions.
+See NOTICE.txt for upstream attribution and third-party license notices.
+
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

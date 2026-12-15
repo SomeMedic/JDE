@@ -1,24 +1,22 @@
-# Security policy
+# JDE Security Policy
 
-## Supported versions
+## Reporting a vulnerability
 
-Only the latest release and the current pre-release get security fixes. Update before you report: the app updates itself on macOS, and the newest builds are on the [releases page](https://github.com/rokartur/rscode/releases).
+Contact the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic), privately through the channel you used to arrange access to [SomeMedic/JDE](https://github.com/SomeMedic/JDE). If you need a secure way to share a report, ask for one before sending technical details. Keep vulnerability reports out of issues, pull requests and discussions.
 
-## Report a vulnerability
+Please include the following information when available.
 
-Report it privately through GitHub: [Report a vulnerability](https://github.com/rokartur/rscode/security/advisories/new). Do not open a public issue, pull request or discussion about it.
+- The JDE version shown in About JDE, the build commit if known, your operating system and CPU architecture.
+- The impact and the conditions needed to trigger the problem, such as opening a workspace or activating an extension.
+- Steps to reproduce the problem using a minimal example with synthetic data.
+- Relevant log or crash report excerpts with tokens, personal information, private paths and project content removed.
 
-Include:
+## Builds and fixes
 
-- the RSCode version (Help > About) and the operating system;
-- what an attacker can do, and what they need first (a file or folder the user opens, an extension, a network position);
-- the steps to reproduce it, with a minimal file, folder or extension if one is needed;
-- the logs or crash report, if there is one.
-
-You get an answer in the advisory. A fix is published with the advisory after a release contains it.
+JDE currently uses local development builds. Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#как-повторить).
 
 ## Scope
 
-In scope: the port's code in `native/` and `port/`, its patches to VS Code in `port/patches/`, the packaged app and its update feed, and problems in the extension host that the port's changes cause.
+Report issues in JDE's Rust code, build tools, [Code-OSS patches](port/patches), packaged application, update mechanism and extension host integration to the JDE maintainer.
 
-Out of scope: vulnerabilities in VS Code itself, which also affect VS Code 1.150.0. Report those to Microsoft: [VS Code security policy](https://github.com/microsoft/vscode/security/policy). Vulnerabilities in a third-party extension go to its author.
+If the problem originates in Visual Studio Code, follow [Microsoft's security policy](https://github.com/microsoft/vscode/security/policy). For a vulnerability in a third-party extension, contact its publisher privately. If the source is unclear or JDE users are affected, let the JDE maintainer know.

@@ -1,20 +1,21 @@
-# Contributing to RSCode
+# Contributing to JDE
 
-RSCode is a 1:1 port of VS Code 1.150.0 to Rust and [GPUI](https://www.gpui.rs): the same look, keyboard, mouse, settings, extension API and tests. The port lives in `native/` (Rust) and `port/` (tools, ledger, notes, patches). Upstream VS Code is a plain checkout of its `1.150.0` tag in `upstream/` and is never edited: the few changes the extension host needs are `port/patches/*.patch`, applied to a build copy, and the port's product settings are `port/product.json`.
+[JDE — Just Development Environment](README.md) is a Rust editor built with [GPUI](https://www.gpui.rs). The editor and workbench live in `native/`. Build tools, compatibility notes and patches live in `port/`. JDE uses Code-OSS 1.150.0 as its compatibility reference. The extension host runs in a separate Bun process.
+
+Work in [SomeMedic/JDE](https://github.com/SomeMedic/JDE) and target `master` for pull requests. Follow the [JDE Code of Conduct](CODE_OF_CONDUCT.md). Use the [issue templates](https://github.com/SomeMedic/JDE/issues/new/choose) for bugs and feature requests. Report potential vulnerabilities privately through the [security policy](SECURITY.md).
 
 ## Setup
 
-You need Rust (stable) with [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0 (`cargo install cargo-gc --version 0.2.0 --locked`), [Bun](https://bun.sh) 1.4.5, Node.js 24 (for VS Code's own install and compile) and [Zig](https://ziglang.org) 0.17.1 (libghostty-vt-sys builds libghostty-vt with it). Every cargo command runs as `cargo gc <cmd>`: it removes the build artifacts no recent build used, so `native/target` stays bounded.
+Follow the [macOS build instructions](README.md#собрать-редактор-на-mac) for the toolchain and the Code-OSS checkout. The repository test wrapper also uses [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0 to limit the size of `native/target`. Install it with `cargo install cargo-gc --version 0.2.0 --locked`.
+
+Keep the Code-OSS checkout in `upstream/` or the directory named by `VSCODE_SRC` unchanged. Put upstream changes in `port/patches/` and JDE product settings in [port/product.json](port/product.json). The extension host build applies the patches to a copy. After changing either, rebuild from the JDE repository root.
 
 ```sh
-git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream
-(cd upstream && npx -y pnpm@12.16.0 install && npx -y pnpm@12.16.0 run compile)
 bun port/tools/build-exthost
-(cd native && cargo gc build --release -p app)
-native/target/release/rscode
+(cd native && cargo gc build --locked --release -p app --features gpui_platform/runtime_shaders)
 ```
 
-`port/tools/package-app` (macOS) and `port/tools/package-linux` make the release app; their headers list the options. Run `port/tools/build-exthost` again after a change to `port/patches/` or `port/product.json`.
+For a first macOS bundle, see the prerequisites in [package-app](port/tools/package-app). With the default output path, launch the packaged editor with `open native/target/JDE.app`. If you already have a trusted JDE bundle, follow the [local rebuild and verification steps](docs/JDE.md#как-повторить). The [Linux packaging script](port/tools/package-linux) lists its own options.
 
 ## How the code is built
 
@@ -31,14 +32,14 @@ native/target/release/rscode
 
 ## The bar for a change
 
-- Match upstream 1.150.0: its behavior, look and tests. Cite the upstream file the change follows. A deliberate difference is a decision in `port/notes.md`.
+- For compatibility changes, cite the upstream 1.150.0 file and match its behavior, appearance and tests. Record deliberate JDE differences in `port/notes.md`.
 - A fix comes with a test that fails without it (`port/tools/cargo-test <name>`).
-- A UI change comes with a side-by-side check against VS Code: `port/tools/pixel-check` for still windows, `port/tools/ui-pair` for states reached by clicks and keys.
+- Check UI changes against the [accessibility guide](docs/accessibility.md) and review both English and Russian labels. For comparisons with VS Code, use `port/tools/pixel-check` for still windows and `port/tools/ui-pair` for states reached by clicks and keys.
 - An `unsafe` block has a `// SAFETY:` comment and its file a row in the inventory of [docs/memory-safety.md](docs/memory-safety.md). `cargo gc clippy --workspace --all-targets --locked -- -D warnings` fails without the comment, `bun port/tools/docs-check.ts` without the row.
 - A change to a hot path comes with the numbers of its gate from before and after ([docs/performance.md](docs/performance.md)).
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fix(titlebar): draw disabled Go Back in disabledForeground`.
+- Start the commit message with the reason for the change. Use trailers such as `Tested` and `Not-tested` to record the checks and any remaining gaps.
 - Markdown: one paragraph per source line, no hard wrapping. UI labels use title-style capitalization, as upstream's.
 
 ## License
 
-Contributions are licensed under the [Apache License 2.0](LICENSE.txt) of the project.
+Contributions to JDE are licensed under the [Apache License 2.0](LICENSE.txt). Preserve the attribution and third-party notices in [NOTICE.txt](NOTICE.txt).
