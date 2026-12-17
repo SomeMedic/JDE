@@ -214,7 +214,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
-          upstream-mode: package
+          # Unlike package-app, workspace tests read their runtime data from upstream/node_modules.
+          upstream-mode: full
           rust-cache-job: test
           build-exthost: false
       - name: cargo test

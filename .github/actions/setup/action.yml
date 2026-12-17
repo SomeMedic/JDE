@@ -150,10 +150,20 @@ runs:
       run: |
         git clone --branch 1.150.0 --depth 1 https://github.com/microsoft/vscode upstream
         cd upstream || exit 1
+        test "$(git rev-parse HEAD)" = c1c08d4bc39acf595a956a93846b9cd257d466af
         VSCODE_SKIP_NODE_VERSION_CHECK=1 npx -y pnpm@12.16.0 install
         npx -y pnpm@12.16.0 run compile
         # Nothing the tests, build-exthost or the smoke run read (port/notes.md "CI"): about half of the cache.
         rm -rf .git out build/node_modules node_modules/.pnpm/{electron@,@openai+codex,@github+copilot,@anthropic-ai+claude-agent-sdk,@microsoft+copilot-sdk,foundry-local-sdk}*
+    - name: Check workbench test resources before building Rust tests
+      if: inputs.upstream-mode == 'full' && runner.os != 'Windows'
+      shell: bash
+      run: |
+        cd upstream/node_modules/@vscode
+        for resource in codicons/src/icons/add.svg vscode-languagedetection/model/model.json \
+            tree-sitter-wasm/wasm/tree-sitter-{css,ini,regex,typescript}.wasm; do
+          test -s "$resource" || { echo "::error::Missing @vscode/$resource"; exit 1; }
+        done
     # Saved here, not in a post step, so a failing test run later in the job still keeps it.
     - if: inputs.upstream-mode == 'full' && runner.os != 'Windows' && steps.upstream.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
