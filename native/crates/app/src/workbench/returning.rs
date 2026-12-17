@@ -376,11 +376,14 @@ mod tests {
         use gpui::{Modifiers, MouseButton, VisualTestContext};
 
         let dir = std::env::temp_dir().join(format!("jde-winter-hit-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("User")).unwrap();
         let file = dir.join("flight.txt");
         std::fs::write(&file, "orbital").unwrap();
         let (w, cx) = open(Some(dir.clone()), &stores(), app);
         w.update_in(cx, |w, window, cx| {
+            // Exercise both overlays even if the host requests reduced motion.
+            *w.settings.lock().unwrap() = Settings::load(Registry::with_extensions(&[]), dir.join("User"), None);
+            w.update_setting("workbench.reduceMotion", serde_json::json!("off"));
             w.open_file(file, true, window, cx);
             // Start the drag outside this range. A press on selected text moves it.
             w.editors.active_mut().unwrap().set_selections(vec![Selection { anchor: Position::new(0, 3), head: Position::new(0, 7) }]);
@@ -393,7 +396,10 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(|window, cx| drop(window.draw(cx)));
-        let (line, [left, right, _]) = w.read_with(cx, |w, _| w.returning.0.as_ref().unwrap().anchors.get().focus.unwrap());
+        let (line, [left, right, _]) = w.read_with(cx, |w, _| {
+            let journey = w.returning.0.as_ref().expect("return animation is active");
+            journey.anchors.get().focus.expect("selection is visible")
+        });
         let drag = |cx: &mut VisualTestContext, from, to| {
             cx.simulate_mouse_move(from, None, Modifiers::none());
             cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
