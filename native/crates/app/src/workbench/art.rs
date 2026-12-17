@@ -1,13 +1,13 @@
 //! Native, non-interactive artwork for the Preview. Animation time belongs to the calling
 //! component, so hiding a component or reducing motion never leaves an independent timer running.
 use gpui::{AnyElement, div, prelude::*};
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 use gpui::{Hsla, px, svg};
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 const GLYPHS: &str = include_str!("../../../../../port/preview/settings/pebble.tsv");
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn glyph(key: &str) -> &'static str {
     type Catalogue = Vec<(&'static str, &'static str)>;
     static TABLE: std::sync::OnceLock<Catalogue> = std::sync::OnceLock::new();
@@ -15,17 +15,17 @@ fn glyph(key: &str) -> &'static str {
     rows[rows.binary_search_by_key(&key, |row| row.0).unwrap_or(0)].1
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) fn setting_icon(key: &str, size: f32, color: Hsla) -> AnyElement {
     svg().data(glyph(key).as_bytes()).size(px(size)).flex_none().text_color(color).into_any_element()
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) fn logo(size: f32) -> AnyElement {
     svg().data(include_bytes!("../../../../../port/preview/brand/Fusion.svg")).size(px(size)).flex_none().text_color(gpui::rgb(0x8df5d4)).into_any_element()
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Wait {
     Constellation,
@@ -35,15 +35,15 @@ pub(crate) enum Wait {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Scene {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     Look,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     Traveller,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     Constellation,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     Scanner,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     Orbit,
     Dock,
     Catch,
@@ -51,15 +51,15 @@ enum Scene {
     Salute,
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) use frames::{Playback, Traveller};
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) fn vesper(size: f32, phase: f32) -> AnyElement {
     frame(Scene::Look, size, phase)
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) fn waiting(kind: Wait, size: f32, phase: f32, _color: Hsla) -> AnyElement {
     frame(
         match kind {
@@ -84,12 +84,12 @@ pub(super) fn salute(size: f32, phase: f32) -> AnyElement {
     frame(Scene::Salute, size, phase)
 }
 
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 fn frame(_: Scene, _: f32, _: f32) -> AnyElement {
     div().into_any_element()
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn frame(scene: Scene, size: f32, phase: f32) -> AnyElement {
     div()
         .size(px(size))
@@ -106,7 +106,7 @@ fn frame(scene: Scene, size: f32, phase: f32) -> AnyElement {
         .into_any_element()
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod frames {
     use super::Scene;
     use gpui::{App, Bounds, Global, Pixels, RenderImage, Window};
@@ -428,7 +428,7 @@ mod frames {
     }
 }
 
-#[cfg(all(test, feature = "jde-preview"))]
+#[cfg(all(test, feature = "jde-ui"))]
 #[test]
 fn preview_individual_pebble_glyphs_and_extension_fallback() {
     let mut drawings = std::collections::HashSet::new();

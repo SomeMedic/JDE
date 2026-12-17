@@ -418,7 +418,7 @@ pub fn module_content(module: &str) -> &'static str {
 
 /// Only the labels between tags are UI text. Theme IDs, profile values and commands must remain stable.
 pub fn localized_module_content(module: &str) -> String {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     if module == "theme_picker" {
         // The upstream walkthrough hard-codes four VS Code choices and their
         // thumbnails. Open the same five-theme picker used by the command palette.
@@ -780,7 +780,7 @@ mod tests {
             }
         }
         let picker = localized_module_content("theme_picker");
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             assert!(!picker.contains("setTheme:"));
             assert!(picker.contains(crate::nls::tr("Select Color Theme")));
         } else {

@@ -196,7 +196,7 @@ fn keys_define_a_keybinding_that_lands_in_keybindings_json(cx: &mut TestAppConte
     cx.simulate_keystrokes("enter");
     assert!(workbench.read_with(cx, |workbench, _| workbench.keybindings_editor.define.is_some()), "Enter in the table opens the define widget");
     cx.simulate_keystrokes("escape");
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         assert!(workbench.read_with(cx, |workbench, _| workbench.keybindings_editor.open && workbench.keybindings_editor.define.is_none()));
         cx.simulate_keystrokes("escape");
@@ -330,7 +330,7 @@ fn the_search_matches_the_builds_meta_word(cx: &mut TestAppContext) {
     assert_eq!(shown_commands(&workbench, cx), ["test.meta"]);
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_shortcut_filter_preserves_the_original_query(cx: &mut TestAppContext) {
     let (workbench, cx, _) = keybindings_editor_window(cx, "my-edits", r#"[{"key":"ctrl+alt+9","command":"workbench.action.files.save"}]"#);

@@ -16,6 +16,28 @@ use crate::host_sync::{HostMessage, HostSync};
 use crate::languages::Languages;
 use crate::workbench::Workbench;
 
+#[test]
+fn install_failures_localize_only_native_notices_and_keep_diagnostics() {
+    use exthost::stores::{InstallError, Stores};
+
+    let stores = Stores::new(Vec::new(), "1.2.3");
+    let no_store = stores.installable_extension("pub.name", None, false, None).unwrap_err();
+    let removed = stores.installable_extension("pub.{1}", None, false, Some("My {0} Store")).unwrap_err();
+    let raw = "The extension 'pub.{1}' cannot be installed because its store 'My {0} Store' was removed.";
+    assert_eq!(super::install_notice(&removed), raw);
+    {
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(super::install_notice(&removed), "Не удалось установить расширение «pub.{1}». Магазин «My {0} Store» удалён.");
+        assert!(super::install_notice(&no_store).contains("Включите магазин"));
+        let missing = InstallError::NotFound { id: "ext.{1}".into(), version: Some("1.2.3".into()) };
+        assert_eq!(super::install_notice(&missing.into()), "Версия 1.2.3 расширения «ext.{1}» не найдена.");
+        assert_eq!(super::install_notice(&InstallError::Signature("NotSigned").into()), "Не удалось проверить подпись расширения (NotSigned).");
+        assert_eq!(super::install_notice(&anyhow::anyhow!(raw)), raw, "untyped error details are opaque");
+        assert_eq!(removed.to_string(), raw, "the command and CLI diagnostic stays unchanged");
+    }
+    assert_eq!(super::install_notice(&removed), raw);
+}
+
 struct Fixture {
     dir: PathBuf,
     messages: Receiver<HostMessage>,

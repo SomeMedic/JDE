@@ -33,7 +33,7 @@ pub enum Tab {
 
 impl Tab {
     fn label(self) -> &'static str {
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             match (self, crate::nls::is_russian()) {
                 (Self::Details, true) => "Описание",
                 (Self::Details, false) => "Overview",
@@ -291,11 +291,11 @@ impl Workbench {
         let editor = self.extension_editors.iter().find(|editor| editor.path == path);
         let name = editor.and_then(|editor| self.editor_extension(editor)).map(|extension| extension.display_name().to_owned());
         let name = name.unwrap_or_else(|| path.to_string_lossy().into_owned());
-        if cfg!(feature = "jde-preview") { name } else { crate::nls::tr("Extension: {0}").replace("{0}", &name) }
+        if cfg!(feature = "jde-ui") { name } else { crate::nls::tr("Extension: {0}").replace("{0}", &name) }
     }
 
     /// The body of an extension editor (extensionEditor.css `.extension-editor`).
-    pub(super) fn extension_editor_body(&self, path: &Path, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn extension_editor_body(&self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(editor) = self.extension_editors.iter().find(|editor| editor.path == path) else { return div().flex_1() };
         let Some(extension) = self.editor_extension(editor) else { return div().flex_1() };
         let manifest = extension.local.as_ref().map(|local| local.description.clone());
@@ -315,6 +315,10 @@ impl Workbench {
         // extensionEditor.ts `layoutPage`: past half of the page, the header scrolls away and the tabs fill the page.
         let page_height = editor.page_bounds.get().size.height;
         let scrolls = editor.header_bounds.get().size.height > page_height / 2.;
+        // The native README webview stays at its measured position as tabs change.
+        let content = div().flex_1().min_h_0().flex().child(content);
+        #[cfg(feature = "jde-ui")]
+        let content = self.section_passage("jde-extension-tab", editor.tab as usize, window).fade(content, 0);
         let body = div()
             .debug_selector(|| "extension-editor-body".into())
             .min_h_0()
@@ -322,11 +326,19 @@ impl Workbench {
             .flex_col()
             .map(|body| if scrolls { body.flex_none().h(page_height) } else { body.flex_1() })
             .child(self.extension_navbar(path, editor.tab, &tabs, cx))
-            .child(div().flex_1().min_h_0().flex().child(content));
-        let compact = cfg!(feature = "jde-preview") && window.viewport_size().height < px(700.);
+            .child(content);
+        let compact = cfg!(feature = "jde-ui") && window.viewport_size().height < px(700.);
         let header = self.extension_editor_header(&extension, compact, cx).relative().child(super::panel::size_tracker(editor.header_bounds.clone()));
+        #[cfg(feature = "jde-ui")]
+        let (header, body) = {
+            let model = self.editors.pane_editor().map_or(0, |e| e.model_id as usize);
+            let turn = self.service_passage("jde-extension-page", model, window);
+            // The wheel handler uses the measured header edge from the first draw.
+            // Translating it would change how much scroll the active tab receives.
+            (turn.fade(header, 0), turn.fade(body, 1))
+        };
         let page = div().id(EXTENSION_PAGE).flex_1().min_h_0().flex().flex_col().overflow_hidden().track_scroll(&editor.page)
-            .map(|page| if cfg!(feature = "jde-preview") { page.w(gpui::relative(0.9)).max_w(px(if compact { 1280. } else { 976. })).mx_auto() } else { page.mx(px(16.)) })
+            .map(|page| if cfg!(feature = "jde-ui") { page.w(gpui::relative(0.9)).max_w(px(if compact { 1280. } else { 976. })).mx_auto() } else { page.mx(px(16.)) })
             .child(header)
             .child(body);
         div()
@@ -367,7 +379,7 @@ impl Workbench {
     }
 
     fn extension_editor_header(&self, extension: &Extension, compact: bool, cx: &mut Context<Self>) -> Div {
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let description_color = self.foreground_or("foreground");
         let mut subtitle = div().pt(px(6.)).line_height(px(20.)).flex().flex_wrap().items_center();
         let entry = |content: Div, last: bool| {
@@ -475,7 +487,7 @@ impl Workbench {
 
     /// The navbar: 36px, the tabs in panel title colors, the checked one underlined.
     fn extension_navbar(&self, path: &Path, active: Tab, tabs: &[(Tab, &'static str)], cx: &mut Context<Self>) -> Div {
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let accent = self.foreground_or("textLink.foreground");
         let mut navbar = div().h(px(37.)).flex_none().flex().pl(px(20.)).border_b_1().border_color(self.color("panelSection.border"))
             .when(preview, |nav| nav.pl(px(0.)).h(px(44.)).gap(px(12.)).border_color(self.foreground_or("foreground").opacity(0.13)));
@@ -511,7 +523,7 @@ impl Workbench {
             .flex_1()
             .min_w_0()
             .flex()
-            .when(cfg!(feature = "jde-preview"), |body| body.pt(px(13.)).gap(px(20.)))
+            .when(cfg!(feature = "jde-ui"), |body| body.pt(px(13.)).gap(px(20.)))
             .child(div().flex_1().min_w_0().max_w(gpui::relative(0.75)).mx_auto().h_full().flex().child(self.extension_markdown_area(webview, &editor.readme, crate::nls::tr("No README available."))))
             .child(div().w(gpui::relative(0.25)).min_w(px(175.)).h_full().child(self.additional_details(extension, cx)))
     }
@@ -521,7 +533,7 @@ impl Workbench {
         if let Some(Err(())) = markdown {
             return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(no_content.to_owned()));
         }
-        if cfg!(feature = "jde-preview") && webview.is_none() {
+        if cfg!(feature = "jde-ui") && webview.is_none() {
             let Some(Ok(text)) = markdown else {
                 return div().flex_1().p(px(16.)).text_color(self.foreground_or("descriptionForeground")).child(if crate::nls::is_russian() { "Загрузка…" } else { "Loading…" });
             };
@@ -556,7 +568,7 @@ impl Workbench {
 
     /// `AdditionalDetailsWidget`: Installation, Marketplace, Categories and Resources.
     fn additional_details(&self, extension: &Extension, cx: &mut Context<Self>) -> Div {
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let muted = self.foreground_or("descriptionForeground");
         let heading = |title: &str| div().text_size(px(15.6)).pb(px(12.)).when(preview, |d| d.font_family("JDE Halo Display").font_weight(FontWeight::SEMIBOLD).text_size(px(18.))).child(title.to_owned());
         let mut sections: Vec<Div> = Vec::new();
@@ -764,7 +776,7 @@ fn local_markdown(folder: &Path, name: &str) -> Option<String> {
 fn render_body(styles: &str, tokens_css: &str, body: &str) -> String {
     static NONCE: LazyLock<String> = LazyLock::new(|| format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos())));
     let nonce = &*NONCE;
-    let presentation = if cfg!(feature = "jde-preview") {
+    let presentation = if cfg!(feature = "jde-ui") {
         r#"
             body { font: 14px/1.6 "JDE Halo Sans", -apple-system, system-ui, sans-serif; padding: 10px 12px 75px 4px; }
             h1, h2, h3 { font-family: "JDE Halo Display", -apple-system, system-ui, sans-serif; font-weight: 600; border: 0; }
@@ -964,7 +976,7 @@ mod tests {
         assert_eq!(*ran.borrow(), ["update.showCurrentReleaseNotes"]);
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[test]
     fn preview_extension_tabs_follow_display_language_and_keep_markdown_sandbox() {
         assert_eq!(Tab::Details.label(), "Overview");

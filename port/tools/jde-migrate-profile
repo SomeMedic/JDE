@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Import closed JDE Preview or RSCode profiles into a new JDE data directory on macOS."""
+import argparse
+import errno
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import sys
+import unicodedata
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().with_name("jde-migrate")))
+import migrate
+from migrate import Refusal, directory, identity, read_bytes
+
+RECEIPT = ".jde-profile-import.json"
+SOURCES = {"preview15": ".jde-preview-15", "rscode": ".rscode"}
+
+
+def require_closed(path, folder):
+    """launch.rs keeps the main socket after a clean exit. Do not remove it."""
+    for name in os.listdir(folder):
+        if name == ".jde-import-staging":
+            raise Refusal("unfinished migration")
+        if name.endswith("-main.sock"):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.5)
+                if client.connect_ex(os.fsencode(path / name)) != errno.ECONNREFUSED:
+                    raise Refusal("close the editor before migrating this profile")
+
+
+def named_profiles(user):
+    # storage/src/profiles.rs::Profiles::load reads the list from storage.json.
+    # Never copy the state file itself, its workspace associations or telemetry IDs.
+    try:
+        with directory(user / "globalStorage") as storage:
+            raw = read_bytes(storage, "storage.json")
+    except FileNotFoundError:
+        return []
+    try:
+        state = json.loads(raw, object_pairs_hook=migrate.pairs, parse_constant=migrate.nonfinite)
+    except (ValueError, RecursionError):
+        raise Refusal("invalid profile registry") from None
+    profiles = state.get("userDataProfiles", []) if isinstance(state, dict) else None
+    if not isinstance(profiles, list) or len(profiles) > migrate.MAX_FILES:
+        raise Refusal("invalid profile registry")
+    result, names, locations = [], {"default"}, {"__default__profile__", "builtin"}
+    for record in profiles:
+        if not isinstance(record, dict):
+            raise Refusal("invalid named profile")
+        name, location = record.get("name"), record.get("location")
+        # Only the single relative component written by update_stored_profiles.
+        if (not isinstance(location, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", location)
+                or location.casefold() in locations):
+            raise Refusal("invalid, external or duplicate profile directory")
+        if not isinstance(name, str) or not name.strip() or not name.isprintable():
+            raise Refusal("invalid profile name")
+        key = unicodedata.normalize("NFC", name).casefold()
+        if key in names:
+            raise Refusal("duplicate profile name")
+        names.add(key)
+        locations.add(location.casefold())
+        entry = {"location": location, "name": name}
+        icon = record.get("icon")
+        if isinstance(icon, str) and re.fullmatch(r"[a-zA-Z0-9-]+", icon):
+            entry["icon"] = icon
+        flags = record.get("useDefaultFlags", {})
+        if not isinstance(flags, dict):
+            raise Refusal("invalid profile flags")
+        shared = {k: True for k in ("settings", "keybindings", "snippets") if flags.get(k) is True}
+        if shared:
+            entry["useDefaultFlags"] = shared
+        migrate.screen(entry)
+        result.append(entry)
+    return result
+
+
+def read_profiles(source):
+    user = source / "User"
+    with directory(user) as default:
+        files = migrate.collect_user(default)
+    profiles = named_profiles(user)
+    size = sum(map(len, files.values()))
+    count = len(files)
+    for entry in profiles:
+        path = ("profiles", entry["location"])
+        # Preserve empty profiles whose resources come from the default profile.
+        files[path] = None
+        with directory(user.joinpath(*path)) as named:
+            for relative, data in migrate.collect_user(named).items():
+                count += 1
+                size += len(data)
+                if size > migrate.MAX_TOTAL or count > migrate.MAX_FILES:
+                    raise Refusal("combined profile size or file count exceeds the limit")
+                files[path + relative] = data
+    if not count:
+        raise Refusal("no supported files found")
+    if profiles:
+        files["globalStorage", "storage.json"] = json.dumps({"userDataProfiles": profiles}).encode()
+    return files, (count, size, len(profiles))
+
+
+def marker(folder):
+    # Bind undo to the imported directory, never to a user-supplied path in a manifest.
+    return RECEIPT, json.dumps({"jdeProfileImport": 1, "directory": identity(os.fstat(folder))}).encode()
+
+
+def rollback(parent, destination, apply):
+    with directory(destination) as folder:
+        require_closed(destination, folder)
+        if read_bytes(folder, RECEIPT) != marker(folder)[1]:
+            raise Refusal("not a profile created by this importer")
+        with directory(destination / "User"):
+            pass
+        if not apply:
+            return "Dry run. The imported profile and all later edits will move to a sibling backup."
+        archive = ".jde-rollback-" + secrets.token_hex(8)
+        os.mkdir(archive, mode=0o700, dir_fd=parent)
+        with directory(destination.parent / archive) as backup:
+            if identity(os.stat(destination.name, dir_fd=parent, follow_symlinks=False)) != identity(os.fstat(folder)):
+                raise Refusal("destination changed during rollback")
+            os.rename(destination.name, "profile", src_dir_fd=parent, dst_dir_fd=backup)
+        return f"Profile preserved in {archive}/profile alongside the destination."
+
+
+def transfer(source, destination, apply):
+    if destination.name in ("", ".", ".."):
+        raise Refusal("invalid destination")
+    with directory(destination.parent) as parent:
+        # Serialize imports/rollbacks without creating a lock file on a dry run.
+        fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if source is None:
+            return rollback(parent, destination, apply)
+        with directory(source) as origin:
+            require_closed(source, origin)
+            with directory(destination.parent, forbidden=identity(os.fstat(origin))):
+                pass
+            try:
+                os.stat(destination.name, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                raise Refusal("destination already exists, choose a new --destination")
+            files, (count, size, named) = read_profiles(source)
+            if apply:
+                def finish(folder):
+                    require_closed(source, origin)
+                    if identity(os.stat(source, follow_symlinks=False)) != identity(os.fstat(origin)):
+                        raise Refusal("source changed during migration")
+                    return marker(folder)
+
+                migrate.install(parent, destination.name, files, receipt=finish)
+    return (f"{'Imported' if apply else 'Dry run.'} {count} portable files, {size} bytes, "
+            f"{named} named profiles. Extensions and workspace state excluded.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--source", help="preview15, rscode, or a data directory containing User/")
+    action.add_argument("--rollback", action="store_true", help="move a previous import aside, preserving all changes")
+    parser.add_argument("--destination", type=Path, default=Path.home() / ".jde", help="new data directory (default ~/.jde)")
+    parser.add_argument("--apply", action="store_true", help="write changes after validation (dry run by default)")
+    args = parser.parse_args(argv)
+    source = None
+    if not args.rollback:
+        source = Path.home() / SOURCES[args.source] if args.source in SOURCES else Path(args.source)
+        if not source.name or not args.source:
+            parser.error("provide a source profile")
+    try:
+        print(transfer(source, args.destination, args.apply))
+    except (Refusal, OSError) as exc:
+        # Keep names and settings out of logs.
+        print("Stopped.", exc.strerror if isinstance(exc, OSError) else exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

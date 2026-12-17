@@ -6,7 +6,7 @@ use gpui::{BoxShadow, Styled, point, px, rgba};
 /// Explicit label measurements run before the corresponding div is drawn.
 /// Use its declared family and the same per-window scaling as the text stack.
 pub(super) fn label_font(window: &gpui::Window, size: f32) -> (gpui::Font, gpui::Pixels) {
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         let (family, size) = window.adjusted_text_font("JDE Halo Sans", px(size));
         (gpui::font(family), size)
     } else {
@@ -17,10 +17,10 @@ pub(super) fn label_font(window: &gpui::Window, size: f32) -> (gpui::Font, gpui:
 /// Hover changes only the overlay. GPUI tracks this entity while drawing an
 /// open menu, so its notification refreshes the window without notifying
 /// every cached PartView that observes the Workbench.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) struct MenuPaint(gpui::Entity<()>);
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 impl MenuPaint {
     pub(super) fn new(cx: &mut gpui::App) -> Self {
         use gpui::AppContext;
@@ -41,11 +41,11 @@ fn high_contrast(w: &Workbench) -> bool {
 }
 
 pub(super) const fn control_radius(standard: f32) -> f32 {
-    if cfg!(feature = "jde-preview") { 8. } else { standard }
+    if cfg!(feature = "jde-ui") { 8. } else { standard }
 }
 
 pub(super) fn surface<T: Styled>(element: T, w: &Workbench, radius: f32) -> T {
-    if !cfg!(feature = "jde-preview") {
+    if !cfg!(feature = "jde-ui") {
         return element;
     }
     let element = element.rounded(px(radius));
@@ -73,7 +73,7 @@ pub(super) fn surface<T: Styled>(element: T, w: &Workbench, radius: f32) -> T {
 }
 
 pub(super) fn row<T: Styled>(element: T, w: &Workbench, active: bool) -> T {
-    if !cfg!(feature = "jde-preview") {
+    if !cfg!(feature = "jde-ui") {
         return element;
     }
     let element = element.rounded(px(8.));

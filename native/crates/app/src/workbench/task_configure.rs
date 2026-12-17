@@ -78,7 +78,7 @@ impl Workbench {
         // With only user tasks configured, the template entry shows too; without a folder it opens the user tasks.
         if needs_create_or_open || user == configured {
             let folder = self.workspace().and_then(|workspace| workspace.folders.first()).and_then(|folder| folder.local_path()).map(Path::to_path_buf);
-            let exists = folder.as_ref().is_some_and(|folder| folder.join(".vscode/tasks.json").exists());
+            let exists = folder.as_ref().is_some_and(|folder| config::service::folder_config_file(folder, "tasks.json").exists());
             let label = if exists { crate::nls::tr("Open tasks.json file") } else { crate::nls::tr("Create tasks.json file from template") };
             if !entries.is_empty() {
                 entries.push(Entry::Separator(None));
@@ -248,13 +248,10 @@ impl Workbench {
         let folder = task.workspace_folder.clone()?;
         let inspected = settings.configuration.inspect("tasks", &config::configuration::Overrides { resource: Some(&folder), override_identifier: None });
         let config = inspected.workspace_folder.value.or(inspected.workspace.value);
-        let path = match config {
-            Some(_) => config::service::folder_config_dir(&folder).join("tasks.json"),
-            None => folder.join(".vscode").join("tasks.json"),
-        };
+        let path = config::service::folder_config_file(&folder, "tasks.json");
         let multi_root = self.workspace().is_some_and(|workspace| workspace.file.is_some());
         let target = if multi_root { Target::WorkspaceFolder } else { Target::Workspace };
-        let has_parse_errors = has_parse_errors(&config::service::folder_config_dir(&folder).join("tasks.json"));
+        let has_parse_errors = has_parse_errors(&path);
         Some(TasksFile { path, config, has_parse_errors, target, resource: Some(folder) })
     }
 

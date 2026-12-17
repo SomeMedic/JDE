@@ -1,10 +1,21 @@
 """Single user-level lease for all JDE GUI probes. Never stop another editor."""
+import json
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
 import tempfile
+
+
+def background_window(profile):
+    """Ask macOS to keep the current focus on each launch of a temporary profile."""
+    if sys.platform != "darwin":
+        return
+    state = profile / "User/globalStorage/storage.json"
+    previous = json.loads(state.read_text()) if state.exists() else {}
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps({**previous, "windowsExactRestore": {"hideApplication": True}}))
 
 
 def run_serially(main):

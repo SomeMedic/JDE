@@ -21,6 +21,10 @@ fn rscode_wins_per_key_over_vscode() {
     let config = read_folder_config(&folder);
     assert_eq!(config.recommendations, Some(vec!["a.rscode".into()]));
     assert_eq!(config.unwanted_recommendations, Some(vec!["b.vscode".into()]), "a key only .vscode has stays");
+    write(&folder, ".jde", r#"{ "recommendations": ["a.jde"] }"#);
+    let config = read_folder_config(&folder);
+    assert_eq!(config.recommendations, Some(vec!["a.jde".into()]));
+    assert_eq!(config.unwanted_recommendations, Some(vec!["b.vscode".into()]));
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

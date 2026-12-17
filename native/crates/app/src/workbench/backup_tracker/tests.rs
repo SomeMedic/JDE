@@ -485,16 +485,65 @@ fn restored_draft_retains_the_original_disk_version_across_external_changes(cx: 
         if !before_backup {
             std::fs::write(&file, external).unwrap();
         }
+        #[cfg(feature = "jde-ui")]
+        let _ru = before_backup.then(crate::nls::test_pack::russian);
         let (restored, vcx) = open(cx, &dir, "{}");
-        restored.update_in(vcx, |w, window, cx| _ = w.execute_command("workbench.action.files.save", vec![], window, cx));
-        vcx.run_until_parked();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
+        let save = |vcx: &mut VisualTestContext| {
+            restored.update_in(vcx, |w, window, cx| {
+                // The dialog returns to the restored window, just as it does after startup.
+                w.auxiliary_windows.main_window = Some(window.window_handle());
+                drop(w.execute_command("workbench.action.files.save", vec![], window, cx));
+            });
+            vcx.run_until_parked();
+        };
+        let assert_preserved = |vcx: &mut VisualTestContext| {
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), external);
+            restored.read_with(vcx, |w, _| {
+                let model = w.editors.model("file", &file).unwrap();
+                assert!(model.is_dirty());
+                assert_eq!(model.document().lines.join("\n"), "xa");
+            });
+        };
+        save(vcx);
+        assert_preserved(vcx);
+        #[cfg(not(feature = "jde-ui"))]
         restored.read_with(vcx, |w, _| {
-            let model = w.editors.model("file", &file).unwrap();
-            assert!(model.is_dirty());
-            assert_eq!(model.document().lines.join(""), "xa");
             assert!(w.notifications.model.items.iter().any(|item| item.primary.iter().any(|action| action.label == "Compare")));
         });
+        #[cfg(feature = "jde-ui")]
+        {
+            restored.update_in(vcx, |w, window, cx| {
+                assert_eq!(w.dialogs.len(), 1);
+                let dialog = &w.dialogs[0].dialog;
+                assert_eq!(dialog.message, if before_backup { "Файл изменился на диске" } else { "File Changed on Disk" });
+                assert_eq!(dialog.cancel, Some(2));
+                assert!(w.custom_dialog_key(&gpui::Keystroke::parse("escape").unwrap(), window, cx));
+            });
+            vcx.run_until_parked();
+            assert_preserved(vcx);
+            restored.read_with(vcx, |w, _| {
+                assert!(w.dialogs.is_empty());
+                assert!(w.editors.active_diff().is_none());
+            });
+            assert_eq!(backups::resolve(&backups_of(&restored, vcx)[0]).unwrap().content, b"xa");
+
+            save(vcx);
+            restored.update(vcx, |w, cx| {
+                assert_eq!(w.dialogs.len(), 1);
+                assert_eq!(w.dialogs[0].dialog.buttons[0].label, if before_backup { "Сравнить" } else { "Compare" });
+                w.close_custom_dialog(0, cx);
+            });
+            vcx.run_until_parked();
+            assert_preserved(vcx);
+            restored.read_with(vcx, |w, _| {
+                assert!(w.dialogs.is_empty());
+                assert_eq!(w.active_conflict_resolution_path(), Some(file.as_path()));
+                let diff = w.editors.active_diff().unwrap();
+                assert_eq!(diff.modified.scheme, "file");
+                let original = w.editors.model(&diff.original.scheme, &diff.original.path).unwrap();
+                assert_eq!(original.document().lines.join("\n"), external);
+            });
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

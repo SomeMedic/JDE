@@ -57,7 +57,7 @@ impl Workbench {
                     .border_1()
                     .border_color(self.color(if high_contrast { "contrastBorder" } else { "editorWidget.border" }))
                     .when(!high_contrast, |overlay| overlay.shadow(vec![shadow]))
-                    .when(cfg!(feature = "jde-preview"), |overlay| super::floating::surface(overlay, self, 12.))
+                    .when(cfg!(feature = "jde-ui"), |overlay| super::floating::surface(overlay, self, 12.))
                     .text_size(px(11.))
                     .child(label.clone()),
             ),

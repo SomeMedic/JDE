@@ -1,0 +1,1 @@
+print(fare(4))

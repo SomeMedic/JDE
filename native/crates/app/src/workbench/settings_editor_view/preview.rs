@@ -381,21 +381,27 @@ impl Workbench {
     pub(super) fn preview_settings_pane(&mut self, width: f32, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.settings_editor.show_basics() {
             self.settings_editor.preview.empty = None;
-            return self.preview_basics(width, height, window, cx);
+            let section = self.settings_editor.preview.basic_section as usize;
+            let turn = self.service_passage("jde-settings-section", section, window);
+            return self.preview_basics(width, height, turn, window, cx);
         }
         let w = width.min(1480.);
-        let narrow = w < NARROW_TOTAL_WIDTH;
+        let scale = f32::from(window.adjusted_text_font("JDE Halo Sans", px(14.)).1).max(14.) / 14.;
+        let narrow = w < NARROW_TOTAL_WIDTH * scale;
         let nav_width = if narrow { 52. } else { self.layout_settings_split(w) };
-        let about = self.settings_editor.category.as_deref() == Some("about");
+        let category = self.settings_editor.category.as_deref().unwrap_or("all");
+        let about = category == "about";
+        let section = TOPICS.iter().position(|topic| topic.0 == category).unwrap_or(TOPICS.len());
+        let turn = self.service_passage("jde-settings-section", basics::BasicSection::ALL.len() + section, window);
         let body_width = (w - nav_width).max(0.);
         let gap = if body_width >= 720. { 24. } else { 12. };
-        let body_height = (height - if w < 700. { 134. } else { 93. }).max(0.);
+        let body_height = (height - if narrow { 134. } else { 93. }).max(0.);
         let mut body = div().relative().flex().flex_1().min_h_0().w_full().child(self.preview_navigation(nav_width, narrow, window, cx));
         if about || !self.settings_editor.rows.is_empty() || body_height < 280. || body_width < 220. {
             self.settings_editor.preview.empty = None;
         }
         if about {
-            body = body.child(self.preview_about(body_width, body_height, cx));
+            body = body.child(turn.fade(self.preview_about(body_width, body_height, cx), 0));
         } else if self.settings_editor.rows.is_empty() {
             let reduced = self.is_motion_reduced();
             let color = self.foreground_or("textLink.foreground");
@@ -406,41 +412,40 @@ impl Workbench {
                 None
             };
             let all = if self.advanced_settings_open() { local("All Settings", "Все настройки") } else { local("Essentials", "Основные") };
-            body = body.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .items_center()
-                    .justify_center()
-                    .children(illustration)
-                    .child(div().text_size(px(18.)).child(tr("No Settings Found")))
-                    .when(body_width >= 140. && body_height >= 90., |body| body.child(
-                        div()
-                            .id("jde-settings-show-all")
-                            .role(Role::Button)
-                            .aria_label(all)
-                            .cursor_pointer()
-                            .rounded(px(9.))
-                            .px(px(15.))
-                            .py(px(8.))
-                            .text_size(px(13.))
-                            .bg(self.color("button.background"))
-                            .text_color(self.color("button.foreground"))
-                            .hover(|button| button.bg(self.color("button.hoverBackground")))
-                            .child(all)
-                            .on_click(cx.listener(|w, _, window, cx| {
-                                w.set_settings_search(String::new(), window, cx);
-                                w.flush_settings_search(cx);
-                                w.focus_settings_search(false, window, cx);
-                            })),
-                    )),
-            );
+            let empty = div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .items_center()
+                .justify_center()
+                .children(illustration)
+                .child(div().text_size(px(18.)).child(tr("No Settings Found")))
+                .when(body_width >= 140. && body_height >= 90., |body| body.child(
+                    div()
+                        .id("jde-settings-show-all")
+                        .role(Role::Button)
+                        .aria_label(all)
+                        .cursor_pointer()
+                        .rounded(px(9.))
+                        .px(px(15.))
+                        .py(px(8.))
+                        .text_size(px(13.))
+                        .bg(self.color("button.background"))
+                        .text_color(self.color("button.foreground"))
+                        .hover(|button| button.bg(self.color("button.hoverBackground")))
+                        .child(all)
+                        .on_click(cx.listener(|w, _, window, cx| {
+                            w.set_settings_search(String::new(), window, cx);
+                            w.flush_settings_search(cx);
+                            w.focus_settings_search(false, window, cx);
+                        })),
+                ));
+            body = body.child(turn.fade(empty, 0));
         } else {
-            let stacked = body_width < 475.;
+            let stacked = body_width < 475. * scale;
             let inspector_width = if stacked { body_width - 2. * gap } else { ((body_width - 3. * gap) * 0.53).max(260.) };
             let inspector = self.preview_inspector(inspector_width, window, cx);
             let columns = div()
@@ -452,7 +457,7 @@ impl Workbench {
                 .when(stacked, |columns| columns.flex_col())
                 .child(self.preview_setting_rows(stacked, window, cx))
                 .child(div().w(px(inspector_width.max(0.))).when(stacked, |panel| panel.flex_1().min_h_0()).child(inspector));
-            body = body.child(columns);
+            body = body.child(turn.fade(columns, 0));
         }
         if !narrow {
             body = body
@@ -465,7 +470,7 @@ impl Workbench {
             .w(px(width))
             .h(px(height))
             .text_size(px(14.))
-            .line_height(px(20.))
+            .line_height(gpui::relative(1.43))
             .bg(self.color("editor.background"))
             .text_color(self.color("foreground"))
             .child(
@@ -478,14 +483,13 @@ impl Workbench {
                     .pt(px(19.))
                     .pb(px(16.))
                     .gap(px(18.))
-                    .child(self.preview_toolbar(w, window, cx))
+                    .child(self.preview_toolbar(w, narrow, window, cx))
                     .child(body),
             )
             .into_any_element()
     }
 
-    fn preview_toolbar(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> Div {
-        let compact = width < 700.;
+    fn preview_toolbar(&self, width: f32, compact: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let fg = self.foreground_or("icon.foreground");
         let json = div()
             .id("jde-settings-json")
@@ -527,6 +531,7 @@ impl Workbench {
             .id("jde-settings-targets")
             .flex()
             .flex_none()
+            .max_w(if compact { gpui::relative(1.) } else { gpui::relative(0.65) })
             .items_center()
             .gap(px(6.))
             .overflow_x_scroll()
@@ -799,23 +804,23 @@ impl Workbench {
             .into_any_element()
     }
 
-    /// The switch reflects the stored preference even when the current theme or
-    /// Reduce Motion temporarily suppresses the effect. Both entry points use
-    /// the editor's normal policy, JSONC, reset and profile handling.
-    fn preview_snow_switch(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// Resolve by key after any pending write. An extension reload or another
+    /// click can change the active registry or value between two paints.
+    fn inspector_switch(&self, index: usize, title: String, window: &Window, cx: &mut Context<Self>) -> Div {
         let editor = &self.settings_editor;
+        let setting = &editor.model.settings[index];
+        let key = setting.key.clone();
         let inspection = &editor.inspections[index];
-        let checked = inspection.value.as_bool().unwrap_or(true);
+        let checked = inspection.value.as_bool().unwrap_or(key == SNOW);
         let disabled = inspection.has_policy_value || editor.searching.is_some();
         let direct = editor.focused_setting() == Some(index);
-        let title = local("Falling Snow", "Падающий снег");
-        let label = if direct { summary(&inspection.value, &editor.model.settings[index]) } else { title.into() };
+        let label = if direct { summary(&inspection.value, setting) } else { title.clone() };
         let accent = self.foreground_or("textLink.foreground");
         let track = if checked { self.color("button.background") } else { self.foreground_or("descriptionForeground") };
         let thumb = if checked { self.color("button.foreground") } else { self.color("editor.background") };
         let switch = div()
-            .id("jde-snow-switch")
-            .debug_selector(|| "setting-checkbox-jde.winter.snow".to_owned())
+            .id(("jde-inspector-switch", index))
+            .debug_selector(|| format!("setting-checkbox-{key}"))
             .role(Role::Switch)
             .aria_label(title)
             .aria_toggled(if checked { Toggled::True } else { Toggled::False })
@@ -824,11 +829,12 @@ impl Workbench {
             .items_center()
             .gap(px(8.))
             .w_full()
-            .p(px(9.))
+            .p(px(8.))
             .rounded(px(11.))
             .bg(self.color("editor.background"))
-            .when(direct && editor.control_focus.is_focused(window), |row| row.border_1().border_color(self.color("focusBorder")))
-            .when(!direct, |row| row.child(art::setting_icon(SNOW, 19., accent.into())))
+            .border_1()
+            .border_color(if direct && editor.control_focus.is_focused(window) { self.color("focusBorder") } else { transparent() })
+            .when(!direct, |row| row.child(art::setting_icon(&key, 19., accent.into())))
             .child(div().min_w_0().flex_1().child(label))
             .child(
                 div()
@@ -844,17 +850,34 @@ impl Workbench {
             )
             .when(disabled, |row| row.opacity(0.5))
             .when(!disabled, |row| {
-                row.cursor_pointer().hover(|row| row.bg(self.color("list.hoverBackground"))).on_click(cx.listener(|w, _, window, cx| {
-                    w.settings_write_now(cx);
-                    let editor = &w.settings_editor;
-                    let Some(index) = editor.model.index_of(SNOW) else { return };
-                    let checked = editor.inspections[index].value.as_bool().unwrap_or(true);
-                    if editor.focused_setting() == Some(index) {
-                        w.focus_setting_control(window, cx);
-                    }
-                    w.write_setting(index, Some(json!(!checked)), false, cx);
-                }))
+                row.cursor_pointer()
+                    .hover(|row| row.bg(self.color("list.hoverBackground")))
+                    .active(|row| row.border_color(self.color("focusBorder")))
+                    .on_click(cx.listener(move |w, _, window, cx| {
+                        w.settings_write_now(cx);
+                        let editor = &w.settings_editor;
+                        let Some(index) = editor.model.index_of(&key) else { return };
+                        let inspection = &editor.inspections[index];
+                        if !editor.open || editor.searching.is_some() || inspection.has_policy_value {
+                            return;
+                        }
+                        let checked = inspection.value.as_bool().unwrap_or(key == SNOW);
+                        if editor.focused_setting() == Some(index) {
+                            w.focus_setting_control(window, cx);
+                        }
+                        w.write_setting(index, Some(json!(!checked)), false, cx);
+                    }))
             });
+        div().w_full().child(switch)
+    }
+
+    /// Keep the stored switch state visible even when the current theme or
+    /// Reduce Motion temporarily suppresses the snow.
+    fn preview_snow_switch(&self, index: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let editor = &self.settings_editor;
+        let inspection = &editor.inspections[index];
+        let checked = inspection.value.as_bool().unwrap_or(true);
+        let switch = self.inspector_switch(index, local("Falling Snow", "Падающий снег").into(), window, cx);
         let pause = if !checked {
             None
         } else if self.theme.settings_id != "JDE Evergreen" {
@@ -864,9 +887,7 @@ impl Workbench {
         } else {
             None
         };
-        div()
-            .w_full()
-            .child(switch)
+        switch
             .when_some(pause, |body, message| body.child(div().mt(px(6.)).text_size(px(12.)).text_color(self.foreground_or("descriptionForeground")).child(message)))
             .into_any_element()
     }
@@ -879,14 +900,9 @@ impl Workbench {
         let control = if self.settings_editor.model.settings[index].key == SNOW {
             self.preview_snow_switch(index, window, cx)
         } else if kind == ValueType::Boolean {
-            let value = &self.settings_editor.inspections[index].value;
-            self.bool_control(
-                index,
-                value == &json!(true),
-                div().child(summary(value, &self.settings_editor.model.settings[index])).into_any_element(),
-                cx,
-            )
-            .into_any_element()
+            let setting = &self.settings_editor.model.settings[index];
+            let (_, title) = setting_key_to_display_format(&setting.key, "", !setting.overrides.is_empty());
+            self.inspector_switch(index, title, window, cx).into_any_element()
         } else {
             self.setting_control(index, kind, window, cx)
         };
@@ -1239,7 +1255,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn preview_about(&self, width: f32, height: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn preview_about(&self, width: f32, height: f32, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         static ORBITS: LazyLock<Arc<Image>> = LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("about-orbits.svg").to_vec())));
         let width = (width - 22.).clamp(0., 536.);
         let small = height < 560. || width < 420.;
@@ -1312,6 +1328,15 @@ impl Workbench {
             )
             .child(div().text_size(px(if small { 15. } else { 18. })).text_color(secondary).child("Just Development Environment"))
             .child(copy)
+            .child(div().text_size(px(12.)).text_color(secondary).child(format!(
+                "{} {} · {}",
+                local("Build", "Сборка"), crate::product::get("release").as_u64().unwrap_or_default(),
+                if crate::product::get("updateUrl").as_str().is_some_and(|url| !url.is_empty()) {
+                    local("JDE Update Channel", "Канал обновлений JDE")
+                } else {
+                    local("Manual Updates", "Обновление вручную")
+                }
+            )))
             .child(
                 div()
                     .mt(px(if small { 10. } else { 24. }))
@@ -1351,7 +1376,6 @@ impl Workbench {
             .h_full()
             .overflow_y_scroll()
             .child(div().min_h_full().flex().flex_col().items_center().child(contents).child(footer))
-            .into_any_element()
     }
 }
 

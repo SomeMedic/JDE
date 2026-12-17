@@ -507,7 +507,7 @@ impl Workbench {
         true
     }
 
-    pub(super) fn preview_welcome_slide(&self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn preview_welcome_slide(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let size = self.welcome.size.get();
         let width = f32::from(size.width).max(1.);
         let height = f32::from(size.height).max(1.);
@@ -516,11 +516,15 @@ impl Workbench {
             if !is_jde(course) {
                 return None;
             }
-            ("jde-lesson", self.lesson(self.walkthroughs().get(course)?, width, cx))
+            let guide = self.walkthroughs().get(course)?;
+            let turn = self.service_passage("jde-walkthrough", 2 + IDS.iter().position(|id| *id == course).unwrap_or_default(), window);
+            ("jde-lesson", self.lesson(guide, width, turn, window, cx))
         } else if self.welcome.guides.catalog {
-            ("jde-guides", self.guides_catalog(window, width, cx))
+            let turn = self.service_passage("jde-walkthrough", 1, window);
+            ("jde-guides", self.guides_catalog(window, width, turn, cx))
         } else {
-            ("jde-welcome", self.welcome_home(width, height, cx))
+            let turn = self.service_passage("jde-walkthrough", 0, window);
+            ("jde-welcome", self.welcome_home(width, height, turn, cx))
         };
         let page = div().id(id).debug_selector(move || id.into()).bg(self.color("editor.background")).text_size(px(14.)).line_height(px(20.)).child(body);
         Some(self.dom_scrollable(id, None, page, cx).size_full())
@@ -618,7 +622,7 @@ impl Workbench {
         )
     }
 
-    fn welcome_home(&self, width: f32, height: f32, cx: &mut Context<Self>) -> Div {
+    fn welcome_home(&self, width: f32, height: f32, turn: crate::workbench::motion::Passage, cx: &mut Context<Self>) -> Div {
         let inset = (width * 0.06).clamp(12., 78.);
         let inner = (width - 2. * inset).clamp(1., 985.);
         let compact = height < 670.;
@@ -676,7 +680,7 @@ impl Workbench {
             let total = course.steps.len();
             guides = guides.child(self.course_button(course, done, total, if index == 0 { Card::Resume } else { Card::Link }, cx));
         }
-        let columns = div().w(px(inner)).flex().when(stacked, |d| d.flex_col()).gap(px(gap)).mt(px(if compact { 14. } else { 31. })).mb(px(22.)).child(files).child(guides);
+        let columns = div().w(px(inner)).flex().when(stacked, |d| d.flex_col()).gap(px(gap)).mt(px(if compact { 14. } else { 31. })).mb(px(22.)).child(turn.reveal(files, 1)).child(turn.reveal(guides, 2));
         let checked = self.setting(STARTUP_EDITOR_KEY) == "welcomePage";
         let label = local("Show when opening a folder", "Показывать при открытии папки");
         let check = self
@@ -707,7 +711,7 @@ impl Workbench {
             .child(div().flex_1())
             .child(self.home_command(KEYS, "record-keys", local("Keyboard Shortcuts", "Сочетания клавиш"), cx))
             .child(self.home_command(NEWS, "sparkle", local("What's New", "Что нового"), cx));
-        div().min_h(px(height)).w_full().flex().flex_col().items_center().child(self.welcome_hero(width, height, inner, cx)).child(columns).child(footer)
+        div().min_h(px(height)).w_full().flex().flex_col().items_center().child(turn.reveal(self.welcome_hero(width, height, inner, cx), 0)).child(columns).child(turn.fade(footer, 2))
     }
 
     fn guide_file_icon(&self, path: &Path) -> Div {
@@ -847,7 +851,7 @@ impl Workbench {
             .on_click(cx.listener(|w, _: &ClickEvent, window, cx| w.welcome_escape(window, cx)))
     }
 
-    fn guides_catalog(&self, window: &Window, width: f32, cx: &mut Context<Self>) -> Div {
+    fn guides_catalog(&self, window: &mut Window, width: f32, turn: crate::workbench::motion::Passage, cx: &mut Context<Self>) -> Div {
         let state = &self.welcome.guides;
         let accent = self.foreground_or("textLink.foreground");
         let heading = local("Guides", "Руководства");
@@ -902,9 +906,10 @@ impl Workbench {
                     })),
             );
         }
+        let filter = self.section_passage("jde-guide-filter", self.welcome.guides.filter as usize, window);
         let list = self.filtered_guides(window);
         let mut cards = div().flex().flex_col().gap(px(14.));
-        for group in list.chunks(if width < 820. { 1 } else { 2 }) {
+        for (i, group) in list.chunks(if width < 820. { 1 } else { 2 }).enumerate() {
             let mut line = div().flex().gap(px(14.));
             for (g, done, total) in group {
                 line = line.child(div().flex_1().min_w_0().flex().child(self.course_button(g, *done, *total, Card::Catalog, cx)));
@@ -912,7 +917,7 @@ impl Workbench {
             if group.len() == 1 && width >= 820. {
                 line = line.child(div().flex_1().min_w_0());
             }
-            cards = cards.child(line);
+            cards = cards.child(turn.reveal(line, i + 1));
         }
         if list.is_empty() {
             let clear = local("Clear Filters", "Сбросить фильтры");
@@ -929,18 +934,19 @@ impl Workbench {
             .max_w(px(985.))
             .mx_auto()
             .child(row().child(self.guide_back(local("Welcome", "Добро пожаловать"), cx)))
-            .child(title)
-            .child(filters)
-            .child(cards);
+            .child(turn.fade(title, 0))
+            .child(turn.fade(filters, 0))
+            .child(filter.reveal(cards, 0));
         div().w_full().px(px((width * 0.06).clamp(12., 78.))).py(px(if width > 950. { 38. } else { 20. })).child(content)
     }
 
-    fn lesson(&self, guide: &Walkthrough, width: f32, cx: &mut Context<Self>) -> Div {
+    fn lesson(&self, guide: &Walkthrough, width: f32, turn: crate::workbench::motion::Passage, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let accent = self.foreground_or("textLink.foreground");
         let muted = self.foreground_or("descriptionForeground");
         let fg = self.foreground_or("button.foreground");
         let current = guide.steps.iter().position(|s| Some(s.id.as_str()) == self.welcome.step.as_deref()).unwrap_or_default();
         let Some(step) = guide.steps.get(current) else { return div() };
+        let change = self.section_passage("jde-lesson-step", current, window);
         let narrow = width < 800.;
         let mut menu = div().flex().flex_col().gap(px(5.)).when(narrow, |d| d.w_full()).when(!narrow, |d| d.w(px((width * 0.26).min(296.))).flex_none());
         let mut done = 0;
@@ -996,11 +1002,12 @@ impl Workbench {
             let command = link.strip_prefix("command:").unwrap_or(link);
             let header =
                 row().justify_between().flex_wrap().child(display(step.title.clone(), 23.)).children(self.welcome_keybinding_label(command).map(|key| self.welcome_keycap(key)));
-            detail = detail.child(header);
+            detail = detail.child(change.reveal(header, 0));
             if let Some(Node::Text(text)) = step.description.first().and_then(|line| line.first()) {
-                detail = detail.child(div().max_w(px(555.)).mt(px(13.)).text_size(px(15.)).line_height(px(24.)).text_color(muted).child(text.clone()));
+                let description = div().max_w(px(555.)).mt(px(13.)).text_size(px(15.)).line_height(px(24.)).text_color(muted).child(text.clone());
+                detail = detail.child(change.reveal(description, 1));
             }
-            detail = detail.child(self.lesson_sample(command));
+            detail = detail.child(change.reveal(self.lesson_sample(command), 1));
             let href = link.to_string();
             actions = actions.child(self.home_button("guide-try", label.to_owned()).text_color(muted).child(self.icon("play", 15., 13., muted)).child(label.to_owned()).on_click(
                 cx.listener(move |w, _: &ClickEvent, window, cx| {
@@ -1033,9 +1040,9 @@ impl Workbench {
                 },
             )),
         );
-        let columns = div().flex().mt(px(36.)).gap(px(if narrow { 16. } else { 42. })).when(narrow, |d| d.flex_col()).child(menu).child(detail.child(actions));
+        let columns = div().flex().mt(px(36.)).gap(px(if narrow { 16. } else { 42. })).when(narrow, |d| d.flex_col()).child(turn.fade(menu, 1)).child(turn.reveal(detail.child(actions), 2));
         let content =
-            div().flex().flex_col().w_full().max_w(px(985.)).mx_auto().child(row().child(self.guide_back(local("Guides", "Руководства"), cx))).child(heading).child(columns);
+            div().flex().flex_col().w_full().max_w(px(985.)).mx_auto().child(row().child(self.guide_back(local("Guides", "Руководства"), cx))).child(turn.reveal(heading, 0)).child(columns);
         div().w_full().px(px((width * 0.06).clamp(12., 78.))).py(px(if width > 950. { 38. } else { 20. })).child(content)
     }
 

@@ -598,7 +598,7 @@ impl Workbench {
     /// Keep a distinct container title after the user reorders the views, moves
     /// the tree to a panel, or places Open Editors above it.
     fn combined_files_header(&self, container: PaneContainer, first: Option<&str>) -> bool {
-        cfg!(feature = "jde-preview")
+        cfg!(feature = "jde-ui")
             && container == PaneContainer::Explorer
             && first == Some(FILE_VIEW)
             && self.container_location(container.container_id()) == super::layout::Part::SideBar
@@ -828,7 +828,7 @@ impl Workbench {
     /// neighbouring header; dragged onto another pane it moves this one.
     fn pane_header(&self, container: PaneContainer, index: usize, id: &'static str, title: &str, description: Option<String>, actions: Option<AnyElement>, show_actions: bool, expanded: bool, count: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let files = index == 0 && self.combined_files_header(container, Some(id));
-        let explorer_section = cfg!(feature = "jde-preview") && container == PaneContainer::Explorer
+        let explorer_section = cfg!(feature = "jde-ui") && container == PaneContainer::Explorer
             && self.container_location(container.container_id()) == super::layout::Part::SideBar;
         let footer = explorer_section && matches!(id, OUTLINE_VIEW | TIMELINE_VIEW);
         let title = if files {

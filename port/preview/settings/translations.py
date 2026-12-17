@@ -109,6 +109,11 @@ def main():
             if not entry["options"]:
                 del entry["options"]
         records[key] = entry
+    # The approved gallery predates JDE's independent version and local update policy.
+    records["update.releaseChannel"]["description"] = (
+        "Выбор канала JDE для сборок с подключённым источником обновлений. Локальные сборки обновляются вручную."
+    )
+    records["window.appIcon"]["description"] = "Выберите значок JDE в Dock. В Finder и Launchpad сохраняется стандартный значок."
     assert len(records) == 2151
     encoded = json.dumps(records, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if args.check:

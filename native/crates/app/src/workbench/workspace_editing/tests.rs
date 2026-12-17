@@ -566,6 +566,24 @@ fn configure_snippets_offers_a_file_folder_only(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[gpui::test]
+fn jde_task_and_launch_commands_open_the_effective_files(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_with_folders("jde-config", &["folder"], json!({}), cx);
+    let folder = dir.join("folder");
+    std::fs::create_dir_all(folder.join(".jde")).unwrap();
+    std::fs::write(folder.join(".vscode/tasks.json"), r#"{ "tasks": [] }"#).unwrap();
+    std::fs::write(folder.join(".jde/tasks.json"), r#"{ "tasks": [{ "label": "build" }] }"#).unwrap();
+    std::fs::write(folder.join(".vscode/launch.json"), r#"{ "configurations": [{ "name": "debug" }] }"#).unwrap();
+    workbench.update_in(cx, |workbench, window, cx| {
+        workbench.open_task_config(folder.clone(), window, cx);
+        assert!(workbench.editors.model("file", &folder.join(".jde/tasks.json")).is_some());
+        drop(workbench.open_folder_launch_json(&folder, window, cx));
+        assert!(workbench.editors.model("file", &folder.join(".vscode/launch.json")).is_some());
+    });
+    assert!(!folder.join(".jde/launch.json").exists(), "opening a shared launch file must not shadow it");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// taskService `_runConfigureTasks` and `$createTaskId`: a first folder of another scheme has no tasks.json on the
 /// disk to open and is no task's folder.
 #[gpui::test]

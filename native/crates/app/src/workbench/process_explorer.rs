@@ -1,7 +1,7 @@
 //! processExplorer.contribution.ts, processExplorerControl.ts and media/processExplorer.css: Developer: Open Process
 //! Explorer shows the tree of the app's processes in its own always-on-top window, refreshed every second.
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 
 use std::collections::HashSet;
@@ -28,9 +28,9 @@ const STATE_KEY: &str = "workbench.processExplorerWindowState";
 const DEFAULT_WIDTH: f32 = 800.;
 const DEFAULT_HEIGHT: f32 = 500.;
 /// `ProcessListDelegate.getHeight`.
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 const ROW_HEIGHT: f32 = 22.;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 const ROW_HEIGHT: f32 = 43.;
 /// The control's `Delayer(1000)` between one update and the next.
 const REFRESH_DELAY: Duration = Duration::from_millis(1000);
@@ -103,7 +103,7 @@ impl Workbench {
 }
 
 /// Headless captures use the same live collector and native view as the floating panel.
-#[cfg(all(test, feature = "jde-preview", feature = "screenshot"))]
+#[cfg(all(test, feature = "jde-ui", feature = "screenshot"))]
 pub(super) fn preview_process_window(workbench: gpui::Entity<Workbench>, window: &mut Window, cx: &mut App) -> gpui::Entity<ProcessExplorer> {
     let storage = workbench.read(cx).profile_storage.clone();
     cx.new(|cx| ProcessExplorer::new(workbench.downgrade(), storage, window, cx))
@@ -117,7 +117,7 @@ fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<St
     }
     let state = storage.lock().unwrap().get(STATE_KEY).map(str::to_owned);
     let (origin, width, height) = stored_window_bounds(state.as_deref());
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let (width, height) = if state.is_none() { (820., 570.) } else { (width.max(460.), height.max(290.)) };
     let window_size = size(px(width), px(height));
     let bounds = match origin {
@@ -126,7 +126,7 @@ fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<St
     };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         window_min_size: Some(size(px(460.), px(290.))),
         titlebar: Some(TitlebarOptions { title: Some(crate::nls::tr("Process Explorer").into()), appears_transparent: false, traffic_light_position: None }),
         // `alwaysOnTop`: an NSPanel at the floating window level.
@@ -182,7 +182,7 @@ struct Row {
     aria_label: Option<String>,
     /// Name, CPU, memory and PID, as the row's cells show them.
     cells: [String; 4],
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     load: f64,
     cmd: String,
 }
@@ -192,7 +192,7 @@ fn visible_rows(root: Option<&ProcessItem>, application_name: &str, collapsed: &
     let expanded = !collapsed.contains(&RowId::Header);
     let cells = [crate::nls::tr("Process Name"), crate::nls::tr("CPU (%)"), crate::nls::tr("Memory (MB)"), "PID"].map(String::from);
     let mut rows = vec![Row { id: RowId::Header, ancestors: Vec::new(), depth: 1, has_children: true, expanded, aria_label: None, cells, cmd: String::new(),
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         load: 0.,
     }];
     if let (true, Some(root)) = (expanded, root) {
@@ -210,7 +210,7 @@ fn push_process(rows: &mut Vec<Row>, item: &ProcessItem, name: &str, shown_name:
     let mut child_ancestors = ancestors.clone();
     child_ancestors.push(id);
     rows.push(Row { id, depth: ancestors.len() + 1, ancestors, has_children: !item.children.is_empty(), expanded, aria_label: Some(name.into()), cells, cmd: item.cmd.clone(),
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         load: item.load,
     });
     if !expanded {
@@ -295,7 +295,7 @@ enum MenuCommand {
 struct ProcessMenu {
     pid: u32,
     items: Vec<MenuItem>,
-    origin: Point<Pixels>,
+    anchor: Bounds<f32>,
     focused: Option<usize>,
     keyboard_navigation: bool,
     shown_at: Instant,
@@ -310,7 +310,7 @@ pub struct ProcessExplorer {
     storage: Arc<Mutex<Storage>>,
     application_name: String,
     root: Option<ProcessItem>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     history: preview::History,
     collapsed: HashSet<RowId>,
     selection: Vec<RowId>,
@@ -353,7 +353,7 @@ impl ProcessExplorer {
             storage,
             application_name: crate::product::get("applicationName").as_str().unwrap_or_default().to_owned(),
             root: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             history: preview::History::default(),
             collapsed: HashSet::new(),
             selection: Vec::new(),
@@ -370,7 +370,7 @@ impl ProcessExplorer {
     /// `updateChildren`: nodes keep their state by pid; gone processes leave the selection.
     fn set_processes(&mut self, listed: Result<ProcessItem, String>, cx: &mut Context<Self>) {
         self.root = listed.map_err(|error| eprintln!("Listing processes failed: {error}")).ok();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.history.record(self.root.as_ref());
         let present = |id: &RowId| match (id, self.root.as_ref()) {
             (RowId::Header, _) => true,
@@ -491,7 +491,7 @@ impl ProcessExplorer {
                 let Some(index) = focused else { return };
                 self.focus_row(&rows, index, false);
             }
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             "escape" if plain && self.selection.is_empty() => {
                 save_window_state(&self.storage, window);
                 window.remove_window();
@@ -505,12 +505,9 @@ impl ProcessExplorer {
 
     /// `onTreeContextMenu` for a process row, at the pointer (`getAnchorRect`: a 2px block).
     fn show_menu(&mut self, pid: u32, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let viewport = window.viewport_size();
-        let viewport = Size { width: f32::from(viewport.width), height: f32::from(viewport.height) };
         let anchor = Bounds { origin: point(f32::from(position.x), f32::from(position.y)), size: Size { width: 2., height: 2. } };
         let cmd = self.rows().into_iter().find(|row| row.id == RowId::Process(pid)).map(|row| row.cmd).unwrap_or_default();
         let items = menu_items(&cmd);
-        let origin = layout2d(viewport, Size { width: menu_width(&items, window), height: menu_height(&items) }, anchor, LayoutAnchorPosition::Before, LayoutAnchorPosition::Before);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let blur = cx.on_blur(&focus, window, |explorer, window, cx| explorer.hide_menu(window, cx));
@@ -519,7 +516,7 @@ impl ProcessExplorer {
                 explorer.hide_menu(window, cx);
             }
         });
-        self.menu = Some(ProcessMenu { pid, items, origin, focused: None, keyboard_navigation: false, shown_at: Instant::now(), focus, _blur: blur, _window_deactivated: window_deactivated });
+        self.menu = Some(ProcessMenu { pid, items, anchor, focused: None, keyboard_navigation: false, shown_at: Instant::now(), focus, _blur: blur, _window_deactivated: window_deactivated });
         cx.notify();
     }
 
@@ -628,9 +625,9 @@ impl ProcessExplorer {
                 .into_any_element(),
             false => div().into_any_element(),
         };
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let cells = preview::cells(index, row, workbench, selected, window.viewport_size().width);
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let cells = {
             let cell = |text: &str| div().h_full().flex().items_center().overflow_hidden().whitespace_nowrap().text_ellipsis().border_r_1().border_color(column_border).child(text.to_owned());
             let tooltip = workbench.title_tooltip(row.cmd.clone());
@@ -671,8 +668,8 @@ impl ProcessExplorer {
             .pl(px(indent))
             .text_color(foreground)
             // `.monaco-list-row:first-of-type` has the same bottom border as the header's cells.
-            .when(is_header && !cfg!(feature = "jde-preview"), |element| element.border_b_1().border_color(column_border))
-            .when(cfg!(feature = "jde-preview"), |element| element.rounded(px(10.)))
+            .when(is_header && !cfg!(feature = "jde-ui"), |element| element.border_b_1().border_color(column_border))
+            .when(cfg!(feature = "jde-ui"), |element| element.rounded(px(10.)))
             .when(selected, |element| element.bg(selection))
             .when(!selected && !focused, |element| {
                 let hover = workbench.color("list.hoverBackground");
@@ -700,8 +697,9 @@ impl ProcessExplorer {
     }
 
     /// The context view: a block over the window that hides the menu on any press outside it, and the menu.
-    fn render_menu(&self, workbench: &Workbench, cx: &Context<Self>) -> Option<AnyElement> {
+    fn render_menu(&self, workbench: &Workbench, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
+        let bounds = menu_bounds(window.viewport_size(), size(menu_width(&menu.items, window), menu_height(&menu.items)), menu.anchor);
         let theme = &workbench.theme;
         let high_contrast = theme.kind.is_high_contrast();
         let border = theme.color("menu.border").or(theme.color("editorWidget.border"));
@@ -711,18 +709,20 @@ impl ProcessExplorer {
             .track_focus(&menu.focus)
             .on_key_down(cx.listener(|explorer, event: &KeyDownEvent, window, cx| explorer.menu_key_down(event, window, cx)))
             .absolute()
-            .left(menu.origin.x)
-            .top(menu.origin.y)
-            .min_w(px(MENU_MIN_WIDTH + 2.))
+            .left(bounds.origin.x)
+            .top(bounds.origin.y)
+            .w(bounds.size.width)
+            .max_h(bounds.size.height)
+            .overflow_y_scroll()
             .py(px(MENU_BAR_PADDING))
             .rounded(px(MENU_RADIUS))
             .when_some(border, |panel, border| panel.border_1().border_color(border))
             .text_size(px(MENU_FONT_SIZE))
             .text_color(workbench.foreground_or("menu.foreground"))
             .occlude()
-            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(workbench.color("menu.background")))
-            .when(cfg!(feature = "jde-preview"), |panel| super::floating::surface(panel.font_family(super::peek_view::UI_FONT), workbench, 14.))
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
+            .when(high_contrast || cfg!(feature = "jde-ui"), |panel| panel.bg(workbench.color("menu.background")))
+            .when(cfg!(feature = "jde-ui"), |panel| super::floating::surface(panel.font_family(super::peek_view::UI_FONT), workbench, 14.))
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |panel| {
                 panel.child(workbench.frosted_glass("menu.background", MENU_RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
             .children(items);
@@ -756,9 +756,10 @@ impl ProcessExplorer {
             .rounded(px(MENU_ITEM_RADIUS))
             .cursor_pointer()
             .when(selected && !high_contrast, |item| item.bg(workbench.color("list.hoverBackground")).when_some(theme.color("list.hoverForeground"), |item, color| item.text_color(color)))
-            .when(cfg!(feature = "jde-preview"), |item| super::floating::row(item, workbench, selected))
+            .when(cfg!(feature = "jde-ui"), |item| super::floating::row(item, workbench, selected))
             .when_some(outline, |item, color| item.child(div().absolute().inset_0().rounded(px(super::floating::control_radius(MENU_ITEM_RADIUS))).border_1().when(high_contrast && !menu.keyboard_navigation, |outline| outline.border_dashed()).border_color(color)))
-            .child(div().flex_1().px(px(MENU_LABEL_PADDING)).line_height(px(MENU_FONT_SIZE)).child(title))
+            .flex_shrink_0()
+            .child(div().flex_1().min_w_0().truncate().px(px(MENU_LABEL_PADDING)).line_height(px(MENU_ITEM_HEIGHT)).child(title))
             // The empty keybinding label keeps its 2em padding.
             .child(div().px(px(MENU_LABEL_PADDING)))
             .on_mouse_move(cx.listener(move |explorer, _, _, cx| {
@@ -779,7 +780,7 @@ impl Render for ProcessExplorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(workbench_entity) = self.workbench.upgrade() else { return div() };
         let workbench = workbench_entity.read(cx);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         workbench.ui_font.apply(window);
         let rows = self.rows();
         let mut active = self.selection.clone();
@@ -787,8 +788,8 @@ impl Render for ProcessExplorer {
         let active_guides = active_guide_nodes(&rows, &active);
         let elements: Vec<AnyElement> = rows.iter().enumerate().map(|(index, row)| self.render_row(index, row, workbench, window, &active_guides, cx)).collect();
         let (background, foreground) = (workbench.color("editor.background"), workbench.color("foreground"));
-        let menu = self.render_menu(workbench, cx);
-        #[cfg(feature = "jde-preview")]
+        let menu = self.render_menu(workbench, window, cx);
+        #[cfg(feature = "jde-ui")]
         let summary = self.history.summary(workbench, window.viewport_size());
         let tree = div()
             .id("process-explorer")
@@ -805,16 +806,29 @@ impl Render for ProcessExplorer {
             .children(elements);
         // processExplorerControl.ts: a WorkbenchDataTree, which scrolls in a list's ScrollableElement.
         let tree = workbench_entity.update(cx, |workbench, cx| workbench.scrollable("process-explorer", Some(&self.scroll), tree, cx));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
+            let turn = workbench_entity.read(cx).service_passage("jde-processes", 0, window);
             let padding = if window.viewport_size().width < px(650.) { 12. } else { 28. };
             div().size_full().relative().bg(background).text_color(foreground).font_family("JDE Halo Sans").text_size(px(14.))
-                .child(div().size_full().flex().flex_col().px(px(padding)).py(px(18.)).child(summary).child(tree.flex_1().min_h_0()))
+                .child(div().size_full().flex().flex_col().px(px(padding)).py(px(18.)).child(turn.reveal(summary, 0)).child(turn.fade(tree.flex_1().min_h_0(), 1)))
                 .children(menu)
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         div().size_full().relative().bg(background).text_color(foreground).text_size(px(13.)).child(tree.size_full()).children(menu)
     }
+}
+
+/// The pointer may be outside the window after a resize. Keep the menu accessible until dismissed.
+fn menu_bounds(viewport: Size<Pixels>, desired: Size<f32>, anchor: Bounds<f32>) -> Bounds<Pixels> {
+    let viewport = size(f32::from(viewport.width), f32::from(viewport.height));
+    let x = 8f32.min(viewport.width / 2.);
+    let y = 8f32.min(viewport.height / 2.);
+    let fitted = size(desired.width.min(viewport.width - 2. * x), desired.height.min(viewport.height - 2. * y));
+    let origin = layout2d(viewport, fitted, anchor, LayoutAnchorPosition::Before, LayoutAnchorPosition::Before);
+    let left = origin.x.clamp(px(x), px((viewport.width - fitted.width - x).max(x)));
+    let top = origin.y.clamp(px(y), px((viewport.height - fitted.height - y).max(y)));
+    Bounds { origin: point(left, top), size: size(px(fitted.width), px(fitted.height)) }
 }
 
 /// context_menu.rs `menu_width` for these items: the widest label, its padding, the empty keybinding's and the border.
@@ -837,13 +851,23 @@ fn menu_height(items: &[MenuItem]) -> f32 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn open_process_menu_follows_a_shrinking_window() {
+        let anchor = Bounds { origin: point(920., 605.), size: size(2., 2.) };
+        for (width, height) in [(960., 620.), (490., 300.), (260., 120.)] {
+            let rect = menu_bounds(size(px(width), px(height)), size(320., 168.), anchor);
+            assert!(rect.left() >= px(8.) && rect.right() <= px(width - 8.));
+            assert!(rect.top() >= px(8.) && rect.bottom() <= px(height - 8.));
+        }
+    }
+
     fn process(pid: u32, cmd: &str, load: f64, mem: f64, children: Vec<ProcessItem>) -> ProcessItem {
         ProcessItem { name: ps::find_name(cmd), cmd: cmd.into(), pid, ppid: 0, load, mem, children }
     }
 
     fn tree() -> ProcessItem {
         let host = process(300, "/x/bun /app/out-exthost/bootstrap-exthost.js --skipWorkspaceStorageLock", 3., 10. * BYTES_PER_MB, vec![process(400, "node /x/server.js", 0., 0., vec![])]);
-        process(100, "/Applications/RSCode.app/Contents/MacOS/rscode", 12.5, 150.4 * BYTES_PER_MB, vec![process(200, "/bin/zsh -l", 0., 0., vec![]), host])
+        process(100, "/Applications/JDE.app/Contents/MacOS/jde", 12.5, 150.4 * BYTES_PER_MB, vec![process(200, "/bin/zsh -l", 0., 0., vec![]), host])
     }
 
     fn ids(rows: &[Row]) -> Vec<RowId> {
@@ -873,29 +897,29 @@ mod tests {
     #[test]
     fn rows_follow_the_tree_and_hide_collapsed_children() {
         let root = tree();
-        let rows = visible_rows(Some(&root), "rscode", &HashSet::new());
+        let rows = visible_rows(Some(&root), "jde", &HashSet::new());
         assert_eq!(ids(&rows), [RowId::Header, RowId::Process(100), RowId::Process(200), RowId::Process(300), RowId::Process(400)]);
         let names: Vec<&str> = rows.iter().map(|row| row.cells[0].as_str()).collect();
-        assert_eq!(names, ["Process Name", "rscode", "/bin/zsh -l", "extension-host [1]", "node /x/server.js"]);
+        assert_eq!(names, ["Process Name", "jde", "/bin/zsh -l", "extension-host [1]", "node /x/server.js"]);
         assert_eq!(rows[3].aria_label.as_deref(), Some("electron-nodejs (bootstrap-exthost.js)"));
         assert_eq!(rows.iter().map(|row| row.depth).collect::<Vec<_>>(), [1, 2, 3, 3, 4]);
         assert_eq!(rows[4].ancestors, [RowId::Header, RowId::Process(100), RowId::Process(300)]);
         assert!(rows[3].has_children && !rows[2].has_children);
 
         let collapsed = HashSet::from([RowId::Process(300)]);
-        let rows = visible_rows(Some(&root), "rscode", &collapsed);
+        let rows = visible_rows(Some(&root), "jde", &collapsed);
         assert_eq!(ids(&rows), [RowId::Header, RowId::Process(100), RowId::Process(200), RowId::Process(300)]);
         assert!(!rows[3].expanded);
-        assert_eq!(ids(&visible_rows(Some(&root), "rscode", &HashSet::from([RowId::Header]))), [RowId::Header]);
-        assert_eq!(ids(&visible_rows(None, "rscode", &HashSet::new())), [RowId::Header]);
+        assert_eq!(ids(&visible_rows(Some(&root), "jde", &HashSet::from([RowId::Header]))), [RowId::Header]);
+        assert_eq!(ids(&visible_rows(None, "jde", &HashSet::new())), [RowId::Header]);
     }
 
     #[test]
     fn copy_writes_each_cell_on_its_own_line() {
-        let rows = visible_rows(Some(&tree()), "rscode", &HashSet::new());
+        let rows = visible_rows(Some(&tree()), "jde", &HashSet::new());
         assert_eq!(copy_text(&rows, &[300, 999, 200]), "extension-host [1]\n3\n10\n300\n/bin/zsh -l\n0\n0\n200");
         let all = copy_all_text(&rows);
-        assert!(all.starts_with("Process Name\nCPU (%)\nMemory (MB)\nPID\nrscode\n13\n150\n100\n"), "{all}");
+        assert!(all.starts_with("Process Name\nCPU (%)\nMemory (MB)\nPID\njde\n13\n150\n100\n"), "{all}");
         assert!(all.ends_with("node /x/server.js\n0\n0\n400"), "{all}");
     }
 
@@ -909,7 +933,7 @@ mod tests {
 
     #[test]
     fn active_guides_light_the_parent_or_the_expanded_node() {
-        let rows = visible_rows(Some(&tree()), "rscode", &HashSet::new());
+        let rows = visible_rows(Some(&tree()), "jde", &HashSet::new());
         assert_eq!(active_guide_nodes(&rows, &[RowId::Process(400)]), HashSet::from([RowId::Process(300)]));
         assert_eq!(active_guide_nodes(&rows, &[RowId::Process(300)]), HashSet::from([RowId::Process(300)]));
         assert_eq!(active_guide_nodes(&rows, &[RowId::Process(200)]), HashSet::from([RowId::Process(100)]));

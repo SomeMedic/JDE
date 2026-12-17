@@ -267,6 +267,8 @@ impl Workbench {
         if let Some(focus) = &self.playground.focus {
             page = page.track_focus(focus);
         }
+        #[cfg(feature = "jde-ui")]
+        let page = self.service_passage("jde-playground", 0, window).fade(page, 0);
         // walkThroughPart.ts: the page in a DomScrollableElement; its paragraphs wrap, so only the vertical bar shows.
         div().flex_1().min_h_0().flex().child(self.dom_scrollable("walkthrough-playground", Some(&self.playground.scroll), page, cx).flex_1())
     }

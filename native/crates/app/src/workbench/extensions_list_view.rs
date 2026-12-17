@@ -518,7 +518,7 @@ impl Workbench {
     /// actionbar.css `.action-label` 11px text; extensionActions.css `.extension-action.label` 5px padding, 14px line
     /// (16px in list rows, extension.css), extensionButton colors; a dropdown half after a separator.
     pub(super) fn extension_button(&self, button: ButtonSpec, line_height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let page = cfg!(feature = "jde-preview") && line_height >= 34.;
+        let page = cfg!(feature = "jde-ui") && line_height >= 34.;
         let (background, foreground, hover) = match button.prominent {
             _ if page && button.command == "extensions.uninstall" => (self.theme.color("button.secondaryBackground"), self.foreground_or("button.secondaryForeground"), self.theme.color("button.secondaryHoverBackground")),
             _ if page => (self.theme.color("button.background"), self.foreground_or("button.foreground"), self.theme.color("button.hoverBackground")),

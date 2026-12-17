@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // End-to-end check of the in-app updater (port/notes.md "Update feed") on the Studio, after a release build and
-// port/tools/build-exthost. Packages N (1.147.0), N+1 (1.148.0), a pre-release P (1.149.0-insider) and a foreign-signed
-// N+1 with package-app, serves them with port/tools/update-feed laid out like GitHub releases, and runs N from a
+// port/tools/build-exthost. Packages JDE N (0.1.0), N+1 (0.2.0), a pre-release P (0.3.0-insider) and a foreign-signed
+// N+1 with package-app on the same VS Code API, serves them with port/tools/update-feed laid out like GitHub releases, and runs N from a
 // folder of its own:
 //   latest: N checks, downloads N+1, the Manage menu's Show Update Release Notes opens its notes, Restart to Update relaunches N+1 from the same path and arguments, settings
 //     kept, then the release notes editor with the release's body.
@@ -16,7 +16,7 @@
 //   env ONLY="latest metered pre-release failures read-only" picks scenarios; SKIP_PACKAGE=1 reuses the packages of the last run
 //   (packaging takes about 10 minutes before the GUI lock; the GUI part about 6, every wait ends within 90 s, a download with its verification 150 s).
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const identity = process.env.IDENTITY;
 const foreignIdentity = process.env.FOREIGN_IDENTITY;
@@ -32,7 +32,11 @@ const port = 47321;
 const updateUrl = `http://127.0.0.1:${port}`;
 // The feeds of the arch package-app builds for by default, this host's (update.rs reads the one it was built for).
 const platform = `darwin-${process.arch === 'arm64' ? 'arm64' : 'x64'}`;
-const shipit = join(process.env.HOME!, 'Library/Caches/com.rokartur.rscode.ShipIt');
+// The update helper stages downloads under HOME, independently of --user-data-dir.
+const home = join(scratch, 'jde-update-home');
+const shipit = join(home, 'Library/Caches/dev.somemedic.jde.ShipIt');
+const versions = { N: '0.1.0', N1: '0.2.0', P: '0.3.0', foreign: '0.2.0' } as const;
+const api = '1.150.0';
 const only = process.env.ONLY?.split(' ');
 const results: string[] = [];
 const failures: string[] = [];
@@ -40,36 +44,53 @@ const failures: string[] = [];
 let current: { pid: number; log: string } | undefined;
 
 if (process.env.SKIP_PACKAGE !== '1') {
-	rmSync(scratch, { recursive: true, force: true });
-	await pack('N', { VERSION: '1.147.0', IDENTITY: identity });
-	await pack('N1', { VERSION: '1.148.0', IDENTITY: identity });
-	await pack('P', { VERSION: '1.149.0', IDENTITY: identity, PRERELEASE: '1' });
-	await pack('foreign', { VERSION: '1.148.0', IDENTITY: foreignIdentity, TAG: 'foreign' });
+	rmSync(packages, { recursive: true, force: true });
+	await pack('N', identity);
+	await pack('N1', identity);
+	await pack('P', identity);
+	await pack('foreign', foreignIdentity);
 	// N+1 re-signed ad hoc, as an unsigned build would be.
-	cpSync(join(packages, 'N1/RSCode.app'), join(packages, 'adhoc/RSCode.app'), { recursive: true, verbatimSymlinks: true });
-	await Bun.$`codesign --force --deep --sign - ${join(packages, 'adhoc/RSCode.app')}`;
-	await Bun.$`ditto -c -k --keepParent ${join(packages, 'adhoc/RSCode.app')} ${join(packages, `adhoc/RSCode-1.148.0-${platform}.zip`)}`;
+	cpSync(join(packages, 'N1/JDE.app'), join(packages, 'adhoc/JDE.app'), { recursive: true, verbatimSymlinks: true });
+	await Bun.$`codesign --force --deep --sign - ${join(packages, 'adhoc/JDE.app')}`;
+	await Bun.$`ditto -c -k --norsrc --noextattr --keepParent ${join(packages, 'adhoc/JDE.app')} ${join(packages, `adhoc/JDE-${versions.N1}-${platform}.zip`)}`;
 }
+const entry = (name: string, file = `${platform}.json`) => JSON.parse(readFileSync(join(packages, name, file), 'utf8'));
+const tags = { N: `v${versions.N}`, N1: `v${versions.N1}`, P: `v${versions.P}-insider`, foreign: 'foreign', adhoc: 'adhoc' };
+for (const name of Object.keys(versions) as (keyof typeof versions)[]) {
+	const app = join(packages, name, 'JDE.app');
+	const product = JSON.parse(readFileSync(join(app, 'Contents/Resources/app/product.json'), 'utf8'));
+	const insider = name === 'P';
+	const item = entry(name, insider ? `${platform}-prerelease.json` : `${platform}.json`);
+	check(`${name}: JDE version and VS Code compatibility`, product.jdeVersion === versions[name] && version(app) === versions[name] && product.version === (insider ? `${api}-insider` : api));
+	check(`${name}: update channel and profile`, product.jdeUpdateChannel === (insider ? 'insider' : 'stable') && product.dataFolderName === '.jde' && product.darwinBundleIdentifier === 'dev.somemedic.jde');
+	check(`${name}: feed matches the signed bundle`, item.jdeVersion === product.jdeVersion && item.productVersion === product.jdeVersion && item.version === product.commit && item.release === product.release);
+	check(`${name}: update download`, item.prerelease === insider && item.url === `${updateUrl}/download/${tags[name]}/${basename(zipOf(name))}`);
+}
+if (only?.length === 1 && only[0] === 'package') process.exit(0);
+rmSync(home, { recursive: true, force: true });
+mkdirSync(home, { recursive: true });
 rmSync(feed, { recursive: true, force: true });
-for (const [name, tag] of [['N1', 'v1.148.0'], ['P', 'v1.149.0-insider'], ['foreign', 'foreign'], ['adhoc', 'adhoc']]) {
+for (const name of ['N1', 'P', 'foreign', 'adhoc'] as const) {
+	const tag = tags[name];
 	mkdirSync(join(feed, 'download', tag), { recursive: true });
 	cpSync(zipOf(name), join(feed, 'download', tag, basename(zipOf(name))));
 }
-const entry = (name: string, file = `${platform}.json`) => JSON.parse(readFileSync(join(packages, name, file), 'utf8'));
 const n1 = entry('N1');
 const server = Bun.spawn([resolve('port/tools/update-feed'), feed, String(port)], { stdout: Bun.file(join(scratch, 'feed.log')), stderr: 'inherit' });
 await Bun.sleep(500);
 
 await takeGuiLock();
-// The helper's log outlives runs and names the same paths each run: start it empty.
-rmSync(join(shipit, 'ShipIt_stderr.log'), { force: true });
 try {
 	for (const [name, scenario] of [['latest', latest], ['metered', metered], ['pre-release', preRelease], ['failures', failureCases], ['read-only', readOnly]] as const) {
 		if (only && !only.includes(name)) {
 			continue;
 		}
 		// A failed step ends its scenario, so no later wait runs on a state that cannot come.
-		await scenario().catch(error => console.log(`${name}: stopped at ${error.message}`));
+		const before = failures.length;
+		await scenario().catch(error => {
+			if (failures.length === before) failures.push(name);
+			console.log(`${name}: stopped at ${error.message}`);
+		});
 		await Bun.$`pkill -f ${scratch}/run`.nothrow().quiet();
 	}
 } finally {
@@ -83,7 +104,7 @@ async function latest() {
 	serveFeeds(n1, n1);
 	// The GitHub API's release, at the path release_notes.rs asks for under product.json's releaseNotesUrl.
 	mkdirSync(join(feed, 'notes/tags'), { recursive: true });
-	writeFileSync(join(feed, 'notes/tags/v1.148.0'), JSON.stringify({ name: 'v1.148.0', body: 'Notes of the update-check release.' }));
+	writeFileSync(join(feed, 'notes/tags', tags.N1), JSON.stringify({ name: tags.N1, body: 'Notes of the update-check release.' }));
 	const run = install('latest', { 'update.mode': 'default', 'editor.fontSize': 17 });
 	const first = launch(run);
 	// The download, sha256, extraction and codesign --verify --deep of an 800 MB bundle: up to 2 minutes on a busy host.
@@ -99,35 +120,37 @@ async function latest() {
 	const item = await buttonOf(first.pid, 'Show Update Release Notes', 'AXMenuItem');
 	check('latest: the Manage menu has Show Update Release Notes', item !== undefined);
 	await cua('click', { pid: first.pid, window_id: item!.window_id, element_token: item!.token });
-	check('latest: Show Update Release Notes fetches the notes of N+1', await waitUntil(() => count(join(scratch, 'feed.log'), 'GET /notes/tags/v1.148.0') > 0, 30_000));
+	check('latest: Show Update Release Notes fetches the notes of N+1', await waitUntil(() => count(join(scratch, 'feed.log'), `GET /notes/tags/${tags.N1}`) > 0, 30_000));
 	let menuNotes = false;
 	for (const start = Date.now(); !menuNotes && Date.now() - start < 20_000; await Bun.sleep(1000)) {
-		menuNotes = (await windowTree(first.pid)).includes('Release Notes: 1.148.0');
+		menuNotes = (await windowTree(first.pid)).includes(`Release Notes: ${versions.N1}`);
 	}
 	check('latest: Show Update Release Notes opens the release notes editor', menuNotes);
 	await screenshot(first.pid, 'latest-update-release-notes');
 	// Closed, so the notes after the update are ProductContribution's, not a restored editor's.
 	await key(first.pid, 'hotkey', { keys: ['cmd', 'w'] });
-	const fetchedBefore = count(join(scratch, 'feed.log'), 'GET /notes/tags/v1.148.0');
+	const fetchedBefore = count(join(scratch, 'feed.log'), `GET /notes/tags/${tags.N1}`);
 	const settings = readFileSync(join(run.data, 'User/settings.json'), 'utf8');
 	await palette(first.pid, 'Restart to Update');
 	check('latest: N quit', await waitUntil(() => first.exitCode !== null || first.signalCode !== null, 30_000));
-	check('latest: the helper installed N+1', await waitFor(join(shipit, 'ShipIt_stderr.log'), `installed ${shipit}/update/extracted/RSCode.app at ${run.app}`, 60_000));
-	check('latest: N+1 relaunched', await waitFor(join(shipit, 'ShipIt_stderr.log'), `relaunched ${run.app}/Contents/MacOS/rscode`, 10_000));
-	check('latest: N+1 runs from the same path', version(run.app) === '1.148.0', version(run.app));
+	check('latest: the helper installed N+1', await waitFor(join(shipit, 'ShipIt_stderr.log'), `installed ${shipit}/update/extracted/JDE.app at ${run.app}`, 60_000));
+	check('latest: N+1 relaunched', await waitFor(join(shipit, 'ShipIt_stderr.log'), `relaunched ${run.app}/Contents/MacOS/jde`, 10_000));
+	check('latest: N+1 runs from the same path', version(run.app) === versions.N1, version(run.app));
 	check('latest: N+1 signature valid', (await Bun.$`codesign --verify --deep --strict ${run.app}`.nothrow().quiet()).exitCode === 0);
-	check('latest: the old copy is deleted', !existsSync(join(run.app, '../.RSCode.app.old')));
+	const backups = readdirSync(dirname(run.app)).filter(name => /^\.JDE\.previous-\d+-\d+\.app$/.test(name));
+	check('latest: N retained for rollback', backups.length === 1 && version(join(dirname(run.app), backups[0])) === versions.N);
+	check('latest: rollback copy signature valid', (await Bun.$`codesign --verify --deep --strict ${join(dirname(run.app), backups[0])}`.nothrow().quiet()).exitCode === 0);
 	const relaunched = await processesOf(run.data);
-	check('latest: N+1 runs with the same arguments', relaunched.some(command => command.startsWith(`${run.app}/Contents/MacOS/rscode --user-data-dir ${run.data}`)), relaunched.join(' | '));
+	check('latest: N+1 runs with the same arguments', relaunched.some(command => command.startsWith(`${run.app}/Contents/MacOS/jde --user-data-dir ${run.data}`)), relaunched.join(' | '));
 	check('latest: settings kept', readFileSync(join(run.data, 'User/settings.json'), 'utf8') === settings);
 	await Bun.sleep(2000);
-	const pid = Number((await Bun.$`pgrep -f ${`${run.app}/Contents/MacOS/rscode --user-data-dir ${run.data}`}`.text()).trim().split('\n')[0]);
+	const pid = Number((await Bun.$`pgrep -f ${`${run.app}/Contents/MacOS/jde --user-data-dir ${run.data}`}`.text()).trim().split('\n')[0]);
 	current = { pid, log: join(shipit, 'ShipIt_stderr.log') };
 	await windowOf(pid);
-	check('latest: the release notes fetched', await waitUntil(() => count(join(scratch, 'feed.log'), 'GET /notes/tags/v1.148.0') > fetchedBefore, 30_000));
+	check('latest: the release notes fetched', await waitUntil(() => count(join(scratch, 'feed.log'), `GET /notes/tags/${tags.N1}`) > fetchedBefore, 30_000));
 	let shown = false;
 	for (const start = Date.now(); !shown && Date.now() - start < 20_000; await Bun.sleep(1000)) {
-		shown = (await windowTree(pid)).includes('Release Notes: 1.148.0');
+		shown = (await windowTree(pid)).includes(`Release Notes: ${versions.N1}`);
 	}
 	check('latest: the release notes editor after the update', shown);
 	await screenshot(pid, 'latest-after');
@@ -149,8 +172,8 @@ async function metered() {
 	check('title bar: the Update entry shows', entry !== undefined);
 	await screenshot(child.pid, 'title-bar-ready');
 	await cua('click', { pid: child.pid, window_id: entry!.window_id, element_token: entry!.token });
-	check('title bar: the entry restarts to update', await waitFor(join(shipit, 'ShipIt_stderr.log'), `installed ${shipit}/update/extracted/RSCode.app at ${run.app}`, 60_000));
-	check('title bar: N+1 installed', await waitUntil(() => version(run.app) === '1.148.0', 10_000), version(run.app));
+	check('title bar: the entry restarts to update', await waitFor(join(shipit, 'ShipIt_stderr.log'), `installed ${shipit}/update/extracted/JDE.app at ${run.app}`, 60_000));
+	check('title bar: N+1 installed', await waitUntil(() => version(run.app) === versions.N1, 10_000), version(run.app));
 	await Bun.sleep(2000);
 	await Bun.$`pkill -f ${run.data}`.nothrow().quiet();
 }
@@ -166,10 +189,10 @@ async function preRelease() {
 	check('pre-release: from the pre-release feed', readFileSync(join(scratch, 'feed.log'), 'utf8').includes(`GET /download/pre-release/${platform}-prerelease.json`));
 	await quit(child.pid);
 	check('pre-release: N quit', await waitUntil(() => child.exitCode !== null || child.signalCode !== null, 30_000));
-	check('pre-release: P installed on quit', await waitUntil(() => version(run.app) === '1.149.0-insider', 60_000), version(run.app));
+	check('pre-release: P installed on quit', await waitUntil(() => version(run.app) === versions.P, 60_000), version(run.app));
 	check('pre-release: P is an Insiders build', JSON.parse(readFileSync(join(run.app, 'Contents/Resources/app/product.json'), 'utf8')).quality === 'insider');
 	check('pre-release: no relaunch on quit', (await processesOf(run.data)).length === 0);
-	// P switched to latest, where N+1 (1.148.0, built later) is the newest stable: no downgrade.
+	// P switched to latest, where N+1 is the newest stable: no downgrade.
 	serveFeeds(n1, p);
 	writeFileSync(join(run.data, 'User/settings.json'), JSON.stringify({ 'workbench.startupEditor': 'none', 'update.mode': 'default', 'update.releaseChannel': 'latest' }));
 	const log = join(run.root, 'p.log');
@@ -179,13 +202,14 @@ async function preRelease() {
 	const text = readFileSync(log, 'utf8');
 	check('latest after pre-release: no downgrade', text.includes('update#setState idle') && !text.includes('update#setState downloading'), text.split('\n').filter(line => line.includes('[update]')).join(' / '));
 	second.kill('SIGKILL');
+	await second.exited;
 	// P as VS Code Insiders, with port/fixtures/extensions/insider-tests. First without tests: it installs the pre-release
 	// of rust-analyzer from the gallery and the publisher trust dialog gets its answer here, as extension tests refuse it.
 	const tests = join(process.cwd(), 'port/fixtures/extensions/insider-tests');
-	const insiderArgs = [join(run.app, 'Contents/MacOS/rscode'), '--user-data-dir', join(run.root, 'insider-data'), '--skip-welcome', `--extensionDevelopmentPath=${tests}`];
+	const insiderArgs = [join(run.app, 'Contents/MacOS/jde'), '--user-data-dir', join(run.root, 'insider-data'), '--locale=en', '--skip-welcome', `--extensionDevelopmentPath=${tests}`];
 	const done = join(run.root, 'insider-gallery-done');
 	const galleryLog = join(run.root, 'insider-gallery.log');
-	const gallery = Bun.spawn(insiderArgs, { env: { ...process.env, INSIDER_GALLERY_DONE: done }, stdout: Bun.file(galleryLog), stderr: Bun.file(galleryLog) });
+	const gallery = Bun.spawn(insiderArgs, { env: { ...process.env, HOME: home, INSIDER_GALLERY_DONE: done }, stdout: Bun.file(galleryLog), stderr: Bun.file(galleryLog) });
 	let trust: Awaited<ReturnType<typeof buttonOf>>;
 	for (const start = Date.now(); !trust && Date.now() - start < 60_000; await Bun.sleep(1000)) {
 		trust = await buttonOf(gallery.pid, 'Trust Publisher & Install');
@@ -199,7 +223,7 @@ async function preRelease() {
 	// Then the tests, with an Open VSX VSIX whose engines.vscode is an `-insider` range.
 	const vsix = join(run.root, 'ms-vscode.hexeditor-1.11.1.vsix');
 	await Bun.write(vsix, await fetch('https://open-vsx.org/api/ms-vscode/hexeditor/1.11.1/file/ms-vscode.hexeditor-1.11.1.vsix'));
-	const insider = Bun.spawnSync([...insiderArgs, `--extensionTestsPath=${tests}/tests`], { timeout: 180_000, env: { ...process.env, INSIDER_VSIX: vsix } });
+	const insider = Bun.spawnSync([...insiderArgs, `--extensionTestsPath=${tests}/tests`], { timeout: 180_000, env: { ...process.env, HOME: home, INSIDER_VSIX: vsix } });
 	const results = insider.stdout.toString() + insider.stderr.toString();
 	for (const line of results.split('\n').filter(line => /^(ok|FAILED) /.test(line))) {
 		check(`insider: ${line.replace(/^(ok|FAILED) /, '')}`, line.startsWith('ok '), line);
@@ -213,6 +237,7 @@ async function failureCases() {
 	const child = launch(run);
 	check('wrong sha256: refused', await waitFor(run.log, "is not the feed's", 90_000));
 	const attempts: [string, object, string][] = [
+		['API version in the JDE feed: refused', { ...n1, productVersion: api }, 'matching jdeVersion and productVersion'],
 		['ad-hoc signed: refused', { ...n1, url: `${updateUrl}/download/adhoc/${basename(zipOf('adhoc'))}`, sha256hash: sha256(zipOf('adhoc')) }, 'does not satisfy'],
 		['foreign-signed: refused', entry('foreign'), 'does not satisfy'],
 		['download cut midway: refused', { ...n1, url: `${n1.url}?cut` }, 'Could not download the update'],
@@ -224,20 +249,20 @@ async function failureCases() {
 		// A download with its verification: 150 s, as for latest.
 		check(name, await waitUntil(() => count(run.log, error) > before, 150_000));
 	}
-	check('failures: N unchanged', version(run.app) === '1.147.0' && !existsSync(join(shipit, 'update/extracted')));
+	check('failures: N unchanged', version(run.app) === versions.N && !existsSync(join(shipit, 'update/extracted')));
 	serveFeeds(n1, n1);
 	await palette(child.pid, 'Check for Updates');
 	check('swap failure: N+1 ready', await waitFor(run.log, 'update#setState ready', 150_000));
-	const staged = join(shipit, 'update/extracted/RSCode.app');
+	const staged = join(shipit, 'update/extracted/JDE.app');
 	await Bun.$`chflags uchg ${staged}`;
 	try {
 		await palette(child.pid, 'Restart to Update');
 		check('swap failure: rolled back', await waitFor(join(shipit, 'ShipIt_stderr.log'), 'the installed app was put back', 60_000));
-		check('swap failure: N relaunched', await waitFor(join(shipit, 'ShipIt_stderr.log'), `relaunched ${run.app}/Contents/MacOS/rscode`, 10_000));
+		check('swap failure: N relaunched', await waitFor(join(shipit, 'ShipIt_stderr.log'), `relaunched ${run.app}/Contents/MacOS/jde`, 10_000));
 	} finally {
 		await Bun.$`chflags nouchg ${staged}`.nothrow();
 	}
-	check('swap failure: N still installed and valid', version(run.app) === '1.147.0' && (await Bun.$`codesign --verify --deep --strict ${run.app}`.nothrow().quiet()).exitCode === 0);
+	check('swap failure: N still installed and valid', version(run.app) === versions.N && (await Bun.$`codesign --verify --deep --strict ${run.app}`.nothrow().quiet()).exitCode === 0);
 	await Bun.sleep(5000);
 	check('swap failure: N runs', (await processesOf(run.data)).length > 0);
 	await Bun.$`pkill -f ${run.data}`.nothrow().quiet();
@@ -247,12 +272,12 @@ async function readOnly() {
 	serveFeeds(n1, n1);
 	const image = join(scratch, 'readonly.dmg');
 	rmSync(image, { force: true });
-	await Bun.$`hdiutil create -quiet -srcfolder ${join(packages, 'N/RSCode.app')} -volname RSCodeReadOnly -format UDZO ${image}`;
+	await Bun.$`hdiutil create -quiet -srcfolder ${join(packages, 'N/JDE.app')} -volname JDEReadOnly -format UDZO ${image}`;
 	const mount = join(scratch, 'run-readonly');
 	mkdirSync(mount, { recursive: true });
 	await Bun.$`hdiutil attach -quiet -nobrowse -readonly -mountpoint ${join(mount, 'volume')} ${image}`;
 	try {
-		const run = { root: mount, app: join(mount, 'volume/RSCode.app'), data: userData(mount, { 'update.mode': 'manual' }), log: join(mount, 'app.log') };
+		const run = { root: mount, app: join(mount, 'volume/JDE.app'), data: userData(mount, { 'update.mode': 'manual' }), log: join(mount, 'app.log') };
 		const child = launch(run);
 		// update.ts registers Check for Updates for the idle state; under load the window takes longer than any fixed sleep.
 		check('read-only: idle', await waitFor(run.log, 'update#setState idle', 90_000));
@@ -270,10 +295,14 @@ async function readOnly() {
 	}
 }
 
-async function pack(name: string, env: Record<string, string>) {
-	const out = join(packages, name, 'RSCode.app');
-	const product = JSON.stringify({ updateUrl, releaseNotesUrl: `${updateUrl}/notes` });
-	const result = await Bun.$`port/tools/package-app`.env({ ...process.env, ...env, OUT: out, PRODUCT: product }).nothrow();
+async function pack(name: keyof typeof versions, signingIdentity: string) {
+	const out = join(packages, name, 'JDE.app');
+	const product = JSON.stringify({ jdeVersion: versions[name], updateUrl, releaseNotesUrl: `${updateUrl}/notes` });
+	const env: NodeJS.ProcessEnv = { ...process.env, IDENTITY: signingIdentity, OUT: out, PRODUCT: product, VERSION: api, PRERELEASE: name === 'P' ? '1' : '0' };
+	// Exercise package-app's normal tag generation except for the deliberately foreign copy of N+1.
+	if (name === 'foreign') env.TAG = 'foreign';
+	else delete env.TAG;
+	const result = await Bun.$`port/tools/package-app`.env(env).nothrow();
 	// package-app exits 3 where Gatekeeper assessments are disabled; the zip is written once codesign verified.
 	if (!readdirSync(join(packages, name)).some(file => file.endsWith('.zip'))) {
 		throw new Error(`package-app ${name} exited ${result.exitCode} without an update zip`);
@@ -296,8 +325,8 @@ function install(name: string, settings: object) {
 	const root = join(scratch, `run-${name}`);
 	rmSync(root, { recursive: true, force: true });
 	mkdirSync(join(root, 'Applications'), { recursive: true });
-	const app = join(root, 'Applications/RSCode.app');
-	Bun.spawnSync(['ditto', join(packages, 'N/RSCode.app'), app]);
+	const app = join(root, 'Applications/JDE.app');
+	Bun.spawnSync(['ditto', join(packages, 'N/JDE.app'), app]);
 	return { root, app, data: userData(root, settings), log: join(root, 'app.log') };
 }
 
@@ -309,7 +338,7 @@ function userData(root: string, settings: object) {
 }
 
 function launch(run: { app: string; data: string; log: string }) {
-	const child = Bun.spawn([join(run.app, 'Contents/MacOS/rscode'), '--user-data-dir', run.data], { stdout: 'ignore', stderr: Bun.file(run.log) });
+	const child = Bun.spawn([join(run.app, 'Contents/MacOS/jde'), '--user-data-dir', run.data, '--locale=en', '--skip-welcome'], { env: { ...process.env, HOME: home }, stdout: 'ignore', stderr: Bun.file(run.log) });
 	current = { pid: child.pid, log: run.log };
 	return child;
 }

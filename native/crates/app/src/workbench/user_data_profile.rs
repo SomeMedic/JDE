@@ -284,7 +284,7 @@ impl Workbench {
         }
         if let Some(workspace) = state.workspace.clone() {
             if let Err(error) = self.edit_profiles(cx, |profiles, storage| profiles.set_profile_for_workspace(&workspace, &profile.id, storage)) {
-                self.notify_error(error);
+                self.notify_error(crate::nls::format("Could not change the workspace profile. {0}", &[&error]));
                 return;
             }
         }
@@ -298,7 +298,7 @@ impl Workbench {
             return;
         }
         if let Err(error) = self.edit_profiles(cx, |profiles, storage| profiles.remove_profile(&profile.id, storage)) {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not remove profile '{0}'. {1}", &[&profile.name, &error]));
             return;
         }
         self.on_did_change_profiles(window, cx);
@@ -326,7 +326,7 @@ impl Workbench {
                 if let Some(workspace) = workspace.filter(|_| exists)
                     && let Err(error) = workbench.edit_profiles(cx, |profiles, storage| profiles.set_profile_for_workspace(&workspace, &current, storage))
                 {
-                    workbench.notify_error(error);
+                    workbench.notify_error(crate::nls::format("Could not change the workspace profile. {0}", &[&error]));
                 }
             });
         })
@@ -354,7 +354,7 @@ impl Workbench {
         self.watch_user_keybindings();
         self.set_user_keybindings(crate::keybindings::user_keybindings(&profile.keybindings_resource));
         if let Err(error) = std::fs::create_dir_all(&profile.global_storage_home) {
-            self.notify_error(format!("{}: {error}", profile.global_storage_home.display()));
+            self.notify_error(crate::nls::format("Could not create the profile storage folder '{0}'. {1}", &[&profile.global_storage_home.to_string_lossy(), &error.to_string()]));
         }
         let application = self.application_storage.clone();
         let storage = match profile.is_default {
@@ -391,7 +391,7 @@ impl Workbench {
                 return;
             }
             let lines: Vec<String> = failed.iter().map(|(id, reason)| format!("{id}: {reason}")).collect();
-            let message = crate::nls::tr("Extensions of the profile that were not installed:\n{0}").replace("{0}", &lines.join("\n"));
+            let message = crate::nls::format("Extensions of the profile that were not installed:\n{0}", &[&lines.join("\n")]);
             let _ = workbench.update(cx, |workbench, _| workbench.notify_error(message));
         })
         .detach();

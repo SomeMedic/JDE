@@ -46,7 +46,7 @@ impl Workbench {
     /// between two adjacent drawn entries with backgrounds.
     pub(super) fn status_bar_side(&self, items: Vec<(bool, AnyElement)>) -> Div {
         let gap = if self.compact_density() { 2. } else { 4. };
-        let mut side = div().h_full().flex().when(cfg!(feature = "jde-preview"), |side| side.gap(px(3.)));
+        let mut side = div().h_full().flex().when(cfg!(feature = "jde-ui"), |side| side.gap(px(3.)));
         let mut previous_background = false;
         for (background, item) in items {
             if background && previous_background {
@@ -56,6 +56,19 @@ impl Workbench {
             previous_background = background;
         }
         side
+    }
+
+    /// Keep natural widths until the two sides meet. Each side can then scroll
+    /// independently. Background gaps count as children, but not as focus stops.
+    pub(super) fn scrollable_status_side(&self, items: Vec<(bool, AnyElement)>, side: usize, focused: Option<usize>, height: f32) -> Stateful<Div> {
+        let scroll = &self.status_scroll[side];
+        if let Some(index) = focused.filter(|&index| index < items.len()) {
+            let gaps = items[..=index].windows(2).filter(|pair| pair[0].0 && pair[1].0).count();
+            scroll.scroll_to_item(index + gaps);
+        }
+        let name = if side == 0 { "jde-status-left" } else { "jde-status-right" };
+        self.status_bar_side(items).id(name).debug_selector(move || name.to_owned())
+            .min_w_0().h(px(height - 4.)).overflow_x_scroll().track_scroll(scroll)
     }
 
     pub(super) fn extension_status_item(&self, entry: &StatusEntry, first_visible: bool, foreground: Rgba, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -121,7 +134,10 @@ impl Workbench {
         let outline = self.theme.color("contrastActiveBorder").map(|border| {
             div().absolute().inset_0().rounded(px(4.)).border_1().border_dashed().border_color(border).invisible().group_hover(STATUS_ITEM_GROUP, |outline| outline.visible())
         });
-        item.group(STATUS_ITEM_GROUP).rounded(px(4.)).hover(move |item| item.bg(background).text_color(foreground)).children(outline)
+        item.group(STATUS_ITEM_GROUP).rounded(px(super::floating::control_radius(4.)))
+            .hover(move |item| item.bg(background).text_color(foreground))
+            .when(cfg!(feature = "jde-ui"), |item| item.active(|item| item.bg(self.color("statusBarItem.activeBackground"))))
+            .children(outline)
     }
 
     /// statusbarpart.css `span.codicon { color: inherit }`: an icon of a `status_item_hover` label takes the hovered
@@ -421,7 +437,7 @@ mod tests {
         let separator = item("", "---", false);
         let toggles = |shown: bool| {
             let mut items = Vec::new();
-            if cfg!(feature = "jde-preview") {
+            if cfg!(feature = "jde-ui") {
                 items.push(item("workbench.statusBar.toggleEntry.status.ready", "Ready", true));
             }
             items.extend([item("workbench.statusBar.toggleEntry.status.problems", "Problems", true), item("workbench.statusBar.toggleEntry.pub.ext.entry", "My Entry", shown), item("workbench.statusBar.toggleEntry.status.notifications", "Notifications", true)]);

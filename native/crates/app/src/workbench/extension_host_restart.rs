@@ -154,7 +154,7 @@ impl Workbench {
         let disabled = {
             let mut profile = self.profile_storage.lock().unwrap();
             let mut workspace = self.workspace_storage.lock().unwrap();
-            super::extensions_view::disabled_at_startup(&installed, &mut profile, self.folder.is_some().then_some(&mut *workspace), &developed, self.extensions_viewlet.bisect.as_ref(), virtual_workspace.as_ref())
+            super::extensions_view::disabled_at_startup(&installed, &mut profile, self.folder.is_some().then_some(&mut *workspace), &self.cli_profile, &developed, self.extensions_viewlet.bisect.as_ref(), virtual_workspace.as_ref())
         };
         installed.retain(|extension| !disabled.contains(&extension.id));
         if !self.workspace_trust.is_trusted() {

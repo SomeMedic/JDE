@@ -62,7 +62,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn scm_main_sidebar(&self) -> bool {
-        cfg!(feature = "jde-preview") && self.side_bar_view == SideBarView::Scm && self.is_part_visible(Part::SideBar)
+        cfg!(feature = "jde-ui") && self.side_bar_view == SideBarView::Scm && self.is_part_visible(Part::SideBar)
     }
 
     fn set_scm_review(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
@@ -146,7 +146,7 @@ impl Workbench {
     }
 
     pub(super) fn scm_group_label(&self, provider: &Provider, group: &Group) -> String {
-        if cfg!(feature = "jde-preview") && provider.id == "git" {
+        if cfg!(feature = "jde-ui") && provider.id == "git" {
             match group.id.as_str() {
                 "index" => return label("Staged", "В индексе").into(),
                 "workingTree" => return label("Changes", "Изменения").into(),
@@ -232,7 +232,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn scm_preview_editor(&self, editor: Div, window: &Window, cx: &mut Context<Self>) -> Div {
-        if !cfg!(feature = "jde-preview") || self.scm.review.mode == Mode::Changes {
+        if !cfg!(feature = "jde-ui") || self.scm.review.mode == Mode::Changes {
             return editor;
         }
         let background = self.color("sideBar.background");

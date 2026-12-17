@@ -1,5 +1,5 @@
 //! snippetsService.ts and the snippet completion support of suggest.ts: the snippet files of the extensions, the
-//! user's snippets folder and the workspace folders' `.vscode`, read again when they change on disk, and their
+//! user's snippets folder and the workspace configuration directories, read again when they change on disk, and their
 //! snippets offered next to the providers' items.
 
 use std::collections::{HashMap, HashSet};
@@ -126,7 +126,9 @@ impl Workbench {
         let user_folder = self.settings.lock().unwrap().user_home().join("snippets");
         sources.extend(folder_sources(&user_folder, SnippetSource::User));
         for folder in self.search_folders() {
-            sources.extend(folder_sources(&folder.join(".vscode"), SnippetSource::Workspace));
+            for dir in config::service::FOLDER_CONFIG_DIRS {
+                sources.extend(folder_sources(&folder.join(dir), SnippetSource::Workspace));
+            }
         }
         sources
     }

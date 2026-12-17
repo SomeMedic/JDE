@@ -139,7 +139,7 @@ fn split_ptys_survive_build_and_editor_changes(cx: &mut gpui::TestAppContext) {
         workbench.set_model_language("file", &second, "rust", cx);
     });
     cx.run_until_parked();
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     for locale in ["ru", "en"] {
         workbench.update_in(cx, |workbench, window, cx| {
             workbench.apply_preview_locale(Some(locale), window, cx).unwrap();
@@ -157,7 +157,7 @@ fn split_ptys_survive_build_and_editor_changes(cx: &mut gpui::TestAppContext) {
         assert_eq!(active.language_id, "rust");
         drop(active);
         // Hiding and restoring the panel must keep the split and its selected pane.
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             workbench.execute_command("workbench.action.terminal.toggleTerminal", Vec::new(), window, cx);
             assert!(!workbench.terminal_view_visible());
             assert!(workbench.editor_focus.is_focused(window));
@@ -190,7 +190,7 @@ fn split_ptys_survive_build_and_editor_changes(cx: &mut gpui::TestAppContext) {
         }
     });
     pump_until(&workbench, cx, |view| has_line(view, left, "left:alpha") && has_line(view, right, "right:beta"));
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     for (command, stacked) in [
         ("workbench.action.positionPanelRight", true),
         ("workbench.action.positionPanelLeft", true),
@@ -218,7 +218,7 @@ fn split_ptys_survive_build_and_editor_changes(cx: &mut gpui::TestAppContext) {
         let dirty = workbench.editors.model("file", &first).unwrap();
         assert!(dirty.is_dirty());
         assert_eq!(dirty.document().lines.join("\n"), "unsaved");
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             workbench.execute_command("workbench.action.terminal.toggleTerminal", Vec::new(), window, cx);
             assert!(!workbench.terminal_view_visible());
             assert!(workbench.editor_focus.is_focused(window));

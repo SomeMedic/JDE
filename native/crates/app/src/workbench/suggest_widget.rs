@@ -19,7 +19,7 @@ use crate::suggest::CompletionItem;
 use crate::symbol_icons::completion_kind_icon;
 
 /// cornerRadius-large.
-const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
+const RADIUS: f32 = if cfg!(feature = "jde-ui") { 14. } else { 8. };
 /// `getLayoutInfo`: the default size shows 12 items; the widget keeps 22px from the window's edges.
 const VISIBLE_ITEMS: usize = 12;
 const DEFAULT_WIDTH: f32 = 430.;
@@ -440,7 +440,7 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |widget| {
                 // `box-shadow: 0 2px 8px var(--vscode-widget-shadow)`; GPUI's blur radius is half the CSS blur.
                 widget.shadow(vec![BoxShadow { color: self.color("widget.shadow").into(), offset: point(px(0.), px(2.)), blur_radius: px(4.), spread_radius: px(0.), inset: false }])
             });
@@ -892,7 +892,7 @@ impl Workbench {
             .children(details.filter(|_| show_details).map(|details| div().ml(px(font.size * 0.85 * 1.1)).text_size(px(font.size * 0.85)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(foreground).child(details.replace(['\r', '\n'], ""))));
         div()
             .id(("suggest-row", index))
-            .when(cfg!(feature = "jde-preview"), |row| row.mx(px(3.)).pl(px(4.)))
+            .when(cfg!(feature = "jde-ui"), |row| row.mx(px(3.)).pl(px(4.)))
             .flex()
             .flex_none()
             .h(px(font.line_height))

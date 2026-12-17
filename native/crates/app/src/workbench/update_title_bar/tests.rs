@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 
 fn update() -> Update {
-    Update { version: "bbbbbbbbbb".into(), product_version: "1.148.0".into(), timestamp: 0, url: "https://example.com/a.zip".into(), sha256hash: "ab".repeat(32) }
+    Update { release: 0, version: "bbbbbbbbbb".into(), product_version: "1.148.0".into(), timestamp: 0, url: "https://example.com/a.zip".into(), sha256hash: "ab".repeat(32) }
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn a_long_version_row_wraps_inside_the_tooltip(cx: &mut gpui::TestAppContext) {
     let app_root = std::path::Path::new(env!("VSCODE_SRC")).to_path_buf();
     let theme = crate::theme::load_theme(&[exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-    let update = Update { version: "f681223abcdef0123456789".into(), product_version: "1.148.0.2-insider".into(), ..update() };
+    let update = Update { release: 0, version: "f681223abcdef0123456789".into(), product_version: "1.148.0.2-insider".into(), ..update() };
     workbench.update(cx, |workbench, cx| {
         workbench.update_state = State::AvailableForDownload { update };
         workbench.update_title_bar.context = true;

@@ -1,0 +1,22 @@
+{
+  "A different version of “{0}” is on disk. Compare the changes before saving.": "У файла «{0}» появилась другая версия. Сравните изменения перед сохранением.",
+  "A system error occurred ({0})": "Системная ошибка ({0})",
+  "An unknown error occurred. Please consult the log for more details.": "Произошла неизвестная ошибка. Подробности см. в журнале.",
+  "Failed to open this link because its target is missing.": "Не удалось открыть ссылку. Адрес не указан.",
+  "File Changed on Disk": "Файл изменился на диске",
+  "Forcefully Enable Features": "Включить функции",
+  "Load From Disk": "Загрузить с диска",
+  "Load the Version From Disk?": "Загрузить версию с диска?",
+  "No images found in this folder.": "В этой папке нет изображений.",
+  "Please reopen file in order for this setting to take effect.": "Откройте файл заново, чтобы применить настройку.",
+  "Some system-wide keybindings could not be registered ({0}); the key combination may already be taken by the operating system or another application.": "Не удалось назначить глобальные сочетания клавиш ({0}). Возможно, их уже использует система или другое приложение.",
+  "The \"when\" clause is ignored for system-wide keybindings ({0}); they are always active while {1} is running.": "Для глобальных сочетаний клавиш ({0}) условие «when» не действует. Они доступны всё время, пока работает {1}.",
+  "Unable to resolve your shell environment in a reasonable time. Please review your shell configuration and restart.": "Истекло время ожидания загрузки окружения оболочки. Проверьте настройки оболочки и перезапустите JDE.",
+  "Unable to resolve your shell environment: worker stopped": "Не удалось загрузить окружение оболочки. Фоновый процесс завершился раньше времени.",
+  "Unable to resolve your shell environment: {0}": "Не удалось загрузить окружение оболочки: {0}",
+  "Unexpected exit code from spawned shell (code {0}, signal {1})": "оболочка неожиданно завершила работу (код {0}, сигнал {1})",
+  "Unsaved changes in JDE will be lost.": "Несохранённые изменения в JDE будут потеряны.",
+  "{0} ({1} errors in total)": "{0} (всего ошибок: {1})",
+  "{0}. Please update the 'security.allowedUNCHosts' setting if you want to allow this host.": "{0}. Чтобы разрешить доступ к этому узлу, добавьте его в список «security.allowedUNCHosts».",
+  "{0}: tokenization, wrapping, folding, codelens, word highlighting and sticky scroll have been turned off for this large file in order to reduce memory usage and avoid freezing or crashing.": "{0} — большой файл. Чтобы снизить расход памяти и избежать зависаний, JDE отключила подсветку синтаксиса и вхождений, перенос строк, сворачивание кода, CodeLens и закрепление строк."
+}

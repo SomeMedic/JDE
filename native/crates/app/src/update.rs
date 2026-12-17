@@ -73,13 +73,26 @@ pub enum DisablementReason {
 pub struct Update {
     /// The build's commit.
     pub version: String,
-    /// The display version, `productVersion` with the feed's `release` (`product::with_release`).
+    /// Build number for validating JDE packages independently of the displayed version.
+    pub release: u64,
+    /// Legacy feeds include the build number in the display version.
     pub product_version: String,
-    /// When the build was packaged, in ms since the epoch: a later build is newer.
+    /// Packaging time in ms since the epoch. Only legacy feeds use this for ordering.
     pub timestamp: i64,
     /// The zip's absolute URL (a relative one in the feed resolves against the feed's).
     pub url: String,
     pub sha256hash: String,
+}
+
+impl Update {
+    fn check_manifest(&self, manifest: &Value) -> anyhow::Result<()> {
+        if manifest["jdeVersion"] != self.product_version || manifest["commit"] != self.version
+            || manifest["release"] != self.release || manifest["dataFolderName"] != ".jde"
+        {
+            bail!("Downloaded JDE does not match the advertised version, build, commit or profile");
+        }
+        Ok(())
+    }
 }
 
 /// The running build: product.json's `version` and `release` (0 on a build from before releases), and `commit` and
@@ -87,6 +100,8 @@ pub struct Update {
 /// versions are updates).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Build {
+    /// JDE releases and the old compatibility-version feeds must never be compared.
+    jde: bool,
     pub version: semver::Version,
     pub release: u64,
     pub commit: String,
@@ -95,12 +110,14 @@ pub struct Build {
 
 impl Build {
     pub fn current() -> Option<Build> {
-        let version = semver::Version::parse(crate::product::get("version").as_str()?).ok()?;
+        let jde = cfg!(target_os = "macos") && !crate::product::get("jdeVersion").is_null();
+        let key = if jde { "jdeVersion" } else { "version" };
+        let version = semver::Version::parse(crate::product::get(key).as_str()?).ok()?;
         let release = crate::product::get("release").as_u64().unwrap_or(0);
         let commit = crate::product::get("commit").as_str()?.to_owned();
         let date = crate::product::get("date").as_str()?;
         let timestamp = chrono::DateTime::parse_from_rfc3339(date).ok()?.timestamp_millis();
-        Some(Build { version, release, commit, timestamp })
+        Some(Build { jde, version, release, commit, timestamp })
     }
 }
 
@@ -116,7 +133,7 @@ pub fn feed_url(update_url: &str, platform: &str, channel: &str) -> String {
     }
 }
 
-/// The feed's answer for `build`: its update when its (VS Code version, release, timestamp) is higher, in that order; a
+/// An update must advance the product version or its build number. Legacy feeds also compare timestamps. A
 /// lower one is never an update, so a channel switch does not downgrade. An entry without `release` is release 0. 204 is upstream's "no update"; 401, 403 and 404
 /// are a missing or private release.
 pub fn parse_feed(feed_url: &str, status: u16, body: &[u8], build: &Build) -> anyhow::Result<Option<Update>> {
@@ -131,6 +148,9 @@ pub fn parse_feed(feed_url: &str, status: u16, body: &[u8], build: &Build) -> an
     let (Some(version), Some(product_version), Some(url), Some(timestamp)) = (text("version"), text("productVersion"), text("url"), feed["timestamp"].as_i64()) else {
         return Ok(None);
     };
+    if build.jde && text("jdeVersion") != Some(product_version) {
+        bail!("Expected a JDE update with matching jdeVersion and productVersion");
+    }
     let sha256hash = text("sha256hash").filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).context("The update feed has no SHA-256 hash")?;
     let url = url::Url::parse(feed_url)?.join(url)?;
     let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
@@ -142,10 +162,17 @@ pub fn parse_feed(feed_url: &str, status: u16, body: &[u8], build: &Build) -> an
         None => 0,
         Some(release) => release.as_u64().with_context(|| format!("The update's release {release} is not a non-negative integer"))?,
     };
-    if (&candidate, release, timestamp) <= (&build.version, build.release, build.timestamp) {
+    let newer = if build.jde {
+        // Repackaging or changing build metadata must not trigger an update loop.
+        candidate.cmp_precedence(&build.version).then(release.cmp(&build.release)).is_gt()
+    } else {
+        (&candidate, release, timestamp) > (&build.version, build.release, build.timestamp)
+    };
+    if !newer {
         return Ok(None);
     }
-    Ok(Some(Update { version: version.into(), product_version: crate::product::with_release(product_version, release), timestamp, url: url.into(), sha256hash: sha256hash.to_ascii_lowercase() }))
+    let product_version = if build.jde { product_version.to_owned() } else { crate::product::with_release(product_version, release) };
+    Ok(Some(Update { release, version: version.into(), product_version, timestamp, url: url.into(), sha256hash: sha256hash.to_ascii_lowercase() }))
 }
 
 /// GETs the feed through curl (redirects followed, as a GitHub `releases/latest/download` URL needs): status and body.
@@ -543,7 +570,15 @@ async fn download_and_verify(this: &WeakEntity<UpdateService>, update: &Update, 
     if cfg!(windows) {
         return cx.background_spawn(async move { install::check_sha256(&zip, &sha256hash).map(|()| zip) }).await;
     }
-    cx.background_spawn(async move { install::verify_download(&zip, &sha256hash, &staging, &bundle) }).await
+    let expected = config.build.jde.then(|| update.clone());
+    cx.background_spawn(async move {
+        let app = install::verify_download(&zip, &sha256hash, &staging, &bundle)?;
+        if let Some(update) = expected {
+            let manifest: Value = serde_json::from_slice(&std::fs::read(app.join(crate::product::BUNDLED_APP).join("product.json"))?)?;
+            update.check_manifest(&manifest)?;
+        }
+        Ok(app)
+    }).await
 }
 
 /// The last `Content-Length` of curl's header dump (each redirect adds a response).

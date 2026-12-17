@@ -159,7 +159,7 @@ impl Workbench {
             .bg(self.color("debugToolBar.background"))
             .shadow(vec![gpui::BoxShadow { color: self.color("widget.shadow").into(), offset: gpui::point(px(0.), px(2.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
             .when_some(self.theme.color("contrastBorder"), |bar, border| bar.border_1().border_color(border))
-            .when(cfg!(feature = "jde-preview"), |bar| super::floating::surface(bar, self, 12.))
+            .when(cfg!(feature = "jde-ui"), |bar| super::floating::surface(bar, self, 12.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 self.icon("gripper", DRAG_AREA_WIDTH, 16., self.foreground_or("icon.foreground"))

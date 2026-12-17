@@ -29,12 +29,14 @@ const WINDOW_EDGE_MARGIN: f32 = 2.;
 /// `.compact`: 12px text, 19px lines, 2px 8px padding (hover.css).
 pub(super) const FONT_SIZE: f32 = 12.;
 pub(super) const LINE_HEIGHT: f32 = 19.;
-const PADDING_X: f32 = if cfg!(feature = "jde-preview") { 11. } else { 8. };
-const PADDING_Y: f32 = if cfg!(feature = "jde-preview") { 5. } else { 2. };
+const PADDING_X: f32 = if cfg!(feature = "jde-ui") { 11. } else { 8. };
+const PADDING_Y: f32 = if cfg!(feature = "jde-ui") { 5. } else { 2. };
 const MAX_WIDTH: f32 = 700.;
 const TEXT_MAX_WIDTH: f32 = 500.;
 const STATUS_BAR_HEIGHT: f32 = 22.;
-const POLICY_ACTION: &str = "View policy settings";
+fn policy_action() -> &'static str {
+    if crate::nls::is_russian() { "Показать настройки политик" } else { "View policy settings" }
+}
 /// CompositeMouseTracker's `_eventDebounceDelay` and WorkbenchHoverDelegate's `timeLimit`.
 const MOUSE_OUT_DELAY: Duration = Duration::from_millis(200);
 /// `.with-pointer` has 3px corners; roundedCorners.css gives other hovers cornerRadius.large.
@@ -189,6 +191,7 @@ struct ShownHover {
     focused_link: Option<usize>,
     /// The markdown contents' size, measured by the first frame, which draws the hover hidden.
     measured: Rc<Cell<Option<Size<f32>>>>,
+    measured_limit: Cell<f32>,
 }
 
 #[derive(Default)]
@@ -432,7 +435,7 @@ impl Workbench {
         if let HoverContent::TreeItem { view, handle } = &target.content {
             self.resolve_tree_item_hover(view, handle.clone(), target.id.clone(), window, cx);
         }
-        self.hovers.shown = Some(ShownHover { target, text, fade_in, serial: self.hovers.shown_count, trap_focus: false, return_focus: None, focused_link: None, measured: Rc::default() });
+        self.hovers.shown = Some(ShownHover { target, text, fade_in, serial: self.hovers.shown_count, trap_focus: false, return_focus: None, focused_link: None, measured: Rc::default(), measured_limit: Cell::default() });
         cx.notify();
     }
 
@@ -627,47 +630,54 @@ impl Workbench {
             _ => None,
         };
         let policy = matches!(hover.target.content, HoverContent::Policy(_));
+        let viewport = window.viewport_size();
+        let padding_x = PADDING_X + hover.target.options.extra_padding_x;
+        let text_limit = tooltip_text_width(f32::from(viewport.width), padding_x);
+        let preview_label = if crate::nls::is_russian() { "предпросмотр" } else { "preview" };
         let interactive_rows = language_status.is_some() || policy;
         let is_markdown = markdown.is_some();
         // Markdown is measured as it draws.
         let mut content_width = if is_markdown { 0. } else { text_width(&hover.text, false, window) };
         if preview {
-            content_width += text_width(" (", false, window) + text_width("preview", true, window) + text_width(" )", false, window) + FONT_SIZE;
+            content_width += text_width(" (", false, window) + text_width(preview_label, true, window) + text_width(" )", false, window) + FONT_SIZE;
         }
         let mut content_height = LINE_HEIGHT;
         // `.markdown-hover > .hover-contents`: max-width 500px, word-wrap.
         let wraps = !is_markdown && !preview && language_status.is_none();
         // Only text past the max width wraps: one that fits keeps its line in a box of its rounded width.
-        let overflows = wraps && content_width > TEXT_MAX_WIDTH;
+        let overflows = wraps && (content_width > text_limit || hover.text.contains('\n'));
         if overflows {
-            content_width = TEXT_MAX_WIDTH;
-            content_height = wrapped_lines(&hover.text, window) as f32 * LINE_HEIGHT;
+            content_width = content_width.min(text_limit);
+            content_height = wrapped_lines(&hover.text, text_limit, window) as f32 * LINE_HEIGHT;
         }
         // hoverWidget.css `.hover-row.status-bar`: a 1px top border over 22px lines, the action 8px in and 16px before the end.
         if policy {
-            content_width = content_width.max(text_width(POLICY_ACTION, false, window) + 2. * PADDING_X);
+            content_width = content_width.max(text_width(policy_action(), false, window) + 2. * PADDING_X);
             content_height += 1. + STATUS_BAR_HEIGHT;
         }
         if let Some((content_size, _)) = &language_status {
             (content_width, content_height) = (content_size.width, content_size.height);
         }
+        if is_markdown && hover.measured_limit.replace(text_limit) != text_limit {
+            hover.measured.set(None);
+        }
         let measuring = is_markdown && hover.measured.get().is_none();
         if let Some(measured) = hover.measured.get() {
             (content_width, content_height) = (measured.width, measured.height);
         }
-        let padding_x = PADDING_X + hover.target.options.extra_padding_x;
-        let size = Size { width: (content_width + 2. * padding_x).min(MAX_WIDTH - HOVER_BORDER_WIDTH) + HOVER_BORDER_WIDTH, height: content_height + 2. * PADDING_Y + HOVER_BORDER_WIDTH };
-        let viewport = window.viewport_size();
+        let max_width = tooltip_width(f32::from(viewport.width));
+        let full_height = content_height + 2. * PADDING_Y + HOVER_BORDER_WIDTH;
+        let max_height = if cfg!(feature = "jde-ui") { (f32::from(viewport.height) - 2. * WINDOW_EDGE_MARGIN).max(0.) } else { full_height };
+        let size = Size { width: (content_width + 2. * padding_x + HOVER_BORDER_WIDTH).min(max_width), height: full_height.min(max_height) };
         // A tooltip shown by itself has no hovered target: it points at where the entry was laid out.
         let target = if update { self.update_entry_bounds()? } else { hover.target.bounds };
         let target = Bounds { origin: point(f32::from(target.origin.x), f32::from(target.origin.y)), size: Size { width: f32::from(target.size.width), height: f32::from(target.size.height) } };
         let mouse_x = hover.target.mouse_x.filter(|_| hover.target.options.follows_mouse);
         let layout = layout_hover(Size { width: f32::from(viewport.width), height: f32::from(viewport.height) }, target, size, &hover.target.options, mouse_x);
-        let radius = if cfg!(feature = "jde-preview") { 10. } else if layout.pointer.is_some() { POINTER_RADIUS } else { RADIUS };
+        let radius = if cfg!(feature = "jde-ui") { 10. } else if layout.pointer.is_some() { POINTER_RADIUS } else { RADIUS };
         let foreground = self.color("editorHoverWidget.foreground");
         let border = self.color("editorHoverWidget.border");
         let high_contrast = self.theme.kind.is_high_contrast();
-        let gear = self.app_root.join("node_modules/@vscode/codicons/src/icons/gear.svg");
         // The measuring frame lays the contents out at the window's origin, where nothing narrows them.
         let origin = if measuring { point(0., 0.) } else { layout.origin };
         let panel = div()
@@ -680,6 +690,7 @@ impl Workbench {
             .when(measuring, |panel| panel.invisible())
             .when(!measuring, |panel| panel.w(px(size.width)))
             .when(!update && !measuring, |panel| panel.h(px(size.height)))
+            .when(!measuring && full_height > max_height, |panel| panel.overflow_y_scroll())
             .px(px(padding_x))
             .py(px(PADDING_Y))
             .border_1()
@@ -689,11 +700,11 @@ impl Workbench {
             .line_height(px(LINE_HEIGHT))
             .text_color(foreground)
             .whitespace_nowrap()
-            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(self.color("editorHoverWidget.background")))
+            .when(high_contrast || cfg!(feature = "jde-ui"), |panel| panel.bg(self.color("editorHoverWidget.background")))
             .when(!high_contrast, |panel| super::floating::surface(panel, self, radius))
             // The caret is a separate canvas painted with the hover theme tokens.
-            .when(cfg!(feature = "jde-preview") && layout.pointer.is_some(), |panel| panel.bg(self.color("editorHoverWidget.background")).border_color(border))
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
+            .when(cfg!(feature = "jde-ui") && layout.pointer.is_some(), |panel| panel.bg(self.color("editorHoverWidget.background")).border_color(border))
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |panel| {
                 // --vscode-shadow-lg.
                 panel.child(self.frosted_glass("editorHoverWidget.background", radius)).shadow(vec![BoxShadow {
                     color: rgba(0x00000024).into(),
@@ -704,7 +715,7 @@ impl Workbench {
                 }])
             })
             .when_some(language_status.map(|(_, rows)| rows), |panel, rows| panel.child(rows))
-            .when_some(markdown, |panel, markdown| panel.child(self.hover_markdown(markdown, hover, cx)))
+            .when_some(markdown, |panel, markdown| panel.child(self.hover_markdown(markdown, hover, text_limit, cx)))
             .when(wraps, |panel| panel.child(div().debug_selector(|| "workbench-hover-text".into()).when(overflows, |text| text.whitespace_normal()).child(hover.text.clone())))
             .when(policy, |panel| panel.child(self.policy_status_bar(cx)))
             .when(preview, |panel| panel.child(
@@ -712,15 +723,15 @@ impl Workbench {
                     .relative()
                     .flex()
                     .items_center()
-                    .child(hover.text.clone())
+                    .child(div().min_w_0().overflow_hidden().text_ellipsis().child(hover.text.clone()))
                     .child(" (")
-                    .child(div().italic().child("preview"))
+                    .child(div().flex_none().italic().child(preview_label))
                     .child(" ")
                     .child(
                         div()
                             .id("configure-preview-mode")
                             .cursor_pointer()
-                            .child(gpui::svg().external_path(gear.to_string_lossy().into_owned()).size(px(FONT_SIZE)).text_color(self.hover_link_color("textLink.foreground")))
+                            .child(self.icon("gear", FONT_SIZE, FONT_SIZE, self.hover_link_color("textLink.foreground")))
                             .on_click(cx.listener(|workbench, _, window, cx| {
                                 workbench.dismiss_hover(cx);
                                 workbench.execute_command("workbench.action.openSettings", vec![serde_json::json!("workbench.editor.enablePreview")], window, cx);
@@ -741,7 +752,7 @@ impl Workbench {
             }));
         let caret = layout.pointer.filter(|_| !measuring).map(|offset| self.hover_pointer(layout.side, layout.origin, size, offset));
         let widget = div().absolute().inset_0().child(panel).children(caret);
-        let element = match hover.fade_in {
+        let element = match hover.fade_in && !(cfg!(feature = "jde-ui") && self.is_motion_reduced()) {
             true => widget.with_animation(("hover-fade-in", hover.serial), Animation::new(Duration::from_millis(100)), |widget, delta| widget.opacity(delta)).into_any_element(),
             false => widget.into_any_element(),
         };
@@ -750,7 +761,7 @@ impl Workbench {
 
     /// hoverWidget.ts: `_markdownRenderer.render` of the contents into `.hover-contents`, at most 500px wide, with the
     /// focused link outlined. A canvas over them records their size for the next frame's layout.
-    fn hover_markdown(&self, markdown: &Value, hover: &ShownHover, cx: &mut Context<Self>) -> impl IntoElement {
+    fn hover_markdown(&self, markdown: &Value, hover: &ShownHover, text_limit: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let mut blocks = markdown_blocks(markdown);
         if let Some(link) = hover.focused_link {
             for span in link_spans(&mut blocks).into_iter().nth(link).into_iter().flatten() {
@@ -770,7 +781,7 @@ impl Workbench {
         )
         .absolute()
         .inset_0();
-        div().relative().max_w(px(TEXT_MAX_WIDTH)).whitespace_normal().child(self.markdown_blocks("workbench-hover", &blocks, style, "", cx)).child(measure)
+        div().relative().max_w(px(text_limit)).whitespace_normal().child(self.markdown_blocks("workbench-hover", &blocks, style, "", cx)).child(measure)
     }
 
     /// hoverWidget.ts `HoverAction` in `.hover-row.status-bar`, over the panel's padding; hoverService.ts gives the row a top
@@ -784,7 +795,7 @@ impl Workbench {
             .mr(px(16.))
             .cursor_pointer()
             .text_color(self.hover_link_color("textLink.foreground"))
-            .child(POLICY_ACTION)
+            .child(policy_action())
             .on_click(cx.listener(|workbench, _, window, cx| {
                 workbench.dismiss_hover(cx);
                 workbench.apply_settings_filter("@hasPolicy", window, cx);
@@ -795,7 +806,7 @@ impl Workbench {
             .mb(px(-PADDING_Y))
             .border_t_1()
             .border_color(separator)
-            .child(div().flex().px(px(PADDING_X)).line_height(px(STATUS_BAR_HEIGHT)).bg(self.color("editorHoverWidget.statusBarBackground")).when(cfg!(feature = "jde-preview"), |bar| bar.rounded_b(px(9.))).child(action))
+            .child(div().flex().px(px(PADDING_X)).line_height(px(STATUS_BAR_HEIGHT)).bg(self.color("editorHoverWidget.statusBarBackground")).when(cfg!(feature = "jde-ui"), |bar| bar.rounded_b(px(9.))).child(action))
     }
 
     /// A hover link clicked or opened with Enter: the hover hides, then the opener opens the link. Links the markdown
@@ -871,10 +882,18 @@ impl Hovers {
     }
 }
 
-fn wrapped_lines(text: &str, window: &Window) -> usize {
+fn tooltip_width(viewport: f32) -> f32 {
+    if cfg!(feature = "jde-ui") { (viewport - 2. * WINDOW_EDGE_MARGIN).clamp(1., MAX_WIDTH) } else { MAX_WIDTH }
+}
+
+fn tooltip_text_width(viewport: f32, padding_x: f32) -> f32 {
+    if cfg!(feature = "jde-ui") { (tooltip_width(viewport) - 2. * padding_x - HOVER_BORDER_WIDTH).clamp(1., TEXT_MAX_WIDTH) } else { TEXT_MAX_WIDTH }
+}
+
+fn wrapped_lines(text: &str, width: f32, window: &Window) -> usize {
     let (font, size) = super::floating::label_font(window, FONT_SIZE);
     let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    let lines = window.text_system().shape_text(text.to_string().into(), size, &[run], Some(px(TEXT_MAX_WIDTH)), None);
+    let lines = window.text_system().shape_text(text.to_string().into(), size, &[run], Some(px(width)), None);
     lines.map(|lines| lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum()).unwrap_or(1)
 }
 
@@ -1096,18 +1115,19 @@ struct TitleTooltip {
 }
 
 impl Render for TitleTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let (background, border, foreground) = self.colors;
         div()
             .debug_selector(|| "title-tooltip".into())
-            .max_w(px(700.))
+            .max_w(px(tooltip_width(f32::from(window.viewport_size().width))))
+            .whitespace_normal()
             .px(px(PADDING_X))
             .py(px(PADDING_Y))
             .bg(background)
             .border_1()
             .border_color(border)
-            .rounded(px(if cfg!(feature = "jde-preview") { 10. } else { 8. }))
-            .when(cfg!(feature = "jde-preview"), |tooltip| tooltip.font_family(super::peek_view::UI_FONT))
+            .rounded(px(if cfg!(feature = "jde-ui") { 10. } else { 8. }))
+            .when(cfg!(feature = "jde-ui"), |tooltip| tooltip.font_family(super::peek_view::UI_FONT))
             .text_size(px(12.))
             .line_height(px(19.))
             .text_color(foreground)

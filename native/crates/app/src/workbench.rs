@@ -111,7 +111,7 @@ pub(crate) mod command_line;
 mod shell_command;
 mod relauncher;
 pub(crate) mod title_bar_style;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod ui_font;
 mod update;
 mod update_title_bar;
@@ -261,15 +261,15 @@ pub mod themes;
 mod floating;
 pub(crate) mod quick_input_view;
 mod motion;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod sky;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod station;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod horizon;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod returning;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod winter;
 mod reactions;
 mod text_file_editor_tracker;
@@ -357,7 +357,7 @@ const TITLE_BAR_TOOLBARS: [&str; 3] = [COMMAND_CENTER, update_title_bar::TOOLBAR
 
 pub struct Workbench {
     pub theme: Theme,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     ui_font: ui_font::UiFont,
     /// The contributed color themes the theme picker offers.
     pub color_themes: Vec<ColorThemeEntry>,
@@ -557,6 +557,7 @@ pub struct Workbench {
     middle_scroll: Option<middle_scroll::MiddleScroll>,
     drag_scrolling: Option<drag_scrolling::DragScrolling>,
     smooth_scrolling: Option<smooth_scrolling::SmoothScrolling>,
+    pixel_scroll: Option<smooth_scrolling::PixelScroll>,
     pub quick_inputs: quick_input_view::QuickInputs,
     pub quick_access: quick_access::QuickAccess,
     pub explorer: explorer_actions::ExplorerState,
@@ -607,6 +608,8 @@ pub struct Workbench {
     status_entry_bounds: Rc<std::cell::RefCell<Vec<(gpui::WindowId, String, gpui::Bounds<gpui::Pixels>)>>>,
     /// statusbarModel.ts `getFocusedEntry`: per window, as each window has its own status bar part.
     status_entry_focus: HashMap<gpui::WindowId, String>,
+    /// Independent horizontal overflow in the main window, with keyboard reveal.
+    status_scroll: [gpui::ScrollHandle; 2],
     action_bars: action_bar::ActionBars,
     pub hovers: hover::Hovers,
     /// What the application menu shows now.
@@ -628,13 +631,13 @@ pub struct Workbench {
     /// The terminal Appearance item or panel the context menu shows.
     appearance: Option<appearance_customization::Appearance>,
     pub(super) jde_compact_layout: bool,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     station: Option<station::Station>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     horizon: horizon::Horizon,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     returning: returning::Returning,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     winter: winter::Winter,
     part_grid: part_grid::PartGrid,
     reactions: reactions::Reactions,
@@ -694,7 +697,7 @@ pub struct Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.ui_font.apply(window);
         if let Some(zoom) = self.pending_window_zoom.take() && zoom != window.content_zoom() {
             window.defer(cx, move |window, _| window.set_content_zoom(zoom));
@@ -755,7 +758,7 @@ impl Render for Workbench {
         self.welcome_page_frame(window, cx);
         self.follow_customize_layout(window, cx);
         let viewport = window.viewport_size();
-        self.jde_compact_layout = cfg!(feature = "jde-preview") && layout::is_narrow(f32::from(viewport.width));
+        self.jde_compact_layout = cfg!(feature = "jde-ui") && layout::is_narrow(f32::from(viewport.width));
         let window_border = self.theme.color("window.activeBorder");
         // The reference lays the grid out at the full window size and shifts it inside the 1px window border.
         let inset = if window_border.is_some() { 1. } else { 0. };
@@ -780,7 +783,7 @@ impl Render for Workbench {
             .children(self.banner_part(window, cx))
             .child(self.middle_section(viewport, window, cx))
             .children(status_bar);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let grid = {
             let station = self.station_layer(window, cx);
             let returning = self.returning_layer(window, cx);
@@ -812,7 +815,7 @@ impl Render for Workbench {
             .overflow_hidden()
             .bg(self.shell_background(window.is_window_active()))
             .text_color(self.color("foreground"))
-            .when(cfg!(feature = "jde-preview"), |root| root.font_family("JDE Halo Sans"))
+            .when(cfg!(feature = "jde-ui"), |root| root.font_family("JDE Halo Sans"))
             .text_size(px(13.))
             .capture_key_up(cx.listener(|workbench, event: &gpui::KeyUpEvent, _, cx| workbench.key_up(event, cx)))
             .on_key_down(cx.listener(Self::tab_key_down))
@@ -867,11 +870,11 @@ impl Render for Workbench {
 impl Workbench {
     pub fn new(theme: Theme, app_root: PathBuf, workspace: Option<Workspace>, languages: Languages, settings: Arc<Mutex<Settings>>, host: HostSync, cx: &mut Context<Self>) -> Self {
         let accessibility = accessibility::AccessibilityState::new(&app_root, cx);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let ui_font = ui_font::UiFont::read(&settings.lock().unwrap());
         let mut workbench = Workbench {
             theme,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             ui_font,
             color_themes: Vec::new(),
             extensions: Vec::new(),
@@ -1015,6 +1018,7 @@ impl Workbench {
             middle_scroll: None,
             drag_scrolling: None,
             smooth_scrolling: None,
+            pixel_scroll: None,
             quick_inputs: quick_input_view::QuickInputs::new(cx),
             quick_access: quick_access::QuickAccess::default(),
             explorer: explorer_actions::ExplorerState::new(cx),
@@ -1052,6 +1056,7 @@ impl Workbench {
             status_bar_background: Default::default(),
             status_entry_bounds: Default::default(),
             status_entry_focus: HashMap::new(),
+            status_scroll: Default::default(),
             action_bars: Default::default(),
             hovers: hover::Hovers::default(),
             installed_menubar: None,
@@ -1065,13 +1070,13 @@ impl Workbench {
             icon_select: Default::default(),
             appearance: None,
             jde_compact_layout: false,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             station: Default::default(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             horizon: Default::default(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             returning: Default::default(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             winter: Default::default(),
             part_grid: part_grid::PartGrid::default(),
             reactions: Default::default(),
@@ -1497,9 +1502,11 @@ impl Workbench {
     fn navigation_button(&self, icon: &'static str, title: &'static str, command: &'static str, enabled: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         self.icon(icon, 22., 16., self.navigation_icon_color(enabled))
             .id(command)
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 4. }))
             .when(enabled, |button| {
-                button.cursor_pointer().hover(|button| button.bg(self.color("toolbar.hoverBackground"))).on_click(cx.listener(move |workbench, _, window, cx| {
+                button.cursor_pointer().hover(|button| button.bg(self.color("toolbar.hoverBackground")))
+                    .when(cfg!(feature = "jde-ui"), |button| button.active(|button| button.bg(self.color("toolbar.activeBackground"))))
+                    .on_click(cx.listener(move |workbench, _, window, cx| {
                     workbench.execute_command(command, Vec::new(), window, cx);
                 }))
             })
@@ -1517,7 +1524,7 @@ impl Workbench {
     /// layout controls, and its border. A compact one has no command center and shows the editor actions.
     /// NativeTitlebarPart.minimumHeight: DEFAULT_CUSTOM_TITLEBAR_HEIGHT with the command center, else macTitlebarSize.
     fn title_bar_height(&self, compact: bool) -> f32 {
-        if cfg!(feature = "jde-preview") && !compact {
+        if cfg!(feature = "jde-ui") && !compact {
             return PREVIEW_TITLE_HEIGHT;
         }
         let command_center_visible = !compact && self.setting("window.commandCenter") != Value::Bool(false);
@@ -1554,7 +1561,7 @@ impl Workbench {
             && !window.is_fullscreen()
             && (self.native_title_bar || !self.window_controls_hidden);
         let layout_control_enabled = self.setting("workbench.layoutControl.enabled") != Value::Bool(false);
-        let preview = cfg!(feature = "jde-preview") && !auxiliary;
+        let preview = cfg!(feature = "jde-ui") && !auxiliary;
         let narrow = self.jde_compact_layout;
         let command_width = if preview {
             let preferred: f32 = if narrow { 286. } else { 346. };
@@ -1581,18 +1588,19 @@ impl Workbench {
             .border_color(self.color(if active { "commandCenter.border" } else { "commandCenter.inactiveBorder" }))
             .text_color(if active { self.color("commandCenter.foreground") } else { foreground })
             .hover(|center| center.bg(self.color("commandCenter.activeBackground")).border_color(self.color("commandCenter.activeBorder")).text_color(self.color("commandCenter.activeForeground")))
+            .when(preview, |center| center.active(|center| center.border_color(self.color("focusBorder"))))
             .text_size(px(12.))
             // `.command-center-center.multiple`: 12px padding on each side, outside the 38vw; compact mode's toolbars
             // share the width (`flex: 1`) around commandCenterControl.ts's `circleSmallFilled` spacer.
             .map(|center| match self.command_center_debug_actions(window, cx) {
                 Some(actions) => center
-                    .w(px(viewport_width * 0.38 + 2. + 24.))
+                    .w(px(if preview { command_width } else { viewport_width * 0.38 + 2. + 24. }))
                     .pl(px(12.))
                     .pr(px(12.))
                     .child(actions.flex_1().min_w_0().overflow_hidden())
                     .child(div().debug_selector(|| "command-center-spacer".into()).px(px(8.)).opacity(0.5).child(self.icon("circle-small-filled", 16., 16., self.color("commandCenter.foreground"))))
-                    .child(div().debug_selector(|| "command-center-label".into()).flex_1().min_w_0().child(div().pl(px(8.)).child(self.command_center_label()))),
-                None if preview => center.child(self.preview_command_label(command_width)),
+                    .child(div().debug_selector(|| "command-center-label".into()).flex_1().min_w_0().child(div().pl(px(8.)).truncate().child(self.command_center_label()))),
+                None if preview => center.child(self.preview_command_label(command_width, window)),
                 None => center.child(div().debug_selector(|| "command-center-label".into()).child(self.command_center_label())),
             })
             .child(self.hover_target("command-center", HoverContent::Text(self.command_center_tooltip()), HoverOptions::instant()))
@@ -1628,8 +1636,8 @@ impl Workbench {
             true => {
                 let mut items = Vec::new();
                 // Keep search centered even with a long Git ref. Never place arrows under the menu.
-                let split = preview && space >= 65. && !self.command_center_debugging();
-                let navigation = navigation && (!inline || (split && space >= nav_width));
+                let split = preview && space >= (if inline { 42. } else { 65. }) && !self.command_center_debugging();
+                let navigation = navigation && (!inline || (split && space >= nav_width + 42.));
                 if split && OS == Os::Macintosh {
                     let width = space - if navigation { nav_width } else { 0. };
                     items.push(self.preview_project_controls(width.max(0.), foreground, command_center_bar, cx).into_any_element());
@@ -1745,6 +1753,7 @@ impl Workbench {
                     .debug_selector(move || command.to_owned())
                     .cursor_pointer()
                     .when(preview, |button| button.rounded(px(9.)).hover(|item| item.bg(self.color("toolbar.hoverBackground")))
+                        .active(|item| item.bg(self.color("toolbar.activeBackground")))
                         .on_mouse_down(MouseButton::Right, cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             workbench.preview_layout_menu(event.position, window, cx);
@@ -1797,7 +1806,15 @@ impl Workbench {
             .when(OS == Os::Windows, |right| right.occlude())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!compact, |right| right.children(self.update_title_bar_entry(update_bar, !auxiliary, cx)))
-            .child(title_bar_toolbar(actions_bar, div().flex().items_center().gap(px(if preview { 8. } else { 4. })).children(actions), cx));
+            .child(title_bar_toolbar(actions_bar, div().flex().flex_none().items_center().gap(px(if preview { 8. } else { 4. })).children(actions), cx));
+        // Extra controls contributed by extensions must never cover the search
+        // field. Keep them reachable by scrolling within the trailing region.
+        let right = if inline {
+            right.id("jde-title-controls").max_w(px(((viewport_width - command_width) / 2. - 20.).max(0.)))
+                .overflow_x_scroll().into_any_element()
+        } else {
+            right.into_any_element()
+        };
         // titlebarPart.ts `updateStyles`: an auxiliary title bar keeps `titleBar.border` under the modern UI.
         let border = self.theme.color("titleBar.border").filter(|_| auxiliary);
         div()
@@ -1915,12 +1932,12 @@ impl Workbench {
         items.extend(self.generated_activity_items(hover, window, cx));
         let order = self.activity_bar_containers();
         items.sort_by_key(|(id, _)| order.iter().position(|(other, _)| other == id));
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             let compact = self.jde_compact_layout || self.compact_density();
             let gap = if compact { 10. } else { 17. };
             // The halo extends past its button. Keep the padding inside the scroll clip.
             let items = self.action_bar("activity", true, div().flex().flex_col().items_center().py(px(5.)).gap(px(gap))
-                .children(items.into_iter().map(|(_, item)| item.flex_none())), cx);
+                .children(items.into_iter().map(|(_, item)| item.flex_none().active(|style| style.opacity(0.72)))), cx);
             let hover_color = self.color("modernActivityBarItem.hoverBackground");
             let mut utilities = div().flex_none().flex().flex_col().gap(px(gap));
             for (key, glyph, label, command) in [
@@ -1933,6 +1950,7 @@ impl Workbench {
                     .id(key).debug_selector(move || key.to_owned()).role(gpui::Role::Button).aria_label(title)
                     .rounded(px(18.)).cursor_pointer()
                     .hover(move |style| style.bg(hover_color))
+                    .active(|style| style.bg(self.color("toolbar.activeBackground")))
                     .child(self.hover_target(key, HoverContent::Text(title.to_string()), hover))
                     .when(key == "manage", |item| item
                         .children(self.manage_activity_badge())
@@ -2040,12 +2058,13 @@ impl Workbench {
     /// The checked view: a 32px rounded indicator behind the icon (activityaction.css); High Contrast
     /// hides it and outlines the item in contrastActiveBorder instead (menuActivityBar.css `.hc-black, .hc-light`).
     fn active_view_icon(&self, name: &str) -> Div {
-        if cfg!(feature = "jde-preview") && !self.theme.kind.is_high_contrast() {
+        if cfg!(feature = "jde-ui") && !self.theme.kind.is_high_contrast() {
             let accent = self.color("modernActivityBarItem.activeForeground");
-            let indicator = div().absolute().top(px(-1.)).left(px(-1.)).size(px(38.)).rounded(px(19.))
+            let inset = if self.compact_density() { 2. } else { -1. };
+            let indicator = div().absolute().top(px(inset)).left(px(inset)).size(px(36. - 2. * inset)).rounded(px(18. - inset))
                 .bg(self.color("modernActivityBarItem.activeBackground"));
             // A one-sided stroke on a circular quad leaves a hairline around the opposite edge.
-            let mark = div().absolute().left(px(-6.)).top(px(9.)).w(px(3.)).h(px(18.)).rounded(px(1.5)).bg(accent);
+            let mark = div().absolute().left(px(if self.compact_density() { -2. } else { -6. })).top(px(9.)).w(px(3.)).h(px(18.)).rounded(px(1.5)).bg(accent);
             return div().relative().child(indicator).child(mark).child(self.icon(name, 36., 24., accent));
         }
         let indicator = div().absolute().top(px(2.)).left(px(2.)).size(px(32.)).rounded(px(4.));
@@ -2069,7 +2088,7 @@ impl Workbench {
     fn inactive_view_icon(&self, name: &str, foreground: Rgba) -> Div {
         let hover_background = self.color("modernActivityBarItem.hoverBackground");
         let hover_foreground = self.foreground_or("modernActivityBarItem.hoverForeground");
-        let indicator = div().absolute().top(px(2.)).left(px(2.)).size(px(32.)).rounded(px(if cfg!(feature = "jde-preview") { 16. } else { 4. })).group_hover(ACTIVITY_ITEM_GROUP, |indicator| indicator.bg(hover_background));
+        let indicator = div().absolute().top(px(2.)).left(px(2.)).size(px(32.)).rounded(px(if cfg!(feature = "jde-ui") { 16. } else { 4. })).group_hover(ACTIVITY_ITEM_GROUP, |indicator| indicator.bg(hover_background));
         let icon = self.styled_icon(name, 36., 24., |icon| icon.text_color(foreground).group_hover(ACTIVITY_ITEM_GROUP, |icon| icon.text_color(hover_foreground)));
         div().relative().child(indicator).child(icon)
     }
@@ -2141,7 +2160,7 @@ impl Workbench {
         };
         let foreground = self.foreground_or("sideBar.foreground");
         // explorerviewlet.css: in high contrast an explorer item has a 20px line from the row top, 1px above center.
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let row_height = explorer_actions::EXPLORER_ROW_HEIGHT;
         let label_line = if !preview && self.theme.kind.is_high_contrast() { 20. } else { row_height };
         let row_radius = if preview { row_height / 2. } else { 4. };
@@ -2307,7 +2326,7 @@ impl Workbench {
                 .children(coverage_bars)
                 .children(row_guides)
                 .map(|item| {
-                    #[cfg(feature = "jde-preview")]
+                    #[cfg(feature = "jde-ui")]
                     let item = item.children(self.returning.branch(&path, indent));
                     item
                 })
@@ -2468,9 +2487,9 @@ impl Workbench {
             .px(px(4.))
             // compositePart.ts `updateStyles` adds the border-bottom inside the border-box title, under a fixed-height
             // label and actions (part.css), so nothing in the title moves when a theme defines it.
-            .when_some(self.theme.color("sideBarTitle.border").filter(|_| !cfg!(feature = "jde-preview")), |title, border| title.child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(border)))
+            .when_some(self.theme.color("sideBarTitle.border").filter(|_| !cfg!(feature = "jde-ui")), |title, border| title.child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(border)))
             // part.css `.title-label h2`: ellipsis where `.title-actions` (8px padding-left) takes the room.
-            .child(div().debug_selector(|| "side-bar-title-label".into()).self_start().min_w_0().when(has_start_debug, |label| label.flex_grow(1.).flex_basis(px(0.))).truncate().pl(px(8.)).line_height(px(32.)).text_size(px(12.)).when(cfg!(feature = "jde-preview"), |label| label.font_family("JDE Halo Display").text_size(px(17.))).font_weight(FontWeight::SEMIBOLD).text_color(self.foreground_or("sideBarTitle.foreground")).child(name))
+            .child(div().debug_selector(|| "side-bar-title-label".into()).self_start().min_w_0().when(has_start_debug, |label| label.flex_grow(1.).flex_basis(px(0.))).truncate().pl(px(8.)).line_height(px(32.)).text_size(px(12.)).when(cfg!(feature = "jde-ui"), |label| label.font_family("JDE Halo Display").text_size(px(17.))).font_weight(FontWeight::SEMIBOLD).text_color(self.foreground_or("sideBarTitle.foreground")).child(name))
     }
 
     /// modernUI fontRamp.css: view, part and panel tab headers capitalize their words, all caps with
@@ -2483,7 +2502,7 @@ impl Workbench {
     /// in the theme’s accent for Preview, preserving upstream high-contrast fills.
     fn watermark(&self, size: f32) -> Div {
         let color = match self.theme.kind {
-            ThemeKind::Dark | ThemeKind::Light if cfg!(feature = "jde-preview") => self.color("focusBorder").opacity(0.18).into(),
+            ThemeKind::Dark | ThemeKind::Light if cfg!(feature = "jde-ui") => self.color("focusBorder").opacity(0.18).into(),
             ThemeKind::Dark => gpui::black().opacity(0.3),
             ThemeKind::Light => gpui::black().opacity(0.1),
             ThemeKind::HighContrastDark => rgb(0x3c3c3c).into(),
@@ -2504,6 +2523,9 @@ impl Workbench {
         let background = transition::values_rgba(background);
         self.drawn_status_entries.borrow_mut().clear();
         let window_id = window.window_handle().window_id();
+        let focused = self.status_entry_focus.get(&window_id).filter(|_| self.status_bar_focus.is_focused(window)).and_then(|id| {
+            self.status_entry_bounds.borrow().iter().filter(|(drawn_in, ..)| *drawn_in == window_id).position(|(_, entry, _)| entry == id)
+        });
         self.status_entry_bounds.borrow_mut().retain(|(drawn_in, ..)| *drawn_in != window_id);
         // statusbarpart.css: pointer only on items with a command; status.message has none.
         let restricted_mode = self.restricted_mode_status_item(foreground, cx).and_then(|item| self.status_bar_entry("status.workspaceTrust", crate::nls::tr("Workspace Trust"), None, true, item, cx));
@@ -2512,7 +2534,7 @@ impl Workbench {
         let message = self.status_bar_message();
         let progress = self.window_progress_entry(cx.background_executor().now());
         let receipt = self.reaction_status();
-        let ready = if cfg!(feature = "jde-preview") && message.is_none() && !self.has_save_conflict() && progress.is_none()
+        let ready = if cfg!(feature = "jde-ui") && message.is_none() && !self.has_save_conflict() && progress.is_none()
             && (restricted_mode.is_none() || receipt.is_some()) && !self.statusbar_in_debug_mode()
         {
             let text = if crate::nls::is_russian() { "Готово" } else { "Ready" };
@@ -2536,8 +2558,24 @@ impl Workbench {
         let mut right = self.extension_status_items(false, |priority| priority > EDITOR_STATUS_PRIORITY, foreground, cx);
         right.extend(self.editor_status_items(foreground, window, cx));
         right.extend(self.extension_status_items(false, |priority| priority <= EDITOR_STATUS_PRIORITY, foreground, cx));
-        right.extend(self.notifications_status_item(false, foreground, cx).and_then(|item| self.status_bar_entry("status.notifications", "Notifications", None, false, item, cx)));
+        let right_bell = self.notifications_status_item(false, foreground, cx).and_then(|item| self.status_bar_entry("status.notifications", "Notifications", None, false, item, cx));
         let height = self.status_bar_height();
+        let sides = if cfg!(feature = "jde-ui") {
+            let right_focus = focused.and_then(|index| index.checked_sub(left.len()));
+            // Reserve a little room for both sides even with an exceptionally
+            // long branch or progress message. The bell remains at the edge.
+            let left_min = if left.is_empty() { 0. } else { 72. };
+            let right_min = if right.is_empty() { 0. } else { 112. };
+            let left = self.scrollable_status_side(left, 0, focused, height).min_w(px(left_min));
+            let right = self.scrollable_status_side(right, 1, right_focus, height);
+            let bell = if right_bell.is_some() { 31. } else { 0. };
+            let trailing = div().min_w(px(right_min + bell)).flex().justify_end().gap(px(3.)).h(px(height - 4.))
+                .child(right).children(right_bell.map(|(_, item)| item));
+            [left.into_any_element(), trailing.into_any_element()]
+        } else {
+            right.extend(right_bell);
+            [self.status_bar_side(left).h(px(height - 4.)).into_any_element(), self.status_bar_side(right).h(px(height - 4.)).into_any_element()]
+        };
         div()
             .relative()
             .h(px(height))
@@ -2549,7 +2587,7 @@ impl Workbench {
             .items_center()
             .px(px(self.status_bar_inline_inset()))
             // floatingPanels.css `.matches-shell-background`: the items center in the bar and the gap above it.
-            .when(matches_shell && !cfg!(feature = "jde-preview"), |bar| bar.pb(px(4.)))
+            .when(matches_shell && !cfg!(feature = "jde-ui"), |bar| bar.pb(px(4.)))
             .bg(background)
             .text_color(foreground)
             .text_size(px(12.))
@@ -2560,8 +2598,7 @@ impl Workbench {
                 let radius = px(if is_tahoe_or_newer() { 16. } else { 10. });
                 bar.child(div().absolute().inset_0().border_1().rounded_bl(radius).rounded_br(radius).border_color(border))
             })
-            .child(self.status_bar_side(left).h(px(height - 4.)))
-            .child(self.status_bar_side(right).h(px(height - 4.)))
+            .children(sides)
             .children(self.status_bar_edge_corners(matches_shell, window).map(|corners| status_bar_edge_corner_masks(corners, background)))
             .when(moving, |bar| bar.child(transition::next_frame()))
     }
@@ -2593,7 +2630,8 @@ impl Workbench {
     fn status_bar_message(&self) -> Option<Div> {
         let message = self.chord_status().or_else(|| self.status_message.as_ref().map(|(message, _)| message.clone()))?;
         let (margin, padding) = self.status_item_spacing();
-        Some(div().h_full().ml(px(margin)).px(px(padding)).flex().items_center().child(message))
+        Some(div().h_full().ml(px(margin)).px(px(padding)).flex().items_center()
+            .when(cfg!(feature = "jde-ui"), |item| item.whitespace_nowrap()).child(message))
     }
 
     /// A codicon centered in a square box, or the product icon theme's glyph for it. Drawn as SVG: Wu's text system
@@ -2687,14 +2725,14 @@ fn is_tahoe_or_newer() -> bool {
     false
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn letterpress_path(app_root: &std::path::Path) -> String {
     app_root.join("extensions/jde-design/brand/Fusion.svg").to_string_lossy().into_owned()
 }
 
 /// gpui draws svgs from paths: the letterpress (port/AppIcon.icon's cursor in one fill, its eyes cut out, cropped to the logo) is
 /// written once to the temporary folder.
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 fn letterpress_path(_: &std::path::Path) -> String {
     static PATH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let path = std::env::temp_dir().join(format!("rscode-letterpress-{}.svg", std::process::id()));
@@ -3418,8 +3456,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "jde-preview", target_os = "macos"))]
+#[cfg(all(test, feature = "jde-ui", target_os = "macos"))]
 mod preview_frames;
 
-#[cfg(all(test, feature = "jde-preview"))]
+#[cfg(all(test, feature = "jde-ui"))]
 mod preview_actions_tests;

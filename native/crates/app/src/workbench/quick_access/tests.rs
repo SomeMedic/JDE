@@ -262,17 +262,17 @@ fn the_view_picker_groups_views_by_container_and_opens_the_pick(cx: &mut TestApp
         "Run and Debug",
         "Extensions",
         // The Preview exposes Testing in the rail and puts Terminal first in the panel.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "Testing",
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "--Panel--Terminal",
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "Problems",
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         "--Panel--Problems",
         "Output",
         "Debug Console",
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         "Terminal",
         "--Side Bar / Explorer--Open Editors",
         "No Folder Opened",

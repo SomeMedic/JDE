@@ -64,6 +64,7 @@ impl Workbench {
             .aria_label(name.clone())
             .flex().items_center().flex_none().max_w(px(project_width)).h(px(32.)).gap(px(4.)).px(px(4.))
             .rounded(px(9.)).cursor_pointer().hover(|item| item.bg(self.color("toolbar.hoverBackground")))
+            .active(|item| item.bg(self.color("toolbar.activeBackground")))
             .text_color(foreground).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD)
             .child(self.icon("folder-opened", 19., 18., self.foreground_or("charts.yellow")))
             .when(project_width >= 84., |item| item.child(div().min_w_0().truncate().child(name.clone())))
@@ -89,6 +90,7 @@ impl Workbench {
                 .when(width >= 210., |item| item.child(self.icon("chevron-down", 12., 12., muted)))
                 .child(self.hover_target("jde-title-branch", HoverContent::Text(label.to_owned()), HoverOptions::instant()))
                 .when(enabled, |item| item.cursor_pointer().hover(|item| item.bg(self.color("toolbar.hoverBackground")))
+                    .active(|item| item.bg(self.color("toolbar.activeBackground")))
                     .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
                         if !event.modifiers().platform {
                             drop(workbench.run_dto_command(&checkout, window, cx));
@@ -99,21 +101,31 @@ impl Workbench {
         controls
     }
 
-    pub(super) fn preview_command_label(&self, width: f32) -> Div {
-        let label = if self.editor_show_tabs() == "none" && self.editors.active().is_some() {
+    pub(super) fn preview_command_label(&self, width: f32, window: &Window) -> Div {
+        let show_file = self.editor_show_tabs() == "none" && self.editors.active().is_some();
+        let mut label = if show_file {
             self.command_center_label()
         } else if crate::nls::is_russian() {
             "Поиск файлов и команд".to_owned()
         } else {
             "Search files and commands".to_owned()
         };
+        // Two borders, horizontal padding, search icon and first gap. Drop
+        // the keycap before shortening the prompt, never a document title.
+        let size = if self.jde_compact_layout { 13. } else { 14. };
+        let remaining = width - 2. - 24. - 18. - 10.;
+        let label_width = super::panel::text_width(&label, size, window).ceil();
+        if !show_file && label_width > remaining {
+            label = crate::nls::tr("Search").to_owned();
+        }
         let shortcut = self.keybindings.resolver.lookup_primary_keybinding("workbench.action.showCommands", &self.context_keys)
-            .map(|item| crate::keybindings::label(&item.keybinding)).filter(|_| width >= 270.);
+            .map(|item| crate::keybindings::label(&item.keybinding))
+            .filter(|keys| label_width + 10. + 12. + super::panel::text_width(keys, 12., window).ceil() <= remaining);
         let foreground = self.foreground_or("commandCenter.foreground");
         div().debug_selector(|| "command-center-label".into()).flex().items_center().justify_center()
-            .min_w_0().w_full().gap(px(10.)).px(px(12.)).text_size(px(if self.jde_compact_layout { 13. } else { 14. }))
+            .min_w_0().w_full().gap(px(10.)).px(px(12.)).text_size(px(size))
             .child(self.icon("search", 18., 16., foreground))
-            .when(width >= 110., |row| row.child(div().min_w_0().truncate().child(label)))
+            .when(remaining >= 56. && (show_file || label_width <= remaining || super::panel::text_width(&label, size, window) <= remaining), |row| row.child(div().min_w_0().truncate().child(label)))
             .when_some(shortcut, |row, keys| row.child(div().flex_none().h(px(22.)).px(px(6.)).rounded(px(6.))
                 .bg(foreground.opacity(0.10)).text_color(self.foreground_or("descriptionForeground")).text_size(px(12.)).child(keys)))
     }

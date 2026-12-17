@@ -101,6 +101,29 @@ fn refuses_a_folder_name_outside_the_folder() {
 }
 
 #[test]
+fn replacing_a_gallery_dependency_with_the_same_vsix_version_keeps_the_live_folder() {
+    let fixture = Fixture::new("same-version-platform");
+    let user = &fixture.extensions;
+    let vsix = fixture.vsix("1.0.0", "^1.80.0");
+    user.install_vsix(&vsix).unwrap();
+    let local = user.folder.join("port.sample-1.0.0");
+    let gallery = user.folder.join("port.sample-1.0.0-universal");
+    std::fs::rename(&local, &gallery).unwrap();
+    user.add_to_profile(&user.extensions_file, "port.sample", "1.0.0", &gallery, json!({"targetPlatform":"universal"})).unwrap();
+    user.install_vsix(&vsix).unwrap();
+    assert_eq!(user.removed().unwrap(), json!({"port.sample-1.0.0-universal":true}).as_object().unwrap().clone());
+    // Older builds also queued the live VSIX folder for deletion.
+    let mut stale = user.removed().unwrap();
+    stale.insert("port.sample-1.0.0".into(), json!(true));
+    user.write_removed(&stale).unwrap();
+    user.clean_up().unwrap();
+    assert_eq!(user.scan().unwrap().len(), 1);
+    assert!(local.join("package.json").is_file());
+    assert!(!gallery.exists());
+    assert!(user.removed().unwrap().is_empty());
+}
+
+#[test]
 fn an_update_marks_the_old_version_for_removal() {
     let fixture = Fixture::new("update");
     fixture.extensions.install_vsix(&fixture.vsix("1.0.0", "^1.80.0")).unwrap();

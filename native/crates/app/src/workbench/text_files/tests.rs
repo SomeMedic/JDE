@@ -140,7 +140,7 @@ fn a_file_changed_on_disk_fails_the_save_until_overwrite(cx: &mut TestAppContext
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn answer_conflict(wb: &gpui::Entity<Workbench>, button: usize, cx: &mut VisualTestContext) {
     wb.update(cx, |w, cx| {
         assert_eq!(w.dialogs.len(), 1);
@@ -150,7 +150,7 @@ fn answer_conflict(wb: &gpui::Entity<Workbench>, button: usize, cx: &mut VisualT
     cx.run_until_parked();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_conflict_overwrite_requires_the_confirmed_file_and_buffer(cx: &mut TestAppContext) {
     let (dir, wb, cx) = workbench_in("preview-overwrite", "{}", cx);
@@ -186,7 +186,7 @@ fn preview_conflict_overwrite_requires_the_confirmed_file_and_buffer(cx: &mut Te
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_conflict_revert_protects_cancelled_and_stale_edits(cx: &mut TestAppContext) {
     let _ru = crate::nls::test_pack::russian();
@@ -662,7 +662,7 @@ fn save_as_through_a_symlink_keeps_the_source_conflict_check(cx: &mut TestAppCon
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_signature_only_follows_a_confirmed_current_revision(cx: &mut TestAppContext) {
     let (dir, wb, cx) = workbench_in("signature", r#"{"workbench.reduceMotion":"off"}"#, cx);

@@ -229,12 +229,12 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.settings_modal_key(keystroke, window, cx) {
             cx.stop_propagation();
             return;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.station_key(keystroke, window, cx) {
             return;
         }

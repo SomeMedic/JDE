@@ -1,181 +1,32 @@
 #!/usr/bin/env python3
-"""Assemble a local ad-hoc JDE build using the signed 1.150 runtime on macOS."""
+"""Package a local JDE on macOS from Code OSS sources and a release binary."""
 import argparse
-import base64
-from datetime import datetime, timezone
-import hashlib
-import platform
-import tarfile
-import json
 import os
 from pathlib import Path
-import plistlib
-import shutil
 import subprocess
 import sys
-import tempfile
-
-
-def run(*command):
-    subprocess.run(command, check=True)
-
-
-def include_pty(app, archive):
-    # This package is already locked in the upstream 1.150 pnpm-lock.yaml.
-    # Swift imports it from the editor, even for an ordinary source file.
-    expected = "0+5A9oLX4GYEaPTNAxhVKe8AF4yCnJWdR7V5l4LO9crYafPtJyU73pLDxNxpYvXVuT+4JxxRXZmq4fPTI6630A=="
-    target = app / "node_modules/node-pty"
-    if target.is_dir():
-        return
-    if not archive:
-        raise ValueError("Bootstrap requires --node-pty pointing to the locked node-pty-1.2.0-beta.19.tgz")
-    arch = "darwin-arm64" if platform.machine() == "arm64" else "darwin-x64"
-    with archive.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha512").digest() != base64.b64decode(expected):
-            raise ValueError("Unexpected node-pty archive")
-        stream.seek(0)
-        with tarfile.open(fileobj=stream, mode="r:gz") as tgz:
-            for entry in tgz:
-                name = entry.name.removeprefix("package/")
-                if not entry.isfile() or not (name in ("LICENSE", "package.json") or
-                                               name.startswith(("lib/", "prebuilds/" + arch + "/"))):
-                    continue
-                entry.name = name
-                tgz.extract(entry, path=target, filter="data")
-    for item in ("pty.node", "spawn-helper"):
-        run("codesign", "--force", "--timestamp=none", "--sign", "-", target / "prebuilds" / arch / item)
-
-
-def include_preview(root, contents, info):
-    preview = root / "port/preview"
-    resources = contents / "Resources"
-    extensions = resources / "app/extensions"
-    # Strip the stock color providers from the staged manifests too, so the
-    # extension host sees the same catalogue. Keep icon themes and all other contributions.
-    for manifest in extensions.glob("*/package.json"):
-        package = json.loads(manifest.read_bytes())
-        if package.get("contributes", {}).pop("themes", None) is not None:
-            manifest.write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n")
-    design = extensions / "jde-design"
-    design.mkdir()
-    for name in ("package.json", "package.nls.json", "package.nls.ru.json"):
-        shutil.copyfile(preview / name, design / name)
-    run(sys.executable, "-B", preview / "themes/generate.py", "--check")
-    (design / "themes").mkdir()
-    for theme in json.loads((design / "package.json").read_text())["contributes"]["themes"]:
-        shutil.copyfile(preview / theme["path"], design / theme["path"])
-    run(sys.executable, "-B", preview / "assets.py", "--install", design)
-    (design / "brand").mkdir()
-    for name in ("Fusion.svg", "Fusion-mono.svg", "Fusion-light.svg"):
-        shutil.copyfile(preview / "brand" / name, design / "brand" / name)
-    shutil.copyfile(preview / "brand/Fusion.icns", resources / "AppIcon.icns")
-    # Keep Finder associations, URL handlers and the stable asset catalog out of the preview.
-    (resources / "Assets.car").unlink(missing_ok=True)
-    for key in ("CFBundleIconName", "CFBundleDocumentTypes", "CFBundleURLTypes", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations"):
-        info.pop(key, None)
-    info["CFBundleIconFile"] = "AppIcon.icns"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--runtime", type=Path, default=Path("output/JDE.app"))
-    parser.add_argument("--node-pty", type=Path)
-    parser.add_argument("--preview", action="store_true", help="Package a jde-preview build with its own profile and design kit")
+    parser.add_argument("--preview", action="store_true", help="Package the separate jde-preview profile")
+    # Keep older build commands working without touching their bootstrap bundle.
+    parser.add_argument("--runtime", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--node-pty", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.node_pty:
-        args.node_pty = args.node_pty.resolve(strict=True)
+    if args.runtime or args.node_pty:
+        print("JDE now builds its own runtime. --runtime and --node-pty are ignored.", file=sys.stderr)
     output = args.output.absolute()
     if output.suffix != ".app" or output.exists() or output.is_symlink():
         parser.error("Choose an unused path ending in .app")
-    binary = args.binary.resolve(strict=True)
-    source = args.runtime.resolve(strict=True)
-    if source in output.resolve().parents:
-        parser.error("The output must be outside the source runtime")
-    # Probe the compiled profile before packaging. The ordinary executable takes the
-    # --version path and writes only to the throwaway directory.
-    with tempfile.TemporaryDirectory() as scratch:
-        identity = subprocess.check_output([binary, "--jde-preview-id", "--version", "--user-data-dir", scratch],
-                                           text=True, timeout=15).strip()
-        expected_preview = ".jde-preview-14" if args.preview else None
-        actual_preview = identity if identity.startswith(".jde-preview") else None
-        if actual_preview != expected_preview:
-            parser.error("--preview and the Rust feature jde-preview must agree")
     root = Path(__file__).resolve().parents[2]
-    os.chdir(root)
-    resources = source / "Contents/Resources"
-    run("codesign", "--verify", "--deep", "--strict", source)
-    reference = json.loads((resources / "app/product.json").read_text())
-    if reference.get("darwinBundleIdentifier") == "dev.somemedic.jde":
-        # Explicitly selected, trusted local build. Its Bun, built-ins and
-        # Code-OSS assets are reused, never its editor or extension-host JS.
-        run("codesign", "--verify", "-R", '=identifier "dev.somemedic.jde"', source)
-    else:
-        run("codesign", "--verify", "-R",
-            '=anchor apple generic and identifier "com.rokartur.rscode" and certificate leaf[subject.OU] = "N529W98U62"', source)
-        if reference["commit"] != "a2b0c4cf65842689954e3b9b266de2d4852d1661":
-            parser.error("The bootstrap runtime must be RSCode 1.150.0.1")
-    host = Path("out-exthost/bootstrap-exthost.js")
-    for item in [Path("port/product.json"), Path("port/tools/build-exthost"), *Path("port/patches").glob("src-*.patch")]:
-        if item.stat().st_mtime_ns > host.stat().st_mtime_ns:
-            parser.error("Run port/tools/build-exthost again")
-    vscode = Path(os.environ.get("VSCODE_SRC", "upstream"))
-    product = json.loads((vscode / "product.json").read_text())
-    product.update(json.loads(Path("port/product.json").read_text()))
-    if product.get("updateUrl") or product["applicationName"] != "jde":
-        parser.error("Local JDE builds require a separate identity and no update channel")
-    version = json.loads((vscode / "package.json").read_text())["version"]
-    if version != reference["version"].removesuffix("-jde.dev"):
-        parser.error("VSCODE_SRC must match the runtime")
-    product.update(version=version + "-jde.dev", quality="stable",
-                   date=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                   commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() + "-local")
+    command = ["bun", "port/tools/package-app", "--local"]
     if args.preview:
-        product.update(nameShort="JDE Preview 14", nameLong="JDE Preview 14", applicationName="jde-preview-14",
-                       dataFolderName=".jde-preview-14", sharedDataFolderName=".jde-preview-14/shared",
-                       darwinBundleIdentifier="dev.somemedic.jde.preview14", urlProtocol="jde-preview-14")
-    with tempfile.TemporaryDirectory(dir=output.parent) as stage:
-        bundle = Path(stage) / "JDE.app"
-        contents = bundle / "Contents"
-        mac = contents / "MacOS"
-        mac.mkdir(parents=True)
-        run("ditto", "--norsrc", "--noextattr", resources, contents / "Resources")
-        shutil.copy(binary, mac / "jde")
-        shutil.copy(source / "Contents/MacOS/bun", mac / "bun")
-        app = contents / "Resources/app"
-        include_pty(app, args.node_pty)
-        run("bun", root / "port/tools/jde-typescript.ts", app)
-        shutil.copy(host, app / "out-exthost" / host.name)
-        for notice in ("NOTICE.txt", "LICENSE.txt"):
-            shutil.copyfile(notice, app / notice)
-        shutil.copyfile(root / "native/i18n/ru/LICENSE.md", app / "LICENSE-vscode-loc.txt")
-        (app / "product.json").write_text(json.dumps(product, indent=2))
-        cli = (vscode / "resources/darwin/bin/code.sh").read_text()
-        (app / "bin/code").write_text(cli.replace("@@NAME@@", "jde").replace("@@APPNAME@@", product["applicationName"]))
-        (app / "bin/code").chmod(0o755)
-        info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-        info.update(CFBundleLocalizations=["en", "ru"], CFBundleDevelopmentRegion="en", CFBundleName=product["nameShort"], CFBundleDisplayName=product["nameLong"],
-                    CFBundleIdentifier=product["darwinBundleIdentifier"], CFBundleExecutable="jde",
-                    NSHumanReadableCopyright=product["jdeCopyright"] + " " + product["jdeBasis"],
-                    CFBundleShortVersionString=version, CFBundleVersion=version + "." + str(product["release"]),
-                    CFBundleURLTypes=[dict(CFBundleTypeRole="Viewer", CFBundleURLName=product["nameLong"],
-                                           CFBundleURLSchemes=[product["urlProtocol"]])])
-        for doc in info.get("CFBundleDocumentTypes", []):
-            doc["LSHandlerRank"] = "Alternate"
-        if args.preview:
-            include_preview(root, contents, info)
-        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        (contents / "PkgInfo").write_bytes(b"APPL????")
-        entitlements = Path(stage) / "jit.plist"
-        entitlements.write_bytes(plistlib.dumps({"com.apple.security.cs.allow-jit": True,
-                                                 "com.apple.security.cs.allow-unsigned-executable-memory": True,
-                                                 "com.apple.security.cs.disable-library-validation": True}))
-        run("codesign", "--force", "--timestamp=none", "--options", "runtime", "--sign", "-",
-            "--entitlements", entitlements, bundle)
-        run("codesign", "--verify", "--deep", "--strict", bundle)
-        bundle.rename(output)
-    print(output)
+        command.append("--preview")
+    env = dict(os.environ, JDE_BINARY=str(args.binary.resolve(strict=True)), OUT=str(output))
+    subprocess.run(command, cwd=root, env=env, check=True)
 
 
 if __name__ == "__main__":

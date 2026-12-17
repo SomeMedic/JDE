@@ -37,7 +37,7 @@ impl Workbench {
         watcher.on_error(self.watch_errors.clone());
         self.settings_watcher.watcher = Some(watcher);
         self.sync_settings_watches();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.notify_settings_document_errors(cx);
         cx.spawn_in(window, async move |workbench, cx| {
             while receiver.next().await.is_some() {
@@ -133,7 +133,7 @@ impl Workbench {
                 let _ = workbench.update(cx, |workbench, cx| {
                     let before = workbench.model_creation_options();
                     let change = workbench.settings.lock().unwrap().set_provider_folder(&folder, files);
-                    #[cfg(feature = "jde-preview")]
+                    #[cfg(feature = "jde-ui")]
                     workbench.notify_settings_document_errors(cx);
                     if !change.keys.is_empty() {
                         workbench.configuration_changed(&change, before, cx);
@@ -185,7 +185,7 @@ impl Workbench {
         self.reload_settings_files(None, cx);
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     fn notify_settings_document_errors(&mut self, cx: &mut Context<Self>) {
         use crate::notifications::{Notification, Severity};
         let errors = {
@@ -204,7 +204,7 @@ impl Workbench {
     fn reload_settings_files(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let before = self.model_creation_options();
         let change = self.settings.lock().unwrap().reload_changed_files();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.notify_settings_document_errors(cx);
         let folders_changed = self.settings.lock().unwrap().workspace.as_ref().map(|workspace| &workspace.folders) != self.workspace().map(|workspace| &workspace.folders);
         if folders_changed {
@@ -247,11 +247,11 @@ impl Workbench {
     /// Only a write from the settings editor can identify the exact row it just changed.
     /// File watchers, profiles, policies and extension registrations still refresh the full model.
     pub(super) fn apply_configuration_change(&mut self, change: &Change, before: Vec<CreationOptions>, edited_key: Option<&str>, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if affects(change, "jde.ui") {
             self.ui_font = super::ui_font::UiFont::read(&self.settings.lock().unwrap());
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.notify_settings_document_errors(cx);
         self.host.send_configuration_change(&self.settings.lock().unwrap(), change);
         if affects(change, "window.zoomLevel") || (affects(change, "window.zoomPerWindow") && self.setting("window.zoomPerWindow") == false) {

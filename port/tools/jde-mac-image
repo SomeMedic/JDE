@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Make an optional drag-to-Applications image from an already signed JDE.app."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def verify(bundle):
+    run("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R",
+        '=identifier "dev.somemedic.jde"', bundle)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    app = args.bundle.resolve(strict=True)
+    output = args.output.absolute()
+    if output.suffix != ".dmg" or output.exists() or output.is_symlink() or app in output.resolve().parents:
+        parser.error("Choose an unused .dmg path outside the application")
+    verify(app)
+    icon = (app / "Contents/Resources/AppIcon.icns").read_bytes()
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        root = Path(temp)
+        source, mount, image = root / "source", root / "mounted", root / "JDE.dmg"
+        source.mkdir()
+        mount.mkdir()
+        run("/usr/bin/ditto", app, source / "JDE.app")
+        (source / "Applications").symlink_to("/Applications")
+        (source / ".VolumeIcon.icns").write_bytes(icon)
+        draft = root / "draft.dmg"
+        run("/usr/bin/hdiutil", "create", "-quiet", "-volname", "JDE", "-fs", "HFS+",
+            "-srcfolder", source, "-format", "UDRW", draft)
+        # A folder's Finder flags do not propagate to the HFS+ volume root.
+        run("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", mount, draft)
+        try:
+            run("/usr/bin/SetFile", "-a", "C", mount)
+        finally:
+            run("/usr/bin/hdiutil", "detach", "-quiet", mount)
+        run("/usr/bin/hdiutil", "convert", "-quiet", draft, "-format", "UDZO", "-o", image)
+        mount.mkdir(exist_ok=True)
+        run("/usr/bin/hdiutil", "verify", "-quiet", image)
+        run("/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, image)
+        try:
+            verify(mount / "JDE.app")
+            if os.readlink(mount / "Applications") != "/Applications":
+                raise ValueError("Invalid Applications shortcut")
+            flags = subprocess.check_output(["/usr/bin/GetFileInfo", "-a", mount], text=True)
+            if "C" not in flags or (mount / ".VolumeIcon.icns").read_bytes() != icon:
+                raise ValueError("Missing JDE volume icon")
+        finally:
+            run("/usr/bin/hdiutil", "detach", "-quiet", mount)
+        os.link(image, output)
+    print(f"Verified {output.name}")
+
+
+if __name__ == "__main__":
+    main()

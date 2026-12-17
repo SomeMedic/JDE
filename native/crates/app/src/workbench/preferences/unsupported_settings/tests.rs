@@ -142,16 +142,22 @@ fn an_untrusted_setting_offers_to_manage_workspace_trust(cx: &mut gpui::TestAppC
         workbench.render_unsupported_settings_markers(cx);
         workbench
     });
-    let actions = |line: u64| {
+    let actions = |cx: &mut gpui::VisualTestContext, line: u64| {
         workbench.read_with(cx, |workbench, _| {
             let range = json!({ "startLineNumber": line, "startColumn": 5, "endLineNumber": line, "endColumn": 5 });
             workbench.unsupported_settings_code_actions(workbench.editors.active().unwrap(), &range).unwrap().1["actions"].clone()
         })
     };
-    let on_setting = actions(2);
+    let on_setting = actions(cx, 2);
     assert_eq!((on_setting[0]["title"].as_str(), on_setting[0]["command"]["id"].as_str()), (Some("Manage Workspace Trust"), Some("workbench.trust.manage")));
     assert_eq!(on_setting[0]["diagnostics"][0]["startLineNumber"], 2);
-    assert_eq!(actions(3), json!([]));
+    assert_eq!(actions(cx, 3), json!([]));
+    let _ru = crate::nls::test_pack::russian();
+    workbench.update(cx, |workbench, cx| workbench.render_unsupported_settings_markers(cx));
+    let on_setting = actions(cx, 2);
+    assert_eq!(on_setting[0]["title"], "Управление доверием к рабочей области");
+    assert_eq!(on_setting[0]["command"]["id"], "workbench.trust.manage");
+    assert!(on_setting[0]["diagnostics"][0]["message"].as_str().unwrap().contains("доверенной рабочей области"));
 }
 
 #[test]

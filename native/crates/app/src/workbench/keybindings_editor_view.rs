@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 
 use std::collections::HashMap;
@@ -55,7 +55,7 @@ const TABLE_BORDER_FADE: Duration = Duration::from_millis(200);
 /// `DefineKeybindingWidget.WIDTH` and `HEIGHT`.
 const DEFINE_WIDTH: f32 = 400.;
 const DEFINE_HEIGHT: f32 = 110.;
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 const SEARCH_PLACEHOLDER: &str = "Type to search in keybindings";
 const RECORDING_PLACEHOLDER: &str = "Recording Keys. Press Escape to exit";
 const DIRTY_FILE_ERROR: &str = "Unable to write because the keybindings configuration file has unsaved changes. Please save it first and then try again.";
@@ -135,7 +135,7 @@ pub struct KeybindingsEditor {
     unselected: bool,
     hovered: Option<usize>,
     sort_by_precedence: bool,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     only_user: bool,
     /// Record Keys is checked: keys pressed in the search are typed as their user settings labels.
     recording: bool,
@@ -195,7 +195,7 @@ impl KeybindingsEditor {
             unselected: false,
             hovered: None,
             sort_by_precedence: false,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             only_user: false,
             recording: false,
             recorded: Vec::new(),
@@ -452,7 +452,7 @@ impl Workbench {
             editor.open = true;
             editor.maximized = false;
             editor.sort_by_precedence = false;
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             { editor.only_user = false; }
             editor.recording = false;
             editor.recorded.clear();
@@ -507,7 +507,7 @@ impl Workbench {
     fn render_keybindings_entries(&mut self, reset: bool, preserve_focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let editor = &mut self.keybindings_editor;
         editor.entries = editor.model.fetch(&editor.search.value, editor.sort_by_precedence);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if editor.only_user {
             editor.entries.retain(|entry| entry.row.source == Source::User);
         }
@@ -634,7 +634,7 @@ impl Workbench {
         if !command.starts_with("workbench.") || MODAL_ALLOWED_COMMANDS.contains(&command.as_str()) {
             return false;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(super::modal_editor_group::SETTINGS_EDITOR_PATH) {
             return self.settings_dialog_focused(window, _cx);
         }
@@ -890,7 +890,7 @@ impl Workbench {
             }
             return;
         }
-        let page = (f32::from(editor.list.viewport_bounds().size.height) / if cfg!(feature = "jde-preview") { 41. } else { 24. }).floor().max(1.) as usize;
+        let page = (f32::from(editor.list.viewport_bounds().size.height) / if cfg!(feature = "jde-ui") { 41. } else { 24. }).floor().max(1.) as usize;
         let index = match key {
             "down" => current.map_or(0, |index| (index + 1).min(count - 1)),
             "up" => current.map_or(0, |index| index.saturating_sub(1)),
@@ -947,9 +947,9 @@ impl Workbench {
         let viewport = window.viewport_size();
         let (window_width, window_height) = (f32::from(viewport.width), f32::from(viewport.height));
         let available_height = (window_height - TITLE_BAR_HEIGHT).max(0.);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let settings = self.modal_shows(super::modal_editor_group::SETTINGS_EDITOR_PATH);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let service_size = [
             (super::modal_editor_group::KEYBINDINGS_EDITOR_PATH, (946., 680.)),
             (super::modal_editor_group::PROFILES_EDITOR_PATH, (895., 620.)),
@@ -957,11 +957,11 @@ impl Workbench {
         ].into_iter().find_map(|(path, size)| self.modal_shows(path).then_some(size));
         let (width, height) = match self.keybindings_editor.maximized {
             true => ((window_width - MODAL_MAXIMIZED_PADDING).max(0.), (available_height - TITLE_BAR_HEIGHT.max(MODAL_MAXIMIZED_PADDING)).max(0.)),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             false if settings && self.settings_editor.show_basics() => ((window_width - 48.).clamp(0., 1082.), (available_height - 24.).clamp(0., 631.)),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             false if settings => ((window_width * 0.9).min(1482.), (available_height * 0.9).min(MODAL_MAX_HEIGHT)),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             false if service_size.is_some() => {
                 let (max_w, max_h) = service_size.unwrap_or_default();
                 ((window_width - 48.).clamp(0., max_w), (available_height - 24.).clamp(0., max_h))
@@ -971,7 +971,7 @@ impl Workbench {
         let height = height.min(available_height);
         let left = ((window_width - width) / 2.).round();
         let top = ((window_height - height) / 2.).max(TITLE_BAR_HEIGHT).round();
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         // GPUI clips children to a rectangle. Keep the editor above the curved bottom corners.
         let footer = if preview && !self.modal_shows(super::modal_editor_group::PROFILES_EDITOR_PATH) { 16. } else { 0. };
         let editor_height = (height - 2. - MODAL_HEADER_HEIGHT - 1. - footer).max(0.);
@@ -1018,22 +1018,27 @@ impl Workbench {
             .child(editor);
         // Keep the entire parent, including its toolbar and rounded footer,
         // under the capture surface while recording a new shortcut.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let modal = modal.when(self.modal_shows(super::modal_editor_group::KEYBINDINGS_EDITOR_PATH) && self.define_widget_shown(false), |modal| {
-            modal.child(self.define_keybinding_widget(width, height, window, cx).rounded(px(17.)))
+            let capture = self.define_keybinding_widget(width, height, window, cx).rounded(px(17.));
+            modal.child(self.service_passage("jde-assign-shortcut", 0, window).fade(capture, 0))
         });
+        #[cfg(feature = "jde-ui")]
+        let shade = self.modal_shade(true, window);
+        #[cfg(not(feature = "jde-ui"))]
+        let shade = 1_f32;
         let block = div()
             .id("modal-editor-block")
             .absolute()
             .inset_0()
-            .bg(rgba(0x00000080))
+            .bg(rgba((128. * shade).round() as u32))
             .occlude()
             // A press outside the dialog closes the modal.
             .on_mouse_down(MouseButton::Left, cx.listener(|workbench, _, window, cx| workbench.close_modal_editor(window, cx)))
-            .child(modal);
+            .child(modal.when(shade < 1., |modal| modal.opacity(0.82 + 0.18 * shade)));
         // The enum menu paints in a deferred layer above this shield. A click on its
         // trigger, another field or the backdrop dismisses just that menu.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let block = block.when(settings && self.settings_editor.dropdown_open(), |block| {
             block.child(div().absolute().inset_0().occlude()
                 .on_mouse_down(MouseButton::Left, cx.listener(|w, _, _, cx| {
@@ -1046,23 +1051,23 @@ impl Workbench {
 
     /// `workbench.action.closeModalEditor`: the modal part closes with the editor it shows.
     pub(super) fn close_modal_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(super::modal_editor_group::KEYBINDINGS_EDITOR_PATH) && self.define_widget_shown(false) {
             return self.hide_define(None, window, cx);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(super::modal_editor_group::PROFILES_EDITOR_PATH) && self.user_data_profiles.editor.new_profile.is_some() {
             return self.discard_new_profile(window, cx);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(super::modal_editor_group::SETTINGS_EDITOR_PATH) && self.dismiss_settings_dropdown(cx) {
             return;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.advanced_settings_visible() {
             return self.close_advanced_settings(window, cx);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if [
             super::modal_editor_group::SETTINGS_EDITOR_PATH,
             super::modal_editor_group::KEYBINDINGS_EDITOR_PATH,
@@ -1088,7 +1093,7 @@ impl Workbench {
             self.icon(name, 22., 16., foreground)
                 .id(command)
                 .debug_selector(move || command.into())
-                .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
+                .rounded(px(if cfg!(feature = "jde-ui") { 7. } else { 4. }))
                 .cursor_pointer()
                 .hover(|item| item.bg(self.color("toolbar.hoverBackground")))
                 .child(self.action_hover(title, command, super::hover::HoverOptions::mouse()))
@@ -1108,7 +1113,7 @@ impl Workbench {
             .pl(px(10.))
             .pr(px(8.))
             .bg(self.color("titleBar.activeBackground"))
-            .when(cfg!(feature = "jde-preview"), |header| header.rounded_t(px(17.)).pl(px(14.)).pr(px(10.)))
+            .when(cfg!(feature = "jde-ui"), |header| header.rounded_t(px(17.)).pl(px(14.)).pr(px(10.)))
             .text_color(foreground)
             .border_b_1()
             .border_color(self.theme.color("titleBar.border").unwrap_or(transparent()))
@@ -1168,7 +1173,7 @@ impl Workbench {
             .icon("toolbar-more", 22., 16., foreground)
             .id("modal-editor-more")
             .debug_selector(|| "modal-editor-more".into())
-            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 7. } else { 4. }))
             .when(open, |button| button.bg(self.color("toolbar.activeBackground")))
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
@@ -1185,18 +1190,22 @@ impl Workbench {
     /// `.keybindings-editor`: the header with the search and the table, the define widget over them.
     fn keybindings_editor_pane(&mut self, width: f32, height: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         self.keybindings_changed(window, cx);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let padding = 28_f32.min((width * 0.04).max(0.));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let table_width = (width - 2. * padding).max(0.);
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let table_width = width - 27.;
-        let parent_hosts_dialog = cfg!(feature = "jde-preview") && self.modal_shows(super::modal_editor_group::KEYBINDINGS_EDITOR_PATH);
+        let parent_hosts_dialog = cfg!(feature = "jde-ui") && self.modal_shows(super::modal_editor_group::KEYBINDINGS_EDITOR_PATH);
         let define = (!parent_hosts_dialog && self.define_widget_shown(false)).then(|| self.define_keybinding_widget(width, height, window, cx));
+        #[cfg(feature = "jde-ui")]
+        let define = define.map(|d| self.service_passage("jde-assign-shortcut", 0, window).fade(d, 0));
         let pane = div().relative().flex_1().min_h_0().flex().flex_col().text_color(self.color("foreground"));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
+        let pane = self.service_passage("jde-keybindings", 0, window).fade(pane, 1);
+        #[cfg(feature = "jde-ui")]
         let pane = pane.px(px(padding)).pt(px(21.)).text_size(px(14.)).child(self.shortcut_controls(width, window, cx));
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let pane = pane.pt(px(11.)).pl(px(27.)).text_size(px(13.)).child(div().pr(px(10.)).pb(px(11.)).child(self.keybindings_search(window, cx)));
         pane
             .child(self.keybindings_table(table_width, window, cx))
@@ -1204,7 +1213,7 @@ impl Workbench {
     }
 
     /// The `KeybindingsSearchWidget` with its Record Keys and Sort by Precedence toggles and the Clear action.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn keybindings_search(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let editor = &self.keybindings_editor;
         let focused = editor.search_focus.is_focused(window);
@@ -1317,8 +1326,8 @@ impl Workbench {
             .flex()
             .items_center()
             .font_weight(FontWeight::BOLD)
-            .when(!cfg!(feature = "jde-preview"), |h| h.bg(self.color("keybindingTable.headerBackground")))
-            .when(cfg!(feature = "jde-preview"), |h| h.text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(self.foreground_or("descriptionForeground")))
+            .when(!cfg!(feature = "jde-ui"), |h| h.bg(self.color("keybindingTable.headerBackground")))
+            .when(cfg!(feature = "jde-ui"), |h| h.text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(self.foreground_or("descriptionForeground")))
             .child(div().w(px(columns[0])).pl(px(20.)))
             .children(COLUMN_LABELS.into_iter().zip(&columns[1..]).map(|(title, width)| div().w(px(*width)).pl(px(10.)).truncate().child(tr(title))));
         let rows = list(self.keybindings_editor.list.clone(), cx.processor(move |workbench: &mut Workbench, index: usize, window, cx| workbench.keybinding_row(index, columns, window, cx))).size_full();
@@ -1342,7 +1351,7 @@ impl Workbench {
                 cx.notify();
             }))
             .child(header)
-            .when(cfg!(feature = "jde-preview") && self.keybindings_editor.entries.is_empty(), |table| {
+            .when(cfg!(feature = "jde-ui") && self.keybindings_editor.entries.is_empty(), |table| {
                 table.child(div().py(px(26.)).flex().justify_center().text_color(self.foreground_or("descriptionForeground")).child(
                     if crate::nls::is_russian() { "Нет подходящих команд" } else { "No matching commands" }
                 ))
@@ -1456,19 +1465,19 @@ impl Workbench {
         let table_focused = editor.table_focus.is_focused(window) || editor.when_focus.is_focused(window);
         let focused = editor.selected == Some(index);
         let selected = focused && !editor.unselected;
-        let hovered = !cfg!(feature = "jde-preview") && editor.hovered == Some(index);
+        let hovered = !cfg!(feature = "jde-ui") && editor.hovered == Some(index);
         let (background, foreground) = match (selected, table_focused) {
             (true, true) => (Some(self.color("list.activeSelectionBackground")), self.foreground_or("list.activeSelectionForeground")),
             (true, false) => (Some(self.color("list.inactiveSelectionBackground")), self.foreground_or("list.inactiveSelectionForeground")),
             (false, _) if hovered => (Some(self.color("list.hoverBackground")), self.foreground_or("list.hoverForeground")),
             // `data-parity=odd`: every second row takes keybindingTable.rowsBackground.
-            (false, _) if !cfg!(feature = "jde-preview") && index % 2 == 1 => (Some(self.color("keybindingTable.rowsBackground")), self.color("foreground")),
+            (false, _) if !cfg!(feature = "jde-ui") && index % 2 == 1 => (Some(self.color("keybindingTable.rowsBackground")), self.color("foreground")),
             _ => (None, self.color("foreground")),
         };
         let outline = self.theme.color("list.focusOutline").filter(|_| focused && table_focused);
         let row_active = selected && table_focused;
         let highlight = if row_active { foreground } else { self.color("list.highlightForeground") };
-        let height = row_height(entry) + if cfg!(feature = "jde-preview") { 17. } else { 0. };
+        let height = row_height(entry) + if cfg!(feature = "jde-ui") { 17. } else { 0. };
         let when_edit = editor.when.as_ref().filter(|when| when.entry.row.id() == entry.row.id()).is_some();
         let show_action = selected || hovered;
         let row = &entry.row;
@@ -1498,7 +1507,7 @@ impl Workbench {
         };
         let source = self.source_cell(entry, index, row_active, highlight, cx);
         let action_cell = div().w(px(columns[0])).flex_none();
-        let action_cell = if cfg!(feature = "jde-preview") {
+        let action_cell = if cfg!(feature = "jde-ui") {
             // GPUI can switch the two glyphs in paint. Do not invalidate the entire
             // workbench whenever the pointer crosses another shortcut.
             let glyph = self.icon(shortcut_icon(&row.command), 18., 16., self.foreground_or("descriptionForeground"));
@@ -1514,7 +1523,7 @@ impl Workbench {
         };
         div()
             .id(("keybinding-row", index))
-            .when(cfg!(feature = "jde-preview"), |row| row.rounded(px(9.)).group("shortcut-row")
+            .when(cfg!(feature = "jde-ui"), |row| row.rounded(px(9.)).group("shortcut-row")
                 .when(!selected, |row| row.hover(|r| r.bg(self.color("list.hoverBackground")))))
             .h(px(height))
             .flex()
@@ -1522,7 +1531,7 @@ impl Workbench {
             .text_color(foreground)
             .when_some(background, |row, background| row.bg(background))
             .when_some(outline, |row, outline| row.border_1().border_color(outline))
-            .when(!cfg!(feature = "jde-preview"), |row| row.on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
+            .when(!cfg!(feature = "jde-ui"), |row| row.on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
                 let editor = &mut workbench.keybindings_editor;
                 if *hovered {
                     editor.hovered = Some(index);
@@ -1650,11 +1659,11 @@ impl Workbench {
             1 => Some(tr("1 existing command has this keybinding").to_string()),
             count => Some(crate::nls::format("{0} existing commands have this keybinding", &[&count.to_string()])),
         };
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if let Some((entry, _)) = &define.row {
             return self.shortcut_assignment(entry, &define.chords, width, height, existing_text, cx);
         }
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let content_width = if preview { DEFINE_WIDTH.min((width - 38.).max(0.)) } else { DEFINE_WIDTH };
         let mut output = div().mt(px(10.)).w(px(content_width)).h(px(18.)).flex().justify_center().items_center();
         for (index, chord) in define.chords.iter().enumerate() {

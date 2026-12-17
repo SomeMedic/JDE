@@ -92,6 +92,45 @@ fn scroll_packaged_large_files() {
             }
             cx.capture_screenshot(handle.into()).unwrap().save(output.join(format!("{name}-{mib}-{stage}.png"))).unwrap();
         }
+        if mib == 100 {
+            // Replay input and display ticks on separate clocks. A repeated scene is
+            // not a scroll frame, even when the platform presents it again.
+            cx.update_window(handle.into(), |_, window, _| window.activate_window()).unwrap();
+            cx.run_until_parked();
+            cx.update(|cx| handle.update(cx, |w, _, _| w.update_setting("workbench.reduceMotion", json!("off"))).unwrap());
+            let mut last = 0.;
+            let mut moving = 0;
+            let mut ticks = Vec::new();
+            for tick in 0..=532 {
+                cx.advance_clock(std::time::Duration::from_nanos(8_333_333));
+                cx.update_window(handle.into(), |_, window, cx| {
+                    let start = std::time::Instant::now();
+                    window.simulate_next_frame(cx);
+                    if tick <= 528 && tick % 2 == 0 {
+                        let event = ScrollEvent {
+                            position: point(px(900.), px(375.)), delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
+                            modifiers: Modifiers::none(), touch_phase: TouchPhase::Moved, source: gpui::ScrollSource::Pointer,
+                        };
+                        window.dispatch_event(event.to_platform_input(), cx);
+                    }
+                    window.draw(cx).clear(cx);
+                    ticks.push(start.elapsed().as_secs_f64() * 1000.);
+                }).unwrap();
+                let top = cx.update(|cx| handle.update(cx, |w, _, _| w.editors.active().unwrap().scroll.top).unwrap());
+                assert!(top >= last && top <= 265. * 38.);
+                if top > last {
+                    moving += 1;
+                }
+                if tick <= 528 {
+                    assert!(top > last, "text stopped at tick {tick}, top={top}");
+                }
+                last = top;
+            }
+            assert_eq!(last, 265. * 38.);
+            ticks.sort_by(f64::total_cmp);
+            eprintln!("100 MiB, 265 inputs, {moving} changed positions in {} simulated ticks, top={last}, draw p95 {:.3} ms", ticks.len(), ticks[ticks.len()*95/100]);
+            cx.capture_screenshot(handle.into()).unwrap().save(output.join("moon-100-stream.png")).unwrap();
+        }
         cx.update_window(handle.into(), |_, window, _| window.remove_window()).unwrap();
         times.sort_by(f64::total_cmp);
         let n = times.len();

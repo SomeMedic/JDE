@@ -3,7 +3,7 @@
 //! media/settingsWidgets.css and the modern UI overrides draw it.
 
 mod list_widget;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 mod search_suggest;
 #[cfg(test)]
@@ -96,9 +96,9 @@ pub struct SettingsEditor {
     hovered: Option<usize>,
     /// The focused row's open enum dropdown and its highlighted option.
     dropdown: Option<usize>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     dropdown_scroll: gpui::ScrollHandle,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     dropdown_paint: super::floating::MenuPaint,
     pub search: InputBox,
     pub search_view: InputView,
@@ -122,7 +122,7 @@ pub struct SettingsEditor {
     sash_hover: Option<Task<()>>,
     searching: Option<Task<()>>,
     writing: Option<Task<()>>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     preview: preview::Navigator,
 }
 
@@ -144,9 +144,9 @@ impl SettingsEditor {
             focused: None,
             hovered: None,
             dropdown: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             dropdown_scroll: gpui::ScrollHandle::new(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             dropdown_paint: super::floating::MenuPaint::new(cx),
             search: InputBox::default(),
             search_view: InputView::default(),
@@ -169,7 +169,7 @@ impl SettingsEditor {
             sash_hover: None,
             searching: None,
             writing: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             preview: preview::Navigator::default(),
         }
     }
@@ -181,12 +181,12 @@ impl SettingsEditor {
         }
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn dropdown_open(&self) -> bool {
         self.dropdown.is_some()
     }
 
-    #[cfg(all(test, feature = "jde-preview", feature = "screenshot", target_os = "macos"))]
+    #[cfg(all(test, feature = "jde-ui", feature = "screenshot", target_os = "macos"))]
     pub(super) fn preview_theme_dropdown(&self) -> Option<usize> {
         let option = self.dropdown?;
         let setting = &self.model.settings[self.focused_setting().expect("setting with an open menu")];
@@ -196,7 +196,7 @@ impl SettingsEditor {
         Some(option)
     }
 
-    #[cfg(all(test, feature = "jde-preview", feature = "screenshot", target_os = "macos"))]
+    #[cfg(all(test, feature = "jde-ui", feature = "screenshot", target_os = "macos"))]
     pub(super) fn preview_theme_option(&self, option: usize) -> gpui::Point<gpui::Pixels> {
         assert!(self.preview_theme_dropdown().is_some());
         self.dropdown_scroll.bounds_for_item(option).expect("a theme row").center()
@@ -383,7 +383,7 @@ impl Workbench {
         // settingsTree.ts `settingActions`, run on the setting the context menu was shown for.
         commands.register("settings.resetSetting", |workbench, args, _, cx| {
             let Some(index) = setting_arg(workbench, &args) else { return Outcome::done() };
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if workbench.settings_editor.value.as_ref().is_some_and(|(edited,_)| *edited == index) {
                 workbench.settings_editor.writing = None;
                 workbench.settings_editor.value = None;
@@ -435,7 +435,7 @@ impl Workbench {
 
     /// `preferencesService.openSettings` with `jsonEditor: false`: shows the editor in the modal part, then searches.
     pub(super) fn open_settings_editor(&mut self, query: Option<String>, target: Option<(Target, Option<PathBuf>)>, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.settings_write_now(cx);
             let folder = self.editors.active().map(|editor| editor.document().path.clone()).and_then(|path| {
@@ -464,7 +464,7 @@ impl Workbench {
             editor.history = HistoryNavigator::new(stored.unwrap_or_default(), HISTORY_LIMIT);
             editor.split = None;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if opening || editor.category.as_deref() == Some("about") {
             editor.category = None;
             editor.preview.basic_section = Default::default();
@@ -485,12 +485,12 @@ impl Workbench {
         } else if opening {
             // Initial category: the first one (Commonly Used), focused and selected in the TOC.
             let editor = &mut self.settings_editor;
-            #[cfg(not(feature = "jde-preview"))]
+            #[cfg(not(feature = "jde-ui"))]
             { editor.category = editor.model.root.children.first().map(|group| group.id.clone()); }
             editor.toc_focused = editor.category.as_ref().map(|_| 0);
             self.render_settings(cx);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if !opening || self.settings_editor.rows.is_empty() {
             self.render_settings(cx);
         }
@@ -502,7 +502,7 @@ impl Workbench {
         self.settings_write_now(cx);
         let editor = &mut self.settings_editor;
         editor.open = false;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         { editor.preview = preview::Navigator::default(); }
         editor.searching = None;
         editor.dropdown = None;
@@ -522,7 +522,7 @@ impl Workbench {
 
     /// Buttons with a GPUI tab stop have their own focus handles. Keep these
     /// inside the same keyboard and focus-restoration boundary as the inputs.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn settings_dialog_focused(&self, window: &Window, cx: &gpui::App) -> bool {
         self.settings_editor.open && (self.settings_editor_focused(window) || self.settings_editor.modal_focus.contains_focused(window, cx))
     }
@@ -561,23 +561,23 @@ impl Workbench {
     /// `onConfigUpdate`: the groups of the target, the tree, and each setting's state in the target.
     fn refresh_settings_model(&mut self) {
         let mut settings = self.settings.lock().unwrap();
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             settings.set_russian_messages(crate::nls::is_russian());
         }
         let editor = &mut self.settings_editor;
         editor.groups = registered_groups(&settings.registry, editor.target);
         let groups = &editor.groups;
-        let show_advanced = cfg!(feature = "jde-preview") || settings.get_value(Some("workbench.settings.alwaysShowAdvancedSettings"), &Default::default()) == Some(json!(true));
+        let show_advanced = cfg!(feature = "jde-ui") || settings.get_value(Some("workbench.settings.alwaysShowAdvancedSettings"), &Default::default()) == Some(json!(true));
         editor.model = Model::new(groups, show_advanced, |id| groups.iter().find(|group| group.extension_id.as_deref() == Some(id)).map_or_else(|| id.to_string(), |group| group.title.clone()));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         editor.invalidate_changed_binding(settings.user_files().settings.clone());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             editor.preview.refresh(editor.folder.as_deref(), &settings);
             editor.preview.theme_key = super::themes::color_theme_setting_id(&settings, self.host_colors);
         }
         let folder = editor.folder.as_deref();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let folder = folder.or(editor.preview.folder.as_deref());
         let language = parse_query(&editor.search.value).language_filter;
         editor.inspections = editor.model.settings.iter().map(|setting| inspect_setting(&settings.configuration, &setting.key, editor.target, folder, language.as_deref())).collect();
@@ -596,7 +596,7 @@ impl Workbench {
         // SettingsEditor2.onConfigUpdate(affectedKeys). A single form control cannot
         // change registry metadata. Keep the existing model, but recompute its
         // scoped value, source and dependent rows (Auto Save Delay, Snow, ...).
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if let Some(key) = edited_key
             && self.settings_editor.show_basics()
             && self.settings_editor.search.value.is_empty()
@@ -610,7 +610,7 @@ impl Workbench {
             self.render_settings(cx);
             return;
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let _ = edited_key;
         self.refresh_settings_model();
         self.render_settings(cx);
@@ -622,14 +622,14 @@ impl Workbench {
         let editor = &mut self.settings_editor;
         let raw_query = editor.search.value.trim().replace('\u{203A}', " ");
         let parsed = parse_query(&raw_query);
-        let always_show_advanced = cfg!(feature = "jde-preview") || self.settings.lock().unwrap().get_value(Some("workbench.settings.alwaysShowAdvancedSettings"), &Default::default()) == Some(json!(true));
+        let always_show_advanced = cfg!(feature = "jde-ui") || self.settings.lock().unwrap().get_value(Some("workbench.settings.alwaysShowAdvancedSettings"), &Default::default()) == Some(json!(true));
         let filters = Filters { parsed: &parsed, raw_query: &raw_query, target: editor.target, inspections: &editor.inspections, always_show_advanced };
         let inspections = &editor.inspections;
         let value_of = |key: &str| editor.model.index_of(key).map(|index| inspections[index].value.clone());
         let counts = (editor.rows.len(), editor.toc.len());
         editor.results = model::search(&editor.model, &editor.groups, &filters, value_of, |language| languages.is_registered(language));
-        if cfg!(feature = "jde-preview") {
-            #[cfg(feature = "jde-preview")]
+        if cfg!(feature = "jde-ui") {
+            #[cfg(feature = "jde-ui")]
             editor.rebuild_navigator();
         } else {
             editor.toc = model::toc_rows(&editor.model, editor.results.as_deref(), editor.target, &editor.expanded);
@@ -638,17 +638,17 @@ impl Workbench {
         editor.focused = editor.focused.filter(|&index| index < editor.rows.len());
         editor.toc_focused = editor.toc_focused.filter(|&index| index < editor.toc.len());
         // Preview rows have fixed heights. Keep the viewport on the user’s edit across configuration changes.
-        if !cfg!(feature = "jde-preview") || counts.0 != editor.rows.len() {
+        if !cfg!(feature = "jde-ui") || counts.0 != editor.rows.len() {
             editor.tree.reset(editor.rows.len());
         }
-        if !cfg!(feature = "jde-preview") || counts.1 != editor.toc.len() {
+        if !cfg!(feature = "jde-ui") || counts.1 != editor.toc.len() {
             editor.toc_list.reset(editor.toc.len());
         }
         cx.notify();
     }
 
     pub(super) fn focus_settings_search(&mut self, select_all: bool, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.dismiss_settings_dropdown(cx);
         let focus = self.settings_editor.search_focus.clone();
         window.focus(&focus, cx);
@@ -676,7 +676,7 @@ impl Workbench {
 
     /// `onSearchInputChanged` after the 200ms `searchInputDelayer`: a new query clears the category filter.
     pub(super) fn edit_settings_search(&mut self, edit: impl FnOnce(&mut InputBox), window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.settings_write_now(cx);
         let editor = &mut self.settings_editor;
         let before = editor.search.value.clone();
@@ -704,7 +704,7 @@ impl Workbench {
     fn search_settings_now(&mut self, cx: &mut Context<Self>) {
         let editor = &mut self.settings_editor;
         editor.searching = None;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             editor.value = None;
             editor.list.reset();
@@ -743,7 +743,7 @@ impl Workbench {
         editor.list.reset();
         editor.suggest = None;
         editor.focused = row.filter(|&row| row < editor.rows.len());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             editor.preview.selected = editor.focused_setting().map(|index| editor.model.settings[index].key.clone());
         }
@@ -768,7 +768,7 @@ impl Workbench {
         if editor.inspections[index].has_policy_value && (kind == ValueType::Enum || is_text_control(kind)) {
             return;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if editor.is_interface_font(index) {
             self.open_interface_fonts(window, cx);
             return;
@@ -792,13 +792,13 @@ impl Workbench {
     /// Multiple controls are visible together in the basic form. Commit the old
     /// binding before giving a click to a different setting.
     fn focus_setting_by_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.settings_editor.focused_setting() != Some(index) {
             self.settings_write_now(cx);
             let Some(row) = self.settings_editor.rows.iter().position(|row| matches!(row, Row::Setting(id, _) if *id == index)) else { return false };
             self.focus_settings_tree(Some(row), window, cx);
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let _ = index;
         self.focus_setting_control(window, cx);
         true
@@ -841,7 +841,7 @@ impl Workbench {
     /// `updateChangedSetting`: the default value in the user tab resets the setting instead of writing it.
     fn write_setting_value(&mut self, index: usize, value: Option<Value>, manual_reset: bool, cx: &mut Context<Self>) {
         let editor = &self.settings_editor;
-        if cfg!(feature = "jde-preview") && (editor.inspections[index].has_policy_value || editor.searching.is_some()) {
+        if cfg!(feature = "jde-ui") && (editor.inspections[index].has_policy_value || editor.searching.is_some()) {
             return;
         }
         let key = editor.model.settings[index].key.clone();
@@ -924,7 +924,7 @@ impl Workbench {
 
     /// TOC navigation; the focused entry filters the tree (`onDidChangeFocus` sets `categoryFilter`).
     fn toc_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if key == "enter" && self.settings_editor.category.as_deref() == Some("about") {
             self.copy_jde_version(cx);
             return;
@@ -975,7 +975,7 @@ impl Workbench {
         self.focus_toc_row(next, window, cx);
     }
 
-    #[cfg(all(test, feature = "jde-preview", feature = "screenshot", target_os = "macos"))]
+    #[cfg(all(test, feature = "jde-ui", feature = "screenshot", target_os = "macos"))]
     pub(super) fn select_preview_setting(&mut self, topic: &str, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.settings_editor.toc.iter().position(|row| row.id == topic).expect("settings topic");
         self.focus_toc_row(index, window, cx);
@@ -989,16 +989,16 @@ impl Workbench {
         assert_eq!(self.settings_editor.focused_setting(), Some(index));
     }
 
-    #[cfg(all(test, feature = "jde-preview", feature = "screenshot", target_os = "macos"))]
+    #[cfg(all(test, feature = "jde-ui", feature = "screenshot", target_os = "macos"))]
     pub(super) fn preview_settings_no_matches(&self) -> bool {
         let editor = &self.settings_editor;
         editor.results.as_ref().is_some_and(Vec::is_empty) && editor.rows.is_empty() && editor.focused.is_none()
     }
 
     fn focus_toc_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.settings_write_now(cx);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             let editor = &mut self.settings_editor;
             editor.searching = None;
@@ -1031,7 +1031,7 @@ impl Workbench {
             self.set_settings_search(format!("@id:{key}"), window, cx);
             return self.flush_settings_search(cx);
         };
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             self.set_settings_search(format!("@id:{key}"), window, cx);
             self.flush_settings_search(cx);
             self.focus_settings_tree(Some(0), window, cx);
@@ -1059,7 +1059,7 @@ impl Workbench {
 
     fn show_setting_context_menu(&mut self, index: usize, anchor: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let actions = vec![
-            MenuAction::Command { id: "settings.resetSetting".into(), title: tr("Reset Setting").into(), enabled: !cfg!(feature = "jde-preview") || !self.settings_editor.inspections[index].has_policy_value, checked: false, alt: None },
+            MenuAction::Command { id: "settings.resetSetting".into(), title: tr("Reset Setting").into(), enabled: !cfg!(feature = "jde-ui") || !self.settings_editor.inspections[index].has_policy_value, checked: false, alt: None },
             MenuAction::Separator,
             MenuAction::Command { id: "settings.copySettingId".into(), title: tr("Copy Setting ID").into(), enabled: true, checked: false, alt: None },
             MenuAction::Command { id: "settings.copySettingAsJSON".into(), title: tr("Copy Setting as JSON").into(), enabled: true, checked: false, alt: None },
@@ -1098,7 +1098,7 @@ impl Workbench {
 
     pub(super) fn settings_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let title = tr("Settings");
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let title = if self.advanced_settings_open() { preview::advanced_label() } else { title };
         let header = ModalHeader { icon: "settings", title, json_title: tr("Open Settings (JSON)"), json_command: "workbench.action.openSettingsJson", json_args: Vec::new(), resource: None, args: Vec::new() };
         let focus = self.settings_editor.modal_focus.clone();
@@ -1109,7 +1109,7 @@ impl Workbench {
 
     /// `.settings-editor`: the header with the search and the target tabs, then the TOC and the tree.
     pub(super) fn settings_editor_pane(&mut self, width: f32, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if width > 0. {
             return self.preview_settings_pane(width, height, window, cx);
         }
@@ -1161,7 +1161,7 @@ impl Workbench {
         let border = if focused { self.color("focusBorder") } else { self.theme.color("settings.textInputBorder").unwrap_or(transparent()) };
         let has_value = !editor.search.value.is_empty();
         let foreground = self.foreground_or("icon.foreground");
-        let count = editor.results.as_ref().filter(|_| !cfg!(feature = "jde-preview")).map(|results| match results.len() {
+        let count = editor.results.as_ref().filter(|_| !cfg!(feature = "jde-ui")).map(|results| match results.len() {
             0 => tr("No Settings Found").to_string(),
             1 => tr("1 Setting Found").to_string(),
             count => crate::nls::format("{0} Settings Found", &[&count.to_string()]),
@@ -1213,20 +1213,20 @@ impl Workbench {
             .items_center()
             .rounded(px(4.))
             .bg(self.color("input.background"))
-            .when(cfg!(feature = "jde-preview"), |search| {
+            .when(cfg!(feature = "jde-ui"), |search| {
                 search.h(px(42.)).pl(px(12.)).rounded(px(13.)).bg(self.color("sideBar.background"))
                     .child(self.icon("search", 18., 16., self.foreground_or("list.activeSelectionForeground")))
             })
             .border_1()
             .border_color(border)
             // suggestEnabledInput.ts `getSuggestEnabledInputOptions`: fontSize 13.
-            .child(div().flex_1().h(px(20.)).pl(px(6.)).mr(px(if cfg!(feature = "jde-preview") { 53. } else { 160. })).flex().text_size(px(13.)).child(self.input_text(
+            .child(div().flex_1().h(px(20.)).pl(px(6.)).mr(px(if cfg!(feature = "jde-ui") { 53. } else { 160. })).flex().text_size(px(13.)).child(self.input_text(
                 InputId::SettingsSearch,
                 InputLook { password: false, placeholder: Some(tr(SEARCH_BOX_LABEL).into()), focused },
                 cx,
             )))
             .child(widgets)
-            .children(self.settings_suggest_widget(if cfg!(feature = "jde-preview") { 36. } else { 7. }, window, cx))
+            .children(self.settings_suggest_widget(if cfg!(feature = "jde-ui") { 36. } else { 7. }, window, cx))
     }
 
     /// `SettingsTargetsWidget` under modern UI: rounded tabs, the checked one on `modernTab.activeBackground`.
@@ -1237,7 +1237,7 @@ impl Workbench {
         let has_workspace = workspace.is_some();
         let multi_root = workspace.is_some_and(|workspace| workspace.file.is_some() && !workspace.folders.is_empty());
         drop(settings);
-        let count = editor.results.as_ref().filter(|_| !cfg!(feature = "jde-preview")).map(Vec::len).filter(|&count| count > 0);
+        let count = editor.results.as_ref().filter(|_| !cfg!(feature = "jde-ui")).map(Vec::len).filter(|&count| count > 0);
         let label = |name: &str, target: Target| match count.filter(|_| editor.target == target) {
             Some(count) => format!("{name} ({count})"),
             None => name.to_string(),
@@ -1257,7 +1257,7 @@ impl Workbench {
                 .text_color(foreground)
                 .when_some(background, |tab, background| tab.bg(background))
                 .when(!checked, |tab| tab.opacity(0.9).cursor_pointer().hover(|tab| tab.opacity(1.).bg(self.color("modernTab.hoverBackground"))))
-                .when(cfg!(feature = "jde-preview"), |tab| {
+                .when(cfg!(feature = "jde-ui"), |tab| {
                     let icon = match id { "settings-tab-user" => "account", "settings-tab-folder" => "folder", _ => "window" };
                     let fg = self.foreground_or(if checked { "list.activeSelectionForeground" } else { "descriptionForeground" });
                     tab.rounded(px(9.)).flex().items_center().gap(px(5.)).h(px(34.)).text_color(fg)
@@ -1268,7 +1268,7 @@ impl Workbench {
         };
         div()
             .mt(px(10.))
-            .when(cfg!(feature = "jde-preview"), |tabs| tabs.mt_0().flex_none().p(px(4.)).rounded(px(13.)).bg(self.color("sideBar.background")))
+            .when(cfg!(feature = "jde-ui"), |tabs| tabs.mt_0().flex_none().p(px(4.)).rounded(px(13.)).bg(self.color("sideBar.background")))
             .flex()
             .child(tab("settings-tab-user", label(tr("User"), Target::UserLocal), editor.target == Target::UserLocal).on_click(cx.listener(|workbench, _, _, cx| {
                 workbench.set_settings_target(Target::UserLocal, None, cx)
@@ -1826,9 +1826,9 @@ impl Workbench {
             .hover(|link| link.underline().text_color(self.color("textLink.activeForeground")))
             .child(tr("Edit in settings.json"))
             .on_click(cx.listener(move |workbench, _, window, cx| {
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 workbench.open_jde_settings_json(Some(key.clone()), window, cx);
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 {
                     let command = match workbench.settings_editor.target {
                         Target::Workspace => "workbench.action.openWorkspaceSettingsFile",
@@ -1845,14 +1845,14 @@ impl Workbench {
     /// Highlight follows the keyboard or pointer. The check stays on the saved value.
     fn settings_dropdown_option(&self, item: gpui::Stateful<Div>, active: bool, selected: bool, count: usize) -> gpui::Stateful<Div> {
         let item = item
-            .h(px(if cfg!(feature = "jde-preview") && count <= 12 { 28. } else { 22. }))
+            .h(px(if cfg!(feature = "jde-ui") && count <= 12 { 28. } else { 22. }))
             .flex_none()
             .pl(px(6.))
             .flex()
             .items_center()
             .cursor_pointer()
             .when(active, |item| item.bg(self.color("list.activeSelectionBackground")).text_color(self.foreground_or("list.activeSelectionForeground")));
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return item;
         }
         let branded = self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast();
@@ -1866,7 +1866,7 @@ impl Workbench {
                 .when(selected, |mark| mark.debug_selector(|| "settings-dropdown-check".into())))
     }
 
-    #[cfg(all(test, feature = "jde-preview", target_os = "macos"))]
+    #[cfg(all(test, feature = "jde-ui", target_os = "macos"))]
     pub(super) fn capture_cursor_dropdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_settings_search(cx);
         let index = self.settings_editor.model.index_of("editor.cursorStyle").unwrap();
@@ -1891,21 +1891,25 @@ impl Workbench {
             .id(("setting-enum", index))
             .debug_selector(|| format!("setting-enum-{}", setting.key))
             .w(px(width))
-            .when(cfg!(feature = "jde-preview"), |select| select.max_w_full())
-            .h(px(26.))
+            .when(!cfg!(feature = "jde-ui"), |select| select.h(px(26.)))
+            .when(cfg!(feature = "jde-ui"), |select| select.max_w_full().min_h(px(28.)).py(px(3.)))
             .px(px(6.))
             .flex()
             .items_center()
             .justify_between()
             .rounded(px(4.))
-            .when(cfg!(feature = "jde-preview"), |select| select.rounded(px(9.)).px(px(9.)))
+            .when(cfg!(feature = "jde-ui"), |select| select.rounded(px(9.)).px(px(9.)))
             .border_1()
             .border_color(self.theme.color("settings.dropdownBorder").unwrap_or(transparent()))
             .bg(self.color("settings.dropdownBackground"))
             .text_color(self.color("settings.dropdownForeground"))
-            .cursor_pointer()
-            .child(div().truncate().child(label))
-            .child(self.icon(if cfg!(feature = "jde-preview") && dropdown.is_some() { "chevron-up" } else { "chevron-down" }, 16., 16., self.color("settings.dropdownForeground")))
+            .when(cfg!(feature = "jde-ui") && dropdown.is_some(), |select| select.border_color(self.color("focusBorder")))
+            .when(!disabled && !options.is_empty(), |select| select.cursor_pointer()
+                .when(cfg!(feature = "jde-ui"), |select| select
+                    .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
+                    .active(|button| button.border_color(self.color("focusBorder")))))
+            .child(div().min_w_0().truncate().child(label))
+            .child(self.icon(if cfg!(feature = "jde-ui") && dropdown.is_some() { "chevron-up" } else { "chevron-down" }, 16., 16., self.color("settings.dropdownForeground")).flex_none())
             // Chromium's `select:disabled`.
             .when(disabled, |select| select.opacity(0.7))
             .when(!disabled && !options.is_empty(), |select| select.on_click(cx.listener(move |workbench, _, window, cx| {
@@ -1917,7 +1921,7 @@ impl Workbench {
                 cx.notify();
             })));
         let Some(highlighted) = dropdown else { return select.into_any_element() };
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.settings_editor.dropdown_paint.track(cx);
         let descriptions = setting.enum_descriptions.as_deref().unwrap_or_default();
         let selected_value = value;
@@ -1930,22 +1934,23 @@ impl Workbench {
                 .child(div().min_w_0().truncate().when(active, |label| label.debug_selector(|| "settings-dropdown-highlight".into())).child(setting_enum_label(setting, value)))
                 // selectBoxCustom.ts `selectList.onMouseOver`: the option under the mouse is the focused one.
                 .on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
-                    if *hovered && workbench.settings_editor.dropdown.is_some_and(|active| active != option) {
+                    if *hovered && workbench.settings_editor.focused_setting() == Some(index)
+                        && workbench.settings_editor.dropdown.is_some_and(|active| active != option) {
                         workbench.settings_editor.dropdown = Some(option);
-                        #[cfg(feature = "jde-preview")]
+                        #[cfg(feature = "jde-ui")]
                         workbench.settings_editor.dropdown_paint.redraw(cx);
-                        #[cfg(not(feature = "jde-preview"))]
+                        #[cfg(not(feature = "jde-ui"))]
                         cx.notify();
                     }
                 }))
                 .on_click(cx.listener(move |workbench, _, window, cx| workbench.select_enum_option(index, option, window, cx)))
         });
         let description = descriptions.get(highlighted).and_then(Value::as_str)
-            .filter(|text| !cfg!(feature = "jde-preview") || !text.trim().is_empty())
+            .filter(|text| !cfg!(feature = "jde-ui") || !text.trim().is_empty())
             .map(str::to_string)
             // An anchored popup must not shift beneath the pointer when the
             // next description wraps to more lines or is absent.
-            .or_else(|| (cfg!(feature = "jde-preview") && descriptions.iter().any(|d| d.as_str().is_some_and(|s| !s.trim().is_empty()))).then(String::new));
+            .or_else(|| (cfg!(feature = "jde-ui") && descriptions.iter().any(|d| d.as_str().is_some_and(|s| !s.trim().is_empty()))).then(String::new));
         let menu = div()
             .w(px(width))
             .flex()
@@ -1956,13 +1961,13 @@ impl Workbench {
             .border_color(self.theme.color("settings.dropdownListBorder").or(self.theme.color("settings.dropdownBorder")).unwrap_or(transparent()))
             .bg(self.color("settings.dropdownBackground"))
             .text_color(self.color("settings.dropdownForeground"))
-            .when(!cfg!(feature = "jde-preview"), |menu| menu.shadow_lg())
-            .when(cfg!(feature = "jde-preview"), |menu| crate::workbench::floating::surface(menu, self, 14.).p(px(5.)))
+            .when(!cfg!(feature = "jde-ui"), |menu| menu.shadow_lg())
+            .when(cfg!(feature = "jde-ui"), |menu| crate::workbench::floating::surface(menu, self, 14.).p(px(5.)))
             // The list paints over the rows below: they take neither its hover nor its mouse-down, which would refocus the
             // tree and close the list before the click.
             .occlude()
             .map(|menu| {
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 {
                     let list = div()
                         .id(("settings-dropdown-list", index))
@@ -1973,15 +1978,15 @@ impl Workbench {
                         .children(items);
                     menu.child(list)
                 }
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 { menu.children(items) }
             })
             .when_some(description, |menu, description| {
                 let label = div().px(px(6.)).py(px(5.)).text_size(px(12.))
-                    .when(!cfg!(feature = "jde-preview"), |label| label.border_t_1().border_color(self.color("settings.dropdownBorder")))
-                    .when(cfg!(feature = "jde-preview"), |label| label.px(px(9.)).text_color(self.foreground_or("descriptionForeground")))
+                    .when(!cfg!(feature = "jde-ui"), |label| label.border_t_1().border_color(self.color("settings.dropdownBorder")))
+                    .when(cfg!(feature = "jde-ui"), |label| label.px(px(9.)).text_color(self.foreground_or("descriptionForeground")))
                     .child(description);
-                if cfg!(feature = "jde-preview") {
+                if cfg!(feature = "jde-ui") {
                     menu.child(div().id("settings-dropdown-description").h(px(64.)).flex_none().overflow_y_scroll().child(label))
                 } else {
                     menu.child(label)
@@ -1989,16 +1994,16 @@ impl Workbench {
             });
         div()
             .relative()
-            .when(cfg!(feature = "jde-preview"), |menu| menu.max_w_full())
+            .when(cfg!(feature = "jde-ui"), |menu| menu.w(px(width)).max_w_full())
             .child(select)
-            // A local deferred child follows the select in block flow, already below its 26px height.
-            .child(deferred(anchored().position_mode(gpui::AnchoredPositionMode::Local).offset(point(px(0.), px(if cfg!(feature = "jde-preview") { 4. } else { 26. }))).child(menu)).with_priority(2))
+            // A local deferred child follows the select in block flow, including any font-dependent height.
+            .child(deferred(anchored().position_mode(gpui::AnchoredPositionMode::Local).offset(point(px(0.), px(if cfg!(feature = "jde-ui") { 4. } else { 26. }))).child(menu)).with_priority(2))
             .into_any_element()
     }
 
     fn enum_value(&self, index: usize) -> &Value {
         let value = &self.settings_editor.inspections[index].value;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             let setting = &self.settings_editor.model.settings[index];
             if config::registry::JDE_THEME_KEYS.contains(&setting.key.as_str())
@@ -2021,7 +2026,7 @@ impl Workbench {
 
     fn highlight_enum_option(&mut self, option: usize) {
         self.settings_editor.dropdown = Some(option);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.settings_editor.dropdown_scroll.scroll_to_item(option);
     }
 
@@ -2044,7 +2049,7 @@ impl Workbench {
     pub(super) fn validation_message(&self, error: String) -> gpui::Div {
         div()
             .p(px(5.))
-            .when(cfg!(feature = "jde-preview"), |message| message.px(px(10.)).py(px(7.)).rounded(px(10.)).shadow_md())
+            .when(cfg!(feature = "jde-ui"), |message| message.px(px(10.)).py(px(7.)).rounded(px(10.)).shadow_md())
             .bg(self.color("inputValidation.errorBackground"))
             .text_color(self.foreground_or("inputValidation.errorForeground"))
             .border_1()
@@ -2075,7 +2080,7 @@ impl Workbench {
             Some(_) => self.input_text(InputId::SettingsValue, InputLook { password: false, placeholder: None, focused }, cx).into_any_element(),
             None => {
                 let text = text_of(&editor.inspections[index].value);
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 let text = if editor.show_basics() && editor.model.settings[index].key == "editor.fontFamily" {
                     text.split(',').next().unwrap_or_default().trim().trim_matches(['\'', '"']).to_owned()
                 } else { text };
@@ -2085,9 +2090,9 @@ impl Workbench {
         let input = div()
             .id(("setting-text", index))
             .debug_selector(|| format!("setting-text-{}", editor.model.settings[index].key))
-            .when(number, |input| input.min_w(px(if cfg!(feature = "jde-preview") { 64. } else { 200. })))
+            .when(number, |input| input.min_w(px(if cfg!(feature = "jde-ui") { 64. } else { 200. })))
             .when(!number, |input| input.w(px(420.)))
-            .when(cfg!(feature = "jde-preview"), |input| input.max_w_full())
+            .when(cfg!(feature = "jde-ui"), |input| input.max_w_full())
             // inputBox.css: 4px padding around a `line-height: normal` 15px line, in a 1px border; 6px at the sides.
             .h(px(25.))
             .px(px(6.))
@@ -2112,7 +2117,7 @@ impl Workbench {
         // settingsEditor2.css: the message is absolute under the input, over the next row.
         div()
             .relative()
-            .when(cfg!(feature = "jde-preview"), |control| control.max_w_full())
+            .when(cfg!(feature = "jde-ui"), |control| control.max_w_full())
             .child(input)
             .when_some(error, |control, error| {
                 let message = self.validation_message(error).w(px(if number { 200. } else { 420. }));
@@ -2121,7 +2126,7 @@ impl Workbench {
             .into_any_element()
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn dismiss_settings_dropdown(&mut self, cx: &mut Context<Self>) -> bool {
         if self.settings_editor.dropdown.take().is_none() {
             return false;
@@ -2131,7 +2136,7 @@ impl Workbench {
     }
 
     /// Handle the frontmost dialog layer before the modal and list keybindings.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn settings_modal_key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.settings_editor.open || !self.modal_shows(super::modal_editor_group::SETTINGS_EDITOR_PATH)
             || key.modifiers != gpui::Modifiers::none() || !self.settings_dialog_focused(window, cx)
@@ -2187,7 +2192,7 @@ impl Workbench {
             return;
         }
         let key = event.keystroke.key.as_str();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if editor.show_basics() && editor.model.settings[index].key == "editor.wordWrap" && matches!(key, "enter" | "space") {
             cx.stop_propagation();
             self.toggle_basic_wrap(index, cx);
@@ -2242,11 +2247,11 @@ fn is_text_control(kind: ValueType) -> bool {
 
 /// Keep stored JSON, selector IDs and extension-specific choices in their original form.
 fn setting_enum_label(setting: &crate::default_settings::Setting, value: &Value) -> String {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     if let Some(label) = preview::contextual_label(setting, value) {
         return label.to_owned();
     }
-    if cfg!(feature = "jde-preview")
+    if cfg!(feature = "jde-ui")
         && let Some(i) = setting.enum_values.as_ref().and_then(|values| values.iter().position(|v| v == value))
         && let Some(label) = setting.schema["enumItemLabels"].get(i).and_then(Value::as_str).filter(|label| !label.is_empty())
     {

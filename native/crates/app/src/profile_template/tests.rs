@@ -3,6 +3,16 @@ use storage::profiles::{Options, to_profile};
 
 use super::*;
 
+#[test]
+fn malformed_profiles_report_the_error_in_the_display_language() {
+    assert_eq!(parse_template("{").unwrap_err(), "Invalid profile content.");
+    let _ru = crate::nls::test_pack::russian();
+    for source in ["{", r#"{"settings":false}"#] {
+        assert_eq!(parse_template(source).unwrap_err(), "Некорректное содержимое профиля.");
+    }
+    assert_eq!(parse_template(r#"{"name":"Open {0}"}"#).unwrap()["name"], "Open {0}");
+}
+
 fn registry() -> Registry {
     let package = json!({ "contributes": { "configuration": { "properties": {
         "test.window": { "type": "string" },

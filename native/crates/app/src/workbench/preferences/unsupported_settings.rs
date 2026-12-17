@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::Workbench;
 use crate::markers::{HINT, ReadOptions, UNNECESSARY, WARNING};
+use crate::nls::tr;
 
 const OWNER: &str = "UnsupportedSettingsRenderer";
 const UNTRUSTED_SETTING_MESSAGE: &str = "This setting can only be applied in a trusted workspace.";
@@ -94,7 +95,8 @@ impl Workbench {
         let (start, end) = (position(&range["startLineNumber"], &range["startColumn"]), position(&range["endLineNumber"], &range["endColumn"]));
         let markers = self.diagnostics.service.read(ReadOptions { owner: Some(OWNER), resource: Some(&editor.document().uri_string()), ..Default::default() });
         let mut actions = Vec::new();
-        for marker in markers.iter().filter(|marker| marker.message == UNTRUSTED_SETTING_MESSAGE) {
+        let warning = tr(UNTRUSTED_SETTING_MESSAGE);
+        for marker in markers.iter().filter(|marker| marker.message == warning) {
             // `Range.areIntersectingOrTouching`.
             if (marker.end_line, marker.end_column) < start || end < (marker.start_line, marker.start_column) {
                 continue;
@@ -105,11 +107,11 @@ impl Workbench {
                 "startColumn": marker.start_column,
                 "endLineNumber": marker.end_line,
                 "endColumn": marker.end_column,
-                "message": UNTRUSTED_SETTING_MESSAGE,
+                "message": warning,
             });
             actions.push(json!({
-                "title": "Manage Workspace Trust",
-                "command": { "id": "workbench.trust.manage", "title": "Manage Workspace Trust" },
+                "title": tr("Manage Workspace Trust"),
+                "command": { "id": "workbench.trust.manage", "title": tr("Manage Workspace Trust") },
                 "diagnostics": [diagnostic],
                 "kind": "quickfix",
             }));
@@ -169,7 +171,7 @@ pub fn unsupported_settings_markers(text: &str, target: Target, in_workspace_fil
                 match registry.property(&setting.key) {
                     Some(property) if property.scope != Scope::LanguageOverridable => markers.push(hint(
                         &setting.range,
-                        "This setting cannot be applied because it is not registered as language override setting.",
+                        tr("This setting cannot be applied because it is not registered as language override setting."),
                         true,
                     )),
                     Some(_) => {}
@@ -191,13 +193,13 @@ pub fn unsupported_settings_markers(text: &str, target: Target, in_workspace_fil
         let tags = property.schema["tags"].as_array();
         let has_tag = |tag: &str| tags.is_some_and(|tags| tags.iter().any(|value| value == tag));
         if has_tag("preview") {
-            markers.push(hint(&setting.range, PREVIEW_INDICATOR_DESCRIPTION, false));
+            markers.push(hint(&setting.range, tr(PREVIEW_INDICATOR_DESCRIPTION), false));
         } else if has_tag("experimental") {
-            markers.push(hint(&setting.range, EXPERIMENTAL_INDICATOR_DESCRIPTION, false));
+            markers.push(hint(&setting.range, tr(EXPERIMENTAL_INDICATOR_DESCRIPTION), false));
         }
         // `handlePolicyConfiguration`: a policy value hides the scope checks.
         if !property.schema["policy"].is_null() && policy.get_value(Some(&setting.key)).is_some() {
-            markers.push(hint(&setting.range, "This setting cannot be applied because it is configured in the system policy.", true));
+            markers.push(hint(&setting.range, tr("This setting cannot be applied because it is configured in the system policy."), true));
             continue;
         }
         let scope = property.scope;
@@ -206,15 +208,15 @@ pub fn unsupported_settings_markers(text: &str, target: Target, in_workspace_fil
             match profile_file {
                 ProfileFile::DefaultWhileOtherActive { all_profiles } if !applied_for_all(all_profiles) => markers.push(hint(
                     &setting.range,
-                    "This setting cannot be applied while a non-default profile is active. It will be applied when the default profile is active.",
+                    tr("This setting cannot be applied while a non-default profile is active. It will be applied when the default profile is active."),
                     true,
                 )),
                 ProfileFile::Profile { .. } if APPLICATION_SCOPES.contains(&scope) => {
-                    markers.push(hint(&setting.range, "This setting has an application scope and can only be set in the settings file from the Default profile.", true));
+                    markers.push(hint(&setting.range, tr("This setting has an application scope and can only be set in the settings file from the Default profile."), true));
                 }
                 ProfileFile::Profile { all_profiles } if applied_for_all(all_profiles) => markers.push(hint(
                     &setting.range,
-                    &format!("This setting cannot be applied because it is configured to be applied in all profiles using setting {APPLY_ALL_PROFILES_SETTING}. Value from the default profile will be used instead."),
+                    &crate::nls::format("This setting cannot be applied because it is configured to be applied in all profiles using setting {0}. Value from the default profile will be used instead.", &[APPLY_ALL_PROFILES_SETTING]),
                     true,
                 )),
                 _ => {}
@@ -222,16 +224,16 @@ pub fn unsupported_settings_markers(text: &str, target: Target, in_workspace_fil
         }
         if matches!(target, Target::Workspace | Target::WorkspaceFolder) {
             if APPLICATION_SCOPES.contains(&scope) {
-                markers.push(hint(&setting.range, "This setting has an application scope and can only be set in the settings file from the Default profile.", true));
+                markers.push(hint(&setting.range, tr("This setting has an application scope and can only be set in the settings file from the Default profile."), true));
             }
             if scope == Scope::Machine {
-                markers.push(hint(&setting.range, "This setting can only be applied in user settings in local window or in remote settings in remote window.", true));
+                markers.push(hint(&setting.range, tr("This setting can only be applied in user settings in local window or in remote settings in remote window."), true));
             }
         }
         if target == Target::WorkspaceFolder && scope == Scope::Window {
             markers.push(hint(
                 &setting.range,
-                "This setting cannot be applied in this workspace. It will be applied when you open the containing workspace folder directly.",
+                tr("This setting cannot be applied in this workspace. It will be applied when you open the containing workspace folder directly."),
                 true,
             ));
         }
@@ -242,7 +244,7 @@ pub fn unsupported_settings_markers(text: &str, target: Target, in_workspace_fil
                 "startColumn": setting.range[1],
                 "endLineNumber": setting.range[2],
                 "endColumn": setting.range[3],
-                "message": UNTRUSTED_SETTING_MESSAGE,
+                "message": tr(UNTRUSTED_SETTING_MESSAGE),
             }));
         }
     }
@@ -270,7 +272,7 @@ fn store_problem_markers(text: &str, value: Range<usize>, product: Option<&Value
 }
 
 fn unknown_configuration_marker(range: &[usize; 4]) -> Value {
-    hint(range, "Unknown Configuration Setting", true)
+    hint(range, tr("Unknown Configuration Setting"), true)
 }
 
 fn hint(range: &[usize; 4], message: &str, unnecessary: bool) -> Value {

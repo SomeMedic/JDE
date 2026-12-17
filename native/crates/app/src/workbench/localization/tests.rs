@@ -1,5 +1,5 @@
 use super::*;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 use gpui::TestAppContext;
 
 #[test]
@@ -45,7 +45,7 @@ fn language_restart_removes_locale_overrides_but_preserves_files_and_other_flags
     assert_eq!(restart_args(args.map(OsString::from)), ["--wait", "--locale-file"]);
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_language_confirmation_keeps_the_window_and_preserves_argv(cx: &mut TestAppContext) {
     use config::registry::Registry;

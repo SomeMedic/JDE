@@ -324,7 +324,7 @@ impl Workbench {
                 let Some(index) = self.tasks.active.iter().position(|active| active.task.id == id) else { return Outcome::error(crate::nls::tr("Task to mark as complete not found")) };
                 let code = arg(1).as_i64().map(|code| code as i32);
                 self.task_ended(index, code, window, cx);
-                if cfg!(feature = "jde-preview") {
+                if cfg!(feature = "jde-ui") {
                     cx.notify();
                 }
                 Outcome::done()
@@ -433,7 +433,7 @@ impl Workbench {
     }
 
 
-    /// tasks.json of each folder through the configuration service (`.vscode/` and `.rscode/`), then
+    /// tasks.json of each folder through the configuration service, then
     /// `_computeUserTasks`: the profile's tasks.json in the first folder, or the user home in an empty window.
     pub(super) fn configured_tasks(&mut self) -> Vec<Task> {
         let folders: Vec<PathBuf> = self.workspace().map(|workspace| workspace.folders.iter().filter_map(|folder| folder.local_path()).map(Path::to_path_buf).collect()).unwrap_or_default();
@@ -710,7 +710,7 @@ impl Workbench {
         }
         let has_collector = collector.is_some();
         let busy = !task.is_background;
-        let feedback = cfg!(feature = "jde-preview").then(|| {
+        let feedback = cfg!(feature = "jde-ui").then(|| {
             let job = if task.is_background {
                 Job::Watcher(terminal)
             } else if task.group.as_ref().is_some_and(|group| group["_id"] == "build" || group == "build") {
@@ -891,7 +891,7 @@ impl Workbench {
                     let active = &mut self.tasks.active[index];
                     if active.task.is_background {
                         let feedback = active.feedback.take();
-                        if collector.max_severity == Some(SEVERITY_ERROR) && feedback.is_none() && cfg!(feature = "jde-preview") {
+                        if collector.max_severity == Some(SEVERITY_ERROR) && feedback.is_none() && cfg!(feature = "jde-ui") {
                             self.reactions.stop_watcher(terminal);
                         }
                         self.finish_reaction(feedback, collector.max_severity != Some(SEVERITY_ERROR));
@@ -1015,7 +1015,7 @@ impl Workbench {
         // A watch process exiting (including a clean stop) is not a successful build.
         // Its first confirmed inactive event above is the only success signal.
         if active.task.is_background {
-            if cfg!(feature = "jde-preview") {
+            if cfg!(feature = "jde-ui") {
                 self.reactions.stop_watcher(active.terminal);
             }
         } else {
@@ -1325,12 +1325,12 @@ mod tests {
                 let start_id = custom.then(|| "start-1".to_owned());
                 let (reply, exit) = oneshot::channel();
                 workbench.send_task_start(json!({ "id": task.id, "task": task.to_dto() }), 7, task.definition.clone(), start_id.as_deref());
-                let feedback = cfg!(feature = "jde-preview").then(|| workbench.reactions.launch(Job::Task));
+                let feedback = cfg!(feature = "jde-ui").then(|| workbench.reactions.launch(Job::Task));
                 workbench.tasks.active.push(ActiveTask { feedback, task, key: "key".into(), terminal: 7, start_id, collector: None, waiters: vec![reply], busy: true, started: true });
                 workbench.task_process_exited(7, code, window, cx);
                 workbench.task_process_exited(7, code, window, cx);
                 assert!(workbench.tasks.active.is_empty());
-                let positive = cfg!(feature = "jde-preview") && !background && code == Some(0);
+                let positive = cfg!(feature = "jde-ui") && !background && code == Some(0);
                 assert_eq!(workbench.reactions.completion_count(), usize::from(positive));
                 exit
             });
@@ -1353,7 +1353,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[gpui::test]
     fn preview_watcher_is_announced_once_and_stop_revokes_only_that_watch(cx: &mut gpui::TestAppContext) {
         let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();

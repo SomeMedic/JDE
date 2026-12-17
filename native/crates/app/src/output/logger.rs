@@ -94,14 +94,14 @@ pub fn format(args: &[Value], verbose: bool) -> String {
 /// errorMessage.ts `toErrorMessage`.
 pub fn to_error_message(error: &Value, verbose: bool) -> String {
     match error {
-        Value::Null | Value::Bool(false) => DEFAULT_ERROR_MESSAGE.into(),
-        Value::String(text) if text.is_empty() => DEFAULT_ERROR_MESSAGE.into(),
+        Value::Null | Value::Bool(false) => crate::nls::tr(DEFAULT_ERROR_MESSAGE).into(),
+        Value::String(text) if text.is_empty() => crate::nls::tr(DEFAULT_ERROR_MESSAGE).into(),
         Value::String(text) => text.clone(),
         Value::Array(errors) => {
             let errors: Vec<&Value> = errors.iter().filter(|error| is_truthy(error)).collect();
             let message = to_error_message(errors.first().copied().unwrap_or(&Value::Null), verbose);
             match errors.len() > 1 {
-                true => format!("{message} ({} errors in total)", errors.len()),
+                true => crate::nls::format("{0} ({1} errors in total)", &[&message, &errors.len().to_string()]),
                 false => message,
             }
         }
@@ -120,7 +120,7 @@ pub fn to_error_message(error: &Value, verbose: bool) -> String {
             }
             match &error["message"] {
                 message if is_truthy(message) => text_of(message),
-                _ => DEFAULT_ERROR_MESSAGE.into(),
+                _ => crate::nls::tr(DEFAULT_ERROR_MESSAGE).into(),
             }
         }
     }
@@ -143,14 +143,14 @@ fn exception_message(exception: &Value, verbose: bool) -> String {
 fn system_error_message(exception: &Value) -> String {
     let message = text_of(&exception["message"]);
     if exception["code"] == "ERR_UNC_HOST_NOT_ALLOWED" {
-        return format!("{message}. Please update the 'security.allowedUNCHosts' setting if you want to allow this host.");
+        return crate::nls::format("{0}. Please update the 'security.allowedUNCHosts' setting if you want to allow this host.", &[&message]);
     }
     if exception["code"].is_string() && exception["errno"].is_number() && exception["syscall"].is_string() {
-        return format!("A system error occurred ({message})");
+        return crate::nls::format("A system error occurred ({0})", &[&message]);
     }
     match is_truthy(&exception["message"]) {
         true => message,
-        false => DEFAULT_ERROR_MESSAGE.into(),
+        false => crate::nls::tr(DEFAULT_ERROR_MESSAGE).into(),
     }
 }
 

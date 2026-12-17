@@ -187,7 +187,8 @@ impl Workbench {
             .aria_label(format!("{} · {current}", local("Interface Font", "Шрифт интерфейса")))
             .aria_disabled(disabled)
             .w_full()
-            .h(px(28.))
+            .min_h(px(28.))
+            .py(px(3.))
             .px(px(9.))
             .flex()
             .items_center()
@@ -205,6 +206,7 @@ impl Workbench {
                     .tab_index(0)
                     .focus(|b| b.border_color(self.color("focusBorder")))
                     .hover(|b| b.bg(self.color("toolbar.hoverBackground")))
+                    .active(|b| b.border_color(self.color("focusBorder")))
                     .on_click(cx.listener(move |w, _, window, cx| toggle(w, window, cx)))
                     .on_key_down(cx.listener(move |w, event: &KeyDownEvent, window, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space" | "down") {

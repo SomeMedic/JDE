@@ -14,9 +14,13 @@ use crate::languages::Languages;
 use crate::theme::load_theme;
 
 pub(super) fn settings_editor_window(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTestContext) {
-    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
-    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
-    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    settings_window_with_assets(cx, Path::new(env!("VSCODE_SRC")), "theme-defaults", "Dark Modern")
+}
+
+fn settings_window_with_assets<'a>(cx: &'a mut TestAppContext, root: &Path, extension: &str, id: &str) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext) {
+    let app_root = root.to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions").join(extension), true).unwrap();
+    let theme = load_theme(&[themes], id).unwrap();
     let dir = std::env::temp_dir().join(format!("code-gpui-settings-editor-{}-{}", std::process::id(), crate::test_name()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("User")).unwrap();
@@ -55,7 +59,7 @@ fn unreadable_settings_report_the_error_and_allow_retry(cx: &mut TestAppContext)
 #[gpui::test]
 fn rows_advance_by_their_rounded_heights(cx: &mut TestAppContext) {
     let (_workbench, cx) = settings_editor_window(cx);
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         _workbench.update_in(cx, |w, window, cx| w.open_advanced_settings(window, cx));
         cx.run_until_parked();
@@ -137,7 +141,7 @@ fn open_cursor_style_dropdown(_workbench: &gpui::Entity<Workbench>, cx: &mut Vis
     cx.simulate_input("cursorStyle");
     cx.executor().advance_clock(SEARCH_DELAY);
     cx.run_until_parked();
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         let row = _workbench.read_with(cx, |w, _| {
             let editor = &w.settings_editor;
@@ -154,11 +158,18 @@ fn open_cursor_style_dropdown(_workbench: &gpui::Entity<Workbench>, cx: &mut Vis
     cx.simulate_click(select.center(), gpui::Modifiers::none());
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_auto_save_hover_repaints_the_highlight_without_rebuilding_the_status_bar(cx: &mut TestAppContext) {
     use crate::workbench::part_view::CachedPart;
     let (w, cx) = settings_editor_window(cx);
+    // Measure pointer movement after the modal's entrance has finished. The
+    // service animation uses a real time track, independent of the GPUI executor.
+    w.update(cx, |w, cx| {
+        w.part_grid.motion.seek_ms(Some(250));
+        cx.notify();
+    });
+    cx.run_until_parked();
     let select = cx.debug_bounds("setting-enum-files.autoSave").unwrap();
     cx.simulate_click(select.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -181,7 +192,7 @@ fn preview_auto_save_hover_repaints_the_highlight_without_rebuilding_the_status_
     w.read_with(cx, |w, _| assert_eq!(w.setting("files.autoSave"), "afterDelay"));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_basic_toggle_reuses_the_catalog_and_refreshes_concurrent_settings(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -204,7 +215,7 @@ fn preview_basic_toggle_reuses_the_catalog_and_refreshes_concurrent_settings(cx:
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_dropdown_keeps_the_check_on_the_saved_value_during_navigation(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -225,7 +236,7 @@ fn preview_dropdown_keeps_the_check_on_the_saved_value_during_navigation(cx: &mu
     });
 }
 
-#[cfg(all(feature = "jde-preview", target_os = "macos"))]
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
 #[gpui::test]
 fn preview_capture_opens_the_cursor_style_menu_from_a_search(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -238,7 +249,7 @@ fn preview_capture_opens_the_cursor_style_menu_from_a_search(cx: &mut TestAppCon
     assert!(cx.debug_bounds("workbench.action.moveModalEditorToMain").is_none());
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_enum_dismisses_one_layer_without_clicking_through(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -271,7 +282,7 @@ fn preview_enum_dismisses_one_layer_without_clicking_through(cx: &mut TestAppCon
     workbench.read_with(cx, |w, _| assert!(!w.settings_editor.open));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_invalid_saved_theme_uses_jde_defaults_without_rewriting_the_profile(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -290,7 +301,7 @@ fn preview_invalid_saved_theme_uses_jde_defaults_without_rewriting_the_profile(c
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_long_enum_scrolls_and_keyboard_keeps_the_highlight_visible(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -444,7 +455,7 @@ fn setting_as_json_indents_by_two_spaces() {
 fn dragging_the_toc_sash_resizes_the_toc_and_stores_its_width(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
     let (workbench, cx) = settings_editor_window(cx);
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         workbench.update_in(cx, |w, window, cx| w.open_advanced_settings(window, cx));
         cx.run_until_parked();
@@ -471,14 +482,14 @@ fn dragging_the_toc_sash_resizes_the_toc_and_stores_its_width(cx: &mut TestAppCo
 
     workbench.update_in(cx, |workbench, window, cx| {
         workbench.profile_storage.lock().unwrap().set(SPLIT_VIEW_WIDTH_KEY, "150".to_string());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         workbench.close_advanced_settings(window, cx);
         drop(workbench.execute_command("workbench.action.closeModalEditor", Vec::new(), window, cx));
     });
     cx.run_until_parked();
     workbench.update_in(cx, |workbench, window, cx| {
         drop(workbench.execute_command("workbench.action.openSettings2", Vec::new(), window, cx));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         workbench.open_advanced_settings(window, cx);
     });
     cx.run_until_parked();
@@ -495,7 +506,7 @@ fn russian_enum_labels_do_not_change_settings_values_or_extension_data() {
     assert_eq!(super::text_of(&value), "afterDelay");
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_navigator_keeps_every_registered_setting_and_virtualizes_the_rows(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -537,7 +548,7 @@ fn preview_navigator_keeps_every_registered_setting_and_virtualizes_the_rows(cx:
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_snow_toggle_persists_per_profile_and_honors_reset(cx: &mut TestAppContext) {
     use config::service::UserFiles;
@@ -587,7 +598,7 @@ fn preview_snow_toggle_persists_per_profile_and_honors_reset(cx: &mut TestAppCon
     assert!(cx.debug_bounds("jde-reset").is_none());
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_about_replaces_the_settings_body_and_copies_running_metadata(cx: &mut TestAppContext) {
     // The test window skips main(), which supplies the version from the checkout or bundle.
@@ -613,7 +624,7 @@ fn preview_about_replaces_the_settings_body_and_copies_running_metadata(cx: &mut
     assert!(cx.debug_bounds("setting-text-editor.fontSize").is_some());
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_stepper_and_reset_write_only_the_selected_setting(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -637,7 +648,7 @@ fn preview_stepper_and_reset_write_only_the_selected_setting(cx: &mut TestAppCon
     assert!(cx.debug_bounds("jde-reset").is_none());
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_edit_in_json_targets_the_language_override_without_touching_the_base(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -654,7 +665,7 @@ fn preview_edit_in_json_targets_the_language_override_without_touching_the_base(
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_advanced_returns_to_the_previous_search_and_keeps_settings_modal(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -708,7 +719,7 @@ fn preview_advanced_returns_to_the_previous_search_and_keeps_settings_modal(cx: 
     }
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_settings_switch_flushes_edits_to_their_original_keys(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
@@ -731,7 +742,7 @@ fn preview_settings_switch_flushes_edits_to_their_original_keys(cx: &mut TestApp
 }
 
 /// Diagnostic interaction trace, not a Metal or display frame-rate measurement.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 #[ignore = "manual settings interaction timings"]
 fn preview_basic_input_trace(cx: &mut TestAppContext) {
@@ -739,7 +750,16 @@ fn preview_basic_input_trace(cx: &mut TestAppContext) {
         values.sort_unstable();
         eprintln!("{name} median {} us, p95 {} us, n={}", values[values.len()/2], values[values.len()*95/100], values.len());
     }
-    let (w, cx) = settings_editor_window(cx);
+    // Measure against the shipped artwork when the macOS package is available.
+    let (w, cx) = match std::env::var_os("JDE_TEST_APP_ROOT") {
+        Some(root) => {
+            let root = Path::new(&root);
+            crate::languages::set_app_root(root);
+            cx.update(|app| crate::preview::register_fonts(crate::preview::load_fonts(root).unwrap(), app));
+            settings_window_with_assets(cx, root, "jde-design", "JDE Moon Dust")
+        }
+        None => settings_editor_window(cx),
+    };
     let select = cx.debug_bounds("setting-enum-files.autoSave").unwrap();
     cx.simulate_click(select.center(), gpui::Modifiers::none());
     cx.run_until_parked();

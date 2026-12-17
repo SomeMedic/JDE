@@ -9,6 +9,7 @@ How a build becomes the app a user downloads, and how an installed app replaces 
 | `port/tools/app-files.ts` | The app folder, the same on every OS: `buildProduct`, `copyAppFiles`, `rebuildNativeModule`, `displayVersion`, `writeFeedEntries`. |
 | `port/tools/shipped-files.ts` | Which built-in extensions and packages ship. `port/tools/telemetry-source-check` reads the same list, so the check covers what ships. |
 | `port/tools/package-app` | macOS: the bundle around the app folder, Info.plist, the icon, signing, notarization, the update zip, the feed entries. |
+| `port/tools/jde-mac-image` | Optional Finder installation image. `main` stages a copy of the signed app, the Applications shortcut and the Fusion volume icon, then mounts the read-only result and checks all three. |
 | `port/tools/package-linux` | Linux: the archive folder, the `.tar.gz`, the AppImage (`port/tools/linux/appimage`), the feed entries. |
 | `app/src/update.rs` | The update service: states, schedule, the feed check, the download. |
 | `app/src/update/install.rs` | What Squirrel.Mac does upstream: the writable check, verification, the helper that swaps the bundle. |
@@ -30,7 +31,7 @@ A package is two layers. The inner one is the app folder, which `port/tools/app-
 | Media under `src/vs/` | The upstream files the workbench reads at run time, listed in `copyAppFiles`, the tree-sitter highlights queries under `src/vs/editor/common/languages/highlights` among them. |
 | `ThirdPartyNotices.txt`, `LICENSE.txt`, `NOTICE.txt` | Upstream's notices plus the licenses of what the port adds, among them the registry crates the `treesitter` crate links, read from `cargo metadata` (`port/tools/app-files.ts::crateNotices`). |
 | `bin/code` (macOS), `bin/<applicationName>` (Linux) | Upstream's `code.sh` with the port's names. |
-| Info.plist, icons | The reference build's Info.plist for the document types, upstream's `resources/darwin` for their icons, `port/AppIcon.icon` compiled by `actool` for the app's. |
+| Info.plist, icons | `port/tools/jde-mac-documents.ts` (`documentTypes`) associates files and folders at alternate rank. `port/tools/jde-mac-icons.swift` (`build`) renders the Aurora artwork at Finder sizes. The application uses `port/preview/brand/Fusion.icns`. |
 
 The binary finds the app folder by its position: `app/src/product.rs::BUNDLED_APP` is the path from the bundle, and `app/src/product.rs::is_bundled` tells a package from a checkout run. `exthost/src/lib.rs::Runtime` takes the `bun` beside the executable before one on `PATH`.
 

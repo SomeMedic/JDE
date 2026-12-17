@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Exercise two real crashes on macOS, one hidden JDE window at a time."""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from jde_serial import background_window, run_serially
+
+
+# Use the existing snapshot parser, SHA-256 baseline, temporary extension and
+# recovery assertions. The host case needs a different probe in its own folder.
+recovery = runpy.run_path(str(Path(__file__).with_name("jde-recovery") / "run.py"))
+write = recovery["write"]
+HOST_PROBE = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const v = require('vscode');
+const base = path.resolve(__dirname, '../..');
+const note = (event, extra = {}) => fs.appendFileSync(path.join(base, 'host.jsonl'),
+    JSON.stringify({ event, at: Date.now(), ...extra }) + '\n');
+const wait = () => new Promise(resolve => setTimeout(resolve, 25));
+async function check(context) {
+    const root = path.join(base, 'sample');
+    assert.equal(v.workspace.workspaceFolders?.[0]?.uri.fsPath, root);
+    const marker = path.join(base, 'first-host');
+    const file = path.join(root, 'before.txt');
+    const doc = await v.workspace.openTextDocument(v.Uri.file(file));
+    await v.commands.executeCommand('vscode.open', doc.uri, {preview: false});
+    const command = 'jde.recovery.currentHost';
+    context.subscriptions.push(v.commands.registerCommand(command, () => process.pid));
+    const verify = async () => {
+        assert.ok(doc.isDirty);
+        assert.equal(doc.getText(), 'draft-old');
+        assert.equal(fs.readFileSync(file, 'utf8'), 'old');
+        assert.equal(await v.commands.executeCommand(command), process.pid);
+        assert.equal((await v.commands.getCommands()).filter(id => id === command).length, 1);
+    };
+    if (fs.existsSync(marker)) {
+        const first = JSON.parse(fs.readFileSync(marker, 'utf8'));
+        assert.notEqual(process.pid, first.host);
+        assert.equal(process.ppid, first.app);
+        await verify();
+        note('verified', { host: process.pid });
+        return;
+    }
+    const edit = new v.WorkspaceEdit();
+    edit.insert(doc.uri, new v.Position(0, 0), 'draft-');
+    assert.ok(await v.workspace.applyEdit(edit));
+    await verify();
+    fs.writeFileSync(marker, JSON.stringify({ host: process.pid, app: process.ppid }), {flag: 'wx'});
+    note('ready');
+    // Never signal a PID from a file. Only this fixture's first host may stop
+    // itself, after the parent runner confirms the actual handshake and PIDs.
+    const trigger = path.join(base, 'crash-host');
+    while (!fs.existsSync(trigger)) await wait();
+    assert.equal(fs.readFileSync(trigger, 'utf8'), process.ppid + '/' + process.pid);
+    note('crashing');
+    process.kill(process.pid, 'SIGKILL');
+}
+exports.activate = context => {
+    setTimeout(() => check(context).catch(error => note('error', {message: String(error.stack)})), 0);
+};
+"""
+
+
+@contextmanager
+def editor(binary, base, phase):
+    if subprocess.run(["pgrep", "-ix", "jde"], stdout=subprocess.DEVNULL).returncode != 1:
+        raise RuntimeError("Other JDE instance detected or process status unavailable")
+    background_window(base / "profile")
+    write(base / "control.json", {"phase": phase, "scenario": "1"})
+    cmd = [binary, "--user-data-dir", base / "profile", "--shared-data-dir", base / "shared",
+           "--extensions-dir", base / "extensions", "--skip-welcome", "--skip-release-notes",
+           "--force-disable-user-env", "--disable-workspace-trust", base / "sample"]
+    if phase == "host":
+        # main.rs dispatches these steps only to the fixture window, 300 ms
+        # apart. Allow startup, then accept the real crash notification once.
+        # The runner stops the fixture after verification, before image capture.
+        write(base / "profile/User/keybindings.json",
+              [{"key": "f12", "command": "notification.acceptPrimaryAction"}])
+        steps = ["move 0 0"] * 9 + ["key f12"] + ["move 0 0"] * 50
+        cmd += ["--screenshot", base / "unused.png", "--screenshot-input", ";".join(steps)]
+    env = {"HOME": str(base), "TMPDIR": str(base), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+           "LANG": "en_US.UTF-8", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_TERMINAL_PROMPT": "0"}
+    log = base / (phase + ".log")
+    with log.open("wb") as stream:
+        app = subprocess.Popen(cmd, cwd=base, env=env, stdin=subprocess.DEVNULL,
+                               stdout=stream, stderr=stream, start_new_session=True)
+        try:
+            yield app, log
+        except Exception:
+            print(log.read_text(errors="replace")[-1600:], file=sys.stderr)
+            raise
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+                    app.wait(timeout=5)
+
+
+def wait_for(app, base, phase, event, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and app.poll() is None:
+        events = recovery["events"](base, phase)
+        if event in events:
+            return events
+        time.sleep(.025)
+    raise RuntimeError(f"{phase} did not reach {event} (exit {app.poll()})")
+
+
+def check_app(binary, base, timeout):
+    expected = dict.fromkeys(recovery["FILES"], "draft-old")
+    with editor(binary, base, "edit") as (app, _):
+        wait_for(app, base, "edit", "ready", timeout)
+        started = time.monotonic()
+        while recovery["snapshots"](base) != expected:
+            if time.monotonic() - started > timeout or app.poll() is not None:
+                raise RuntimeError("Did not observe all three complete snapshots")
+            time.sleep(.015)
+        observed_ms = round((time.monotonic() - started) * 1000)
+        # Popen owns this exact, unreaped child. Never terminate by name.
+        app.kill()
+        if app.wait(timeout=5) != -signal.SIGKILL:
+            raise RuntimeError("The test process did not die from the requested crash")
+    if recovery["snapshots"](base) != expected:
+        raise RuntimeError("Snapshot changed after the crash")
+    write(base / "sample/after.txt", "longer-external")
+    with editor(binary, base, "restore") as (restored, _):
+        wait_for(restored, base, "restore", "verified", timeout)
+    return {"drafts": len(expected), "conflictingSavesRefused": 2, "cleanSaves": 1,
+            "snapshotWaitMs": observed_ms}
+
+
+def check_host(binary, base, timeout):
+    write(base / "extensions/jde.recovery-0.0.1/probe.js", HOST_PROBE)
+    with editor(binary, base, "host") as (app, log):
+        wait_for(app, base, "host", "ready", timeout)
+        first = json.loads((base / "first-host").read_text())
+        end = time.monotonic() + timeout
+        while "eager extensions activated:" not in log.read_text(errors="replace"):
+            if app.poll() is not None or time.monotonic() >= end:
+                raise RuntimeError("Extension activation never completed")
+            time.sleep(.025)
+        if first["app"] != app.pid or f"handshake done, pid {first['host']}\n" not in log.read_text(errors="replace"):
+            raise RuntimeError("Host handshake does not match the test app")
+        # Publish the authorization atomically, after checking parent and child.
+        write(base / "trigger.tmp", f"{app.pid}/{first['host']}")
+        (base / "trigger.tmp").rename(base / "crash-host")
+        events = wait_for(app, base, "host", "verified", timeout)
+        lines = log.read_text(errors="replace")
+        if "crashing" not in events or "extension host exited" not in lines or lines.count("handshake done, pid ") != 2:
+            raise RuntimeError("Expected one crash and exactly one replacement host")
+        return {"sameEditor": True, "replacementHost": True, "dirtyDraft": True,
+                "commandRegistrations": 1, "recoveryWithInputDelayMs": events["verified"] - events["crashing"]}
+
+
+def main(args):
+    binary = (args.bundle.resolve(strict=True) / "Contents/MacOS/jde")
+    if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("Expected a packaged JDE executable")
+    results = {}
+    for name, check in (("app", check_app), ("host", check_host)):
+        if args.case not in ("all", name):
+            continue
+        with tempfile.TemporaryDirectory(prefix="jde-crash-", dir="/private/tmp") as tmp:
+            base = Path(tmp)
+            recovery["setup"](base)
+            try:
+                results[name] = {"ok": True, **check(binary, base, args.timeout)}
+            except Exception as error:
+                results[name] = {"ok": False, "reason": str(error).replace(tmp, "<fixture>")}
+            print(json.dumps({name: results[name]}), flush=True)
+    if args.report:
+        with args.report.open("x", encoding="utf-8") as file:
+            json.dump(results, file, indent=2)
+            file.write("\n")
+    return int(any(not item["ok"] for item in results.values()))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path, help="path to JDE.app")
+    parser.add_argument("--case", choices=["all", "app", "host"], default="all")
+    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--report", type=Path, help="new JSON report file")
+    args = parser.parse_args()
+    if sys.platform != "darwin" or args.timeout < 1:
+        parser.error("requires macOS and a positive timeout")
+    if args.report and (args.report.exists() or not args.report.parent.is_dir()):
+        parser.error("report must be a new file in an existing directory")
+    sys.exit(run_serially(lambda: main(args)))

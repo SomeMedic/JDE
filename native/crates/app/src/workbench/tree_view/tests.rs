@@ -230,7 +230,7 @@ fn a_row_dragged_onto_another_sends_handle_drag_then_handle_drop(cx: &mut TestAp
     let options = json!({ "hasHandleDrag": true, "hasHandleDrop": true, "dropMimeTypes": [tree_mime], "dragMimeTypes": ["text/x-test"] });
     let (_workbench, cx, receiver) = shown_tree("drag", options, &roots, false, cx);
     // Settle the sidebar transition before recording hit targets for this gesture.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         cx.executor().advance_clock(std::time::Duration::from_millis(300));
         draw(cx);

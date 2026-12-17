@@ -91,7 +91,7 @@ impl Workbench {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
-            Err(error) => self.notify_error(error.to_string()),
+            Err(error) => self.notify_error(crate::nls::format("Could not open the external terminal: {0}", &[&error.to_string()])),
         }
     }
 }

@@ -143,7 +143,7 @@ fn panel_views_move_to_the_secondary_side_bar_and_back(cx: &mut TestAppContext) 
     assert_eq!(stored(&profile)["viewContainerLocations"], json!({}));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn moving_a_panel_keeps_manual_order_and_unpinned_tabs(cx: &mut TestAppContext) {
     let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
@@ -918,7 +918,7 @@ fn a_drop_past_the_items_goes_after_an_unpinned_last_item(cx: &mut TestAppContex
     assert_eq!(workbench.read_with(cx, |workbench, _| ids(workbench)).last(), Some(&EXPLORER_CONTAINER));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_drag_search_to_the_secondary_side_bar_keeps_explorer_on_the_left(cx: &mut TestAppContext) {
     let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
@@ -933,7 +933,7 @@ fn preview_drag_search_to_the_secondary_side_bar_keeps_explorer_on_the_left(cx: 
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_drag_outline_header_to_the_secondary_side_bar_keeps_explorer_on_the_left(cx: &mut TestAppContext) {
     let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);

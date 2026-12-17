@@ -839,7 +839,7 @@ mod tests {
         let keys = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { ["⇧⌘E", "⇧⌘F", "⌃⇧G", "⇧⌘D", "⇧⌘X"] } else { ["Ctrl+Shift+E", "Ctrl+Shift+F", "Ctrl+Shift+G", "Ctrl+Shift+D", "Ctrl+Shift+X"] };
         let mut containers = vec![item("Explorer", true, Some(keys[0])), item("Search", true, Some(keys[1])), item("Source Control", true, Some(keys[2])), item("Run and Debug", true, Some(keys[3])), item("Extensions", true, Some(keys[4]))];
         let mut unpin = vec!["workbench.view.scm", "workbench.view.debug", "workbench.view.extensions"];
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             containers.push(item("Testing", true, None));
             unpin.push("workbench.view.testing");
         }

@@ -22,10 +22,10 @@ const INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/nls_index.tsv"));
 
 // Keep the extension host's startup language immutable. All native windows share the override,
 // while parallel GPUI tests use their own pack. The flag publishes no other data.
-#[cfg(all(feature = "jde-preview", not(test)))]
+#[cfg(all(feature = "jde-ui", not(test)))]
 static UI_RUSSIAN: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub fn set_ui_russian(russian: bool) {
     #[cfg(test)]
     test_pack::RUSSIAN.set(Some(russian));
@@ -38,7 +38,7 @@ pub fn is_russian() -> bool {
     if let Some(russian) = test_pack::RUSSIAN.get() {
         return russian;
     }
-    #[cfg(all(feature = "jde-preview", not(test)))]
+    #[cfg(all(feature = "jde-ui", not(test)))]
     if let Some(russian) = UI_RUSSIAN.get() {
         return russian.load(std::sync::atomic::Ordering::Relaxed);
     }
@@ -200,11 +200,11 @@ pub fn process_zh_locale(locale: &str) -> String {
 pub fn write_argv_locale(argv_file: &Path, locale: Option<&str>, options: impl FnOnce(&str) -> FormattingOptions) -> std::io::Result<()> {
     let original = match std::fs::read_to_string(argv_file) {
         Ok(content) => Some(content),
-        Err(error) if !cfg!(feature = "jde-preview") || error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) if !cfg!(feature = "jde-ui") || error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
     let content = original.as_deref().unwrap_or_default();
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         let mut errors = Vec::new();
         let argv = json::parse(content, &mut errors, ParseOptions { allow_empty_content: true, ..Default::default() });
@@ -219,11 +219,11 @@ pub fn write_argv_locale(argv_file: &Path, locale: Option<&str>, options: impl F
         std::fs::create_dir_all(folder)?;
     }
     let updated = apply_edits(content, &edits);
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         crate::workbench::localization::write_preview_argv(argv_file, original.as_deref(), &updated)
     }
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     std::fs::write(argv_file, updated)
 }
 

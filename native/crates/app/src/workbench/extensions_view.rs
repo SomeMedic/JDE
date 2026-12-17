@@ -291,9 +291,6 @@ pub struct ExtensionsViewlet {
     pub gallery: HashMap<String, GalleryExtension>,
     pub installing: Vec<String>,
     pub uninstalling: Vec<String>,
-    /// The `--disable-extension` ids and `--disable-extensions`.
-    pub disabled_in_env: Vec<String>,
-    pub disable_all_in_env: bool,
     /// The extension under development (`--extensionDevelopmentPath`).
     pub development: Vec<String>,
     /// The extension bisect this window started in, read once as `ExtensionBisectService` does.
@@ -328,8 +325,6 @@ impl ExtensionsViewlet {
             gallery: HashMap::new(),
             installing: Vec::new(),
             uninstalling: Vec::new(),
-            disabled_in_env: Vec::new(),
-            disable_all_in_env: false,
             development: Vec::new(),
             bisect: None,
             icons: HashMap::new(),
@@ -362,16 +357,16 @@ impl ExtensionsViewlet {
     }
 }
 
-/// The ids main.rs leaves out of the host at startup: what the user disabled, globally or in this workspace, and
+/// The ids main.rs leaves out of the host at startup: what the user disabled globally, in this workspace or via CLI,
 /// what a running extension bisect disables, and in a virtual workspace (`virtual_workspace`, the
 /// `extensions.supportVirtualWorkspaces` value) what does not support it.
-pub fn disabled_at_startup(extensions: &[ScannedExtension], profile: &mut storage::Storage, workspace: Option<&mut storage::Storage>, development: &[String], bisect: Option<&BisectState>, virtual_workspace: Option<&Value>) -> Vec<String> {
+pub fn disabled_at_startup(extensions: &[ScannedExtension], profile: &mut storage::Storage, workspace: Option<&mut storage::Storage>, cli: &crate::CliProfile, development: &[String], bisect: Option<&BisectState>, virtual_workspace: Option<&Value>) -> Vec<String> {
     let enablement = Enablement { profile, workspace, virtual_workspace: virtual_workspace.is_some() };
-    let inputs = enablement_inputs(extensions, &[], false, development, bisect, virtual_workspace);
+    let inputs = enablement_inputs(extensions, cli, development, bisect, virtual_workspace);
     (0..inputs.len()).filter(|&index| !enablement.state(&inputs, index).is_enabled()).map(|index| extensions[index].id.clone()).collect()
 }
 
-fn enablement_inputs<'a>(extensions: &'a [ScannedExtension], disabled_in_env: &[String], disable_all: bool, development: &[String], bisect: Option<&BisectState>, virtual_workspace: Option<&Value>) -> Vec<EnablementInput<'a>> {
+fn enablement_inputs<'a>(extensions: &'a [ScannedExtension], cli: &crate::CliProfile, development: &[String], bisect: Option<&BisectState>, virtual_workspace: Option<&Value>) -> Vec<EnablementInput<'a>> {
     let configured = virtual_workspace.cloned().unwrap_or_default();
     extensions
         .iter()
@@ -383,7 +378,7 @@ fn enablement_inputs<'a>(extensions: &'a [ScannedExtension], disabled_in_env: &[
             EnablementInput {
                 identifier: identifier(extension),
                 manifest: &extension.description,
-                disabled_in_env: disabled_by_bisect || disabled_in_env.iter().any(|disabled| disabled.eq_ignore_ascii_case(id)) || (disable_all && !is_builtin),
+                disabled_in_env: disabled_by_bisect || cli.disables_extension(id, is_builtin),
                 enabled_in_env: development.iter().any(|developed| developed.eq_ignore_ascii_case(id)),
                 is_valid: true,
                 virtual_workspace_support: crate::extension_enablement::virtual_workspace_support(id, &extension.description, &configured),
@@ -463,7 +458,7 @@ impl Workbench {
     fn local_extensions_where(&self, keep: impl Fn(&ScannedExtension) -> bool) -> Vec<Extension> {
         let viewlet = &self.extensions_viewlet;
         let virtual_workspace = self.virtual_workspace_configuration();
-        let inputs = enablement_inputs(&viewlet.installed, &viewlet.disabled_in_env, viewlet.disable_all_in_env, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
+        let inputs = enablement_inputs(&viewlet.installed, &self.cli_profile, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
         let mut profile = self.profile_storage.lock().unwrap();
         let mut workspace = self.workspace_storage.lock().unwrap();
         let enablement = Enablement { profile: &mut profile, workspace: self.folder.is_some().then_some(&mut *workspace), virtual_workspace: virtual_workspace.is_some() };
@@ -508,7 +503,7 @@ impl Workbench {
         let viewlet = &self.extensions_viewlet;
         let Some(index) = viewlet.installed.iter().position(|extension| extension.id.eq_ignore_ascii_case(id)) else { return false };
         let virtual_workspace = self.virtual_workspace_configuration();
-        let inputs = enablement_inputs(&viewlet.installed, &viewlet.disabled_in_env, viewlet.disable_all_in_env, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
+        let inputs = enablement_inputs(&viewlet.installed, &self.cli_profile, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
         let mut profile = self.profile_storage.lock().unwrap();
         let mut workspace = self.workspace_storage.lock().unwrap();
         let enablement = Enablement { profile: &mut profile, workspace: self.folder.is_some().then_some(&mut *workspace), virtual_workspace: virtual_workspace.is_some() };
@@ -1285,7 +1280,7 @@ impl Workbench {
     pub(crate) fn set_extension_enablement(&mut self, ids: &[String], state: EnablementState, cx: &mut Context<Self>) -> Outcome {
         let viewlet = &self.extensions_viewlet;
         let virtual_workspace = self.virtual_workspace_configuration();
-        let inputs = enablement_inputs(&viewlet.installed, &viewlet.disabled_in_env, viewlet.disable_all_in_env, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
+        let inputs = enablement_inputs(&viewlet.installed, &self.cli_profile, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
         let changed: Result<Vec<usize>, String> = {
             let mut profile = self.profile_storage.lock().unwrap();
             let mut workspace = self.workspace_storage.lock().unwrap();

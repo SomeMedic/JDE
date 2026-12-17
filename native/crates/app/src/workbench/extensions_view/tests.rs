@@ -2,6 +2,29 @@
 
 use super::*;
 
+#[test]
+fn cli_disables_extensions_and_their_dependents_for_one_window_only() {
+    let extension = |id: &str, description: Value| ScannedExtension { id: id.into(), location: Default::default(), description: description.into() };
+    let extensions = [
+        extension("ms-vscode.js-debug", json!({})),
+        extension("sample.dependent", json!({ "extensionDependencies": ["ms-vscode.js-debug"] })),
+        extension("sample.other", json!({})),
+        extension("vscode.git", json!({ "isBuiltin": true })),
+    ];
+    let mut profile = storage::Storage::in_memory();
+    let mut disabled = |arguments: &[&str]| {
+        let args = arguments.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        let cli = crate::CliProfile::from_args(&args, true);
+        disabled_at_startup(&extensions, &mut profile, None, &cli, &[], None, None)
+    };
+    assert_eq!(
+        disabled(&["jde", "--disable-extension", "MS-VSCODE.js-debug", "--disable-extension=vscode.git", "project"]),
+        ["ms-vscode.js-debug", "sample.dependent", "vscode.git"]
+    );
+    assert_eq!(disabled(&["jde", "--disable-extensions", "--disable-extension=vscode.git"]), ["ms-vscode.js-debug", "sample.dependent", "sample.other"]);
+    assert!(disabled(&["jde", "project"]).is_empty());
+}
+
 fn titles(value: &str, has_installed: bool) -> Vec<&'static str> {
     visible_views(value, has_installed, true, false).iter().map(|view| view.title).collect()
 }

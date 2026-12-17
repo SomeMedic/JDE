@@ -2,7 +2,60 @@ import { expect, test } from 'bun:test';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { copyHoisted } from './app-files.ts';
+import { copyHoisted, displayVersion, writeFeedEntries } from './app-files.ts';
+import { documentTypes } from './jde-mac-documents.ts';
+
+test('JDE names the Mac archive and update by product version and does not publish manual builds', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'jde-mac-feed-'));
+	try {
+		const product = {
+			commit: 'fixture', date: '2026-01-01T00:00:00Z', quality: 'stable', release: 1,
+			version: '1.150.0', jdeVersion: '0.1.0', updateUrl: '',
+		};
+		expect(displayVersion(product)).toBe('0.1.0');
+		expect(displayVersion({ ...product, quality: 'insider' })).toBe('0.1.0-insider');
+		expect(displayVersion({ version: '1.150.0', release: 1 })).toBe('1.150.0.1');
+		const archive = join(dir, 'JDE-0.1.0-darwin-arm64.zip');
+		const stable = join(dir, 'darwin-arm64.json');
+		const preview = join(dir, 'darwin-arm64-prerelease.json');
+		writeFileSync(archive, 'fixture');
+		await writeFeedEntries(archive, product, 'darwin', 'arm64');
+		expect(existsSync(stable) || existsSync(preview)).toBe(false);
+		product.updateUrl = 'https://example.invalid/releases';
+		await writeFeedEntries(archive, product, 'darwin', 'arm64');
+		for (const file of [stable, preview]) {
+			const entry = JSON.parse(readFileSync(file, 'utf8'));
+			expect(entry).toMatchObject({ version: 'fixture', productVersion: '0.1.0', jdeVersion: '0.1.0', release: 1, prerelease: false });
+			expect(entry.sha256hash).toBe(new Bun.CryptoHasher('sha256').update('fixture').digest('hex'));
+		}
+		await writeFeedEntries(archive, { ...product, quality: 'insider' }, 'darwin', 'arm64');
+		expect(existsSync(stable)).toBe(false);
+		expect(JSON.parse(readFileSync(preview, 'utf8')).prerelease).toBe(true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('Finder associations include folders, workspaces and code files without taking ownership', () => {
+	const types = documentTypes();
+	expect(types.length).toBe(65);
+	expect(types.every(type => type.LSHandlerRank === 'Alternate' && type.CFBundleTypeIconFile.endsWith('.icns'))).toBe(true);
+	expect(types.some(type => type.LSItemContentTypes?.includes('public.folder'))).toBe(true);
+	const extensions = types.flatMap(type => type.CFBundleTypeExtensions ?? []);
+	for (const ext of ['code-workspace', 'rs', 'py', 'ts', 'jsx', 'swift']) expect(extensions).toContain(ext);
+});
+
+test('Finder uses Aurora documents, including a distinct folder and a neutral fallback', () => {
+	const types = documentTypes();
+	expect(types.every(type => /^JDE-[a-z0-9-]+\.icns$/.test(type.CFBundleTypeIconFile))).toBe(true);
+	for (const [extension, icon] of Object.entries({
+		rs: 'rust', go: 'go', py: 'python', ts: 'ts', js: 'javascript', dart: 'dart', swift: 'swift',
+		'code-workspace': 'workspace', h: 'c-header', rb: 'ruby', pl: 'file',
+	})) {
+		expect(types.find(type => type.CFBundleTypeExtensions?.includes(extension))?.CFBundleTypeIconFile).toBe(`JDE-${icon}.icns`);
+	}
+	expect(types.find(type => type.LSItemContentTypes?.includes('public.folder'))?.CFBundleTypeIconFile).toBe('JDE-folder.icns');
+});
 
 // A pnpm store: each package in .pnpm/<name>@<version>/node_modules/<name>, its dependencies linked beside it.
 function pnpmPackage(store: string, name: string, version: string, dependencies: Record<string, string>) {

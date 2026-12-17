@@ -12,7 +12,7 @@ use super::Workbench;
 
 #[derive(Default)]
 pub(super) struct ActionBars {
-    #[cfg(all(test, feature = "jde-preview"))]
+    #[cfg(all(test, feature = "jde-ui"))]
     pointer_probe: Option<Rc<RefCell<Vec<FocusHandle>>>>,
     pub(super) handles: RefCell<HashMap<(&'static str, String), FocusHandle>>,
     /// Each bar's items in the last frame's order, with their bounds.
@@ -48,7 +48,7 @@ impl Workbench {
         let focus = self.action_bar_focus(bar, key, cx);
         // A compact toolbar button has a 24-point target independent of its 16-point
         // glyph. Keep the text labels and terminal session title at their natural width.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let item = if matches!(bar, super::view_panes::FILE_VIEW | super::editor_view::EDITOR_ACTIONS)
             || (bar == super::terminal_view::TERMINAL_VIEW_ID && key != "single-tab")
         {
@@ -57,7 +57,7 @@ impl Workbench {
             item
         };
         // A test may observe actual GPUI dispatch without activating a destructive action.
-        #[cfg(all(test, feature = "jde-preview"))]
+        #[cfg(all(test, feature = "jde-ui"))]
         let item = if let Some(probe) = self.action_bars.pointer_probe.clone() {
             let target = focus.clone();
             item.on_mouse_move(move |_, _, _| probe.borrow_mut().push(target.clone()))
@@ -214,7 +214,7 @@ impl Workbench {
 
 /// Probe the actual item handlers at their center and inside all four edges. Sample
 /// on physical pixel centers at both integral and fractional display scales.
-#[cfg(all(test, feature = "jde-preview"))]
+#[cfg(all(test, feature = "jde-ui"))]
 #[gpui::test]
 fn preview_compact_action_targets_survive_fractional_scaling(app: &mut gpui::TestAppContext) {
     use super::part_grid::tests::{open, stores};

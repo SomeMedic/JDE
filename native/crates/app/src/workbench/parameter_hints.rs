@@ -28,7 +28,7 @@ const CONTENT_CHANGE: u64 = 3;
 /// `--monaco-monospace-font`, the font of the overload counter.
 const MONOSPACE_FONT: &str = "Menlo";
 /// cornerRadius-large.
-const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
+const RADIUS: f32 = if cfg!(feature = "jde-ui") { 14. } else { 8. };
 
 #[derive(Default)]
 pub(super) struct ParameterHints {
@@ -434,7 +434,7 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |widget| {
                 widget.shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }])
             })
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())

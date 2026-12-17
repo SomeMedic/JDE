@@ -223,7 +223,7 @@ impl Workbench {
     /// window follows (`onWorkspaceConfigurationChanged`).
     fn write_workspace_folders(&mut self, to_add: &[FolderToAdd], to_remove: &[WorkspaceFolder], index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let file = self.workspace().and_then(|workspace| workspace.file.clone()).expect("called in a workspace");
-        let content = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        let content = std::fs::read_to_string(&file).map_err(|error| crate::nls::format("Could not read workspace file '{0}'. {1}", &[&file.to_string_lossy(), &error.to_string()]))?;
         let raw = config::json::parse(&content, &mut Vec::new(), config::json::ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..Default::default() }).unwrap_or_default();
         let configured = raw["folders"].as_array().cloned().unwrap_or_default();
         let Some(folders) = updated_folders(&configured, &file, to_add, to_remove, index) else { return Ok(()) };
@@ -283,7 +283,7 @@ impl Workbench {
         });
         match result {
             Ok(file) => self.enter_workspace(file, window, cx),
-            Err(error) => self.notify_error(error.to_string()),
+            Err(error) => self.notify_error(crate::nls::format("Could not create the workspace. {0}", &[&error.to_string()])),
         }
     }
 
@@ -302,7 +302,7 @@ impl Workbench {
         }
         match self.save_workspace_file_as(&current, &target, cx) {
             Ok(()) => self.enter_workspace(target, window, cx),
-            Err(error) => self.notify_error(error.to_string()),
+            Err(error) => self.notify_error(crate::nls::format("Could not save workspace '{0}'. {1}", &[&target.to_string_lossy(), &error.to_string()])),
         }
     }
 
@@ -311,7 +311,7 @@ impl Workbench {
         let Some(current) = self.user_data_profiles.state.as_ref().map(|state| &state.current).filter(|current| !current.is_default) else { return };
         let (workspace, id) = (storage::profiles::WorkspaceId::Uri(crate::editor_history::file_uri_string(file)), current.id.clone());
         if let Err(error) = self.edit_profiles(cx, |profiles, storage| profiles.set_profile_for_workspace(&workspace, &id, storage)) {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not change the workspace profile. {0}", &[&error]));
         }
     }
 
@@ -326,7 +326,7 @@ impl Workbench {
         }
         let content = rewrite_for_new_location("{\n\t\"folders\": []\n}", file, file);
         if let Err(error) = std::fs::write(file, content) {
-            self.notify_error(error.to_string());
+            self.notify_error(crate::nls::format("Could not save workspace '{0}'. {1}", &[&file.to_string_lossy(), &error.to_string()]));
         }
     }
 
@@ -369,7 +369,7 @@ impl Workbench {
         if old_workspace.as_ref().is_some_and(|workspace| workspace.file.is_none())
             && let Err(error) = self.copy_workspace_settings(&file, |scope| scope == Scope::Window)
         {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not copy workspace settings. {0}", &[&error]));
         }
         let before = self.model_creation_options();
         let change = self.settings.lock().unwrap().set_workspace(workspace.clone());
@@ -418,10 +418,10 @@ impl Workbench {
         let user_data = cx.global::<crate::AppState>().user_data.clone();
         let file = match create_untitled_workspace(&user_data, &folders) {
             Ok(file) => file,
-            Err(error) => return self.notify_error(error.to_string()),
+            Err(error) => return self.notify_error(crate::nls::format("Could not create the workspace. {0}", &[&error.to_string()])),
         };
         if let Err(error) = self.copy_workspace_settings(&file, |scope| !config::registry::APPLICATION_SCOPES.contains(&scope)) {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not copy workspace settings. {0}", &[&error]));
         }
         let request = WindowRequest { workspace: Some(Workspace::open(file)), ..WindowRequest::default() };
         cx.defer(move |cx| open_window_or_log(request, cx));

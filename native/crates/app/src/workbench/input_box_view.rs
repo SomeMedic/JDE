@@ -32,7 +32,7 @@ pub enum InputId {
     Find,
     Replace,
     Search(SearchField),
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     WelcomeGuides,
     KeybindingsSearch,
     KeybindingsWhen,
@@ -189,7 +189,7 @@ impl Workbench {
             InputId::Find => &self.find.find_view,
             InputId::Replace => &self.find.replace_view,
             InputId::Search(field) => &self.search.input(field).view,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             InputId::WelcomeGuides => &self.welcome.guides.view,
             InputId::KeybindingsSearch => &self.keybindings_editor.search_view,
             InputId::KeybindingsWhen => &self.keybindings_editor.when_view,
@@ -230,7 +230,7 @@ impl Workbench {
             InputId::Find => &mut self.find.find_view,
             InputId::Replace => &mut self.find.replace_view,
             InputId::Search(field) => &mut self.search.input_mut(field).view,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             InputId::WelcomeGuides => &mut self.welcome.guides.view,
             InputId::KeybindingsSearch => &mut self.keybindings_editor.search_view,
             InputId::KeybindingsWhen => &mut self.keybindings_editor.when_view,
@@ -277,7 +277,7 @@ impl Workbench {
             InputId::Find => &self.find.find_focus,
             InputId::Replace => &self.find.replace_focus,
             InputId::Search(field) => &self.search.input(field).focus,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             InputId::WelcomeGuides => self.welcome.guides.focus.as_ref().expect("guide search is mounted"),
             InputId::KeybindingsSearch => &self.keybindings_editor.search_focus,
             InputId::KeybindingsWhen => &self.keybindings_editor.when_focus,
@@ -318,7 +318,7 @@ impl Workbench {
             InputId::Find => Some(&self.find.find_input),
             InputId::Replace => Some(&self.find.replace_input),
             InputId::Search(field) => Some(&self.search.input(field).value),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             InputId::WelcomeGuides => Some(&self.welcome.guides.query),
             InputId::KeybindingsSearch => Some(&self.keybindings_editor.search),
             InputId::KeybindingsWhen => self.keybindings_editor.when.as_ref().map(|when| &when.input),
@@ -361,7 +361,7 @@ impl Workbench {
     fn input_ids(&self) -> impl Iterator<Item = InputId> + use<> {
         let dialog_inputs = self.dialogs.first().map_or(0, |shown| shown.inputs.len());
         let fixed = INPUTS.into_iter();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let fixed = fixed.chain(self.welcome.guides.focus.is_some().then_some(InputId::WelcomeGuides));
         fixed.chain(SEARCH_FIELDS.map(InputId::Search)).chain(SEARCH_EDITOR_FIELDS.map(InputId::SearchEditor)).chain((0..dialog_inputs).map(InputId::Dialog))
     }
@@ -407,7 +407,7 @@ impl Workbench {
                 self.edit_search_input(field, edit, window, cx);
                 Outcome::done()
             }
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             InputId::WelcomeGuides => {
                 edit(&mut self.welcome.guides.query);
                 self.blink_caret(id, window, cx);
@@ -652,10 +652,10 @@ impl Workbench {
             "backspace" => Box::new(move |input| input.delete(motion(true))),
             "delete" => Box::new(move |input| input.delete(motion(false))),
             // Let the catalog move focus back to its list.
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             "tab" if id == InputId::WelcomeGuides => return,
             // The preview palette has two stops. Tab in either direction moves to the other.
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             "tab" if id == InputId::QuickInput && self.quick_inputs.is_palette() && !word && !line => {
                 cx.stop_propagation();
                 window.focus(&self.quick_inputs.palette_close, cx);
@@ -767,7 +767,7 @@ impl Workbench {
                 InputId::Find => "find-input-text".into(),
                 InputId::Replace => "replace-input-text".into(),
                 InputId::Search(field) => ("search-input-text", field as usize).into(),
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 InputId::WelcomeGuides => "welcome-guides-search-text".into(),
                 InputId::KeybindingsSearch => "keybindings-search-text".into(),
                 InputId::KeybindingsWhen => "keybindings-when-text".into(),

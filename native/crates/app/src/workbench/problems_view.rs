@@ -870,20 +870,29 @@ impl Workbench {
             true => !resources.is_empty(),
             false => total > 0,
         };
+        let message = message.when(cfg!(feature = "jde-ui"), |message| {
+            message.py(px(10.)).pr(px(16.)).flex().gap(px(8.)).whitespace_normal()
+                .text_color(self.foreground_or("descriptionForeground"))
+                .child(self.icon(if filtered_out { "filter" } else { "info" }, 16., 16., self.color("icon.foreground")).h(px(22.)).flex_none())
+        });
         if !filtered_out {
             // A block, so the text wraps in a narrow view as the reference's does.
             let text = if self.problems.active_file { crate::nls::tr("No problems have been detected in the current file.") } else { crate::nls::tr("No problems have been detected in the workspace.") };
-            return message.child(text);
+            return message.child(div().min_w_0().flex_1().child(text));
         }
-        let message = message.flex().flex_wrap();
+        let title = crate::nls::tr("Clear Filters");
         let link = div()
             .id("problems-clear-filters")
-            .ml(px(4.))
+            .debug_selector(|| "problems-clear-filters".into())
+            .role(gpui::Role::Link)
+            .aria_label(title)
             .cursor_pointer()
-            .underline()
-            .child(crate::nls::tr("Clear Filters"))
+            .text_color(self.color("textLink.foreground"))
+            .hover(|link| link.underline().text_color(self.color("textLink.activeForeground")))
+            .child(title)
             .on_click(cx.listener(|workbench, _, window, cx| workbench.clear_problems_filters(window, cx)));
-        message.child(crate::nls::tr("No results found with provided filter criteria.")).child(link).child(".")
+        message.child(div().flex_1().min_w_0().flex().flex_wrap().gap_x(px(6.))
+            .child(div().min_w_0().child(crate::nls::tr("No results found with provided filter criteria."))).child(link))
     }
 
     /// `clearFilters`: the text, the excluded files and every severity back to their defaults.
@@ -1163,6 +1172,26 @@ mod tests {
         assert!(text("!.ts").is_empty());
         assert_eq!(text("@source:ts"), ["missing semicolon", "hint"]);
         assert_eq!(shown(FilterOptions::new("", FilesExclude::ByRoot(Vec::new()), false, true, false)), ["missing semicolon"]);
+    }
+
+    #[gpui::test]
+    fn filtered_problems_offer_a_working_reset_instead_of_an_empty_success(cx: &mut gpui::TestAppContext) {
+        use crate::workbench::goto_symbol::tests::{open, run};
+        let (workbench, cx, _, _) = open(cx, "problems-filtered", "one\n");
+        workbench.update(cx, |workbench, cx| {
+            let resource = workbench.editors.active().unwrap().document().uri_string();
+            let warning = json!({ "severity": WARNING, "message": "unused", "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 2 });
+            workbench.diagnostics.service.change_one("test", &resource, &[warning], false);
+            workbench.problems.show_warnings = false;
+            cx.notify();
+        });
+        run(&workbench, cx, "workbench.actions.view.problems");
+        cx.run_until_parked();
+        let reset = cx.debug_bounds("problems-clear-filters").unwrap();
+        cx.simulate_click(reset.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("problems-clear-filters").is_none());
+        assert_eq!(workbench.read_with(cx, |workbench, _| workbench.problems_counts()), (1, 1));
     }
 
     /// markersView.ts `focus`: opening the view selects the first marker; Up, Down and Enter move through the rows.

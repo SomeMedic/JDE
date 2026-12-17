@@ -359,8 +359,8 @@ impl Workbench {
     pub(super) fn register_terminal_actions(&mut self) {
         self.commands.register("workbench.action.terminal.toggleTerminal", |workbench, _, window, cx| {
             let focused = workbench.terminal_view.focus.is_focused(window);
-            if workbench.terminal_view_visible() && (focused || cfg!(feature = "jde-preview")) {
-                let return_to_editor = cfg!(feature = "jde-preview")
+            if workbench.terminal_view_visible() && (focused || cfg!(feature = "jde-ui")) {
+                let return_to_editor = cfg!(feature = "jde-ui")
                     && workbench.terminal_view.active_editor.is_none()
                     && (focused || workbench.terminal_view.find.focus.is_focused(window));
                 workbench.close_terminal_view(cx);
@@ -878,7 +878,7 @@ impl Workbench {
             let answer = answer.await;
             let _ = workbench.update(cx, |workbench, cx| {
                 if let Ok(Err(error)) = answer {
-                    workbench.notify_error(error["message"].as_str().unwrap_or_default());
+                    workbench.notify_error(profile_launch_error(&profile.title, &error));
                     return;
                 }
                 if let Some(&last) = workbench.terminal_view.group_instances().concat().last() {
@@ -1082,7 +1082,7 @@ impl Workbench {
             }
         } else if self.terminal_view.groups.is_empty() {
             self.hide_terminal_view_on_last_closed(cx);
-            if cfg!(feature = "jde-preview") && had_focus && self.editors.active().is_some() {
+            if cfg!(feature = "jde-ui") && had_focus && self.editors.active().is_some() {
                 window.focus(&self.editor_focus, cx);
             }
         } else if had_focus {
@@ -1447,7 +1447,7 @@ impl Workbench {
         let show_active_terminal = tabs_enabled && shown_for("terminal.integrated.tabs.showActiveTerminal");
         let show_inline_actions = self.setting("terminal.integrated.tabs.hideCondition") != "never" && (!tabs_enabled || shown_for("terminal.integrated.tabs.showActions"));
         let active = self.terminal_view.group_active_instance_id().and_then(|id| self.terminal_view.instance(id));
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let narrow = preview && self.narrow_panel_title(TERMINAL_VIEW_ID);
         let foreground = self.foreground_or("icon.foreground");
         // `getSingleTabLabel`: `$(icon) title`, then the primary status's icon; the label takes its severity's color. The
@@ -1770,12 +1770,12 @@ impl Workbench {
         let border = self.color("terminal.border");
         // Inset the container, leaving the grid, hit testing and overlay origin in the same coordinate system.
         let mut panes = div().relative().flex_1().min_w_0().h_full().flex()
-            .when(cfg!(feature = "jde-preview"), |panes| panes.overflow_hidden())
-            .when(cfg!(feature = "jde-preview") && window.viewport_size().width > px(1200.), |panes| panes.pl(px(8.)));
+            .when(cfg!(feature = "jde-ui"), |panes| panes.overflow_hidden())
+            .when(cfg!(feature = "jde-ui") && window.viewport_size().width > px(1200.), |panes| panes.pl(px(8.)));
         if let Some(group) = view.groups.get(view.active_group) {
             // terminalGroup.ts reorients a split when its container moves. Keep both
             // TerminalInstances and let the existing canvas send the new PTY sizes.
-            let stacked = cfg!(feature = "jde-preview") && group.instances.len() > 1 && {
+            let stacked = cfg!(feature = "jde-ui") && group.instances.len() > 1 && {
                 let container = self.movable_view(TERMINAL_VIEW_ID).map_or(TERMINAL_VIEW_ID, |view| self.view_container(&view));
                 self.container_location(container) != super::layout::Part::Panel || !self.arrangement().panel.is_horizontal()
             };
@@ -1863,8 +1863,8 @@ impl Workbench {
         let look = Look {
             colors: &colors,
             metrics: &metrics,
-            custom_glyphs: cfg!(feature = "jde-preview") && self.setting("terminal.integrated.customGlyphs") != false && self.setting("terminal.integrated.gpuAcceleration") != "off",
-            font_features: if cfg!(feature = "jde-preview") {
+            custom_glyphs: cfg!(feature = "jde-ui") && self.setting("terminal.integrated.customGlyphs") != false && self.setting("terminal.integrated.gpuAcceleration") != "off",
+            font_features: if cfg!(feature = "jde-ui") {
                 let enabled = self.setting("terminal.integrated.fontLigatures.enabled") == true;
                 let features = enabled.then(|| self.setting("terminal.integrated.fontLigatures.featureSettings"));
                 grid::font_features(&metrics.family, enabled, features.as_ref().and_then(Value::as_str).unwrap_or_default())
@@ -2307,6 +2307,14 @@ fn selection_clipboard_text(cx: &gpui::App) -> Option<String> {
     {
         let _ = cx;
         None
+    }
+}
+
+/// Only the surrounding text belongs to JDE. The provider owns its error and the profile name.
+fn profile_launch_error(title: &str, error: &Value) -> String {
+    match error["message"].as_str().or_else(|| error.as_str()).filter(|reason| !reason.trim().is_empty()) {
+        Some(reason) => crate::nls::format("Could not start terminal profile \"{0}\": {1}", &[title, reason]),
+        None => crate::nls::format("Could not start terminal profile \"{0}\".", &[title]),
     }
 }
 

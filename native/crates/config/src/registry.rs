@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::model::{ConfigurationModel, is_override_key};
 
 /// Stable settings IDs and design asset names, in the order shown throughout JDE.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub const JDE_THEMES: [(&str, &str); 5] = [
     ("JDE Moon Dust", "D1"),
     ("JDE Eclipse", "A1"),
@@ -20,7 +20,7 @@ pub const JDE_THEMES: [(&str, &str); 5] = [
     ("JDE Evergreen", "E1"),
 ];
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub const JDE_THEME_KEYS: [&str; 5] = [
     "workbench.colorTheme",
     "workbench.preferredDarkColorTheme",
@@ -32,7 +32,7 @@ pub const JDE_THEME_KEYS: [&str; 5] = [
 /// themeConfiguration.ts `updateColorThemeConfigurationSchemas`. The core snapshot
 /// contains the upstream theme enum (also in JSON completions for per-theme colors).
 /// Replace it once before caching the registry, leaving the snapshot itself intact.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn preview_theme_schemas(settings: &mut Map<String, Value>) {
     let ids = JDE_THEMES.map(|(id, _)| id);
     for key in JDE_THEME_KEYS {
@@ -198,7 +198,7 @@ impl Registry {
         if !cfg!(target_os = "macos") {
             settings.extend(windows_and_linux_settings());
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         preview_theme_schemas(&mut settings);
         for (key, schema) in settings {
             if schema["included"] == false {
@@ -217,7 +217,7 @@ impl Registry {
             "enum": ["latest", "pre-release"],
             "default": channel,
             "scope": 1,
-            "description": "Configure which releases you receive updates from. The updates are fetched from the GitHub releases of RSCode.",
+            "description": "Choose the JDE release channel. Local builds without a feed are updated manually.",
             "enumDescriptions": ["Receive only releases that are not marked as pre-release.", "Receive pre-releases too, and any newer release."],
             "tags": ["usesOnlineServices"],
             "section": { "id": "update", "title": "Update", "order": 15 },
@@ -469,7 +469,7 @@ impl Registry {
         const ALLOWED: [Scope; 4] = [Scope::MachineOverridable, Scope::Window, Scope::Resource, Scope::LanguageOverridable];
         let mut allowed = Map::new();
         for (key, value) in overrides {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if JDE_THEME_KEYS.contains(&key.as_str()) && !JDE_THEMES.iter().any(|(id, _)| value == id) {
                 continue;
             }

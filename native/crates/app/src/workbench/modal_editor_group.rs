@@ -44,7 +44,7 @@ impl Workbench {
         // and Workspace Trust `RequiresModal`; editorGroupFinder.ts lets `useModal: off` win over the last two.
         let modal = match path {
             // JDE's controls and their live sample are one dialog over the current workspace.
-            SETTINGS_EDITOR_PATH => cfg!(feature = "jde-preview") || self.uses_modal_group(),
+            SETTINGS_EDITOR_PATH => cfg!(feature = "jde-ui") || self.uses_modal_group(),
             _ => self.setting("workbench.editor.useModal") != json!("off"),
         };
         match modal {
@@ -94,7 +94,7 @@ impl Workbench {
 
     fn drop_closed_preferences_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = PREFERENCES_EDITOR_PATHS.into_iter().find(|path| self.preferences_editor_focused(path, window));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let focused = focused.or_else(|| self.settings_dialog_focused(window, cx).then_some(SETTINGS_EDITOR_PATH));
         if self.settings_editor.open && !self.preferences_editor_open(SETTINGS_EDITOR_PATH) {
             self.dispose_settings_editor(cx);
@@ -154,7 +154,7 @@ impl Workbench {
     }
 
     pub(super) fn uses_modal_group(&self) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(SETTINGS_EDITOR_PATH) {
             // Keep a settings.json opened from the dialog in front of it even with useModal: off.
             return true;
@@ -197,7 +197,7 @@ impl Workbench {
     /// the modal's editors join the main part's most recent unlocked group (a new one beside the active group when
     /// all are locked), its active editor active there, and that group takes the focus. No port editor vetoes a move.
     pub(super) fn move_modal_editor_to_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(SETTINGS_EDITOR_PATH) {
             return;
         }
@@ -222,7 +222,7 @@ impl Workbench {
         self.activate_group(target);
         let mut active = self.editors.active_index();
         for (was_active, editor) in moved {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if editor.document().is(PREFERENCES_EDITOR_SCHEME, Path::new(SETTINGS_EDITOR_PATH)) {
                 // A file opened above Settings may move to the grid. The dialog must not become a hidden tab.
                 self.dispose_settings_editor(cx);
@@ -258,7 +258,7 @@ impl Workbench {
 
     /// mediaPlayerEditorInput.ts `getModalEditorOptions`: an expanded video goes back inline, not to the editor area.
     pub(super) fn modal_can_move_to_editor_area(&self) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.modal_shows(SETTINGS_EDITOR_PATH) {
             return false;
         }
@@ -267,13 +267,23 @@ impl Workbench {
     }
 
     // Both levels share one modal. A JSON file can temporarily sit in front of it.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn advanced_settings_visible(&self) -> bool {
         self.advanced_settings_open() && self.modal_shows(SETTINGS_EDITOR_PATH)
     }
 
     /// The modal part around the group's active editor.
     pub(super) fn modal_group_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(feature = "jde-ui")]
+        if self.modal_active_editor().is_none() {
+            let shade = self.modal_shade(false, window);
+            return (shade > 0.).then(|| {
+                // A paint-only surface must never take a hit test or occlude the workbench.
+                gpui::canvas(|_, _, _| (), move |bounds, _, window, _| {
+                    window.paint_quad(gpui::fill(bounds, gpui::rgba((128. * shade).round() as u32)));
+                }).absolute().inset_0().into_any_element()
+            });
+        }
         let preferences = {
             let active = self.modal_active_editor()?.document();
             (active.scheme == PREFERENCES_EDITOR_SCHEME).then(|| active.path.clone())

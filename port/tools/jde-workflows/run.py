@@ -178,6 +178,8 @@ def launch(args, base, phase):
     restricted = phase == "restricted"
     profile = base / ("restricted-profile" if restricted else "profile")
     shared = base / ("restricted-shared" if restricted else "shared")
+    if phase != "crash":
+        background_window(profile)
     cmd = [args.binary, "--user-data-dir", profile, "--shared-data-dir", shared,
            "--extensions-dir", base / "extensions", "--skip-welcome", "--force-disable-user-env"]
     if not restricted:
@@ -344,5 +346,5 @@ def main():
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from jde_serial import run_serially
+    from jde_serial import background_window, run_serially
     sys.exit(run_serially(main))

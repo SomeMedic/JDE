@@ -11,7 +11,7 @@ use crate::editor::{OpenEditor, PeekOwner, Position, Selection, TextDocument, Ve
 
 /// zoneWidget.ts: the arrow is a third of a line high.
 pub(super) const ARROW_HEIGHT: f32 = 6.;
-pub(super) const UI_FONT: &str = if cfg!(feature = "jde-preview") { "JDE Halo Sans" } else { ".SystemUIFont" };
+pub(super) const UI_FONT: &str = if cfg!(feature = "jde-ui") { "JDE Halo Sans" } else { ".SystemUIFont" };
 
 /// The peeks that can be open: the references peek, the call or type hierarchy peek and the test results peek.
 #[derive(Clone, Copy, PartialEq, Debug)]

@@ -159,6 +159,11 @@ fn workspace_settings_need_a_folder(cx: &mut TestAppContext) {
         let messages: Vec<_> = workbench.notifications.model.items.iter().map(|item| item.message.raw.clone()).collect();
         assert_eq!(messages, ["Open a folder or workspace first to create workspace or folder settings."]);
     });
+    let _ru = crate::nls::test_pack::russian();
+    run(&workbench, cx, "workbench.action.openWorkspaceSettingsFile", vec![]);
+    workbench.read_with(cx, |workbench, _| {
+        assert!(workbench.notifications.model.items.iter().any(|item| item.message.raw.contains("откройте папку или рабочую область")));
+    });
     std::fs::remove_dir_all(dir).unwrap();
 }
 

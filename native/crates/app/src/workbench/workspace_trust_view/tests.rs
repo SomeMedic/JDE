@@ -79,7 +79,7 @@ fn trust_window<'a>(folder: &str, stored: Value, cx: &'a mut TestAppContext) -> 
     (workbench, cx, shared, messages)
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[test]
 fn restricted_mode_hover_keeps_the_three_destinations_in_both_languages() {
     let english = super::restricted_mode_tooltip();
@@ -94,7 +94,7 @@ fn restricted_mode_hover_keeps_the_three_destinations_in_both_languages() {
     }
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn restricted_mode_uses_one_status_entry_and_clicking_it_only_opens_management(cx: &mut TestAppContext) {
     let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);
@@ -122,7 +122,7 @@ fn restricted_mode_uses_one_status_entry_and_clicking_it_only_opens_management(c
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn restricted_mode_preserves_banner_preferences_and_falls_back_when_the_entry_is_hidden(cx: &mut TestAppContext) {
     let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);

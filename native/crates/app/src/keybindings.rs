@@ -99,7 +99,7 @@ impl Chord {
     pub fn is_modifier_key(&self) -> bool {
         // A Cyrillic character such as ё can have no US key code, but its physical
         // Backquote is still dispatchable. Keep rejecting events with no usable code.
-        if cfg!(feature = "jde-preview") && self.key == 0 && self.scan_code.is_some_and(|code| SCAN_CODE_INFO[code].1 == -1) {
+        if cfg!(feature = "jde-ui") && self.key == 0 && self.scan_code.is_some_and(|code| SCAN_CODE_INFO[code].1 == -1) {
             return false;
         }
         matches!(KEY_CODES[self.key].0, "unknown" | "Ctrl" | "Meta" | "Alt" | "Shift")
@@ -835,7 +835,7 @@ fn resolve_item(mapper: &KeyboardMapper, mut rule: Item) -> Vec<Item> {
     }
     // The JDE terminal shortcuts use the physical Backquote key, including on layouts
     // where it types ё or ]. Resolve removals the same way so rebinding still works.
-    if cfg!(feature = "jde-preview")
+    if cfg!(feature = "jde-ui")
         && let [chord] = rule.keybinding.as_mut_slice()
         && chord.ctrl && !chord.alt && !chord.meta && chord.scan_code.is_none() && KEY_CODES[chord.key].0 == "`"
         && matches!(rule.command.strip_prefix('-').unwrap_or(&rule.command), "workbench.action.terminal.toggleTerminal" | "workbench.action.terminal.new")

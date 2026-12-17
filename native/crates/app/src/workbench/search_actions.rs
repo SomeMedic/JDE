@@ -14,7 +14,7 @@ use search::search_paths::{self, WorkspaceFolder};
 use serde_json::{Value, json};
 
 use super::Workbench;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 use super::{art::Wait, quick_input_view::motion::{Cue, Story}};
 use super::auto_save::SaveReason;
 use super::explorer_actions::confirm;
@@ -38,9 +38,9 @@ mod tests;
 /// `SearchHistoryService.SEARCH_HISTORY_KEY`, workspace storage.
 const SEARCH_HISTORY_KEY: &str = "workbench.search.history";
 /// `SearchUIState` turns slow after this long (`doSearch`'s slowTimer).
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 const SLOW_SEARCH: Duration = Duration::from_secs(2);
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 const SLOW_SEARCH: Duration = super::quick_input_view::motion::LONG;
 /// `searchMaxResultsWarning`.
 const LIMIT_HIT_WARNING: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
@@ -509,7 +509,7 @@ impl Workbench {
     }
 
     fn open_search_view(&mut self, _window: &Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if let Some(target) = _window.focused(cx)
             && target != self.search.focus && target != self.search.toggle_replace_focus
             && !self.search.inputs.iter().any(|input| input.focus == target)
@@ -702,8 +702,8 @@ impl Workbench {
                 self.edit_input_box(InputId::Search(field), window, cx, |input| input.insert(None, "\n"));
             }
             "enter" if plain => self.trigger_search(true, None, window, cx),
-            "escape" if plain && matches!(field, SearchField::Include | SearchField::Exclude) => self.cancel_search(cfg!(feature = "jde-preview"), window, cx),
-            #[cfg(feature = "jde-preview")]
+            "escape" if plain && matches!(field, SearchField::Include | SearchField::Exclude) => self.cancel_search(cfg!(feature = "jde-ui"), window, cx),
+            #[cfg(feature = "jde-ui")]
             "escape" if plain && field == SearchField::Replace => self.cancel_search(true, window, cx),
             "escape" if plain && field == SearchField::Query => self.cancel_search(true, window, cx),
             "tab" if !modifiers.control && !modifiers.platform && !modifiers.alt => self.focus_next_search_input(!modifiers.shift, window, cx),
@@ -821,7 +821,7 @@ impl Workbench {
     pub(super) fn trigger_search(&mut self, preserve_focus: bool, delay: Option<Duration>, window: &mut Window, cx: &mut Context<Self>) {
         // Supersede the old request at the keystroke, before the next debounce expires.
         self.invalidate_search();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.search.typed_at = Some(cx.background_executor().now());
         }
@@ -864,7 +864,7 @@ impl Workbench {
         self.search.delayed = None;
         self.search.validation = None;
         self.search.state = SearchUiState::Searching;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.search.story = Some(Story::new(Cue::Waiting(Wait::Scanner), cx.background_executor().now(), 132., self.color("focusBorder").into(), cx));
         }
@@ -1013,7 +1013,7 @@ impl Workbench {
         }
         self.search.state = SearchUiState::Idle;
         self.search.cancellation = None;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.search.story = None;
         }
@@ -1025,7 +1025,7 @@ impl Workbench {
         let completed = !cancellation.is_cancelled();
         self.update_replace_previews(cx);
         if self.search.result.is_empty() {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if completed {
                 let since = self.search.typed_at.unwrap_or_else(|| cx.background_executor().now());
                 self.search.story = Some(Story::new(Cue::Empty, since, 140., self.color("focusBorder").into(), cx));
@@ -1074,7 +1074,7 @@ impl Workbench {
 
     /// `cancelSearch`: a running search stops; its results stay.
     fn cancel_search(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.search.story = None;
             self.search.delayed = None;
@@ -1131,14 +1131,14 @@ impl Workbench {
         }
         self.search.run = None;
         self.search.state = SearchUiState::Idle;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.search.story = None;
             self.search.typed_at = None;
         }
     }
 
-    #[cfg(all(test, feature = "jde-preview", feature = "screenshot"))]
+    #[cfg(all(test, feature = "jde-ui", feature = "screenshot"))]
     pub(super) fn capture_search_stage(&mut self, scenario: &str, phase: f32, window: &mut Window, cx: &mut Context<Self>) {
         self.quick_inputs.capture_wait = None;
         self.clear_search_results(true, cx);

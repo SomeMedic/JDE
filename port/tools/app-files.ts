@@ -12,6 +12,23 @@ import { prepareTypeScript } from './jde-typescript.ts';
 
 const root = join(import.meta.dir, '../..');
 
+// Code OSS is pinned by tag. Invalidate the local Mac runtime when its dependency
+// graph, native toolchain, build recipe or selection of built-in extensions changes.
+export function macRuntimeKey() {
+	const hash = new Bun.CryptoHasher('sha256');
+	hash.update([process.platform, process.arch, Bun.version, Bun.spawnSync(['node', '-v']).stdout.toString()].join('/'));
+	for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', '.pnpmfile.mjs']) {
+		hash.update(readFileSync(join(vscodeSrc, file)));
+	}
+	for (const file of ['app-files.ts', 'jde-mac-runtime.ts', 'shipped-files.ts', 'node-gyp/package-lock.json', '../../native/crates/exthost/src/scan.rs']) {
+		hash.update(readFileSync(join(import.meta.dir, file)));
+	}
+	return 'jde-arm64-' + hash.digest('hex');
+}
+
+export const hostPackages = ['node-pty', '@vscode/proxy-agent', '@vscode/ripgrep-universal', '@vscode/spdlog', 'http-proxy-agent', 'https-proxy-agent', 'kerberos', 'minimist', 'undici', 'vscode-regexpp', '@vscode/codicons', '@vscode/vscode-languagedetection'];
+export const guessPackages = ['jschardet', '@vscode/iconv-lite-umd'];
+
 // A latest build is a VS Code stable build, quality `stable`; a pre-release is an Insiders build: quality `insider` and
 // version `<VERSION>-insider`, as gulpfile.vscode.ts writes them. `commit` and `date` identify the build to the update
 // service (update.rs `Build`); `release`, the port's build of that version, comes from port/product.json. Env: VERSION,
@@ -25,7 +42,7 @@ export async function buildProduct() {
 		version,
 		quality: prerelease ? 'insider' : 'stable',
 		commit: (await Bun.$`git rev-parse HEAD`.cwd(root).text()).trim(),
-		date: new Date().toISOString(),
+		date: new Date(process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) * 1000 : Date.now()).toISOString(),
 		...JSON.parse(process.env.PRODUCT ?? '{}'),
 	};
 }
@@ -34,7 +51,7 @@ export async function buildProduct() {
 // Returns the .pnpm entries copied (entry id -> source folder), for rebuildNativeModule.
 // On win32 the packages are real folders in a hoisted node_modules (copyHoisted): a zip and an Inno Setup installer
 // keep no symbolic links.
-export async function copyAppFiles(app: string, extensionsDir: string, platform: string, arch: string) {
+export async function copyAppFiles(app: string, extensionsDir: string, platform: string, arch: string, runtime = vscodeSrc) {
 	cpSync(join(vscodeSrc, 'package.json'), join(app, 'package.json'));
 	cpSync(join(root, 'out-exthost/bootstrap-exthost.js'), join(app, 'out-exthost/bootstrap-exthost.js'));
 	// The upstream files the workbench reads at runtime (accessibility_signals.rs, terminal_host.rs, webview_panels.rs, update_title_bar.rs).
@@ -57,7 +74,10 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	const gypIntermediates = /[/\\]build[/\\]Release[/\\](obj\.target|\.deps)([/\\]|$)/;
 	// node-gyp-build's prebuilds of other targets, which package-windows refuses as foreign binaries.
 	const otherPrebuild = new RegExp(`[/\\\\]prebuilds[/\\\\](?!${platform}-${arch}([/\\\\]|$))[^/\\\\]+`);
-	const shipped = (source: string) => !otherPlatform.test(source) && !gypIntermediates.test(source) && ((platform !== 'win32' && !source.includes('node-pty')) || !otherPrebuild.test(source));
+	// node-gyp writes absolute toolchain and checkout paths to build/Makefile and *.mk.
+	const gypLocalFiles = /\/node_modules\/(?:@vscode\/(?:fs-copyfile|spdlog)|kerberos)\/build\/(?!Release(?:\/|$))/;
+	const shipped = (source: string) => !otherPlatform.test(source) && !gypIntermediates.test(source) &&
+		!(platform === 'darwin' && gypLocalFiles.test(source)) && ((platform !== 'win32' && !source.includes('node-pty')) || !otherPrebuild.test(source));
 	// The packages `names` resolved from `source` and their dependencies, reachable from `root`'s node_modules;
 	// returns name -> copied path.
 	const install = (source: string, names: string[], root: string) => {
@@ -136,18 +156,16 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	// The extension host bundle keeps its packages external; codicons and ripgrep are read by the workbench and search,
 	// vscode-languagedetection by the language detection worker.
 	// Swift's VS Code extension resolves node-pty from the host, as in Code OSS.
-	const hostPackages = ['node-pty', '@vscode/proxy-agent', '@vscode/ripgrep-universal', '@vscode/spdlog', 'http-proxy-agent', 'https-proxy-agent', 'kerberos', 'minimist', 'undici', 'vscode-regexpp', '@vscode/codicons', '@vscode/vscode-languagedetection'];
-	install(vscodeSrc, hostPackages, app);
+	install(runtime, hostPackages, app);
 	// The encoding guess worker (encoding_guess/worker.mjs, embedded in the binary) loads these from the app's
 	// node_modules; upstream's notices come from its build, so their licenses are appended to the shipped copy.
-	const guessPackages = ['jschardet', '@vscode/iconv-lite-umd'];
 	let notices = readFileSync(join(vscodeSrc, 'ThirdPartyNotices.txt'), 'utf8');
-	for (const [name, path] of install(vscodeSrc, guessPackages, app)) {
+	for (const [name, path] of install(runtime, guessPackages, app)) {
 		notices += packageNotice(name, path);
 	}
 	// VS Code's tree-sitter grammars (app/src/languages/grammars.rs) and their highlights queries where upstream ships
 	// them; the app parses with its own tree-sitter runtime, so not tree-sitter.wasm.
-	const treeSitterWasm = realpathSync(join(vscodeSrc, 'node_modules/@vscode/tree-sitter-wasm'));
+	const treeSitterWasm = realpathSync(join(runtime, 'node_modules/@vscode/tree-sitter-wasm'));
 	for (const language of treeSitterLanguages) {
 		const wasm = `wasm/tree-sitter-${language}.wasm`;
 		cpSync(join(treeSitterWasm, wasm), join(app, 'node_modules/@vscode/tree-sitter-wasm', wasm));
@@ -156,7 +174,7 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	}
 	notices += packageNotice('@vscode/tree-sitter-wasm', treeSitterWasm);
 	// The treesitter crate links tree-sitter's C runtime, wasmtime with cranelift and zstd's C library.
-	notices += await crateNotices('treesitter');
+	notices += await crateNotices('treesitter', platform === 'darwin' ? (arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin') : undefined);
 	// The files crate embeds iconv-lite's cp950 table (files/src/cp950.json).
 	const cp950License = readFileSync(join(root, 'native/crates/files/src/cp950.LICENSE'), 'utf8');
 	notices += notice('iconv-lite 0.7.2 (cp950 table)', 'https://github.com/pillarjs/iconv-lite', cp950License);
@@ -184,10 +202,11 @@ function packageNotice(name: string, path: string) {
 }
 
 // The license files at the root of each registry crate `crate` links (its normal dependencies, transitively).
-async function crateNotices(crate: string) {
+async function crateNotices(crate: string, target?: string) {
 	type Package = { id: string; name: string; version: string; license: string; repository: string | null; source: string | null; manifest_path: string };
 	type Node = { id: string; deps: { pkg: string; dep_kinds: { kind: string | null }[] }[] };
-	const metadata: { packages: Package[]; resolve: { nodes: Node[] } } = JSON.parse(await Bun.$`cargo metadata --format-version 1 --locked`.cwd(join(root, 'native')).text());
+	const filter = target ? ['--filter-platform', target] : [];
+	const metadata: { packages: Package[]; resolve: { nodes: Node[] } } = JSON.parse(await Bun.$`cargo metadata --format-version 1 --locked ${filter}`.cwd(join(root, 'native')).text());
 	const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
 	const deps = new Map(metadata.resolve.nodes.map(node => [node.id, node.deps]));
 	const linked = new Set<string>();
@@ -230,7 +249,8 @@ export async function rebuildNativeModule(file: string, app: string, copiedEntri
 		packageDir = dirname(packageDir);
 	}
 	const nodeGyp = await installNodeGyp();
-	await Bun.$`${nodeGyp} rebuild ${nodeGypArgs}`.cwd(packageDir).quiet();
+	const env = process.platform === 'darwin' && basename(packageDir) === 'kerberos' ? { ...process.env, GYP_DEFINES: 'kerberos_use_rtld=false' } : process.env;
+	await Bun.$`${nodeGyp} rebuild ${nodeGypArgs}`.cwd(packageDir).env(env).quiet();
 	const built = join(nodeModules, ...rest);
 	// A binding.gyp with no sources on this OS (@vscode/fs-copyfile off macOS) builds nothing: the package does without.
 	if (existsSync(built)) {
@@ -245,7 +265,7 @@ export async function rebuildNativeModule(file: string, app: string, copiedEntri
 
 // node-gyp from port/tools/node-gyp's lockfile: `npm ci` checks every package's integrity. Installed once per run.
 let nodeGyp: string | undefined;
-async function installNodeGyp() {
+export async function installNodeGyp() {
 	if (nodeGyp) {
 		return nodeGyp;
 	}
@@ -260,21 +280,22 @@ async function installNodeGyp() {
 }
 
 // The version users see (product.rs `with_release`): `1.148.0.1`, `1.148.0.1-insider`. Extensions keep `version`.
-export function displayVersion(product: { version: string; release: number }) {
+export function displayVersion(product: { version: string; release: number; jdeVersion?: string; quality?: string }) {
+	if (product.jdeVersion) return product.jdeVersion + (product.quality === 'insider' ? '-insider' : '');
 	const [numbers, quality] = product.version.split('-', 2);
 	return `${numbers}.${product.release}${quality ? `-${quality}` : ''}`;
 }
 
 // The update archive's feed entries (port/notes.md "Update feed"), written next to `archive`: the archive goes on the
 // release tagged TAG (default v<display version>), the entries on the feeds the GitHub release channels read.
-export async function writeFeedEntries(archive: string, product: { version: string; release: number; commit: string; date: string; quality: string; updateUrl: string }, platform: string, arch: string) {
+export async function writeFeedEntries(archive: string, product: { version: string; jdeVersion?: string; release: number; commit: string; date: string; quality: string; updateUrl: string }, platform: string, arch: string) {
 	if (!product.updateUrl) return; // Local JDE builds have no publishing channel.
 	const dir = dirname(archive);
 	const prerelease = product.quality !== 'stable';
 	const sha256hash = new Bun.CryptoHasher('sha256').update(await Bun.file(archive).arrayBuffer()).digest('hex');
 	const tag = process.env.TAG ?? `v${displayVersion(product)}`;
 	// productVersion stays semver: builds from before `release` parse it as one and ignore the field.
-	const entry = { version: product.commit, productVersion: product.version, release: product.release, timestamp: Date.parse(product.date), url: `${product.updateUrl}/download/${tag}/${basename(archive)}`, sha256hash, prerelease };
+	const entry = { version: product.commit, productVersion: product.jdeVersion ?? product.version, jdeVersion: product.jdeVersion, release: product.release, timestamp: Date.parse(product.date), url: `${product.updateUrl}/download/${tag}/${basename(archive)}`, sha256hash, prerelease };
 	const latestFeed = `${platform}-${arch}.json`;
 	const preReleaseFeed = `${platform}-${arch}-prerelease.json`;
 	const feeds = prerelease ? [preReleaseFeed] : [latestFeed, preReleaseFeed];

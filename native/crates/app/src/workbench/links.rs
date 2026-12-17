@@ -14,7 +14,6 @@ use crate::commands::Outcome;
 use crate::editor::{ContentChanged, OpenEditor, Position, char_column, expand_tabs, utf16_column};
 use crate::language_features::Candidate;
 use crate::link_computer::compute_links;
-use crate::notifications::{Notification, Severity};
 use crate::workbench::editor_options::MOUSE_MIDDLE_CLICK_ACTION;
 
 const REGISTER: &str = "$registerDocumentLinkProvider";
@@ -273,7 +272,7 @@ impl Workbench {
             };
             let _ = workbench.update_in(cx, |workbench, window, cx| {
                 let Some(url) = url else {
-                    workbench.notify(Notification::new(Severity::Warning, "Failed to open this link because its target is missing."));
+                    workbench.notify_warning(crate::nls::tr("Failed to open this link because its target is missing."));
                     return;
                 };
                 let target = link_target(&url, model_path.as_deref());

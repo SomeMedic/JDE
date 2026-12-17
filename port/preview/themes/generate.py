@@ -26,7 +26,8 @@ UI_ROLES = {
         notificationCenterHeader.background keybindingTable.headerBackground
     """,
     "side": """
-        menu.background
+        menu.background surface.background listFilterWidget.background
+        editorMarkerNavigation.background debugExceptionWidget.background
         editorWidget.background editorSuggestWidget.background editorHoverWidget.background
         quickInput.background breadcrumbPicker.background dropdown.listBackground
         peekViewResult.background peekViewTitle.background notifications.background
@@ -55,6 +56,8 @@ UI_ROLES = {
         editorHoverWidget.border editorSuggestWidget.border
         input.border dropdown.border checkbox.border settings.textInputBorder
         settings.numberInputBorder settings.dropdownBorder settings.checkboxBorder
+        widget.border pickerGroup.border settings.dropdownListBorder
+        notebook.cellToolbarSeparator diffEditor.diagonalFill
         keybindingLabel.border keybindingLabel.bottomBorder
         menu.border menu.separatorBackground notifications.border
         notificationCenter.border notificationToast.border
@@ -73,7 +76,8 @@ UI_ROLES = {
     "soft": """
         foreground sideBar.foreground icon.foreground commandCenter.foreground
         input.placeholderForeground panelSectionHeader.foreground
-        menu.foreground keybindingLabel.foreground notifications.foreground
+        menu.foreground keybindingLabel.foreground notifications.foreground banner.foreground
+        debugTokenExpression.name debugTokenExpression.value textPreformat.foreground
         peekViewResult.lineForeground settings.headerForeground
         editorInlayHint.foreground
     """,
@@ -81,7 +85,7 @@ UI_ROLES = {
         descriptionForeground titleBar.inactiveForeground activityBar.inactiveForeground
         activityBarTop.inactiveForeground breadcrumb.foreground tab.inactiveForeground
         tab.unfocusedInactiveForeground statusBar.foreground statusBar.noFolderForeground
-        panelTitle.inactiveForeground
+        panelTitle.inactiveForeground diffEditor.unchangedRegionForeground debugConsole.sourceForeground
         search.resultsInfoForeground list.deemphasizedForeground
         peekViewTitleDescription.foreground editorCodeLens.foreground
         editor.placeholder.foreground
@@ -100,7 +104,7 @@ UI_ROLES = {
         modernEditorTab.activeForeground modernEditorTab.hoverForeground modernTab.hoverForeground
         breadcrumb.focusForeground input.foreground dropdown.foreground checkbox.foreground
         editorWidget.foreground quickInput.foreground quickInputList.focusForeground
-        editorSuggestWidget.foreground editorSuggestWidget.selectedForeground
+        editorSuggestWidget.foreground editorSuggestWidget.selectedForeground editorSuggestWidget.selectedIconForeground
         editorHoverWidget.foreground
         list.hoverForeground list.inactiveSelectionForeground
         peekViewTitleLabel.foreground peekViewResult.fileForeground peekViewResult.selectionForeground
@@ -132,11 +136,17 @@ UI_ROLES = {
         settings.focusedRowBorder
         settings.settingsHeaderHoverForeground
         editorOverviewRuler.bracketMatchForeground
-        terminalCommandGuide.foreground
+        terminalCommandGuide.foreground banner.iconForeground profileBadge.background
+        checkbox.selectBorder tab.dragAndDropBorder peekView.border
+        extensionButton.background extensionButton.prominentBackground
     """,
-    "badge": "badge.foreground activityBarBadge.foreground button.foreground",
+    "badge": """
+        badge.foreground activityBarBadge.foreground button.foreground profileBadge.foreground
+        extensionButton.foreground extensionButton.prominentForeground
+    """,
     "active": """
         list.activeSelectionBackground list.focusBackground quickInputList.focusBackground
+        actionBar.toggledBackground checkbox.selectBackground debugView.stateLabelBackground
         editorSuggestWidget.selectedBackground inputOption.activeBackground
         menu.selectionBackground button.secondaryBackground toolbar.activeBackground
         modernTab.activeBackground tab.selectedBackground peekViewResult.selectionBackground
@@ -152,7 +162,8 @@ UI_ROLES = {
         editorInlayHint.background editorBracketMatch.background
         commandCenter.activeBackground button.secondaryHoverBackground
         editorStickyScrollHover.background terminalStickyScrollHover.background
-        settings.rowHoverBackground
+        settings.rowHoverBackground banner.background textPreformat.background
+        list.inactiveFocusBackground diffEditor.unchangedRegionBackground
     """,
     "rowFill": "editor.lineHighlightBackground editor.inactiveLineHighlightBackground",
     "selection": "selection.background editor.selectionBackground terminal.selectionBackground",
@@ -163,7 +174,7 @@ UI_ROLES = {
     "accent": """
         editorGutter.modifiedBackground editorOverviewRuler.modifiedForeground
         minimapGutter.modifiedBackground editorOverviewRuler.infoForeground
-        editorInfo.foreground problemsInfoIcon.foreground notificationsInfoIcon.foreground
+        editorInfo.foreground problemsInfoIcon.foreground inputValidation.infoBorder
         debugIcon.startForeground charts.blue
     """,
     "activeMod": """
@@ -185,21 +196,24 @@ UI_ROLES = {
         statusBarItem.errorForeground terminalCommandDecoration.errorBackground
         notificationsErrorIcon.foreground problemsErrorIcon.foreground
         testing.iconFailed testing.iconErrored debugIcon.stopForeground charts.red
+        debugExceptionWidget.border debugConsole.errorForeground debugTokenExpression.error
+        debugIcon.breakpointForeground
     """,
     "warning": """
         editorWarning.foreground editorOverviewRuler.warningForeground minimap.warningHighlight
         list.warningForeground statusBarItem.warningForeground notificationsWarningIcon.foreground
         inputValidation.warningForeground inputValidation.warningBorder
         problemsWarningIcon.foreground editorOverviewRuler.findMatchForeground
-        minimap.findMatchHighlight debugConsole.warningForeground charts.yellow
+        minimap.findMatchHighlight debugConsole.warningForeground charts.yellow charts.orange
+        debugIcon.breakpointCurrentStackframeForeground
     """,
     "errFill": "inputValidation.errorBackground statusBarItem.errorBackground",
     "warnFill": "inputValidation.warningBackground statusBarItem.warningBackground",
     "fn": "symbolIcon.functionForeground symbolIcon.methodForeground symbolIcon.constructorForeground",
     "type": "symbolIcon.classForeground symbolIcon.interfaceForeground symbolIcon.enumeratorForeground",
-    "kw": "symbolIcon.keywordForeground symbolIcon.namespaceForeground",
-    "num": "symbolIcon.numberForeground symbolIcon.enumeratorMemberForeground",
-    "str": "symbolIcon.stringForeground",
+    "kw": "symbolIcon.keywordForeground symbolIcon.namespaceForeground charts.purple debugTokenExpression.boolean",
+    "num": "symbolIcon.numberForeground symbolIcon.enumeratorMemberForeground debugTokenExpression.number",
+    "str": "symbolIcon.stringForeground debugTokenExpression.string",
     "findText": "editor.findMatchForeground",
     "find": "editor.findMatchBackground",
     "mark": "editor.findMatchHighlightForeground",
@@ -274,9 +288,33 @@ def workbench_colors(theme):
             if key in colors:
                 raise ValueError(f"duplicate mapping for {key}")
             colors[key] = roles[role]
+    # Use the approved accent on dark panels. Its light variant needs a little
+    # more contrast on the tinted backgrounds of messages and diagnostics.
+    info_text = c["accent"] if dark else mix("#000000", c["accent"], .89)
+    button_hover = mix(c["mint"], c["badge"], .08)
     extra = {
         "commandCenter.background": "#FFFFFF0B",
-        "button.hoverBackground": mix(c["mint"], c["badge"], .08),
+        "button.hoverBackground": button_hover,
+        "extensionButton.hoverBackground": button_hover,
+        "extensionButton.prominentHoverBackground": button_hover,
+        "button.separator": c["badge"] + "66",
+        "extensionButton.separator": c["badge"] + "66",
+        "widget.shadow": "#070C1A40" if dark else "#102C4E20",
+        "listFilterWidget.shadow": "#070C1A30" if dark else "#102C4E16",
+        "scrollbar.shadow": "#070C1A25" if dark else "#102C4E12",
+        "inputValidation.infoBackground": mix(c["side"], c["accent"], .075),
+        "inputValidation.infoForeground": info_text,
+        "notificationsInfoIcon.foreground": info_text,
+        "debugConsole.infoForeground": info_text,
+        "debugConsoleInputIcon.foreground": info_text,
+        "debugView.stateLabelForeground": active_text,
+        "editor.hoverHighlightBackground": c["accent"] + "18",
+        "editor.symbolHighlightBackground": c["accent"] + "22",
+        "editor.linkedEditingBackground": c["mint"] + "1F",
+        "editor.foldBackground": c["sub"] + "13",
+        "editor.stackFrameHighlightBackground": c["warning"] + "22",
+        "editor.focusedStackFrameHighlightBackground": c["mint"] + "1F",
+        "list.dropBackground": c["mint"] + "29",
         "list.focusForeground": active_text,
         "list.activeSelectionForeground": active_text,
         "panelTitleBadge.background": c["mint"],
@@ -366,22 +404,38 @@ def composite(base, overlay):
 
 def check_contrast(colors, semantic):
     ratios = {}
-    for surface in ("sideBar", "editor", "input", "button", "activityBarBadge", "terminal", "statusBar"):
+    for surface in ("sideBar", "editor", "input", "button", "activityBarBadge", "terminal", "statusBar",
+                    "menu", "quickInput", "editorWidget", "editorHoverWidget", "editorSuggestWidget",
+                    "dropdown", "notifications", "notificationCenterHeader", "banner", "extensionButton"):
         ratios[surface] = contrast(colors[surface + ".foreground"], colors[surface + ".background"])
     for state in ("editor.selection", "terminal.selection", "editor.findMatch", "tab.active",
                   "tab.inactive", "tab.hover", "list.activeSelection", "quickInputList.focus",
-                  "statusBarItem.warning", "statusBarItem.error", "statusBarItem.prominent"):
+                  "statusBarItem.warning", "statusBarItem.error", "statusBarItem.prominent",
+                  "menu.selection", "editorSuggestWidget.selected", "inputValidation.info",
+                  "inputValidation.error", "inputValidation.warning", "button.secondary",
+                  "extensionButton.prominent", "debugView.stateLabel"):
         ratios[state] = contrast(colors[state + "Foreground"], colors[state + "Background"])
     for fg, bg in (
         ("editorLineNumber.foreground", "editor.background"),
         ("editorLineNumber.activeForeground", "editor.lineHighlightBackground"),
         ("panelTitle.activeForeground", "panel.background"),
         ("button.foreground", "button.hoverBackground"),
+        ("button.secondaryForeground", "button.secondaryHoverBackground"),
+        ("extensionButton.foreground", "extensionButton.hoverBackground"),
+        ("extensionButton.prominentForeground", "extensionButton.prominentHoverBackground"),
+        ("notificationsInfoIcon.foreground", "notifications.background"),
+        ("notificationsWarningIcon.foreground", "notifications.background"),
+        ("notificationsErrorIcon.foreground", "notifications.background"),
+        ("quickInputList.focusHighlightForeground", "quickInputList.focusBackground"),
+        ("debugConsole.errorForeground", "panel.background"),
+        ("debugConsole.infoForeground", "panel.background"),
+        ("descriptionForeground", "editorWidget.background"),
+        ("errorForeground", "debugExceptionWidget.background"),
         ("input.placeholderForeground", "input.background"),
         ("gitDecoration.modifiedResourceForeground", "list.activeSelectionBackground"),
         ("gitDecoration.addedResourceForeground", "list.activeSelectionBackground"),
     ):
-        ratios[fg] = contrast(colors[fg], colors[bg])
+        ratios[f"{fg}/{bg}"] = contrast(colors[fg], colors[bg])
     for key, value in semantic.items():
         for bg in ("editor.background", "editor.lineHighlightBackground"):
             ratios[f"{key}/{bg}"] = contrast(value, colors[bg])

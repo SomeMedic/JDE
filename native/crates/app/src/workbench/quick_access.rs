@@ -341,7 +341,7 @@ impl Workbench {
             }
             Provider::GotoLine | Provider::GotoOffset => Some((Vec::new(), self.goto_line_picks(id, &value, cx), false)),
         };
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             use super::quick_input_view::motion::Cue;
             let cue = match (&picks, provider) {
@@ -438,7 +438,7 @@ impl Workbench {
             entries.push(Entry::Item(Item {
                 handle: accepts.len() as i64,
                 label: pick.label.clone(),
-                icon: cfg!(feature = "jde-preview").then(|| command_icon(&pick.id).to_owned()),
+                icon: cfg!(feature = "jde-ui").then(|| command_icon(&pick.id).to_owned()),
                 description: pick.description,
                 buttons,
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
@@ -658,7 +658,7 @@ pub(super) mod start_debug;
 mod views;
 mod workspace_symbols;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) fn picker_prefix(value: &str) -> &'static str {
     Provider::for_value(value).prefix()
 }

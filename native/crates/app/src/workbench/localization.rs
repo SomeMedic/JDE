@@ -1,7 +1,7 @@
 //! JDE's offline variant of contrib/localization/common/localizationsActions.ts and
 //! services/localization/electron-browser/localeService.ts. Both display languages ship with JDE.
 
-#[cfg(any(not(feature = "jde-preview"), test))]
+#[cfg(any(not(feature = "jde-ui"), test))]
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -88,13 +88,13 @@ impl Workbench {
         if target == current_language() {
             return self.write_locale(locale);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let (message, detail, buttons) = if crate::nls::is_russian() {
             ("Переключить интерфейс JDE на английский язык?", Some("Уже загруженные расширения сменят язык при следующем запуске JDE."), ["Переключить", "Отмена"])
         } else {
             ("Switch JDE to Russian?", Some("Already loaded extensions will switch languages the next time JDE starts."), ["Switch", "Cancel"])
         };
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let (message, detail, buttons) = if crate::nls::is_russian() {
             ("Перезапустить JDE и переключить интерфейс на английский язык?", None, ["Перезапустить", "Отмена"])
         } else {
@@ -106,9 +106,9 @@ impl Workbench {
                 return;
             }
             let _ = workbench.update_in(cx, |workbench, _window, cx| {
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 let result = workbench.apply_preview_locale(locale, _window, cx);
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 let result = workbench.write_locale(locale).map(|()| relaunch(cx));
                 if let Err(error) = result {
                     workbench.notify_error(error.to_string());
@@ -120,7 +120,7 @@ impl Workbench {
     }
 
     /// Only the presentation changes. Keep the workbench, extension host, editors and PTYs alive.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn apply_preview_locale(&mut self, locale: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> std::io::Result<()> {
         self.write_locale(locale)?;
         let target = locale.unwrap_or_else(crate::nls::system_language);
@@ -137,7 +137,7 @@ impl Workbench {
         Ok(())
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     fn refresh_native_labels(&mut self, cx: &mut Context<Self>) {
         self.settings.lock().unwrap().set_russian_messages(crate::nls::is_russian());
         // Workbench::new and set_running_extensions install the built-ins first, followed by
@@ -166,7 +166,7 @@ impl Workbench {
     /// `writeLocaleValue` into argv.json.
     fn write_locale(&self, locale: Option<&str>) -> std::io::Result<()> {
         let argv_file = crate::output::log_levels::argv_file(&self.user_data());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if ["file", files::user_data::SCHEME].iter().any(|scheme| self.editors.model(scheme, &argv_file).is_some_and(|model| model.is_dirty())) {
             let message = if crate::nls::is_russian() { "Сначала сохраните изменения в argv.json." } else { "Save your changes to argv.json first." };
             return Err(std::io::Error::other(message));
@@ -177,7 +177,7 @@ impl Workbench {
 }
 
 /// Stage the update beside argv.json and refuse a concurrent edit just as for editor saves.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(crate) fn write_preview_argv(path: &std::path::Path, original: Option<&str>, updated: &str) -> std::io::Result<()> {
     use super::text_files::{SaveError, atomic};
     use sha2::{Digest, Sha256};
@@ -220,7 +220,7 @@ fn language_picker(current: &str) -> QuickInput {
 
 /// An old command-line locale would override the new setting in argv.json. Everything
 /// following the end-of-options marker is a path, even if it looks like a locale flag.
-#[cfg(any(not(feature = "jde-preview"), test))]
+#[cfg(any(not(feature = "jde-ui"), test))]
 fn restart_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     let mut args = args.into_iter().peekable();
     let mut kept = Vec::new();
@@ -241,7 +241,7 @@ fn restart_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
 
 /// `hostService.restart`: preserve the binary, working folder and non-locale arguments.
 // Not gpui's `App::restart`: it relaunches with `open`, which loses the working folder of an unbundled binary.
-#[cfg(all(unix, not(feature = "jde-preview")))]
+#[cfg(all(unix, not(feature = "jde-ui")))]
 fn relaunch(cx: &mut Context<Workbench>) {
     use std::os::unix::process::CommandExt as _;
     let script = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; cd "$1"; shift; exec "$@""#;
@@ -263,7 +263,7 @@ fn relaunch(cx: &mut Context<Workbench>) {
 }
 
 // shortcut: the new process starts before this one exits; wait for it once single instance runs on Windows (port/ledger.md M24 row app/src/launch.rs:5).
-#[cfg(all(windows, not(feature = "jde-preview")))]
+#[cfg(all(windows, not(feature = "jde-ui")))]
 fn relaunch(cx: &mut Context<Workbench>) {
     let exe = std::env::current_exe().expect("the running binary");
     match std::process::Command::new(exe).args(restart_args(std::env::args_os().skip(1))).spawn() {

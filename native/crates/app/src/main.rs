@@ -92,7 +92,7 @@ mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
 mod ps;
 mod product;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 mod update;
 mod profile_template;
@@ -193,9 +193,9 @@ fn main() -> anyhow::Result<()> {
         cli::route_stdio_to_console();
     }
     let args: Vec<String> = std::env::args().collect();
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     if args.get(1).is_some_and(|arg| arg == "--jde-preview-id") {
-        println!("{}", preview::PROFILE);
+        println!("{}", profile_folder()?);
         return Ok(());
     }
     if args.get(1).is_some_and(|arg| arg == update::install::APPLY_UPDATE) {
@@ -280,7 +280,7 @@ fn main() -> anyhow::Result<()> {
     // Built-ins need NLS, but neither user extensions nor the desktop event loop.
     // Overlap their manifest reads with storage and native application setup.
     let scan_root = app_root.clone();
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let fonts = preview::load_fonts(&app_root)?;
     let scan = std::thread::Builder::new().name("builtin-extensions".into()).spawn(move || {
         let result = scan_system_extensions(&scan_root);
@@ -319,7 +319,7 @@ fn main() -> anyhow::Result<()> {
     let no_cli_paths = positional.is_empty() && parsed.strings("folder-uri").is_empty();
     application.run(move |cx: &mut App| {
         perf::mark("code/mainAppReady");
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         preview::register_fonts(fonts, cx);
         workbench::accessibility::watch_assistive_apps(cx);
         #[cfg(target_os = "linux")]
@@ -340,7 +340,7 @@ fn main() -> anyhow::Result<()> {
         let opens_startup = !opens_documents && (!no_cli_paths || restored.is_empty());
         // Only startup may claim an orphaned hot-exit backup. File > New Window must get its own id.
         let mut startup = startup;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if startup.development.is_none() && startup.screenshot.is_none() && startup.export_default_keybindings.is_none() {
             let first = preview::first_run(&mut app.shared_storage.lock().unwrap());
             if first && no_cli_paths && launch_urls.is_empty() && restored.is_empty() && startup.open_url.is_none() {
@@ -361,7 +361,8 @@ fn main() -> anyhow::Result<()> {
         cx.set_global(user_data_profile::UserDataProfilesService::load(&app.user_data, &app.user_extensions_folder));
         cx.set_global(app);
         for window in restored {
-            open_window_or_log(restored_request(window), cx);
+            // A launch with only --disable-extension can restore the last session without opening startup.
+            open_window_or_log(WindowRequest { profile: startup.profile.clone(), ..restored_request(window) }, cx);
         }
         if opens_startup && let Err(error) = open_window(startup, cx) {
             eprintln!("{error:#}");
@@ -410,7 +411,7 @@ impl gpui::Global for AppState {}
 /// development, URL, capture and export flags.
 #[derive(Default)]
 pub(crate) struct WindowRequest {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     entrance: preview::Entrance,
     pub workspace: Option<Workspace>,
     pub files: workbench::command_line::FilesToOpen,
@@ -437,6 +438,9 @@ pub(crate) struct WindowRequest {
 pub(crate) struct CliProfile {
     pub name: Option<String>,
     pub temp: bool,
+    /// environmentService.ts `disableExtensions`: these overrides are per window, never stored in the profile.
+    disabled_extensions: Vec<String>,
+    disable_all_user_extensions: bool,
     /// `hasSessionArguments(window.config)`.
     pub session_arguments: bool,
     /// `isLaunchedFromCli(window.config.userEnv)`.
@@ -449,7 +453,17 @@ impl CliProfile {
         let name = args.iter().position(|arg| arg == "--profile").and_then(|i| args.get(i + 1)).cloned();
         let parsed = argv::parse_and_validate(args.get(1..).unwrap_or_default()).map(|(parsed, _)| parsed).unwrap_or_default();
         let session_arguments = workbench::unattended_restart::SESSION_ARGUMENTS.iter().any(|id| parsed.flag(id));
-        CliProfile { name, temp: args.iter().any(|arg| arg == "--profile-temp"), session_arguments, launched_from_cli }
+        let disabled_extensions = parsed.strings("disable-extension").into_iter().map(str::to_owned).collect();
+        let disable_all_user_extensions = parsed.flag("disable-extensions");
+        CliProfile { name, temp: args.iter().any(|arg| arg == "--profile-temp"), disabled_extensions, disable_all_user_extensions, session_arguments, launched_from_cli }
+    }
+
+    /// extensionEnablementService.ts `_isDisabledInEnv`. The all-user switch takes precedence over individual ids.
+    fn disables_extension(&self, id: &str, builtin: bool) -> bool {
+        if self.disable_all_user_extensions {
+            return !builtin;
+        }
+        self.disabled_extensions.iter().any(|disabled| disabled.eq_ignore_ascii_case(id))
     }
 
     pub fn is_forced(&self) -> bool {
@@ -467,10 +481,10 @@ pub(crate) fn open_window_or_log(request: WindowRequest, cx: &mut App) {
 /// windowsMainService.ts `openInBrowserWindow`: a window with its own settings, storage, trust, extension host and
 /// workbench, as each reference window has.
 pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Result<gpui::WindowHandle<Workbench>> {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let entrance = request.entrance;
     let WindowRequest { workspace, files, development, host_debug, open_url, screenshot, screenshot_keys, screenshot_input, export_default_keybindings, backup_folder, ui, profile: cli_profile, no_recent_entry, .. } = request;
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let landing = workspace.is_none() && files.is_empty() && open_url.is_none() && development.is_none() && screenshot.is_none() && export_default_keybindings.is_none();
     let app = cx.global::<AppState>();
     let (args, runtime, user_data, app_root, builtins, shared_storage) = (app.args.clone(), app.runtime, app.user_data.clone(), app.app_root.clone(), app.builtins.clone(), app.shared_storage.clone());
@@ -526,7 +540,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     let disabled = {
         let mut profile = storage.profile.lock().unwrap();
         let mut workspace_storage = storage.workspace.lock().unwrap();
-        workbench::extensions_view::disabled_at_startup(&installed, &mut profile, workspace.is_some().then_some(&mut *workspace_storage), &developed, bisect.as_ref(), None)
+        workbench::extensions_view::disabled_at_startup(&installed, &mut profile, workspace.is_some().then_some(&mut *workspace_storage), &cli_profile, &developed, bisect.as_ref(), None)
     };
     extensions.retain(|extension| !disabled.contains(&extension.id));
     let load_settings = |extensions: &[ScannedExtension]| {
@@ -570,7 +584,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     if let Some(configured) = &virtual_workspace {
         let disabled = {
             let mut profile = storage.profile.lock().unwrap();
-            workbench::extensions_view::disabled_at_startup(&extensions, &mut profile, Some(&mut *storage.workspace.lock().unwrap()), &developed, bisect.as_ref(), Some(configured))
+            workbench::extensions_view::disabled_at_startup(&extensions, &mut profile, Some(&mut *storage.workspace.lock().unwrap()), &cli_profile, &developed, bisect.as_ref(), Some(configured))
         };
         if !disabled.is_empty() {
             extensions.retain(|extension| !disabled.contains(&extension.id));
@@ -587,7 +601,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     let keybindings_file = profile.current.keybindings_resource.clone();
 
     // Same size as the reference capture in port/tools/ref-screenshot, so pixel diffs line up.
-    let dimensions = if cfg!(feature = "jde-preview") && screenshot.is_none() { size(px(1440.), px(900.)) } else { size(px(1024.), px(768.)) };
+    let dimensions = if cfg!(feature = "jde-ui") && screenshot.is_none() { size(px(1440.), px(900.)) } else { size(px(1024.), px(768.)) };
     #[cfg(feature = "screenshot")]
     let dimensions = match (screenshot.is_some(), std::env::var("JDE_CAPTURE_SIZE").as_deref()) {
         (true, Ok("1440x900")) => size(px(1440.), px(900.)),
@@ -616,7 +630,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     // The workbench draws its own title bar, as the reference does with window.titleBarStyle custom (on Linux the
     // desktop draws it under `native`).
     let (display_id, window_bounds) = ui.and_then(|ui| windows_state::window_bounds(ui, cx)).map_or((None, default_bounds), |(display, bounds)| (Some(display), bounds));
-    let traffic_lights = if cfg!(feature = "jde-preview") {
+    let traffic_lights = if cfg!(feature = "jde-ui") {
         let (WindowBounds::Windowed(frame) | WindowBounds::Maximized(frame) | WindowBounds::Fullscreen(frame)) = window_bounds;
         point(px(if frame.size.width <= px(1200.) { 16. } else { 22. }), px((workbench::PREVIEW_TITLE_HEIGHT - 14.) * 0.5))
     } else {
@@ -695,7 +709,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 workbench.start_extensions_watcher(cx);
                 workbench.set_user_data_profiles(profile, cx);
                 workbench.install_template_extensions(window, cx);
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 workbench.offer_settings_import(window, cx);
                 workbench.start_terminal_host();
                 workbench.watch_editor_focus(window, cx);
@@ -732,12 +746,12 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                     workbench.revive_terminals(window, cx);
                 }
                 let skip_welcome = args.iter().any(|arg| arg == "--skip-welcome");
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 if landing && !skip_welcome && workbench.editors.active().is_none() {
                     workbench.prepare_station(entrance, window, cx);
                 }
                 workbench.run_startup_page(skip_welcome, window, cx);
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 {
                     if !workbench.on_station() {
                         workbench.offer_settings_import(window, cx);
@@ -969,7 +983,7 @@ fn last_session_windows(user_data: &Path, cli_paths: bool, opens_documents: bool
 fn restored_request(window: windows_state::WindowState) -> WindowRequest {
     let workspace = window.workspace.map(Workspace::open).or_else(|| window.folder.map(Workspace::open_uri));
     WindowRequest {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         entrance: preview::Entrance::Restore,
         workspace, backup_folder: window.backup_path, ui: window.ui, ..WindowRequest::default()
     }
@@ -1070,14 +1084,23 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 
 /// The product overlay is compiled in before the bundle or user configuration is loaded.
 /// JDE never migrates or moves data from another editor on startup.
+fn profile_folder() -> anyhow::Result<&'static str> {
+    // The profile also names the single-instance socket. Only the test channel overrides it.
+    if cfg!(feature = "jde-preview") {
+        return Ok(".jde-preview");
+    }
+    product::get("dataFolderName").as_str().context("missing product dataFolderName")
+}
+
 fn default_user_data() -> anyhow::Result<PathBuf> {
     let home = home_dir().context("HOME or USERPROFILE is not set")?;
-    // This is read before product::load. Even an unbundled preview must use a separate socket and profile.
-    #[cfg(feature = "jde-preview")]
-    let folder = preview::PROFILE;
-    #[cfg(not(feature = "jde-preview"))]
-    let folder = product::get("dataFolderName").as_str().context("missing product dataFolderName")?;
-    Ok(home.join(folder))
+    Ok(home.join(profile_folder()?))
+}
+
+#[test]
+fn user_data_follows_channel_not_ui_or_version() {
+    let expected = if cfg!(feature = "jde-preview") { ".jde-preview" } else { ".jde" };
+    assert_eq!(default_user_data().unwrap(), home_dir().unwrap().join(expected));
 }
 
 #[test]

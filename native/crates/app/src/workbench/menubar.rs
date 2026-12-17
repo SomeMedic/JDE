@@ -313,14 +313,18 @@ impl Workbench {
         if menubar_visibility(&visibility) == "hidden" {
             return (None, 0.);
         }
-        // Reserve stable slots for both locales without rebuilding the command tree on each frame.
+        // Keep the familiar minimum slots, but account for the configured UI
+        // font before deciding which titles belong in the overflow menu.
         const TITLES: [(&str, f32); 5] = [("File", 56.), ("Edit", 68.), ("Selection", 96.), ("View", 48.), ("Go", 80.)];
         let mut used = 36.;
         let mut titles = Vec::new();
         if menubar_visibility(&visibility) != "compact" {
-            for (name, width) in TITLES {
+            for (name, minimum) in TITLES {
+                if used + minimum > budget { break; }
+                let label = top_level_label(name);
+                let width = minimum.max(super::panel::text_width(&label, 13., window).ceil() + 16.);
                 if used + width > budget { break; }
-                titles.push((top_level_label(name), Some(width)));
+                titles.push((label, Some(width)));
                 used += width;
             }
         }
@@ -331,12 +335,12 @@ impl Workbench {
     }
 
     fn menubar_buttons(&self, compact: bool, inline: Option<Vec<(String, Option<f32>)>>, foreground: Rgba, window: &Window, cx: &mut Context<Self>) -> Div {
-        let selection = if cfg!(feature = "jde-preview") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
+        let selection = if cfg!(feature = "jde-ui") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
             self.color("quickInputList.focusBackground")
         } else {
             self.color("menubar.selectionBackground")
         };
-        let radius = if cfg!(feature = "jde-preview") { 8. } else { 5. };
+        let radius = if cfg!(feature = "jde-ui") { 8. } else { 5. };
         let selection_foreground = self.theme.color("menubar.selectionForeground");
         let focus_border = self.color("focusBorder");
         let button = |id: SharedString, bounds: Rc<Cell<Bounds<Pixels>>>| {
@@ -363,7 +367,7 @@ impl Workbench {
                 }))
                 .w(px(35.))
                 .justify_center()
-                .when(cfg!(feature = "jde-preview"), |menu| menu.rounded(px(radius)))
+                .when(cfg!(feature = "jde-ui"), |menu| menu.rounded(px(radius)))
                 .hover(|menu| menu.bg(selection))
                 .child(self.icon("menu", 16., 16., foreground));
             return menubar.child(menu);
@@ -386,6 +390,7 @@ impl Workbench {
             // border; the pointer's hover only while the focus is not in the bar.
             let label = div()
                 .px(px(if width.is_some() { 6. } else { 8. }))
+                .when(width.is_some(), |label| label.whitespace_nowrap())
                 .rounded(px(radius))
                 .line_height(px(if width.is_some() { 28. } else { 22. }))
                 .when(!focused_bar, |label| label.group_hover(group.clone(), move |label| label.bg(selection)))
@@ -484,7 +489,7 @@ pub fn custom_menu_actions(menubar: &Menubar, actions: &[MenuAction]) -> Vec<Men
     let mut items = Vec::new();
     for action in actions {
         match action {
-            MenuAction::Command { id, .. } if cfg!(all(feature = "jde-preview", target_os = "macos")) && id == "workbench.action.files.openFileFolder" => {
+            MenuAction::Command { id, .. } if cfg!(all(feature = "jde-ui", target_os = "macos")) && id == "workbench.action.files.openFileFolder" => {
                 let mut open = action.clone();
                 if let MenuAction::Command { title, .. } = &mut open {
                     *title = format!("{}…", crate::nls::tr("Open File or Folder"));

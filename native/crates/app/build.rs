@@ -1,6 +1,6 @@
 //! The NLS index: every `localize`/`localize2` call of src/vs with literal key and message, as
 //! `module\tkey\tmessage` lines (the message's escapes kept), for the display language (src/nls.rs).
-//! The binary's own Info.plist, for a run outside RSCode.app (`cargo run`), and the Dock icons; on Windows the
+//! The binary's own Info.plist, for a run outside JDE.app (`cargo run`), and the Dock icons; on Windows the
 //! executable's icon and version resource.
 
 use std::path::Path;
@@ -50,7 +50,7 @@ fn main() {
 fn embed_windows_resources(vscode: &Path) {
     let port = manifest_dir().join("../../../port");
     let upstream_package = vscode.join("package.json");
-    let icon = port.join(if cfg!(feature = "jde-preview") { "preview/brand/Fusion.ico" } else { "AppIcon.ico" });
+    let icon = port.join(if cfg!(feature = "jde-ui") { "preview/brand/Fusion.ico" } else { "AppIcon.ico" });
     for file in [icon.clone(), port.join("product.json"), upstream_package.clone()] {
         println!("cargo::rerun-if-changed={}", file.display());
     }
@@ -97,10 +97,10 @@ fn render_app_icons() {
         println!("cargo::rerun-if-changed={}", icon.display());
         for rendition in ["Default", "Dark"] {
             let png = Path::new(&out).join(format!("{name}-{rendition}.png"));
-            if cfg!(feature = "jde-preview") && name == "AppIcon" {
+            if cfg!(feature = "jde-ui") && name == "AppIcon" {
                 let fusion = manifest_dir().join("../../../port/preview/brand/Fusion.png");
                 println!("cargo::rerun-if-changed={}", fusion.display());
-                std::fs::copy(fusion, png).expect("Fusion A for JDE Preview");
+                std::fs::copy(fusion, png).expect("Fusion for JDE");
                 continue;
             }
             let rendered = std::process::Command::new(&ictool)

@@ -371,7 +371,7 @@ impl Workbench {
         let size = Size { width: WIDTH + 2., height: HEIGHT + 2. };
         let layout = layout_hover(Size { width: f32::from(viewport.width), height: f32::from(viewport.height) }, target, size, &HoverOptions::sticky_below(), None);
         let high_contrast = self.theme.kind.is_high_contrast();
-        let radius = if cfg!(feature = "jde-preview") { 14. } else { 3. };
+        let radius = if cfg!(feature = "jde-ui") { 14. } else { 3. };
         let panel = div()
             .id("icon-select-box")
             .absolute()
@@ -383,8 +383,8 @@ impl Workbench {
             .border_color(self.color("editorHoverWidget.border"))
             .rounded(px(radius))
             .text_color(self.color("editorHoverWidget.foreground"))
-            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(self.color("editorHoverWidget.background")))
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| panel.child(self.frosted_glass("editorHoverWidget.background", radius)))
+            .when(high_contrast || cfg!(feature = "jde-ui"), |panel| panel.bg(self.color("editorHoverWidget.background")))
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |panel| panel.child(self.frosted_glass("editorHoverWidget.background", radius)))
             .map(|panel| super::floating::surface(panel, self, radius))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // A sticky hover hides on a mouse down outside it.
@@ -407,7 +407,7 @@ impl Workbench {
             .px(px(6.))
             .flex()
             .items_center()
-            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 9. } else { 4. }))
             .text_color(foreground)
             .hover(|button| button.bg(self.color("list.hoverBackground")))
             .child(crate::nls::tr("Reset to default"))
@@ -433,7 +433,7 @@ impl Workbench {
         let search = div()
             .debug_selector(|| "icon-select-search".into())
             .h(px(25.))
-            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 9. } else { 4. }))
             .flex()
             .items_center()
             .px(px(6.))

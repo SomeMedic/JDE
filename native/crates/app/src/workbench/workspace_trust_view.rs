@@ -29,7 +29,7 @@ const CONFIGURE_TRUST_COMMAND_ID: &str = "workbench.trust.configure";
 const LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID: &str = "workbench.extensions.action.listWorkspaceUnsupportedExtensions";
 const LEARN_MORE_URL: &str = "https://aka.ms/vscode-workspace-trust";
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn restricted_mode_tooltip() -> String {
     crate::nls::format(
         "**Restricted Mode**\n\nTasks and debugging are disabled. [Some extensions have limited functionality](command:{0}).\n\n[Manage](command:{1}) · [Learn More]({2})",
@@ -364,9 +364,9 @@ impl Workbench {
             secondary: 0,
             show_progress: false,
         };
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let tooltip = restricted_mode_tooltip();
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let tooltip = crate::nls::format("Running in Restricted Mode\n\nSome [features are disabled](command:{0}) because this [{1} is not trusted](command:{2}).", &[LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID, self.trust_target_dative(), MANAGE_TRUST_COMMAND_ID]);
         // Drawn first on the left: `first-visible-item`.
         let item = self.extension_status_item(&entry, true, foreground, cx);
@@ -379,9 +379,9 @@ impl Workbench {
         if self.workspace_trust.is_trusted() || self.workspace_trust.startup_prompt_open {
             return None;
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let setting = self.setting("security.workspace.trust.banner");
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let setting = {
             let (value, source, _) = self.settings.lock().unwrap().configuration.effective_setting("security.workspace.trust.banner", &Default::default());
             // Only the default warning moves to the shield. An explicit "untilDismissed" still requests a banner.

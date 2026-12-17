@@ -1,13 +1,13 @@
 //! workspaceTrustEditor.ts `WorkspaceTrustEditor` (`workbench.trust.manage`): the trust header with its Trust or
 //! Don't Trust button, what a trusted folder and Restricted Mode allow, and the trusted folders table.
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyElement, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, MouseButton, ScrollHandle, Stateful, Subscription, Window, div, prelude::*, px};
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 use serde_json::Value;
 
 use super::Workbench;
@@ -20,7 +20,7 @@ use crate::input_box::InputBox;
 use crate::walkthroughs::{Node, parse_linked_text};
 
 /// `TrustedUriTableVirtualDelegate`.
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 const HEADER_ROW_HEIGHT: f32 = 30.;
 const ROW_HEIGHT: f32 = 24.;
 
@@ -59,7 +59,7 @@ impl Workbench {
     /// workspace.contribution.ts `ManageWorkspaceTrustAction`; the input is `RequiresModal`, so it opens in the modal
     /// group as the Settings and Profiles editors do.
     fn open_workspace_trust_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.dismiss_hover(cx);
         self.open_preferences_editor(super::modal_editor_group::WORKSPACE_TRUST_EDITOR_PATH, window, cx);
         self.trust_editor.open = true;
@@ -104,6 +104,9 @@ impl Workbench {
 
     fn workspace_trust_editor_body(&self, focus: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let trusted = self.workspace_trust.is_trusted();
+        let header = self.trust_header(trusted, cx);
+        #[cfg(feature = "jde-ui")]
+        let header = self.service_passage("jde-trust", usize::from(trusted), window).reveal(header, 0);
         div()
             .id("workspace-trust-editor")
             .debug_selector(|| "workspace-trust-editor".into())
@@ -113,10 +116,10 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .max_w(px(1600.))
-            .when(!cfg!(feature = "jde-preview"), |body| body.pt(px(12.)))
+            .when(!cfg!(feature = "jde-ui"), |body| body.pt(px(12.)))
             .flex()
             .flex_col()
-            .child(self.trust_section(HEADER, self.trust_header(trusted, cx), window))
+            .child(self.trust_section(HEADER, header, window))
             .child({
                 let body = div().id("workspace-trust-editor-body").child(self.trust_features(trusted, window, cx)).child(self.trust_section(CONFIGURATION, self.trusted_folders(window, cx), window));
                 // workspaceTrustEditor.ts `bodyScrollBar`: a DomScrollableElement, `horizontal: Hidden`, `vertical: Auto`.
@@ -156,9 +159,9 @@ impl Workbench {
             "enter" if modifiers.platform && !modifiers.shift && !modifiers.alt && !modifiers.control => {
                 cx.stop_propagation();
                 let trusted = self.workspace_trust.is_trusted();
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 self.confirm_trust_change(!trusted, window, cx);
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 self.set_workspace_trust(!trusted, window, cx);
             }
             _ => {}
@@ -172,7 +175,7 @@ impl Workbench {
         content.track_focus(focus).relative().when_some(outline, |section, color| section.child(div().absolute().inset_0().border_1().border_color(color)))
     }
 
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_header(&self, trusted: bool, cx: &mut Context<Self>) -> Div {
         let title = match (trusted, self.trust_target()) {
             (false, _) => crate::nls::tr("You are in Restricted Mode"),
@@ -217,7 +220,7 @@ impl Workbench {
     }
 
     /// `renderAffectedFeatures`: the trusted and the Restricted Mode boxes side by side, the window's own outlined.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_features(&self, trusted: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let target = self.trust_target();
         let empty = target == "window";
@@ -250,7 +253,7 @@ impl Workbench {
     }
 
     /// `.workspace-trust-limitations`: the box, outlined in the button color when it is the window's state.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_limitations(&self, current: bool, title: &str, subtitle: &str) -> Div {
         let selected = self.color("button.background");
         div()
@@ -285,7 +288,7 @@ impl Workbench {
             )
     }
 
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_list(&self, id: &str, items: &[String], icon: &str, color: gpui::Rgba, cx: &mut Context<Self>) -> Div {
         let mut list = div().my(px(16.)).flex().flex_col();
         for (index, item) in items.iter().enumerate() {
@@ -301,7 +304,7 @@ impl Workbench {
     }
 
     /// `createButtonRow` with a `ButtonWithDescription`: the label over the Cmd+Enter keybinding.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_button(&self, id: &'static str, label: &'static str, trust: bool, _window: &Window, cx: &mut Context<Self>) -> Div {
         // Measured against the reference with ui-pair (m12/trust-editor.json): a 77x25 label box over the italic keybinding.
         let button = div()
@@ -358,7 +361,7 @@ impl Workbench {
 
     /// `WorkspaceTrustedUrisTable`: the trusted `file` folders, each with Edit Path, Open File Picker and Delete Path
     /// on hover or selection, and Add Folder below.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trusted_folders(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // `trustedUriEntries`' `currentWorkspaceUris`: the folders, then the workspace file (`configuration`, untitled or not);
         // `isEqualOrParent(workspaceUri, item.uri)` relates a `file` row to the window's `file` URIs only.
@@ -390,9 +393,9 @@ impl Workbench {
     fn trusted_folder_row(&self, index: usize, path: &Path, related: bool, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let group: gpui::SharedString = format!("trusted-folder-{index}").into();
         let selected = self.trust_editor.selected.as_deref() == Some(path);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let label = crate::quick_input::path_label(path, None);
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let label = path.to_string_lossy().into_owned();
         let picked = path.to_owned();
         let deleted = path.to_owned();
@@ -407,22 +410,22 @@ impl Workbench {
             .justify_end()
             .child(self.trust_action_button(format!("trust-pick-{index}"), "folder", crate::nls::tr("Open File Picker"), cx, move |workbench, window, cx| workbench.pick_trusted_folder(picked.clone(), window, cx)))
             .child(self.trust_action_button(format!("trust-edit-{index}"), "edit", crate::nls::tr("Edit Path"), cx, move |workbench, window, cx| workbench.edit_trusted_folder(edited.clone(), window, cx)))
-            .child(self.trust_action_button(format!("trust-delete-{index}"), if cfg!(feature = "jde-preview") { "trash" } else { "close" }, crate::nls::tr("Delete Path"), cx, move |workbench, window, cx| {
-                #[cfg(feature = "jde-preview")]
+            .child(self.trust_action_button(format!("trust-delete-{index}"), if cfg!(feature = "jde-ui") { "trash" } else { "close" }, crate::nls::tr("Delete Path"), cx, move |workbench, window, cx| {
+                #[cfg(feature = "jde-ui")]
                 if related {
                     return workbench.confirm_remove_trusted_folder(deleted.clone(), window, cx);
                 }
                 workbench.delete_trusted_folder(&deleted, window, cx);
             }))
-            .when(!selected && !cfg!(feature = "jde-preview"), |actions| actions.invisible().group_hover(group.clone(), |actions| actions.visible()));
+            .when(!selected && !cfg!(feature = "jde-ui"), |actions| actions.invisible().group_hover(group.clone(), |actions| actions.visible()));
         div()
             .id(group.clone())
             .group(group)
             .h(px(ROW_HEIGHT))
             .flex()
             .items_center()
-            .when(cfg!(feature = "jde-preview"), |row| row.h(px(35.)).rounded(px(9.)).px(px(4.)))
-            .when(related, |row| row.font_weight(FontWeight::BOLD).when(!cfg!(feature = "jde-preview"), |row| row.italic()))
+            .when(cfg!(feature = "jde-ui"), |row| row.h(px(35.)).rounded(px(9.)).px(px(4.)))
+            .when(related, |row| row.font_weight(FontWeight::BOLD).when(!cfg!(feature = "jde-ui"), |row| row.italic()))
             .when(selected, |row| row.bg(self.color("list.inactiveSelectionBackground")))
             .hover(|row| row.bg(self.color("list.hoverBackground")))
             .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
@@ -433,8 +436,8 @@ impl Workbench {
                 }
                 cx.notify();
             }))
-            .when(!cfg!(feature = "jde-preview"), |row| row.child(div().w_1_5().pl(px(5.)).truncate().child(crate::nls::tr("Local"))))
-            .when(cfg!(feature = "jde-preview"), |row| row.child(self.icon("folder-opened", 19., 16., self.foreground_or("charts.yellow")).mr(px(5.))))
+            .when(!cfg!(feature = "jde-ui"), |row| row.child(div().w_1_5().pl(px(5.)).truncate().child(crate::nls::tr("Local"))))
+            .when(cfg!(feature = "jde-ui"), |row| row.child(self.icon("folder-opened", 19., 16., self.foreground_or("charts.yellow")).mr(px(5.))))
             .child(match editing {
                 // `.path.input-mode`: the input replaces the label and the cell loses its 5px padding.
                 true => self.trusted_path_input(window, cx).into_any_element(),
@@ -459,7 +462,7 @@ impl Workbench {
             }))
     }
 
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_text_button(&self, id: &'static str, label: &'static str, cx: &mut Context<Self>, run: impl Fn(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static) -> Stateful<Div> {
         div()
             .id(id)
@@ -588,7 +591,7 @@ impl Workbench {
 
     /// The `restrictedSettings.default` count `render` shows: restricted settings a workspace can set, deprecated ones
     /// left out (port/notes.md milestone 12: upstream counts one the workspace sets).
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn restricted_settings_count(&self) -> usize {
         let settings = self.settings.lock().unwrap();
         let registry = &settings.registry;
@@ -602,7 +605,7 @@ impl Workbench {
     }
 
     /// `getExtensionCount`: enabled extensions that run code and do not fully support untrusted workspaces.
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     fn trust_limited_extension_count(&self) -> usize {
         let configured = self.setting("extensions.supportUntrustedWorkspaces");
         self.extensions_viewlet

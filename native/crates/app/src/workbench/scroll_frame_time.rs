@@ -182,9 +182,9 @@ fn settings_scroll_frame_time() {
     fixture.window
         .update(&mut fixture.cx, |workbench, _window, cx| {
             // Exercise the full catalog, including settings outside the everyday list.
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             workbench.open_advanced_settings(_window, cx);
-            #[cfg(not(feature = "jde-preview"))]
+            #[cfg(not(feature = "jde-ui"))]
             {
                 workbench.settings_editor.category = None;
                 workbench.render_settings(cx);
@@ -193,7 +193,7 @@ fn settings_scroll_frame_time() {
         .unwrap();
     fixture.cx.run_until_parked();
     // Hit the virtualized list itself, which is now between the navigation and the inspector.
-    let x = if cfg!(feature = "jde-preview") { 675. } else { 900. };
+    let x = if cfg!(feature = "jde-ui") { 675. } else { 900. };
     fixture.measure("Settings, whole tree", point(px(x), px(500.)), 100., |workbench| workbench.settings_editor.tree.logical_scroll_top().item_ix as f32);
 }
 

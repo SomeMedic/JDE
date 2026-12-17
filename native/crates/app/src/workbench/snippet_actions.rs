@@ -332,7 +332,7 @@ impl Workbench {
         rows.push((None, Some(ConfigurePick::New(PathBuf::new(), crate::nls::tr("New Snippets").into()))));
         rows.push((Some(label_item(crate::nls::tr("New Global Snippets file..."))), Some(ConfigurePick::New(user_folder.clone(), "global".into()))));
         for (name, path) in folders {
-            rows.push((Some(label_item(&crate::nls::tr("New Snippets file for '{0}'...").replace("{0}", &name))), Some(ConfigurePick::New(path.join(".vscode"), format!("{name} workspace")))));
+            rows.push((Some(label_item(&crate::nls::tr("New Snippets file for '{0}'...").replace("{0}", &name))), Some(ConfigurePick::New(config::service::folder_config_dir(&path), format!("{name} workspace")))));
         }
         rows.extend(future.into_iter().map(|(item, pick)| (Some(item), Some(pick))));
         let mut entries = Vec::new();
@@ -372,7 +372,7 @@ impl Workbench {
         .detach();
     }
 
-    /// The profile's snippets home is a `vscode-userdata` folder (`snippetsHome`), a workspace's `.vscode` a `file` one.
+    /// The profile's snippets home is a `vscode-userdata` folder (`snippetsHome`), workspace snippets use `file`.
     fn open_snippets_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let user_folder = self.settings.lock().unwrap().user_home().join("snippets");
         let scheme = if path.starts_with(user_folder) { files::user_data::SCHEME } else { "file" };

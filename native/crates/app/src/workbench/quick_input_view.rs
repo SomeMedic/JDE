@@ -2,9 +2,9 @@
 //! (quickInputList.ts), laid out and colored as media/quickInput.css draws it. The store keeps every quick
 //! input with its owner (main_thread_quick_open.rs); the widget shows one of them at a time.
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(crate) mod motion;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod palette;
 
 use std::cell::Cell;
@@ -51,7 +51,7 @@ pub struct QuickInputs {
     /// The element focused before the widget showed, focused again when it hides (`previousFocusElement`).
     previous_focus: Option<FocusHandle>,
     focus_out: Vec<Subscription>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) palette_close: FocusHandle,
     pub(super) list: ListState,
     /// The input, its row order and `list_updates` the list was last laid out for, and the row it last revealed.
@@ -64,19 +64,19 @@ pub struct QuickInputs {
     closing: Option<(QuickInput, Task<()>)>,
     /// Counts the times the widget opened; a new count restarts the open animation.
     opened: usize,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     curtain: motion::Curtain,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     palette: bool,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     palette_view: Option<gpui::Entity<palette::Palette>>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     story: Option<motion::Story>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     typed: Option<(String, std::time::Instant)>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     long_waits: u64,
-    #[cfg(all(feature = "jde-preview", test, feature = "screenshot"))]
+    #[cfg(all(feature = "jde-ui", test, feature = "screenshot"))]
     pub(super) capture_wait: Option<motion::Story>,
     /// A busy input shows its progress bar after 800ms.
     busy: Option<(i64, Task<()>)>,
@@ -99,7 +99,7 @@ impl QuickInputs {
             focus: cx.focus_handle(),
             previous_focus: None,
             focus_out: Vec::new(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             palette_close: cx.focus_handle(),
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             listed: (None, Vec::new(), 0),
@@ -108,19 +108,19 @@ impl QuickInputs {
             hovered_header: None,
             closing: None,
             opened: 0,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             curtain: Default::default(),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             palette: false,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             palette_view: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             story: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             typed: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             long_waits: 0,
-            #[cfg(all(feature = "jde-preview", test, feature = "screenshot"))]
+            #[cfg(all(feature = "jde-ui", test, feature = "screenshot"))]
             capture_wait: None,
             busy: None,
             busy_shown: false,
@@ -172,14 +172,14 @@ impl QuickInputs {
     }
 
     pub(super) fn is_palette(&self) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         { self.palette }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         { false }
     }
 
     fn contains_focus(&self, window: &Window, cx: &App) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.palette && self.palette_close.is_focused(window) {
             return true;
         }
@@ -197,20 +197,20 @@ impl QuickInputs {
 }
 
 impl Workbench {
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     pub(crate) fn long_progress_story(&self, _: &mut Context<Self>) -> Option<Div> {
         None
     }
 
     /// `QuickInputController.show`: the widget shows the input, hiding the one it showed before.
     pub fn show_quick_input(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let reduced = self.is_motion_reduced();
         let inputs = &mut self.quick_inputs;
         if inputs.visible == Some(id) || inputs.get(id).is_none() {
             return;
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             let palette = matches!(inputs.owner(id), Some(Owner::QuickAccess(_)));
             if palette && inputs.visible.is_none() {
@@ -247,7 +247,7 @@ impl Workbench {
         if self.quick_inputs.focus_out.is_empty() {
             for focus in [
                 &self.quick_inputs.focus,
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 &self.quick_inputs.palette_close,
             ] {
                 self.quick_inputs.focus_out.push(cx.on_focus_out(focus, window, |workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx)));
@@ -270,7 +270,7 @@ impl Workbench {
         let closing = input.clone();
         input.did_hide();
         let duration = Duration::from_millis(150);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let duration = if self.quick_inputs.palette {
             let now = cx.background_executor().now();
             let reduced = self.is_motion_reduced();
@@ -286,7 +286,7 @@ impl Workbench {
                 let _ = workbench.update(cx, |workbench, cx| {
                     if generation != workbench.quick_inputs.opened { return; }
                     workbench.quick_inputs.closing = None;
-                    #[cfg(feature = "jde-preview")]
+                    #[cfg(feature = "jde-ui")]
                     {
                         workbench.quick_inputs.story = None;
                         workbench.quick_inputs.typed = None;
@@ -297,7 +297,7 @@ impl Workbench {
             self.quick_inputs.closing = Some((closing, close));
         } else {
             self.quick_inputs.closing = None;
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             {
                 self.quick_inputs.story = None;
                 self.quick_inputs.typed = None;
@@ -310,7 +310,7 @@ impl Workbench {
         if restore_focus && self.quick_inputs.contains_focus(window, cx) {
             match previous {
                 Some(previous) => {
-                    #[cfg(feature = "jde-preview")]
+                    #[cfg(feature = "jde-ui")]
                     let previous = self.visible_return_focus(previous);
                     if previous == self.editor_focus {
                         self.editor_text_focus_returned(cx);
@@ -323,7 +323,7 @@ impl Workbench {
         cx.notify();
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn visible_return_focus(&self, target: FocusHandle) -> FocusHandle {
         let hidden_terminal = target == self.terminal_view.focus && !self.terminal_view_visible();
         let hidden_tree = target == self.explorer.focus && (!self.side_bar_visible() || self.side_bar_view != super::search_view::SideBarView::Explorer);
@@ -482,7 +482,7 @@ impl Workbench {
 
     /// The widget, drawn over the workbench at the top center or where it was dragged.
     pub(super) fn quick_input_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.quick_inputs.palette && (self.quick_inputs.visible.is_some() || self.quick_inputs.closing.is_some()) {
             return Some(self.palette_widget(window, cx));
         }
@@ -498,10 +498,7 @@ impl Workbench {
         }
         let viewport = window.viewport_size();
         let width = widget_width(f32::from(viewport.width));
-        let (top, left) = match self.quick_inputs.view_state {
-            Some((top, left)) => (top.map_or(TOP, |top| (f32::from(viewport.height) * top).round()), (f32::from(viewport.width) * left.unwrap_or(0.5) - width / 2.).round()),
-            None => (TOP, ((f32::from(viewport.width) - width) / 2.).round()),
-        };
+        let (top, left) = self.picker_position(window, width, false);
         let widget = div()
             .id("quick-input-widget")
             .absolute()
@@ -510,19 +507,19 @@ impl Workbench {
             .top(px(top))
             .left(px(left))
             // The width is the content box; the 1px border goes outside it.
-            .w(px(width + if cfg!(feature = "jde-preview") || self.theme.color("widget.border").is_some() { 2. } else { 0. }))
+            .w(px(width + if cfg!(feature = "jde-ui") || self.theme.color("widget.border").is_some() { 2. } else { 0. }))
             .flex()
             .flex_col()
             // cornerRadius.large under Modern UI (roundedCorners.css).
             .rounded(px(RADIUS))
-            .when(!frosted || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("quickInput.background")))
-            .when(frosted && !cfg!(feature = "jde-preview"), |widget| widget.child(self.frosted_glass("quickInput.background", RADIUS)))
+            .when(!frosted || cfg!(feature = "jde-ui"), |widget| widget.bg(self.color("quickInput.background")))
+            .when(frosted && !cfg!(feature = "jde-ui"), |widget| widget.child(self.frosted_glass("quickInput.background", RADIUS)))
             .when(interactive, |widget| widget.child(self.quick_input_drag_tracker(cx)))
             .text_color(self.foreground_or("quickInput.foreground"))
             .when_some(self.theme.color("widget.border"), |widget, border| widget.border_1().border_color(border))
             // --vscode-shadow-xl blurs 20px; GPUI's blur_radius is the sigma, half the CSS blur.
-            .when(!cfg!(feature = "jde-preview"), |panel| panel.shadow(vec![BoxShadow { color: rgba(0x00000026).into(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }]))
-            .when(cfg!(feature = "jde-preview"), |widget| {
+            .when(!cfg!(feature = "jde-ui"), |panel| panel.shadow(vec![BoxShadow { color: rgba(0x00000026).into(), offset: point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }]))
+            .when(cfg!(feature = "jde-ui"), |widget| {
                 crate::workbench::floating::surface(widget, self, 16.).when(input.kind != Kind::Widget, |w| w.px(px(4.)).pb(px(3.)))
             })
             .when(interactive, |widget| widget.on_mouse_down_out(cx.listener(|workbench, _, window, cx| workbench.quick_input_focus_lost(window, cx))))
@@ -593,6 +590,21 @@ impl Workbench {
     /// clamped to 50..100.
     pub(super) fn frosted_glass_opacity(&self) -> f32 {
         self.setting("workbench.modernUIFrostedGlassOpacity").as_f64().map_or(80., |value| value.clamp(50., 100.)) as f32 / 100.
+    }
+
+    /// Saved positions are ratios. After a resize the picker width can grow
+    /// relative to the window. Keep the saved anchor for when the window regrows.
+    fn picker_position(&self, window: &Window, width: f32, palette: bool) -> (f32, f32) {
+        let viewport = window.viewport_size().map(f32::from);
+        let (top, left) = self.quick_inputs.view_state.unwrap_or_default();
+        let top = top.map_or(TOP, |ratio| (viewport.height * ratio).round());
+        let left = (viewport.width * left.unwrap_or(0.5) - width / 2.).round();
+        if !cfg!(feature = "jde-ui") {
+            return (top, left);
+        }
+        let measured = f32::from(self.quick_inputs.bounds.get().size.height);
+        let height = if measured > 0. { measured } else { self.quick_input_list_max_height(window) + 96. };
+        (picker_axis(top, viewport.height, height), picker_axis(left, viewport.width, width + if palette { 0. } else { 2. }))
     }
 
     /// Records the widget's bounds and, while it is dragged, follows the pointer anywhere in the window.
@@ -727,7 +739,7 @@ impl Workbench {
             .flex()
             .items_center()
             .rounded_t(px(RADIUS))
-            .when(cfg!(feature = "jde-preview"), |title| title.rounded(px(11.)))
+            .when(cfg!(feature = "jde-ui"), |title| title.rounded(px(11.)))
             .pt(px(2.))
             .bg(self.color("quickInputTitle.background"))
             .cursor_grab()
@@ -801,7 +813,7 @@ impl Workbench {
                         .debug_selector(|| "quick-input-check-all".into())
                         .occlude()
                         .cursor_pointer()
-                        .mt(px(if cfg!(feature = "jde-preview") && !input.hide_input { 9. } else { 4. }))
+                        .mt(px(if cfg!(feature = "jde-ui") && !input.hide_input { 9. } else { 4. }))
                         .on_click(cx.listener(|workbench, event: &ClickEvent, window, cx| {
                             // quickInputController.ts: a mouse click on check all, not Space on it, focuses the input box.
                             let mouse = !event.is_keyboard();
@@ -841,17 +853,19 @@ impl Workbench {
             .occlude()
             .cursor_pointer()
             .ml(px(6.))
-            .h(px(if cfg!(feature = "jde-preview") { 36. } else { 26. }))
+            .when(cfg!(feature = "jde-ui"), |button| button.min_h(px(36.)).min_w_0().max_w(gpui::relative(0.36)).py(px(6.)).text_center().whitespace_normal())
+            .when(!cfg!(feature = "jde-ui"), |button| button.h(px(26.)))
             .px(px(10.))
             .flex()
             .items_center()
-            .rounded(px(if cfg!(feature = "jde-preview") { 10. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 10. } else { 4. }))
             .bg(self.color(background))
             .text_color(self.color(foreground))
             .border_1()
             .border_color(self.theme.color("button.border").unwrap_or(gpui::transparent_black().into()))
             .hover(|button| button.bg(self.color(hover)))
-            .child(label)
+            .when(cfg!(feature = "jde-ui"), |button| button.active(|button| button.bg(self.color(hover)).opacity(0.82)))
+            .child(div().min_w_0().max_w_full().child(label))
     }
 
     /// The `.monaco-inputbox`: 26px, `input.*` colors, the focus border, the validation border, the count badge.
@@ -885,10 +899,10 @@ impl Workbench {
             .flex_1()
             .cursor_text()
             // 1px borders, 4px padding and the 15px normal line height of 13px text, measured on 1.147.
-            .h(px(if self.quick_inputs.is_palette() { 40. } else if cfg!(feature = "jde-preview") { 36. } else { 25. }))
+            .h(px(if self.quick_inputs.is_palette() { 40. } else if cfg!(feature = "jde-ui") { 36. } else { 25. }))
             .flex()
             .items_center()
-            .rounded(px(if self.quick_inputs.is_palette() { 20. } else if cfg!(feature = "jde-preview") { 12. } else { 4. }))
+            .rounded(px(if self.quick_inputs.is_palette() { 20. } else if cfg!(feature = "jde-ui") { 12. } else { 4. }))
             .border_1()
             .border_color(border.unwrap_or(rgba(0x00000000)))
             .bg(self.color("input.background"))
@@ -901,7 +915,7 @@ impl Workbench {
                         .text_size(px(11.)).text_color(accent).bg(self.color("quickInputList.focusBackground"))
                         .child(if crate::nls::is_russian() { "Команды" } else { "Commands" })))
             })
-            .when(cfg!(feature = "jde-preview") && !self.quick_inputs.is_palette() && input.kind == Kind::QuickPick, |field| {
+            .when(cfg!(feature = "jde-ui") && !self.quick_inputs.is_palette() && input.kind == Kind::QuickPick, |field| {
                 field.pl(px(10.)).child(self.icon("search", 17., 15., self.color("focusBorder")))
             })
             .when(input.can_select_many, |input_box| input_box.ml(px(5.)))
@@ -927,7 +941,7 @@ impl Workbench {
         match colors {
             Some((background, foreground, border)) => message_box
                 .mb(px(-2.))
-                .when(cfg!(feature = "jde-preview"), |message| message.rounded(px(9.)).my(px(3.)).px(px(9.)))
+                .when(cfg!(feature = "jde-ui"), |message| message.rounded(px(9.)).my(px(3.)).px(px(9.)))
                 .bg(self.color(background))
                 .when_some(self.theme.color(foreground), |message_box, color| message_box.text_color(color))
                 .when_some(self.theme.color(border), |message_box, border| message_box.border_1().border_color(border)),
@@ -942,7 +956,7 @@ impl Workbench {
         if !shown {
             return bar.into_any_element();
         }
-        if cfg!(feature = "jde-preview") && self.is_motion_reduced() {
+        if cfg!(feature = "jde-ui") && self.is_motion_reduced() {
             return bar.bg(self.color("progressBar.background")).into_any_element();
         }
         bar.child(infinite_progress_bit("quick-input-progress", self.color("progressBar.background"))).into_any_element()
@@ -990,7 +1004,7 @@ impl Workbench {
             }
             row_top += row_height;
         }
-        let fill = if cfg!(feature = "jde-preview") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
+        let fill = if cfg!(feature = "jde-ui") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
             "editorWidget.background"
         } else {
             "quickInput.background"
@@ -1125,8 +1139,8 @@ impl Workbench {
         // its focused row 1px solid list.focusOutline, inside the row.
         let list_focused = input.hide_input && self.quick_inputs.focus.is_focused(window);
         let outline = match list_focused {
-            true => self.theme.color("list.focusOutline").filter(|_| focused).map(|color| div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. })).border_1().border_color(color)),
-            false => self.theme.color("contrastActiveBorder").filter(|_| focused).map(|color| div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. })).border_1().border_dashed().border_color(color)),
+            true => self.theme.color("list.focusOutline").filter(|_| focused).map(|color| div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 4. })).border_1().border_color(color)),
+            false => self.theme.color("contrastActiveBorder").filter(|_| focused).map(|color| div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 4. })).border_1().border_dashed().border_color(color)),
         };
         let header = row.header.clone();
         // quickInputList.ts `focusInsideSeparator`: the separator's buttons also show while an item of its section is active or under the pointer.
@@ -1137,8 +1151,8 @@ impl Workbench {
             .h(px(item_height(row, palette)))
             // modernUI roundedCorners.css: list rows 4px, over quickInput.css's 3px.
             .cursor_pointer()
-            .rounded(px(if palette { 10. } else { 4. }))
-            .when((palette || cfg!(feature = "jde-preview")) && focused, |r| r.child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(3.)).rounded_full().bg(self.color("focusBorder"))))
+            .rounded(px(if palette { 10. } else { super::floating::control_radius(4.) }))
+            .when((palette || cfg!(feature = "jde-ui")) && focused, |r| r.child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(3.)).rounded_full().bg(self.color("focusBorder"))))
             .when_some(background, |row, background| row.bg(background))
             .when(!palette, |row| crate::workbench::floating::row(row, self, focused))
             .when_some(foreground, |row, color| row.text_color(color))
@@ -1256,14 +1270,14 @@ impl Workbench {
     pub(super) fn button_label(&self, text: &str, color: Rgba) -> Div {
         // A flex row's anonymous text child can keep its intrinsic width. Give
         // text a shrinkable box so it wraps beside the codicons in narrow panes.
-        if cfg!(feature = "jde-preview") && !text.contains("$(") {
+        if cfg!(feature = "jde-ui") && !text.contains("$(") {
             return div().min_w_0().max_w_full().child(text.trim().to_owned());
         }
         let append_text = |line: Div, segment: &str| {
             let text = segment.trim();
             if text.is_empty() {
                 line
-            } else if cfg!(feature = "jde-preview") {
+            } else if cfg!(feature = "jde-ui") {
                 line.child(div().min_w_0().child(text.to_owned()))
             } else {
                 line.child(text.to_owned())
@@ -1382,9 +1396,14 @@ fn reveal_row(list: &ListState, heights: &[f32], position: usize, viewport: f32)
     }
 }
 
-/// quickInputController.ts `updateLayout`: 62% of the window, at most `MAX_WIDTH`.
+fn picker_axis(position: f32, viewport: f32, length: f32) -> f32 {
+    position.clamp(0., (viewport - length).max(0.))
+}
+
+/// Keep room for localized controls when the window is too narrow for the default 62%.
 pub(super) fn widget_width(window_width: f32) -> f32 {
-    (window_width * 0.62).min(MAX_WIDTH)
+    let standard = (window_width * 0.62).min(MAX_WIDTH);
+    if cfg!(feature = "jde-ui") { standard.max(480.).min((window_width - 24.).max(0.)) } else { standard }
 }
 
 fn row_height(row: &Row, palette: bool) -> f32 {
@@ -1392,7 +1411,7 @@ fn row_height(row: &Row, palette: bool) -> f32 {
 }
 
 fn item_padding(palette: bool) -> f32 {
-    if palette { 14. } else if cfg!(feature = "jde-preview") { 8. } else { 0. }
+    if palette { 14. } else if cfg!(feature = "jde-ui") { 8. } else { 0. }
 }
 
 fn item_height(row: &Row, palette: bool) -> f32 {

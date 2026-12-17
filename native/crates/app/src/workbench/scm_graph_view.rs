@@ -279,7 +279,7 @@ impl Workbench {
             show_outgoing && in_filter(current),
             graph.merge_base.as_deref(),
         );
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             graph.index_review();
         }
     }
@@ -291,7 +291,7 @@ impl Workbench {
         let id = view_model.history_item.id.clone();
         cx.notify();
         if graph.changes.remove(&id).is_some() {
-            if cfg!(feature = "jde-preview") {
+            if cfg!(feature = "jde-ui") {
                 graph.offset_review();
             }
             return;
@@ -309,7 +309,7 @@ impl Workbench {
                     && let Some(entry) = graph.changes.get_mut(&id)
                 {
                     *entry = Some(changes);
-                    if cfg!(feature = "jde-preview") {
+                    if cfg!(feature = "jde-ui") {
                         graph.offset_review();
                     }
                     cx.notify();

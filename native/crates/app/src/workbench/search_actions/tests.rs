@@ -532,7 +532,7 @@ fn the_history_hint_follows_the_history_keybindings(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn click_search_item(selector: &'static str, cx: &mut VisualTestContext) {
     let position = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}")).center();
     cx.simulate_mouse_move(position, None, Modifiers::none());
@@ -542,7 +542,7 @@ fn click_search_item(selector: &'static str, cx: &mut VisualTestContext) {
 }
 
 /// searchView.ts clearSearchResults and searchActionsTopBar.ts ClearSearchResultsAction.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_clear_resets_results_then_file_filters(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-clear", cx);
@@ -574,7 +574,7 @@ fn preview_search_clear_resets_results_then_file_filters(cx: &mut TestAppContext
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_case_and_word_keys_filter_independently(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-toggles", cx);
@@ -590,7 +590,7 @@ fn preview_search_case_and_word_keys_filter_independently(cx: &mut TestAppContex
 }
 
 /// The native result shortcuts are F4 and Shift+F4. Up/Down in the query navigate its history.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_result_keys_wrap_and_reveal_the_editor_selection(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-cycle", cx);
@@ -624,7 +624,7 @@ fn preview_search_result_keys_wrap_and_reveal_the_editor_selection(cx: &mut Test
 }
 
 /// searchActionsTopBar.ts collapseDeepestExpandedLevel collapses files together, even across folder depths.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_fold_levels_and_toggle_one_group(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-fold", cx);
@@ -658,7 +658,7 @@ fn preview_search_fold_levels_and_toggle_one_group(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_retry_after_cancel_preserves_scope_and_ignores_late_completion(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-retry", cx);
@@ -690,7 +690,7 @@ fn preview_search_retry_after_cancel_preserves_scope_and_ignores_late_completion
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_ignores_outdated_results_and_escape_cancels_the_debounce(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-escape", cx);
@@ -721,7 +721,7 @@ fn preview_search_ignores_outdated_results_and_escape_cancels_the_debounce(cx: &
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_search_counts_the_empty_pause_from_the_last_edit(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-preview-pause", cx);

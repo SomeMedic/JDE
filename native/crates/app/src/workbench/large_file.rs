@@ -16,7 +16,7 @@ impl Workbench {
     pub(super) fn register_large_file_commands(&mut self) {
         self.commands.register(FORCE_ENABLE_COMMAND, |workbench, _, _, cx| {
             workbench.update_setting("editor.largeFileOptimizations", json!(false));
-            workbench.notify(Notification::new(Severity::Info, "Please reopen file in order for this setting to take effect."));
+            workbench.notify(Notification::new(Severity::Info, crate::nls::tr("Please reopen file in order for this setting to take effect.")));
             cx.notify();
             Outcome::done()
         });
@@ -29,7 +29,7 @@ impl Workbench {
             return;
         }
         let name = editor.document().path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let message = format!("{name}: tokenization, wrapping, folding, codelens, word highlighting and sticky scroll have been turned off for this large file in order to reduce memory usage and avoid freezing or crashing.");
+        let message = crate::nls::format("{0}: tokenization, wrapping, folding, codelens, word highlighting and sticky scroll have been turned off for this large file in order to reduce memory usage and avoid freezing or crashing.", &[&name]);
         let mut notification = Notification::new(Severity::Info, message);
         notification.primary = vec![
             Action { id: NEVER_SHOW_AGAIN_COMMAND.into(), label: crate::nls::tr("Don't Show Again").into(), run: Run::Command(NEVER_SHOW_AGAIN_COMMAND.into(), vec![json!(WARNER_ID)]) },
@@ -76,10 +76,26 @@ mod tests {
             assert!(editor.highlights.is_empty());
         });
         assert_eq!(prompts(cx), 1);
+        {
+            let _ru = crate::nls::test_pack::russian();
+            workbench.update(cx, |workbench, _| {
+                workbench.warn_large_file();
+                let item = &workbench.notifications.model.items[0];
+                assert!(item.message.raw.starts_with("large.txt — большой файл."));
+                assert_eq!(item.primary[0].label, "Больше не показывать");
+                assert_eq!(item.primary[1].label, "Включить функции");
+                assert_eq!(item.primary[1].id, super::FORCE_ENABLE_COMMAND);
+            });
+        }
         workbench.update_in(cx, |workbench, window, cx| workbench.execute_command(super::NEVER_SHOW_AGAIN_COMMAND, vec![serde_json::json!(super::WARNER_ID)], window, cx));
         open(&small, cx);
         open(&large, cx);
         assert_eq!(prompts(cx), 1, "Don't Show Again");
+        let _ru = crate::nls::test_pack::russian();
+        workbench.update_in(cx, |workbench, window, cx| {
+            drop(workbench.execute_command(super::FORCE_ENABLE_COMMAND, vec![], window, cx));
+            assert_eq!(workbench.notifications.model.items[0].message.raw, "Откройте файл заново, чтобы применить настройку.");
+        });
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

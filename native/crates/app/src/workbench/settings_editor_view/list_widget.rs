@@ -152,7 +152,7 @@ impl Workbench {
         let items = self.list_items(index, widget);
         let setting = &self.settings_editor.model.settings[index];
         // settingsTree.ts passes `isReadOnly` under a policy to the array and include/exclude widgets, not to objects.
-        let read_only = (cfg!(feature = "jde-preview") || widget != Widget::Object) && self.settings_editor.inspections[index].has_policy_value;
+        let read_only = (cfg!(feature = "jde-ui") || widget != Widget::Object) && self.settings_editor.inspections[index].has_policy_value;
         let show_add = !read_only && match widget {
             Widget::List => lists::array_shows_add_button(setting, items.len()),
             Widget::Object => lists::object_shows_add_button(setting, &items),
@@ -384,14 +384,14 @@ impl Workbench {
             .items_center()
             .justify_between()
             .rounded(px(4.))
-            .when(cfg!(feature = "jde-preview"), |select| select.rounded(px(9.)).px(px(9.)))
+            .when(cfg!(feature = "jde-ui"), |select| select.rounded(px(9.)).px(px(9.)))
             .border_1()
             .border_color(self.theme.color("settings.dropdownBorder").unwrap_or(transparent()))
             .bg(self.color("settings.dropdownBackground"))
             .text_color(self.color("settings.dropdownForeground"))
             .cursor_pointer()
             .child(div().truncate().child(field.text.clone()))
-            .child(self.icon(if cfg!(feature = "jde-preview") && open.is_some() { "chevron-up" } else { "chevron-down" }, 16., 16., self.color("settings.dropdownForeground")))
+            .child(self.icon(if cfg!(feature = "jde-ui") && open.is_some() { "chevron-up" } else { "chevron-down" }, 16., 16., self.color("settings.dropdownForeground")))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 let state = &mut workbench.settings_editor.list;
@@ -429,15 +429,15 @@ impl Workbench {
             .border_color(self.theme.color("settings.dropdownListBorder").or(self.theme.color("settings.dropdownBorder")).unwrap_or(transparent()))
             .bg(self.color("settings.dropdownBackground"))
             .text_color(self.color("settings.dropdownForeground"))
-            .when(!cfg!(feature = "jde-preview"), |menu| menu.shadow_lg())
-            .when(cfg!(feature = "jde-preview"), |menu| crate::workbench::floating::surface(menu, self, 14.).p(px(5.)))
+            .when(!cfg!(feature = "jde-ui"), |menu| menu.shadow_lg())
+            .when(cfg!(feature = "jde-ui"), |menu| crate::workbench::floating::surface(menu, self, 14.).p(px(5.)))
             // The list paints over the rows below, which take none of its hover.
             .occlude()
             .children(options);
         div()
             .relative()
             .child(select)
-            .child(deferred(anchored().position_mode(gpui::AnchoredPositionMode::Local).offset(point(px(0.), px(ROW_HEIGHT + if cfg!(feature = "jde-preview") { 4. } else { 0. }))).child(menu)).with_priority(2))
+            .child(deferred(anchored().position_mode(gpui::AnchoredPositionMode::Local).offset(point(px(0.), px(ROW_HEIGHT + if cfg!(feature = "jde-ui") { 4. } else { 0. }))).child(menu)).with_priority(2))
             .into_any_element()
     }
 

@@ -40,7 +40,7 @@ impl Workbench {
         // transparent 1px edge at the activity bar shows the surface (white in Light Modern).
         let part_background = self.theme.modern_side_bar_background().unwrap_or_else(|| self.color("surface.background"));
         let card = div().flex_1().min_w_0().overflow_hidden().flex().flex_col().bg(part_background);
-        let card = if cfg!(feature = "jde-preview") {
+        let card = if cfg!(feature = "jde-ui") {
             // The grid owns the resize seam. Retain the vertical inset used by pane layout.
             card.py(px(1.))
         } else if self.compact_density() {

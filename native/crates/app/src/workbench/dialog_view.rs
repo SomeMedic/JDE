@@ -108,7 +108,7 @@ impl Workbench {
 
     /// Mark only the destructive choice. When it is first, a repeated Enter
     /// should cancel rather than discard a buffer the user has not reviewed.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn guard_destructive_choice(&mut self, index: usize) {
         let shown = self.dialogs.last_mut().expect("just queued");
         shown.destructive = Some(index);
@@ -236,9 +236,9 @@ impl Workbench {
         let shown = self.dialogs.first()?;
         let dialog = &shown.dialog;
         let foreground = self.color("editorWidget.foreground");
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let inset = if preview { 12. } else { 4. };
-        let mut buttons = div().flex().justify_end().ml(px(BUTTONS_MARGIN_LEFT));
+        let mut buttons = div().flex().justify_end();
         let mut buttons_width = BUTTONS_MARGIN_LEFT;
         let focused = self.focused_dialog_element(window);
         for index in button_order(dialog.buttons.len(), dialog.cancel) {
@@ -248,7 +248,15 @@ impl Workbench {
             buttons_width += label_width.max(detail_width) + 8.;
             buttons = buttons.child(self.dialog_button(index, button, shown.inputs.len() + index == focused, shown.destructive == Some(index), cx));
         }
-        let width = (buttons_width + 2. * inset + 2.).max(if preview { 472. } else { MIN_WIDTH }).min(f32::from(window.viewport_size().width) * 0.9);
+        let desired = buttons_width + 2. * inset + 2.;
+        let width = desired.max(if preview { 472. } else { MIN_WIDTH }).min(f32::from(window.viewport_size().width) * 0.9);
+        // Keep the familiar order. When the measured row won't fit, stack
+        // the actions at full width rather than compressing their labels.
+        buttons = if preview && desired > width {
+            buttons.flex_col()
+        } else {
+            buttons.ml(px(BUTTONS_MARGIN_LEFT))
+        };
         // The details are markdown paragraphs, whose 13px margins also sit below the last one.
         let mut body = div().flex().flex_col().when(!dialog.details.is_empty(), |body| body.mb(px(13.)));
         if let Some(detail) = &dialog.detail {
@@ -292,6 +300,8 @@ impl Workbench {
                 }))
         });
         let message_row = div()
+            .id("dialog-message-row")
+            .when(preview, |row| row.min_h_0().overflow_y_scroll())
             .flex()
             .pt(px(16.))
             .px(px(8.))
@@ -331,18 +341,20 @@ impl Workbench {
                 .rounded(px(if preview { 8. } else { 4. }))
                 .cursor_pointer()
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
+                .when(preview, |button| button.active(|button| button.bg(self.color("toolbar.activeBackground"))))
                 .child(self.hover_target("dialog.close", HoverContent::Text(crate::nls::tr("Close Dialog").into()), HoverOptions::mouse()))
                 .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.close_custom_dialog(cancel, cx)))
         });
         let dialog_box = div()
             .id("custom-dialog")
+            .debug_selector(|| "dialog-frame".into())
             .relative()
             .w(px(width))
             .p(px(inset))
             .flex()
             .flex_col()
             .when(!preview, |dialog| dialog.rounded(px(8.)).border_1().border_color(self.color("widget.border")))
-            .when(preview, |dialog| dialog.bg(self.color("editorWidget.background")))
+            .when(preview, |dialog| dialog.max_h(window.viewport_size().height * 0.9).bg(self.color("editorWidget.background")))
             .map(|dialog| super::floating::surface(dialog, self, 18.))
             .text_color(foreground)
             .text_size(px(13.))
@@ -350,7 +362,9 @@ impl Workbench {
             .whitespace_normal()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(message_row)
-            .child(div().pt(px(16.)).flex().child(buttons.w_full()))
+            .child(div().id("dialog-actions").pt(px(16.)).flex()
+                .when(preview, |actions| actions.flex_none().max_h(window.viewport_size().height * 0.57).overflow_y_scroll())
+                .child(buttons.flex_1().min_w_0()))
             .children(close);
         // frostedGlass.css (1.148): the glass sits on `.dialog-shadow`, behind the dialog box's border.
         let dialog_shadow = div()
@@ -391,9 +405,12 @@ impl Workbench {
         } else {
             (self.color(background), self.color(foreground), self.color(hover))
         };
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let text_button = div()
-            .h(px(if preview { 30. } else { 26. }))
+            .id(("dialog-action", index))
+            .debug_selector(move || format!("dialog-action-{index}"))
+            .when(preview, |button| button.min_h(px(30.)).py(px(6.)).whitespace_normal().text_center())
+            .when(!preview, |button| button.h(px(26.)).whitespace_nowrap())
             .px(px(8.))
             .flex()
             .items_center()
@@ -406,7 +423,7 @@ impl Workbench {
             .border_1()
             .border_color(self.theme.color("button.border").unwrap_or(gpui::transparent_black().into()))
             .hover(move |button| button.bg(hover_color))
-            .whitespace_nowrap()
+            .when(preview, |button| button.active(move |button| button.bg(hover_color).opacity(0.82)))
             .child(drawn_label(button));
         // button.css: the focus outline is 1px, offset 1px, around the text button only. It sits in 2px of the
         // button's 4px margin, so the ring and its gap are a 1px border and padding inside a 2px margin.
@@ -416,11 +433,14 @@ impl Workbench {
             .role(gpui::Role::Button)
             .aria_label(button.shown_label())
             .m(px(2.))
+            .when(preview, |button| button.min_w_0().flex_shrink_0())
             .flex()
             .flex_col()
             .cursor_pointer()
             .child(text_button)
-            .children(button.detail.clone().map(|detail| div().px(px(20.)).py(px(4.)).text_size(px(11.)).italic().flex().justify_center().whitespace_nowrap().child(detail)))
+            .children(button.detail.clone().map(|detail| div().px(px(20.)).py(px(4.)).text_size(px(11.)).italic()
+                .when(preview, |detail| detail.whitespace_normal().text_center())
+                .when(!preview, |detail| detail.flex().justify_center().whitespace_nowrap()).child(detail)))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, _, cx| workbench.close_custom_dialog(index, cx)))
             .into_any_element()
     }
@@ -529,6 +549,31 @@ fn button_order(count: usize, cancel: Option<usize>) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "jde-ui")]
+    #[gpui::test]
+    fn long_dialog_actions_wrap_inside_their_buttons(cx: &mut gpui::TestAppContext) {
+        use super::{CustomDialog, DialogButton, Workbench};
+        use gpui::px;
+        let app_root = std::path::Path::new(env!("VSCODE_SRC")).to_path_buf();
+        let themes = exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+        let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
+        let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
+        let label = "Сохранить изменения во всех открытых редакторах рабочей области ".repeat(5);
+        let _answer = workbench.update(cx, |workbench, cx| workbench.show_custom_dialog(CustomDialog {
+            icon: "warning", message: "Есть несохранённые файлы".into(), detail: Some("Описание операции\n".repeat(120)),
+            details: vec![], inputs: vec![], checkbox: None, checkbox_checked: false, cancel: Some(1),
+            buttons: vec![DialogButton { label: label.clone(), detail: None }, DialogButton { label: "Отмена".into(), detail: None }],
+        }, cx));
+        cx.run_until_parked();
+        let frame = cx.debug_bounds("dialog-frame").unwrap();
+        let viewport = cx.update(|window, _| window.viewport_size());
+        assert!(frame.left() >= px(0.) && frame.top() >= px(0.) && frame.right() <= viewport.width && frame.bottom() <= viewport.height);
+        let button = cx.debug_bounds("dialog-action-0").unwrap();
+        let text = cx.debug_bounds(format!("dialog-button-{label}").leak()).unwrap();
+        assert!(button.size.height > px(30.) && button.bottom() <= frame.bottom());
+        assert!(text.left() >= button.left() && text.right() <= button.right() && text.top() >= button.top() && text.bottom() <= button.bottom());
+    }
+
     #[test]
     fn cancel_sits_next_to_the_primary_button_on_the_right() {
         assert_eq!(super::button_order(3, Some(2)), [1, 2, 0]);
@@ -552,7 +597,7 @@ mod tests {
 /// what is drawn.
 fn drawn_label(button: &DialogButton) -> gpui::Div {
     let label = button.shown_label();
-    div().debug_selector(|| format!("dialog-button-{label}")).child(label)
+    div().debug_selector(|| format!("dialog-button-{label}")).when(cfg!(feature = "jde-ui"), |label| label.min_w_0().max_w_full()).child(label)
 }
 
 /// dialog.css: the error and warning codicons in the problems colors, every other icon in the info color.

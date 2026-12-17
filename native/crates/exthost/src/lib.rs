@@ -208,7 +208,9 @@ impl ExtensionHost {
     /// Starts the host and completes the handshake with `init_data` (an `IExtensionHostInitData`).
     pub fn start(options: HostOptions, init_data: &serde_json::Value) -> anyhow::Result<Self> {
         #[cfg(unix)]
-        let socket_path = std::env::temp_dir().join(format!("vscode-gpui-exthost-{}-{}.sock", std::process::id(), unique()));
+        let socket_path = std::env::temp_dir().join(format!("jde-{}-{}.sock", std::process::id(), unique()));
+        #[cfg(target_os = "macos")]
+        let (socket_path, _short_socket) = mac_socket(socket_path)?;
         // A killed earlier process with the same (reused) pid leaves its socket file; bind fails with EADDRINUSE.
         #[cfg(unix)]
         let _ = std::fs::remove_file(&socket_path);
@@ -381,4 +383,46 @@ fn unique() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+// Darwin's sockaddr_un.sun_path has 104 bytes including the trailing NUL.
+// A custom TMPDIR can exhaust that limit even with a short socket name.
+#[cfg(target_os = "macos")]
+struct ShortSocket(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Drop for ShortSocket {
+    fn drop(&mut self) {
+        // The socket only needs a directory entry until the host connects.
+        let _ = std::fs::remove_file(self.0.join("ipc"));
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_socket(path: PathBuf) -> std::io::Result<(PathBuf, Option<ShortSocket>)> {
+    use std::os::unix::fs::DirBuilderExt;
+    if path.as_os_str().len() < 104 {
+        return Ok((path, None));
+    }
+    let nonce = getrandom::u64().map_err(std::io::Error::other)?;
+    let dir = Path::new("/private/tmp").join(format!("jde-host-{nonce:016x}"));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok((dir.join("ipc"), Some(ShortSocket(dir))))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_socket_uses_a_private_short_path_only_when_necessary() {
+    use std::os::unix::fs::PermissionsExt;
+    let ordinary = PathBuf::from("/tmp/jde-test.sock");
+    assert_eq!(mac_socket(ordinary.clone()).unwrap().0, ordinary);
+    let (path, guard) = mac_socket(PathBuf::from("ж".repeat(52))).unwrap();
+    let dir = path.parent().unwrap();
+    assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    let listener = Listener::bind(&path).unwrap();
+    let _peer = Stream::connect(&path).unwrap();
+    let _accepted = listener.accept().unwrap();
+    drop(guard);
+    assert!(!dir.exists());
 }

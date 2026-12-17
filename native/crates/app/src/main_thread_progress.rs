@@ -36,9 +36,9 @@ pub struct ProgressTask {
     priority: Priority,
     delayed: bool,
     started: Instant,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(crate) story: Option<crate::workbench::quick_input_view::motion::Story>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     story_wake: Option<gpui::Task<()>>,
     /// Set once the delayed notification is scheduled; its increment is the step that scheduled it.
     scheduled: bool,
@@ -76,11 +76,11 @@ impl Workbench {
         };
         let cancellable = match &options["cancellable"] {
             Value::String(label) => Some(label.clone()),
-            Value::Bool(true) => Some("Cancel".to_owned()),
+            Value::Bool(true) => Some(crate::nls::tr("Cancel").to_owned()),
             _ => None,
         };
         let started = cx.background_executor().now();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let story_wake = cx.spawn(async move |workbench, cx| {
             let ready = started + crate::workbench::quick_input_view::motion::LONG;
             cx.background_executor().timer(ready.saturating_duration_since(cx.background_executor().now())).await;
@@ -105,9 +105,9 @@ impl Workbench {
             priority,
             delayed,
             started,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             story_wake: Some(story_wake),
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             story: None,
             scheduled: false,
             notification: None,
@@ -140,7 +140,7 @@ impl Workbench {
         self.end_activity_progress(handle, window, cx);
         let Some(task) = self.notifications.progress.get_mut(&handle) else { return Outcome::done() };
         task.ended = true;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             task.story_wake = None;
             if task.story.take().is_some() {

@@ -497,7 +497,7 @@ impl Workbench {
     fn stored_part_sizes(&self, window_width: f32, window_height: f32, panel: Position) -> PartSizes {
         let storage = self.profile_storage.lock().unwrap();
         let stored = |key: &str, default: f32| storage.get(&format!("{STORAGE_PREFIX}{key}")).and_then(|value| value.parse::<f32>().ok()).unwrap_or(default);
-        let defaults = if cfg!(feature = "jde-preview") {
+        let defaults = if cfg!(feature = "jde-ui") {
             PartSizes::preview(window_width, window_height, panel)
         } else {
             PartSizes::defaults(window_width, window_height, panel)
@@ -524,7 +524,7 @@ impl Workbench {
     /// and the sashes. A changed `workbench.sideBar.location` moves the parts (`onDidChangeConfiguration`).
     pub(super) fn middle_section(&mut self, viewport: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let status_bar_height = if self.is_status_bar_visible() { self.status_bar_height() } else { 0. };
-        let title = if cfg!(feature = "jde-preview") {
+        let title = if cfg!(feature = "jde-ui") {
             if self.shows_custom_title_bar(window) { self.title_bar_height(false) } else { 0. }
         } else {
             TITLE_BAR_HEIGHT
@@ -548,10 +548,10 @@ impl Workbench {
         }
         let activity_bar_visible = self.is_part_visible(Part::ActivityBar);
         let dense = self.compact_density();
-        let compact = dense || cfg!(feature = "jde-preview");
+        let compact = dense || cfg!(feature = "jde-ui");
         let small_rail = dense || self.setting("workbench.activityBar.compact") == true;
         let grid = self.part_grid.grid.as_mut().expect("laid out above");
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             grid.set_preview_rail(self.jde_compact_layout, small_rail);
         } else {
             grid.set_compact(dense);
@@ -567,7 +567,7 @@ impl Workbench {
             self.layout_view_panes(parts.iter().find(|(part, _)| *part == Part::SideBar).map_or(height, |(_, [_, _, _, h])| *h) - bottom_gap, cx);
         }
         self.sync_tree_views(cx);
-        if cfg!(feature = "jde-preview")
+        if cfg!(feature = "jde-ui")
             && let Some(layer) = self.moving_grid(super::motion::Places::new(&parts, arrangement, [width, height]), dragging, cx)
         {
             return div().relative().h(px(height)).flex_none().child(layer);
@@ -591,7 +591,7 @@ impl Workbench {
         let section = section
             .children(sashes.into_iter().map(|(sash, state, bounds)| self.part_sash(sash, state, bounds, 0., cx)))
             .when(dragging, |section| section.child(self.part_sash_drag(cx)))
-            .when(!cfg!(feature = "jde-preview"), |section| section.child(self.gripper_activity(cx)));
+            .when(!cfg!(feature = "jde-ui"), |section| section.child(self.gripper_activity(cx)));
         section
     }
 
@@ -673,7 +673,7 @@ impl Workbench {
             .w(px(width))
             .h(px(height))
             // The hairline stays inside the full drag target. A disabled sash never draws a line.
-            .when(cfg!(feature = "jde-preview"), |sash| {
+            .when(cfg!(feature = "jde-ui"), |sash| {
                 let rule = div().absolute().bg(self.theme.color("contrastBorder").unwrap_or_else(|| self.color("panel.border")));
                 sash.child(if vertical {
                     rule.left(px((width / 2.).floor())).w(px(1.)).h_full()

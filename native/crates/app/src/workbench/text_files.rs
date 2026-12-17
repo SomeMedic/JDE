@@ -133,7 +133,7 @@ impl Workbench {
         if receipt.outcome == SaveOutcome::Written {
             self.save_signal(true, receipt.reason);
         }
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             match receipt.outcome {
                 SaveOutcome::Written if !self.has_save_conflict() && !self.is_motion_reduced() => {
                     if let Some((id, version)) = target {
@@ -148,7 +148,7 @@ impl Workbench {
     }
 
     pub(super) fn notebook_save_outcome(&mut self, key: &str, version: u64, save_as: bool, outcome: SaveOutcome) {
-        let target = if cfg!(feature = "jde-preview") && outcome == SaveOutcome::Written {
+        let target = if cfg!(feature = "jde-ui") && outcome == SaveOutcome::Written {
             self.save_revision(crate::notebook::NOTEBOOK_EDITOR_SCHEME, Path::new(key))
         } else {
             None
@@ -440,7 +440,7 @@ impl Workbench {
             let language_id = editor.document().language_id.clone();
             let mut conflict = None;
             let written = self.write_text_file(&scheme, &path, &language_id, &bytes, options, &mut conflict);
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if let Some(disk) = conflict
                 && matches!(written, Err(SaveError::ModifiedSince))
                 && reason == SaveReason::Explicit && options.save_as_target.is_none()
@@ -500,7 +500,7 @@ impl Workbench {
         files::unc::check_unc_access(path).map_err(|error| SaveError::Other(files::unc::provider_message(&error)))?;
         let overrides = Overrides { resource: Some(path), override_identifier: Some(language_id) };
         let resolution = self.settings.lock().unwrap().get_value(Some("files.saveConflictResolution"), &overrides);
-        let confirmed = options.destination.filter(|_| cfg!(feature = "jde-preview") && options.save_as_target.is_none());
+        let confirmed = options.destination.filter(|_| cfg!(feature = "jde-ui") && options.save_as_target.is_none());
         let protect = confirmed.is_some() || options.save_as_target.is_some() || (!options.ignore_modified_since && resolution != Some(json!("overwriteFileOnDisk")));
         let expected = confirmed.unwrap_or_else(|| self.editors.model(scheme, path).and_then(|model| model.document().disk_version));
         if options.unlock {

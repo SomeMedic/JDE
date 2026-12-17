@@ -121,9 +121,9 @@ pub(super) fn sidebar_button() -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
-        .when(cfg!(feature = "jde-preview"), |button| button.min_w_0().min_h(px(26.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
-        .when(!cfg!(feature = "jde-preview"), |button| button.h(px(26.)))
+        .rounded(px(super::floating::control_radius(4.)))
+        .when(cfg!(feature = "jde-ui"), |button| button.min_w_0().min_h(px(26.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
+        .when(!cfg!(feature = "jde-ui"), |button| button.h(px(26.)))
 }
 
 impl Workbench {
@@ -159,6 +159,9 @@ impl Workbench {
         div().w_full().max_w(px(300.)).mt(px(13.)).child(
             sidebar_button()
                 .id(("view-welcome-button", index))
+                .role(gpui::Role::Button)
+                .aria_label(label.to_owned())
+                .aria_disabled(!enabled)
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .bg(self.color("button.background"))
@@ -168,7 +171,7 @@ impl Workbench {
                 .child(self.button_label(label, foreground))
                 .when(!enabled, |button| button.opacity(0.4))
                 .when(enabled, |button| {
-                    button.cursor_pointer().hover(move |button| button.bg(hover)).on_click(cx.listener(move |workbench, _, window, cx| {
+                    button.cursor_pointer().hover(move |button| button.bg(hover)).active(|button| button.opacity(0.84)).on_click(cx.listener(move |workbench, _, window, cx| {
                         drop(workbench.open_link(Target::Text(href.clone()), OpenOptions { allow_commands: true, ..Default::default() }, window, cx));
                     }))
                 }),
@@ -274,7 +277,7 @@ mod tests {
         assert!(cx.debug_bounds("codicon-github").is_some());
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[gpui::test]
     fn sidebar_buttons_fit_long_english_and_russian_labels(cx: &mut gpui::TestAppContext) {
         struct Buttons;

@@ -121,7 +121,7 @@ impl Workbench {
             let color = if checked { self.foreground_or("inputOption.activeForeground") } else { self.foreground_or("icon.foreground") };
             self.icon(icon, 20., 16., color)
                 .id(command)
-                .rounded(px(if cfg!(feature = "jde-preview") { 6. } else { 3. }))
+                .rounded(px(if cfg!(feature = "jde-ui") { 6. } else { 3. }))
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .cursor_pointer()
@@ -134,7 +134,7 @@ impl Workbench {
         let action = |icon: &'static str, command: &'static str| {
             self.icon(icon, 20., 16., self.foreground_or("icon.foreground"))
                 .id(command)
-                .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 5. }))
+                .rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 5. }))
                 .cursor_pointer()
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &MouseDownEvent, window, cx| {
@@ -152,7 +152,7 @@ impl Workbench {
             .pl(px(4.))
             .pr(px(2.))
             .border_1()
-            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 7. } else { 4. }))
             .cursor_text()
             .bg(self.color("input.background"))
             .border_color(border)
@@ -174,7 +174,7 @@ impl Workbench {
                 .text_size(px(12.))
                 .bg(self.color("editorWidget.background"))
                 .text_color(self.foreground_or("editorWidget.foreground"))
-                .when(!cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast(), |widget| widget.shadow(vec![gpui::BoxShadow { color: self.color("widget.shadow").into(), offset: gpui::point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(2.), inset: false }]))
+                .when(!cfg!(feature = "jde-ui") || self.theme.kind.is_high_contrast(), |widget| widget.shadow(vec![gpui::BoxShadow { color: self.color("widget.shadow").into(), offset: gpui::point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(2.), inset: false }]))
                 .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(input)

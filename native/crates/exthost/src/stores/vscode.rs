@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-use super::{Asset, CURRENT_TARGET_PLATFORM, ExtensionInfo, GalleryExtension, GalleryVersion, Operation, QueryOptions, SortBy, Store, UNDEFINED, UNIVERSAL, UNKNOWN, Verify, download_location, is_extension_identifier, is_store_url, target_platform_label};
+use super::{Asset, CURRENT_TARGET_PLATFORM, ExtensionInfo, GalleryExtension, GalleryVersion, InstallError, Operation, QueryOptions, SortBy, Store, UNDEFINED, UNIVERSAL, UNKNOWN, Verify, download_location, is_extension_identifier, is_store_url};
 use crate::extension_validator::{is_engine_valid, semver_version};
 use crate::request::{Request, Response, request};
 use crate::scan::ScannedExtension;
@@ -22,10 +22,10 @@ const SIGNATURE: &str = "Microsoft.VisualStudio.Services.VsixSignature";
 const PUBLIC_KEY: &str = "Microsoft.VisualStudio.Services.PublicKey";
 const WEB_EXTENSION_TAG: &str = "__web_extension";
 /// zip.ts `CorruptZipMessage`.
-const CORRUPT_ZIP_MESSAGE: &str = "end of central directory record signature not found";
+pub(super) const CORRUPT_ZIP_MESSAGE: &str = "end of central directory record signature not found";
 
 /// `getExtensionBlockedMessage` for a gallery block.
-const BLOCKED_MESSAGE: &str = "This extension has been blocked by the Extension Marketplace and must not be used.";
+pub(super) const BLOCKED_MESSAGE: &str = "This extension has been blocked by the Extension Marketplace and must not be used.";
 
 const WEB: &str = "web";
 
@@ -274,10 +274,7 @@ impl Gallery {
     pub fn installable_extension(&self, id: &str, version: Option<&str>, pre_release: bool) -> anyhow::Result<GalleryExtension> {
         let info = ExtensionInfo { id: id.into(), uuid: None, version: version.map(Into::into), pre_release };
         let Some(extension) = self.get_extensions(&[info], false)?.into_iter().next() else {
-            match version {
-                Some(version) => bail!("The extension '{id}' cannot be installed because the requested version '{version}' was not found."),
-                None => bail!("The extension '{id}' cannot be installed because it was not found."),
-            }
+            bail!(InstallError::NotFound { id: id.into(), version: version.map(str::to_owned) });
         };
         self.checked_compatible(extension, version.is_some(), pre_release)
     }
@@ -338,21 +335,21 @@ impl Gallery {
     /// `checkAndGetCompatibleVersion`: `extension` or its latest version this product can install.
     fn checked_compatible(&self, extension: GalleryExtension, same_version: bool, pre_release: bool) -> anyhow::Result<GalleryExtension> {
         if extension.blocked {
-            bail!("{BLOCKED_MESSAGE}");
+            bail!(InstallError::Blocked);
         }
         let all = &extension.all_target_platforms;
         if !all.iter().any(|platform| is_target_platform_compatible(platform, all, CURRENT_TARGET_PLATFORM)) {
-            bail!("The '{}' extension is not available in {} for the {} platform.", extension.id, crate::product_name(), target_platform_label(CURRENT_TARGET_PLATFORM));
+            bail!(InstallError::Platform(extension.id));
         }
         let compatible = self.compatible_version(&extension, same_version, pre_release)?;
         let Some(compatible) = compatible else {
             if !pre_release && extension.has_pre_release_version && extension.is_pre_release_version {
-                bail!("Can't install release version of '{}' extension because it has no release version.", extension.display_name_or_id());
+                bail!(InstallError::NoRelease(extension.display_name_or_id().to_owned()));
             }
-            bail!("Can't install '{}' extension because it is not compatible with the current version of {} (version {}).", extension.id, crate::product_name(), self.product_version);
+            bail!(InstallError::Incompatible { id: extension.id, version: self.product_version.clone() });
         };
         if compatible.blocked {
-            bail!("{BLOCKED_MESSAGE}");
+            bail!(InstallError::Blocked);
         }
         Ok(compatible)
     }
@@ -668,7 +665,7 @@ impl Gallery {
             let _ = std::fs::remove_file(&location);
         }
         match code? {
-            VerificationCode::PackageIsInvalidZip | VerificationCode::SignatureArchiveIsInvalidZip => bail!("{CORRUPT_ZIP_MESSAGE}"),
+            VerificationCode::PackageIsInvalidZip | VerificationCode::SignatureArchiveIsInvalidZip => bail!(InstallError::CorruptArchive),
             code => Ok((location, Some(code))),
         }
     }
@@ -712,7 +709,7 @@ fn check_verification(code: Option<VerificationCode>, required: bool) -> anyhow:
     match code {
         None | Some(VerificationCode::Success) => Ok(()),
         Some(VerificationCode::NotSigned) if !required => Ok(()),
-        Some(code) => bail!("Signature verification failed with '{}' error.", code.name()),
+        Some(code) => bail!(InstallError::Signature(code.name())),
     }
 }
 

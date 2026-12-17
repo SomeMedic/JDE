@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use gpui::{Animation, AnimationExt, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, PathBuilder, Size, Stateful, StatefulInteractiveElement, Styled, Task, TextRun, Window, canvas, deferred, div, point, prelude::FluentBuilder, px};
+use gpui::{Animation, AnimationExt, Bounds, Context, Div, InteractiveElement, InteractiveText, IntoElement, ParentElement, PathBuilder, Size, Stateful, StatefulInteractiveElement, Styled, StyledText, Task, TextRun, Window, canvas, deferred, div, point, prelude::FluentBuilder, px};
 use serde_json::Value;
 
 use super::Workbench;
@@ -64,7 +64,28 @@ struct EditorMessage {
 /// messageController.css: 8px for the anchor arrow beside a 1px bordered box with 2px by 4px padding.
 const ANCHOR_HEIGHT: f32 = 8.;
 const MESSAGE_LINE_HEIGHT: f32 = 18.;
-const MESSAGE_HEIGHT: f32 = MESSAGE_LINE_HEIGHT + 2. * 2. + 2.;
+
+/// Keep the content widget within the window, including a long translated
+/// explanation with inline commands and the high-contrast frame.
+fn message_size(text: &str, window: &Window, max_width: f32, max_height: f32, border: f32) -> Size<f32> {
+    let (font, size) = super::floating::label_font(window, 13.);
+    let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let inset = 2. * (4. + border);
+    let available = (max_width - inset).max(1.);
+    let text = gpui::SharedString::from(text.to_owned());
+    let multiline = text.contains('\n');
+    let width = if multiline { available } else {
+        f32::from(window.text_system().shape_line(text.clone(), size, std::slice::from_ref(&run), None).width).ceil()
+    };
+    let lines = if width > available || multiline {
+        window.text_system().shape_text(text, size, &[run], Some(px(available)), None)
+            .map(|lines| lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum::<usize>()).unwrap_or(1).max(1)
+    } else {
+        1
+    };
+    let height = lines as f32 * MESSAGE_LINE_HEIGHT + 2. * (2. + border) + ANCHOR_HEIGHT;
+    Size { width: width.max(16.).min(available) + inset, height: height.min(max_height) }
+}
 
 impl Workbench {
     /// `showMessage` at the primary cursor, revealing its line in the center when it is outside the viewport.
@@ -94,6 +115,11 @@ impl Workbench {
     /// `closeMessage`.
     pub(super) fn close_editor_message(&mut self, cx: &mut Context<Self>) {
         let Some(message) = self.editor_message.current.take() else { return };
+        if self.is_motion_reduced() {
+            self.editor_message.closing = None;
+            cx.notify();
+            return;
+        }
         let fade = cx.spawn(async move |workbench, cx| {
             cx.background_executor().timer(Duration::from_millis(100)).await;
             let _ = workbench.update(cx, |workbench, cx| {
@@ -152,45 +178,67 @@ impl Workbench {
         let anchor_left = editor.segment_pixel_left(editor.segment(view_line), message.position.column, char_width);
         let anchor_top = editor.line_top(view_line, self.editors.viewport) - editor.scroll.top;
         let text: String = message.parts.iter().map(|part| part.text.as_str()).collect();
-        let run = TextRun { len: text.len(), font: gpui::font(UI_FONT), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-        let text_width = f32::from(window.text_system().shape_line(text.into(), px(13.), &[run], None).width);
-        let width = text_width + 2. * 4. + 2.;
-        let layout = layout_in_page(anchor_left - editor.scroll.left + content_left, anchor_top, self.editors.viewport.line_height, Size { width, height: MESSAGE_HEIGHT + ANCHOR_HEIGHT }, self.text_area_bounds.get(), window.viewport_size().map(f32::from));
-        let widget = self.message_box(message, layout.below, cx);
-        // messageController.ts: `marginLeft = -6px` puts the anchor arrow's tip 4px right of the cursor.
-        let widget = div().absolute().left(px(layout.left - 6.)).top(px(layout.top)).child(widget);
+        let viewport = window.viewport_size().map(f32::from);
+        let bounds = self.text_area_bounds.get();
+        let line = self.editors.viewport.line_height;
+        let y = bounds.origin.y + anchor_top;
+        let available = (y.max(viewport.height - y - line) - 22.).max(ANCHOR_HEIGHT + MESSAGE_LINE_HEIGHT + 8.);
+        let border = if self.theme.kind.is_high_contrast() { 2. } else { 1. };
+        let size = message_size(&text, window, viewport.width - 30., available, border);
+        // Keep the tip on the cursor even when the box slides left to clear the window edge.
+        let anchor = anchor_left - editor.scroll.left + content_left;
+        let layout = layout_in_page(anchor - 6., anchor_top, line, size, bounds, viewport);
+        let arrow_left = (anchor - layout.left - 4.).clamp(0., (size.width - 16.).max(0.));
+        let widget = self.message_box(message, layout.below, size, arrow_left, cx);
+        let widget = div().absolute().left(px(layout.left)).top(px(layout.top)).child(widget);
         let widget = match closing {
+            _ if self.is_motion_reduced() => widget.into_any_element(),
             false => widget.with_animation(("editor-message-in", message.serial), Animation::new(Duration::from_millis(150)).with_easing(ease_out), |widget, delta| widget.opacity(delta)).into_any_element(),
             true => widget.with_animation(("editor-message-out", message.serial), Animation::new(Duration::from_millis(100)).with_easing(ease_out), |widget, delta| widget.opacity(1. - delta)).into_any_element(),
         };
         Some(deferred(widget).with_priority(1))
     }
 
-    fn message_box(&self, message: &EditorMessage, below: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let border = self.color("inputValidation.infoBorder");
-        let link = self.hover_link_color("textLink.foreground");
-        let link_hover = self.hover_link_color("textLink.activeForeground");
-        let mut text = div().flex().whitespace_nowrap();
-        for (index, part) in message.parts.iter().enumerate() {
-            let Some((command, args)) = part.command.clone() else {
-                text = text.child(part.text.clone());
-                continue;
-            };
-            text = text.child(div().id(("editor-message-link", index)).cursor_pointer().text_color(link).hover(move |style| style.text_color(link_hover)).child(part.text.clone()).on_click(cx.listener(
-                move |workbench, _, window, cx| {
-                    workbench.close_editor_message(cx);
-                    workbench.execute_command(command, args.clone(), window, cx);
-                },
-            )));
-        }
+    fn message_box(&self, message: &EditorMessage, below: bool, size: Size<f32>, arrow_left: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let high_contrast = self.theme.kind.is_high_contrast();
+        let border = if cfg!(feature = "jde-ui") && !high_contrast {
+            self.color("focusBorder").opacity(0.55)
+        } else {
+            self.color("inputValidation.infoBorder")
+        };
+        let link = self.hover_link_color("textLink.foreground");
+        let mut text = String::new();
+        let mut links = Vec::new();
+        let mut commands = Vec::new();
+        for part in &message.parts {
+            if let Some(command) = &part.command {
+                links.push(text.len()..text.len() + part.text.len());
+                commands.push(command.clone());
+            }
+            text.push_str(&part.text);
+        }
+        let highlights = links.iter().map(|range| (range.clone(), gpui::HighlightStyle { color: Some(link.into()), ..Default::default() })).collect::<Vec<_>>();
+        let weak = cx.entity().downgrade();
+        let text = InteractiveText::new(("editor-message-links", message.serial), StyledText::new(text).with_highlights(highlights)).on_click(links, move |index, window, cx| {
+            let (command, args) = &commands[index];
+            let _ = weak.update(cx, |workbench, cx| {
+                workbench.close_editor_message(cx);
+                workbench.execute_command(command, args.clone(), window, cx);
+            });
+        });
         let boxed = div()
+            .id("editor-message-body")
+            .debug_selector(|| "editor-message-body".into())
+            .w(px(size.width))
+            .max_h(px(size.height - ANCHOR_HEIGHT))
+            .overflow_y_scroll()
+            .whitespace_normal()
             .px(px(4.))
             .py(px(2.))
             .font_family(UI_FONT)
             .line_height(px(MESSAGE_LINE_HEIGHT))
             .text_size(px(13.))
-            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 3. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 3. }))
             .bg(self.color("editorHoverWidget.background"))
             .when(!high_contrast, |message| super::floating::surface(message, self, 8.))
             .text_color(self.foreground_or("editorHoverWidget.foreground"))
@@ -213,7 +261,7 @@ impl Workbench {
                 }
             },
         )
-        .ml(px(2.))
+        .ml(px(arrow_left))
         .w(px(16.))
         .h(px(ANCHOR_HEIGHT));
         let widget = div().id("messageoverlay").flex().flex_col().on_hover(cx.listener(|workbench, hovered: &bool, _, _| {
@@ -230,6 +278,31 @@ impl Workbench {
 
 fn ease_out(t: f32) -> f32 {
     1. - (1. - t).powi(2)
+}
+
+#[cfg(test)]
+#[gpui::test]
+fn long_editor_messages_stay_inside_the_viewport(cx: &mut gpui::TestAppContext) {
+    let (workbench, cx, _host, dir) = super::goto_symbol::tests::open(cx, "wrapped-message", "one\n");
+    let text = "Проверьте разрешения на изменение файла и настройки текущего проекта. ".repeat(24);
+    workbench.update_in(cx, |workbench, window, cx| {
+        // The symbol fixture opens a file without loading the editor's keymap.
+        workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), dir.join("User/keybindings.json"));
+        window.focus(&workbench.editor_focus, cx);
+        let short = message_size("Короткое сообщение", window, 290., 100., 1.);
+        let wrapped = message_size(&text, window, 290., 100., 1.);
+        assert!(short.height < wrapped.height);
+        assert_eq!(wrapped, gpui::size(290., 100.));
+        workbench.show_editor_message(vec![MessagePart::text(text), MessagePart::link("Закрыть", "leaveEditorMessage", vec![])], cx);
+    });
+    cx.run_until_parked();
+    let body = cx.debug_bounds("editor-message-body").unwrap();
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert!(body.left() >= px(0.) && body.right() <= viewport.width);
+    assert!(body.top() >= px(0.) && body.bottom() <= viewport.height);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!workbench.read_with(cx, |workbench, _| workbench.editor_message_visible()));
 }
 
 #[derive(Debug, PartialEq)]

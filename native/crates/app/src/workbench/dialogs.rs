@@ -14,9 +14,9 @@ use crate::nls::tr;
 impl Workbench {
     pub(super) fn register_dialog_commands(&mut self) {
         self.commands.register("workbench.action.showAboutDialog", |workbench, _, window, cx| {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             workbench.open_jde_about(window, cx);
-            #[cfg(not(feature = "jde-preview"))]
+            #[cfg(not(feature = "jde-ui"))]
             workbench.show_about_dialog(window, cx);
             Outcome::done()
         });
@@ -112,17 +112,17 @@ mod tests {
         crate::product::load(std::path::Path::new(env!("VSCODE_SRC")), false);
         let details = about_details(&("Test OS".into(), "test-arch".into(), "1.0".into()));
         let lines: Vec<&str> = details.lines().collect();
-        let release = crate::product::get("release").as_u64().unwrap();
+        let version = env!("CARGO_PKG_VERSION");
         assert_eq!(lines[0], "Created by Maxim Gurevich (@SomeMedic)");
         assert_eq!(lines[1], "Based on RSCode by Artur Rok and VS Code by Microsoft.");
         assert_eq!(lines[2], "");
-        assert_eq!(lines[3], format!("Version: 1.150.0.{release}"));
+        assert_eq!(lines[3], format!("Version: {version}"));
         assert_eq!(&lines[4..], ["Commit: Unknown", "Date: Unknown", "OS: Test OS test-arch 1.0"]);
 
         let _ru = crate::nls::test_pack::russian();
         let translated = about_details(&("Test OS".into(), "test-arch".into(), "1.0".into()));
         assert!(translated.starts_with("Автор JDE — Maxim Gurevich (@SomeMedic)\nПроект основан на RSCode (Artur Rok) и VS Code (Microsoft).\n\n"));
-        assert!(translated.contains(&format!("Версия: 1.150.0.{release}\n")));
+        assert!(translated.contains(&format!("Версия: {version}\n")));
         assert!(translated.ends_with("ОС: Test OS test-arch 1.0"));
     }
 

@@ -234,8 +234,17 @@ impl UserExtensions {
             }
         }
         let removed = self.removed()?;
+        if removed.is_empty() {
+            return Ok(());
+        }
+        let in_use = self.locations_in_profiles();
         for key in removed.keys() {
             let location = self.folder.join(key);
+            // A previous build could mark the live VSIX when replacing a platform build.
+            if !is_folder_name(key) || in_use.contains(&location) {
+                self.unset_for_removal(key)?;
+                continue;
+            }
             // Only folders the installer wrote (with `installedTimestamp`) are deleted.
             let installed = scan_extension(&location, false).is_ok_and(|extension| extension.description["__metadata"]["installedTimestamp"].is_number());
             if installed && delete_folder(&location).is_ok() {
@@ -393,8 +402,15 @@ impl UserExtensions {
         let in_use = self.locations_in_profiles();
         for entry in entries {
             let location = self.entry_location(entry);
-            if location.exists() && !in_use.contains(&location) {
-                removed.insert(format!("{}-{}", entry_id(entry).to_lowercase(), entry["version"].as_str().unwrap_or_default()), json!(true));
+            // Gallery folders may end in -universal or a target triple. The VSIX
+            // for the very same id and version lives in a different directory.
+            if let Ok(relative) = location.strip_prefix(&self.folder)
+                && let Some(key) = relative.to_str()
+                && is_folder_name(key)
+                && location.exists()
+                && !in_use.contains(&location)
+            {
+                removed.insert(key.to_owned(), json!(true));
             }
         }
         self.write_removed(&removed)

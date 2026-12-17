@@ -12,6 +12,14 @@ use crate::theme::load_theme;
 use crate::workbench::Workbench;
 use storage::Storage;
 
+#[cfg(feature = "jde-ui")]
+#[test]
+fn tooltip_width_preserves_the_window_gutter_and_its_own_insets() {
+    assert_eq!(super::tooltip_text_width(320., 11.), 292.);
+    assert_eq!(super::tooltip_text_width(800., 11.), 500.);
+    assert!(super::tooltip_text_width(3., 11.) > 0.);
+}
+
 /// The reference's window in port/results/raw/hover/ref.
 const VIEWPORT: gpui::Size<f32> = gpui::Size { width: 1024., height: 768. };
 
@@ -213,7 +221,7 @@ fn the_status_bar_has_no_remote_indicator(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-remote", cx);
     assert!(cx.debug_bounds("status-bar-entry-status.host").is_none());
     let problems = cx.debug_bounds("status-bar-entry-status.problems").unwrap();
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         assert!(cx.debug_bounds("status-bar-entry-status.ready").unwrap().right() <= problems.left());
     } else {
         assert!(problems.left() <= px(13.));
@@ -453,7 +461,7 @@ fn a_markdown_hover_wraps_at_the_max_width_and_is_placed_by_its_measured_size(cx
     let message = "Some of your breakpoints could not be set. If you're having an issue, you can [troubleshoot your launch configuration](command:extension.js-debug.createDiagnostics).";
     let target = Bounds { origin: point(px(300.), px(400.)), size: size(px(16.), px(22.)) };
     let hover = show_markdown_hover(&workbench, serde_json::json!({ "value": message, "isTrusted": true }), target, cx);
-    let (padding_x, padding_y) = if cfg!(feature = "jde-preview") { (11., 5.) } else { (8., 2.) };
+    let (padding_x, padding_y) = if cfg!(feature = "jde-ui") { (11., 5.) } else { (8., 2.) };
     assert_eq!(hover.size, size(px(500. + 2. * padding_x + 2.), px(2. * 19. + 2. * padding_y + 2.)), "two lines of 500px contents plus the padding and border");
     let viewport = cx.update(|window, _| window.viewport_size().map(f32::from));
     let placed = layout_hover(viewport, target.map(f32::from), hover.size.map(f32::from), &HoverOptions::element(), None);
@@ -543,7 +551,7 @@ fn the_status_bar_keys_move_an_entry_focus_with_its_hover(cx: &mut TestAppContex
     cx.simulate_keystrokes("left");
     assert_eq!(state(cx), (last, true), "before the first the last");
 
-    cx.simulate_keystrokes(if cfg!(feature = "jde-preview") { "home right" } else { "home" });
+    cx.simulate_keystrokes(if cfg!(feature = "jde-ui") { "home right" } else { "home" });
     let problems = (Some("status.problems".to_owned()), true);
     assert_eq!(state(cx), problems);
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showHover", Vec::new(), window, cx)));
@@ -583,7 +591,7 @@ fn the_activity_bar_items_take_the_keyboard_focus_with_their_hover(cx: &mut Test
     cx.simulate_keystrokes("end home");
     assert_eq!(focused(cx).as_deref(), Some("activity:workbench.view.explorer"));
     cx.simulate_keystrokes("down tab");
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         assert_eq!(focused(cx).as_deref(), Some("global-activity:profiles"));
         cx.simulate_keystrokes("down");
     }
@@ -630,7 +638,7 @@ fn the_panel_title_bars_take_the_keyboard_focus_with_their_hover(cx: &mut TestAp
     let view_action = focused(cx);
     assert!(view_action.as_deref().is_some_and(|item| item.starts_with("workbench.panel.markers.view:")), "the view's actions: {view_action:?}");
     cx.simulate_keystrokes("shift-tab");
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         assert_eq!(focused(cx).as_deref(), Some("panel-composite-bar:terminal"));
         cx.simulate_keystrokes("right");
     }
@@ -659,7 +667,7 @@ fn a_panel_tab_hover_appends_the_badge_description(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     workbench.update_in(cx, |workbench, window, cx| assert!(workbench.focus_action_bar("panel-composite-bar", window, cx)));
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         cx.simulate_keystrokes("right");
     }
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showHover", Vec::new(), window, cx)));
@@ -865,7 +873,7 @@ fn the_tab_close_actions_and_the_editor_actions_toolbar_are_tab_stops(cx: &mut T
 fn show_hover_on_the_update_title_bar_entry_focuses_its_tooltip(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-update-entry", cx);
     cx.update(|window, _| window.activate_window());
-    let update = crate::update::Update { version: "b".into(), product_version: "1.148.0".into(), timestamp: 2, url: String::new(), sha256hash: String::new() };
+    let update = crate::update::Update { release: 0, version: "b".into(), product_version: "1.148.0".into(), timestamp: 2, url: String::new(), sha256hash: String::new() };
     workbench.update_in(cx, |workbench, window, cx| workbench.update_state_changed(&crate::update::State::Downloaded { update }, window, cx));
     cx.run_until_parked();
     let state = |cx: &mut gpui::VisualTestContext| {
@@ -902,7 +910,7 @@ fn the_title_bar_toolbars_are_tab_stops_in_the_dom_order(cx: &mut TestAppContext
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(bar(cx), Some("title-actions"), "Shift+Tab from the activity bar reaches the action toolbar");
     let layout = workbench.update_in(cx, |workbench, _, cx| workbench.action_bar_focus("title-actions", "workbench.action.toggleSidebarVisibility", cx));
-    if !cfg!(feature = "jde-preview") {
+    if !cfg!(feature = "jde-ui") {
         cx.simulate_keystrokes("right");
     }
     assert!(workbench.update_in(cx, |_, window, _| layout.is_focused(window)), "Toggle Primary Side Bar receives focus");
@@ -925,7 +933,7 @@ fn the_title_bar_toolbars_are_tab_stops_in_the_dom_order(cx: &mut TestAppContext
     }
     let layout = "title-actions:workbench.action.toggleSidebarVisibility";
     // The command center's center is a nested toolbar: a tab stop after the navigation buttons', without the update entry.
-    let leading = if cfg!(all(feature = "jde-preview", target_os = "macos")) { "title-command-center:project" } else { "title-command-center:back" };
+    let leading = if cfg!(all(feature = "jde-ui", target_os = "macos")) { "title-command-center:project" } else { "title-command-center:back" };
     assert_eq!(stops, ["title-command-center:center", leading, "title-command-center:center", layout, "activity:workbench.view.explorer"]);
     // workbench.css outlines the focused item itself, not the slot after its icon.
     let outline = workbench.update_in(cx, |workbench, _, cx| workbench.drawn_action_bar_item_bounds("activity", "workbench.view.explorer", cx));
@@ -950,7 +958,7 @@ fn a_keyboard_focused_action_shows_its_hover(cx: &mut TestAppContext) {
     workbench.update_in(cx, |workbench, window, cx| assert!(workbench.focus_action_bar("activity", window, cx)));
     assert_eq!(after_delay(cx), (None, None));
     cx.simulate_keystrokes("shift-tab");
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         let (before, after) = after_delay(cx);
         assert_eq!(before, None);
         assert!(after.is_some_and(|text| text.starts_with("Toggle Primary Side Bar")));
@@ -960,7 +968,7 @@ fn a_keyboard_focused_action_shows_its_hover(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("right");
     let (before, after) = after_delay(cx);
     assert_eq!(before, None);
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         assert_eq!(after.as_deref(), Some(TOGGLE_PANEL));
     } else {
         assert!(after.is_some_and(|text| text.starts_with("Toggle Primary Side Bar")));

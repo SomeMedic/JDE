@@ -16,14 +16,14 @@ mod debug_colors;
 mod notebook_colors;
 mod welcome_colors;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub use config::registry::JDE_THEMES;
 
 pub const JDE_DESIGN: &str = "jde.jde-design";
 
 /// Labels follow the current UI language even after an in-place language change.
 /// The settings file and the command handler always use the locale-neutral ID.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub fn jde_theme_label(id: &str) -> &str {
     let Some((_, asset)) = JDE_THEMES.iter().find(|(candidate, _)| *candidate == id) else { return id };
     if crate::nls::is_russian() {
@@ -185,7 +185,7 @@ pub fn color_themes(extensions: &[ScannedExtension]) -> anyhow::Result<Vec<Color
     let mut entries = Vec::new();
     // Restrict only the theme contributions in a JDE distribution. Keep every
     // extension's contributes.colors defaults, and allow standalone theme fixtures.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let extensions = extensions.iter()
         .find(|extension| extension.id == JDE_DESIGN && extension.description["isBuiltin"] == true)
         .map_or(extensions, std::slice::from_ref);
@@ -195,7 +195,7 @@ pub fn color_themes(extensions: &[ScannedExtension]) -> anyhow::Result<Vec<Color
             let Some(path) = theme["path"].as_str() else { continue };
             let label = theme["label"].as_str().map_or_else(|| file_name(path), str::to_owned);
             let settings_id = theme["id"].as_str().map_or_else(|| label.clone(), str::to_owned);
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if extension.id == JDE_DESIGN && !JDE_THEMES.iter().any(|(id, _)| *id == settings_id) {
                 continue;
             }
@@ -236,7 +236,7 @@ pub fn default_themes(extensions: &[ScannedExtension]) -> Vec<(String, Theme)> {
     let Ok(entries) = color_themes(extensions) else { return Vec::new() };
     entries
         .iter()
-        .filter(|entry| entry.extension_id == "vscode.theme-defaults" || (cfg!(feature = "jde-preview") && entry.extension_id == JDE_DESIGN))
+        .filter(|entry| entry.extension_id == "vscode.theme-defaults" || (cfg!(feature = "jde-ui") && entry.extension_id == JDE_DESIGN))
         .filter_map(|entry| {
             let name = entry.path.file_stem()?.to_string_lossy().into_owned();
             Some((name, entry.load().ok()?))

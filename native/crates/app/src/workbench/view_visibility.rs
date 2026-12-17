@@ -156,7 +156,7 @@ impl Workbench {
     pub(super) fn view_container_more_actions(&self, container: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let tracked = self.container_more_bounds.clone();
         let open = self.context_menu.as_ref().is_some_and(|menu| self.container_more_menu == Some((container, menu.shown)));
-        let files = cfg!(feature = "jde-preview") && container == PaneContainer::Explorer.key();
+        let files = cfg!(feature = "jde-ui") && container == PaneContainer::Explorer.key();
         let hover = if files { self.explorer_action_hover() } else { self.color("toolbar.hoverBackground") };
         self.icon("ellipsis", if files { 24. } else { 22. }, 16., self.foreground_or("icon.foreground"))
             .id(gpui::SharedString::from(format!("{container}-more")))

@@ -17,9 +17,9 @@ use crate::model::{Change, ConfigurationModel, ParseFilter, compare, is_override
 use crate::registry::{APPLICATION_SCOPES, FOLDER_SCOPES, PROFILE_SCOPES, Registry, Scope, WORKSPACE_SCOPES};
 use crate::workspace::Workspace;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod documents;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub use documents::constraint_error;
 
 /// `ConfigurationTarget` of platform/configuration/common/configuration.ts.
@@ -59,13 +59,17 @@ enum Editable {
     WorkspaceFolder,
 }
 
-/// Port decision, not upstream: a folder's configuration is read from each, the later winning per key. `.vsrustium`
-/// is the folder of the port's name before RSCode.
-pub const FOLDER_CONFIG_DIRS: [&str; 3] = [".vscode", ".vsrustium", ".rscode"];
+/// Folder settings are merged in this order, with JDE winning per key.
+pub const FOLDER_CONFIG_DIRS: [&str; 4] = [".vscode", ".vsrustium", ".rscode", ".jde"];
 
-/// Where UI writes a folder's configuration: `.rscode` when that folder exists, else `.vsrustium`, else `.vscode`.
+/// Keep existing projects in their highest-priority directory. New projects use JDE.
 pub fn folder_config_dir(folder: &Path) -> PathBuf {
-    [".rscode", ".vsrustium"].map(|dir| folder.join(dir)).into_iter().find(|dir| dir.is_dir()).unwrap_or_else(|| folder.join(".vscode"))
+    FOLDER_CONFIG_DIRS.iter().rev().map(|dir| folder.join(dir)).find(|dir| dir.is_dir()).unwrap_or_else(|| folder.join(".jde"))
+}
+
+/// Open and edit the same file. A new `.jde/settings.json` must not hide a team's existing tasks or launch file.
+pub fn folder_config_file(folder: &Path, name: &str) -> PathBuf {
+    FOLDER_CONFIG_DIRS.iter().rev().map(|dir| folder.join(dir).join(name)).find(|path| path.try_exists().unwrap_or(true)).unwrap_or_else(|| folder_config_dir(folder).join(name))
 }
 
 /// `TASKS_DEFAULT`: what configurationEditing.ts writes into a new tasks.json before editing it.
@@ -92,7 +96,7 @@ impl UserFiles {
 }
 
 pub struct Settings {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     documents: std::cell::RefCell<documents::Documents>,
     /// Language of diagnostics for this window. Settings keys and JSON stay unchanged.
     russian_messages: bool,
@@ -115,9 +119,9 @@ pub struct Settings {
 
 impl Settings {
     fn settings_content(&self, path: &Path) -> String {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         return self.document_content(path);
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         read_or_empty(path)
     }
 
@@ -154,7 +158,7 @@ impl Settings {
         let has_workspace = workspace.is_some();
         let configuration = Configuration { defaults, has_workspace, default_context_keys, ..Configuration::default() };
         let mut settings = Settings {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             documents: Default::default(),
             russian_messages: false, registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new()
         };
@@ -182,12 +186,12 @@ impl Settings {
         let policy = policy_model(&self.registry, &self.policy_values);
         let mut changes = vec![change, self.configuration.compare_and_update_policy(policy)];
         // The application and profile layers are parsed against the registry's scopes.
-        if self.user_files.default_settings.is_some() || cfg!(feature = "jde-preview") {
+        if self.user_files.default_settings.is_some() || cfg!(feature = "jde-ui") {
             changes.push(self.reload_user_layers());
         }
         // Scope and trust filtering also depends on the active extensions. A
         // formerly unknown setting may now be valid, or may have been removed.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         changes.push(self.update_workspace_trust(self.trusted));
         merge_changes(&changes)
     }
@@ -205,7 +209,7 @@ impl Settings {
     pub fn write_workspace_folders(&mut self, folders: &[Value]) -> Result<Change, String> {
         let file = self.workspace_file().ok_or("Unable to write into workspace configuration file.")?.to_path_buf();
         let content = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.validate_document(&content, true)?;
         let options = formatting_options(&content, &self.configuration, &file);
         let edits = set_property(&content, &[Segment::Key("folders".into())], Some(&Value::Array(folders.to_vec())), &options);
@@ -288,7 +292,7 @@ impl Settings {
     pub fn set_profile(&mut self, user_files: UserFiles) -> Change {
         let before = self.configuration.clone();
         self.user_files = user_files;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.documents.borrow_mut().retain(&self.watched_files());
         self.stamps = self.watched_files().into_iter().map(|path| (path.clone(), stamp(&path))).collect();
         let overrides = self.reload_user_layers().overrides;
@@ -431,7 +435,7 @@ impl Settings {
                 Ok(content) => content,
                 Err(error) => return Some(Err(self.read_error(&path, &error))),
             };
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if self.validate_document(&content, true).is_err() {
                 // Open the file for manual repair. Do not patch an invalid workspace.
                 return Some(Ok(path));
@@ -517,12 +521,12 @@ impl Settings {
     }
 
     fn workspace_document_valid(&self, _file: &Path) -> bool {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             self.document_content(_file);
             !self.documents.borrow().has_error(_file)
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         true
     }
 
@@ -585,7 +589,7 @@ impl Settings {
             let models: Vec<ConfigurationModel> = FOLDER_CONFIG_DIRS.iter().map(|dir| self.folder_dir_model(&|name| {
                 let key = format!("{dir}/{name}");
                 let content = files.get(&key).cloned();
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 if name == "settings.json" {
                     return Some(self.accept_content(&folder.join(key), content.unwrap_or_default()));
                 }
@@ -597,7 +601,7 @@ impl Settings {
         models[0].merge(&models[1..])
     }
 
-    /// `.vscode/settings.json` with WORKSPACE_SCOPES in a folder window and FOLDER_SCOPES in a workspace (the window
+    /// Folder settings with WORKSPACE_SCOPES in a folder window and FOLDER_SCOPES in a workspace (the window
     /// is trusted, as the reference runs with workspace trust off), plus tasks.json, launch.json and mcp.json.
     fn load_folder_dir(&self, directory: &Path) -> ConfigurationModel {
         self.folder_dir_model(&|name| {
@@ -658,20 +662,18 @@ impl Settings {
             Editable::UserLocal => &["tasks", "mcp"],
             _ => &["tasks", "launch", "mcp"],
         };
-        for name in standalone {
+        let (section_name, subkey) = key.split_once('.').map_or((key, None), |(name, rest)| (name, Some(rest)));
+        if let Some(&name) = standalone.iter().find(|&&name| section_name == name) {
             let path = self.file_for(editable, &format!("{name}.json"), resource);
             // In the workspace file the standalone sections are top-level keys.
-            let section = match self.is_workspace_file(path.as_deref()) {
+            let mut json_path = match self.is_workspace_file(path.as_deref()) {
                 true => vec![Segment::Key(name.to_string())],
                 false => Vec::new(),
             };
-            if key == *name {
-                return Operation { key: key.to_owned(), json_path: section, path, standalone: Some(name) };
+            if let Some(rest) = subkey {
+                json_path.push(Segment::Key(rest.to_owned()));
             }
-            if let Some(rest) = key.strip_prefix(&format!("{name}.")) {
-                let json_path = section.into_iter().chain([Segment::Key(rest.to_owned())]).collect();
-                return Operation { key: rest.to_owned(), json_path, path, standalone: Some(name) };
-            }
+            return Operation { key: subkey.unwrap_or(key).to_owned(), json_path, path, standalone: Some(name) };
         }
         let mut json_path = vec![Segment::Key(key.to_owned())];
         if !override_identifiers.is_empty() {
@@ -690,7 +692,7 @@ impl Settings {
         Operation { key: key.to_owned(), json_path, path, standalone: None }
     }
 
-    /// `getConfigurationFileResource`: the user file, the workspace file, or the file in a folder's `folder_config_dir`.
+    /// `getConfigurationFileResource`: the user file, the workspace file, or the effective folder file.
     fn file_for(&self, editable: Editable, name: &str, resource: Option<&Path>) -> Option<PathBuf> {
         match editable {
             Editable::UserLocal => Some(match name {
@@ -700,9 +702,9 @@ impl Settings {
             }),
             Editable::Workspace => match self.workspace_file() {
                 Some(file) => Some(file.to_path_buf()),
-                None => self.configuration.folders.first().map(|(folder, _)| folder_config_dir(folder).join(name)),
+                None => self.configuration.folders.first().map(|(folder, _)| folder_config_file(folder, name)),
             },
-            Editable::WorkspaceFolder => self.folder_of(resource).map(|folder| folder_config_dir(folder).join(name)),
+            Editable::WorkspaceFolder => self.folder_of(resource).map(|folder| folder_config_file(folder, name)),
         }
     }
 
@@ -757,7 +759,7 @@ impl Settings {
             Ok(content) => content,
             Err(error) if missing_file(path, &error) => {
                 let initial = if operation.standalone == Some("tasks") { TASKS_DEFAULT } else { "{}" };
-                if !cfg!(feature = "jde-preview") || operation.standalone.is_some() {
+                if !cfg!(feature = "jde-ui") || operation.standalone.is_some() {
                     self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
                 }
                 initial.to_owned()
@@ -770,7 +772,7 @@ impl Settings {
         if !whole_file && !errors.is_empty() {
             return Err(self.invalid_configuration_error(editable, operation));
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if operation.standalone.is_none() {
             self.validate_document(&content, self.is_workspace_file(Some(path)))?;
         }
@@ -783,7 +785,7 @@ impl Settings {
             },
         };
         if new_content != content {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if operation.standalone.is_none() {
                 self.validate_document(&new_content, self.is_workspace_file(Some(path)))?;
             }
@@ -931,7 +933,7 @@ fn string_list(value: Option<Value>) -> Vec<String> {
     values.filter_map(|value| value.as_str().map(str::to_owned)).collect()
 }
 
-#[cfg(not(feature = "jde-preview"))]
+#[cfg(not(feature = "jde-ui"))]
 fn read_or_empty(path: &Path) -> String {
     std::fs::read_to_string(path).ok().filter(|content| !content.is_empty()).unwrap_or_else(|| "{}".into())
 }
@@ -1055,7 +1057,7 @@ mod tests {
         }
 
         fn folder(&self, name: &str) -> PathBuf {
-            self.root.join("folder/.vscode").join(name)
+            self.root.join("folder/.jde").join(name)
         }
 
         fn write(&mut self, key: &str, value: Option<Value>, target: Target) -> Result<Change, String> {
@@ -1187,13 +1189,60 @@ mod tests {
     }
 
     #[test]
+    fn new_folders_write_configuration_under_jde() {
+        let mut fixture = Fixture::new("jde-new", true);
+        fixture.write("configurationEditing.service.testSetting", Some(json!("new")), Target::Workspace).unwrap();
+        fixture.write("tasks.tasks", Some(json!([{ "label": "build" }])), Target::Workspace).unwrap();
+        fixture.write("launch.configurations", Some(json!([{ "name": "debug" }])), Target::Workspace).unwrap();
+        fixture.write("mcp.servers", Some(json!({})), Target::Workspace).unwrap();
+        for name in ["settings.json", "tasks.json", "launch.json", "mcp.json"] {
+            let file = fixture.folder(name);
+            assert!(file.is_file() && fixture.settings.watched_files().contains(&file), "{file:?}");
+            assert!(Settings::folder_config_files().contains(&format!(".jde/{name}")));
+        }
+        assert!(!fixture.root.join("folder/.vscode").exists());
+    }
+
+    #[test]
+    fn jde_overrides_previous_folder_settings_without_shadowing_legacy_tasks_or_launch() {
+        let mut fixture = Fixture::new("jde-mixed", true);
+        let folder = fixture.root.join("folder");
+        let old_settings = folder.join(".rscode/settings.json");
+        let old_tasks = folder.join(".vscode/tasks.json");
+        let old_launch = folder.join(".vsrustium/launch.json");
+        write_file(&old_settings, r#"{ "configurationEditing.service.testSetting": "old", "configurationEditing.service.testSettingTwo": "retained" }"#);
+        write_file(&old_tasks, r#"{ "tasks": [{ "label": "shared" }] }"#);
+        write_file(&old_launch, r#"{ "configurations": [{ "name": "shared" }] }"#);
+        write_file(&fixture.folder("settings.json"), r#"{ "configurationEditing.service.testSetting": "local" }"#);
+        fixture.settings.reload_changed_files().unwrap();
+        let read = |fixture: &Fixture, key| fixture.settings.get_value(Some(key), &Overrides::default());
+        assert_eq!(read(&fixture, "configurationEditing.service.testSetting"), Some(json!("local")));
+        assert_eq!(read(&fixture, "configurationEditing.service.testSettingTwo"), Some(json!("retained")));
+        fixture.write("configurationEditing.service.testSetting", Some(json!("updated")), Target::Workspace).unwrap();
+        assert_eq!(parsed(&old_settings)["configurationEditing.service.testSetting"], "old");
+        assert_eq!(parsed(&fixture.folder("settings.json"))["configurationEditing.service.testSetting"], "updated");
+        fixture.write("tasks.version", Some(json!("2.0.0")), Target::Workspace).unwrap();
+        fixture.write("launch.version", Some(json!("0.2.0")), Target::Workspace).unwrap();
+        assert_eq!(parsed(&old_tasks)["version"], "2.0.0");
+        assert_eq!(parsed(&old_launch)["version"], "0.2.0");
+        assert!(!fixture.folder("tasks.json").exists() && !fixture.folder("launch.json").exists());
+        write_file(&fixture.folder("tasks.json"), r#"{ "tasks": [{ "label": "local" }] }"#);
+        fixture.settings.reload_changed_files().unwrap();
+        assert_eq!(read(&fixture, "tasks.tasks"), Some(json!([{ "label": "local" }])));
+        std::fs::remove_file(fixture.folder("tasks.json")).unwrap();
+        fixture.settings.reload_changed_files().unwrap();
+        assert_eq!(read(&fixture, "tasks.tasks"), Some(json!([{ "label": "shared" }])));
+    }
+
+    #[test]
     fn rscode_wins_over_vscode_and_takes_writes_when_present() {
         let mut fixture = Fixture::new("rscode", true);
         let (test, two) = (Some("configurationEditing.service.testSetting"), Some("configurationEditing.service.testSettingTwo"));
-        write_file(&fixture.folder("settings.json"), r#"{ "configurationEditing.service.testSetting": "vscode", "configurationEditing.service.testSettingTwo": "vscode" }"#);
+        let vscode = fixture.root.join("folder/.vscode/settings.json");
+        write_file(&vscode, r#"{ "configurationEditing.service.testSetting": "vscode", "configurationEditing.service.testSettingTwo": "vscode" }"#);
         fixture.settings.reload_changed_files().unwrap();
         fixture.write("configurationEditing.service.testSetting", Some(json!("written")), Target::Workspace).unwrap();
-        assert_eq!(parsed(&fixture.folder("settings.json"))["configurationEditing.service.testSetting"], "written", "without .rscode writes go to .vscode");
+        assert_eq!(parsed(&vscode)["configurationEditing.service.testSetting"], "written", "existing .vscode projects keep their settings");
 
         let rscode = fixture.root.join("folder/.rscode/settings.json");
         write_file(&rscode, r#"{ "configurationEditing.service.testSetting": "rscode" }"#);
@@ -1275,7 +1324,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(fixture.user("settings.json")).unwrap(), "{\n    // keep me\n    \"a.b\": 1,\n    \"configurationEditing.service.testSetting\": \"value\"\n}\n");
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[test]
     fn preview_jsonc_invalid_documents_are_neither_patched_nor_partially_applied() {
         let mut fixture = Fixture::new("preview-jsonc", true);
@@ -1317,7 +1366,7 @@ mod tests {
         assert!(fixture.settings.take_document_errors().is_empty());
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[test]
     fn preview_legacy_booleans_survive_writes_and_extension_registration() {
         let mut fixture = Fixture::new("preview-legacy", true);
@@ -1358,7 +1407,7 @@ mod tests {
         assert_eq!(parsed(&path), written);
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[test]
     fn preview_sources_follow_language_folder_and_profile_changes() {
         use crate::configuration::ValueSource;
@@ -1393,7 +1442,7 @@ mod tests {
         assert_eq!(resolve(&fixture, &folder, Some("rust")), (Some(json!(6)), ValueSource::User, true));
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[test]
     fn preview_registry_changes_recompute_trust_and_policy_sources() {
         use crate::configuration::ValueSource;
@@ -1671,6 +1720,6 @@ mod tests {
         let mut both = workspace(&root);
         both.folders.push(WorkspaceFolder::file(vfs.clone(), "local".into()));
         fixture.settings = Settings::load(Registry::with_extensions(&[]), root.join("User"), Some(both));
-        assert_eq!(fixture.settings.create_settings_if_not_exists(Target::WorkspaceFolder, Some(&vfs)), Some(Ok(vfs.join(".vscode/settings.json"))));
+        assert_eq!(fixture.settings.create_settings_if_not_exists(Target::WorkspaceFolder, Some(&vfs)), Some(Ok(vfs.join(".jde/settings.json"))));
     }
 }

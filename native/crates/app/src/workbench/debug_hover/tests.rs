@@ -347,6 +347,9 @@ fn a_click_on_a_hover_row_focuses_the_tree(cx: &mut TestAppContext) {
     cx.simulate_click(tree.origin + point(px(INDENT + 11.), px(ROW_HEIGHT / 2.)), Modifiers::none());
     assert_eq!(state(cx), (true, some("hover/alpha"), some("hover/beta"), true), "the twistie toggles without selecting");
     respond(&workbench, &host, &[("variables", json!({ "variables": [{ "name": "x", "value": "1" }] }))], cx);
+    // An above-line hover grows upwards when the adapter supplies alpha's children.
+    // Click the first row in the new layout, not the position now occupied by x.
+    let tree = cx.debug_bounds("debug-hover-tree").expect("the expanded hover shows its tree");
     cx.simulate_click(tree.origin + point(px(100.), px(ROW_HEIGHT / 2.)), Modifiers::none());
     assert_eq!(state(cx), (true, some("hover/alpha"), some("hover/alpha"), false));
     workbench.update(cx, |workbench, _| workbench.load_keybindings(crate::keybindings::default_keybindings(&[]), file.parent().unwrap().join("keybindings.json")));

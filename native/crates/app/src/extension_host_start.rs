@@ -180,7 +180,7 @@ struct WindowState {
     watch_errors: files::watcher::OnError,
 }
 
-/// The extension host bundle: in the app files of RSCode.app, else port/tools/build-exthost's output in the checkout.
+/// The extension host bundle: in the app files of JDE.app, else port/tools/build-exthost's output in the checkout.
 fn exthost_entry(app_root: &Path) -> PathBuf {
     let bundled = app_root.join("out-exthost/bootstrap-exthost.js");
     if bundled.is_file() {

@@ -1,10 +1,8 @@
-//! Process-local resources of the isolated JDE Preview build.
+//! Process-local resources shared by JDE and its isolated preview channel.
 
 use std::borrow::Cow;
 use std::path::Path;
 use std::thread::JoinHandle;
-
-pub const PROFILE: &str = ".jde-preview-14";
 
 type FontLoad = JoinHandle<std::io::Result<Vec<Cow<'static, [u8]>>>>;
 
@@ -27,23 +25,6 @@ pub fn register_fonts(fonts: FontLoad, cx: &gpui::App) {
     if let Err(error) = result {
         eprintln!("JDE Halo unavailable, using system fallback: {error:#}");
     }
-}
-
-#[test]
-fn preview_does_not_open_the_installed_profile() {
-    let data = super::default_user_data().unwrap();
-    assert_eq!(data, super::home_dir().unwrap().join(".jde-preview-14"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-13"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-12"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-11"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-10"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-09"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-08"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-06"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-03"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview-02"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde"));
-    assert_ne!(data, super::home_dir().unwrap().join(".jde-preview"));
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]

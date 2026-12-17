@@ -154,19 +154,14 @@ fn evaluate_single_variable(
     let file_path = || -> Result<String, String> {
         match &context.file {
             Some(file) => Ok(file.to_string_lossy().into_owned()),
-            None => Err(format!(
-                "Variable {id} can not be resolved. Please open an editor."
-            )),
+            None => Err(crate::nls::format("Variable {0} can not be resolved. Please open an editor.", &[id])),
         }
     };
     let folder_path_for_file = || -> Result<String, String> {
         let file = file_path()?;
         match workspace_folder_for_file(&context.folders, Path::new(&file)) {
             Some(folder) => Ok(folder.to_string_lossy().into_owned()),
-            None => Err(format!(
-                "Variable {id}: can not find workspace folder of '{}'.",
-                basename(&file)
-            )),
+            None => Err(crate::nls::format("Variable {0}: can not find workspace folder of '{1}'.", &[id, basename(&file)])),
         }
     };
     let folder_path = |kind: &str| -> Result<String, String> {
@@ -177,31 +172,23 @@ fn evaluate_single_variable(
                 .find(|(folder_name, _)| folder_name == name)
             {
                 Some((_, path)) => Ok(path.to_string_lossy().into_owned()),
-                None => Err(format!(
-                    "Variable {kind} can not be resolved. No such folder '{name}'."
-                )),
+                None => Err(crate::nls::format("Variable {0} can not be resolved. No such folder '{1}'.", &[kind, name])),
             };
         }
         if let Some(folder) = &context.folder {
             return Ok(folder.to_string_lossy().into_owned());
         }
         if context.folders.len() > 1 {
-            return Err(format!(
-                "Variable {kind} can not be resolved in a multi folder workspace. Scope this variable using ':' and a workspace folder name."
-            ));
+            return Err(crate::nls::format("Variable {0} can not be resolved in a multi folder workspace. Scope this variable using ':' and a workspace folder name.", &[kind]));
         }
-        Err(format!(
-            "Variable {kind} can not be resolved. Please open a folder."
-        ))
+        Err(crate::nls::format("Variable {0} can not be resolved. Please open a folder.", &[kind]))
     };
     let has_folder = context.folder.is_some() || argument.is_some();
 
     match variable {
         "env" => {
             let Some(name) = argument else {
-                return Err(format!(
-                    "Variable {id} can not be resolved because no environment variable name is given."
-                ));
+                return Err(crate::nls::format("Variable {0} can not be resolved because no environment variable name is given.", &[id]));
             };
             // Windows names variables in any case (variableResolver.ts lowercases them there).
             if cfg!(windows) {
@@ -211,17 +198,11 @@ fn evaluate_single_variable(
         }
         "config" => {
             let Some(section) = argument else {
-                return Err(format!(
-                    "Variable {id} can not be resolved because no settings name is given."
-                ));
+                return Err(crate::nls::format("Variable {0} can not be resolved because no settings name is given.", &[id]));
             };
             match config(section) {
-                None | Some(Value::Null) => Err(format!(
-                    "Variable {id} can not be resolved because setting '{section}' not found."
-                )),
-                Some(Value::Object(_)) => Err(format!(
-                    "Variable {id} can not be resolved because '{section}' is a structured value."
-                )),
+                None | Some(Value::Null) => Err(crate::nls::format("Variable {0} can not be resolved because setting '{1}' not found.", &[id, section])),
+                Some(Value::Object(_)) => Err(crate::nls::format("Variable {0} can not be resolved because '{1}' is a structured value.", &[id, section])),
                 Some(value) => Ok(js_string(&value)),
             }
         }
@@ -233,27 +214,19 @@ fn evaluate_single_variable(
         }
         "userHome" => match &context.home {
             Some(home) => Ok(home.to_string_lossy().into_owned()),
-            None => Err(format!(
-                "Variable {id} can not be resolved. UserHome path is not defined"
-            )),
+            None => Err(crate::nls::format("Variable {0} can not be resolved. UserHome path is not defined", &[id])),
         },
         "lineNumber" => match context.line_number {
             Some(line) => Ok(line.to_string()),
-            None => Err(format!(
-                "Variable {id} can not be resolved. Make sure to have a line selected in the active editor."
-            )),
+            None => Err(crate::nls::format("Variable {0} can not be resolved. Make sure to have a line selected in the active editor.", &[id])),
         },
         "columnNumber" => match context.column_number {
             Some(column) => Ok(column.to_string()),
-            None => Err(format!(
-                "Variable {id} can not be resolved. Make sure to have a column selected in the active editor."
-            )),
+            None => Err(crate::nls::format("Variable {0} can not be resolved. Make sure to have a column selected in the active editor.", &[id])),
         },
         "selectedText" => match context.selected_text.as_deref() {
             Some(text) if !text.is_empty() => Ok(text.to_string()),
-            _ => Err(format!(
-                "Variable {id} can not be resolved. Make sure to have some text selected in the active editor."
-            )),
+            _ => Err(crate::nls::format("Variable {0} can not be resolved. Make sure to have some text selected in the active editor.", &[id])),
         },
         "file" => file_path(),
         "fileWorkspaceFolder" => folder_path_for_file(),
@@ -628,6 +601,13 @@ mod tests {
             run("${command:foo} ${input:bar}", true).unwrap(),
             "${command:foo} ${input:bar}"
         );
+    }
+
+    #[test]
+    fn russian_variable_errors_preserve_identifiers_and_placeholders() {
+        let _locale = crate::nls::test_pack::russian();
+        assert_eq!(run("${workspaceFolder:build}", true).unwrap_err(), "Не удалось определить значение workspaceFolder. Папка «build» не найдена.");
+        assert_eq!(run("${config:editor.missing}", true).unwrap_err(), "Не удалось подставить ${config:editor.missing}. Параметр «editor.missing» не найден.");
     }
 
     #[test]

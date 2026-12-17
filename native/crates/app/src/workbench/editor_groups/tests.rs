@@ -743,7 +743,8 @@ fn the_pill_tab_style_draws_floating_pills(cx: &mut TestAppContext) {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
         std::fs::create_dir_all(dir.join("User")).unwrap();
-        std::fs::write(dir.join("User/settings.json"), r#"{ "workbench.experimental.modernUIEditorTabStyle": "pill" }"#).unwrap();
+        // Check the resting inset, independent of the active tab's selection animation.
+        std::fs::write(dir.join("User/settings.json"), r#"{ "workbench.experimental.modernUIEditorTabStyle": "pill", "workbench.reduceMotion": "on" }"#).unwrap();
         workbench.reload_changed_settings_files(cx);
         workbench.editors.activate(0);
         workbench.editors_changed(cx);
@@ -777,7 +778,7 @@ fn connected_tabs_take_the_modern_panel_border(cx: &mut TestAppContext) {
             workbench.reload_changed_settings_files(cx);
             workbench.connected_tab_border()
         };
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             assert_eq!(border(json!({})).a, 0., "the preview has no implicit separator");
         }
         assert_eq!(border(json!({ "modernPanel.border": "#ff0000" })), gpui::rgb(0xff0000));

@@ -73,7 +73,7 @@ fn preview_opens_a_window_on_a_transient_profile_that_goes_with_it(cx: &mut Test
     assert!(previewed.is_none(), "Create after the window closed makes a new profile");
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_profile_cancel_discards_only_the_form_and_restores_the_selection(cx: &mut TestAppContext) {
     let _data = profiles_service("discard-form", cx);

@@ -17,9 +17,9 @@ use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) use preview::{PREVIEW_PATH, preview_title};
 
 /// The `openWebview` view type of the release notes editor.
@@ -36,7 +36,7 @@ impl Workbench {
             let product_version = crate::product::display_version();
             // JDE previews ship their own offline highlights. An explicit historical version and
             // the developer's Markdown preview still use the original release-notes editor.
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             if args.first().and_then(Value::as_str).is_none_or(|version| version == product_version) {
                 workbench.open_preview_updates(window, cx);
                 return Outcome::done();
@@ -232,17 +232,17 @@ mod tests {
 
     #[test]
     fn a_github_releases_url_reads_the_releases_api() {
-        assert_eq!(release_api_url("https://github.com/rokartur/rscode/releases", "1.148.0"), "https://api.github.com/repos/rokartur/rscode/releases/tags/v1.148.0");
+        assert_eq!(release_api_url("https://github.com/SomeMedic/JDE/releases", "1.148.0"), "https://api.github.com/repos/SomeMedic/JDE/releases/tags/v1.148.0");
         assert_eq!(release_api_url("http://127.0.0.1:8080/o/r/releases/", "1.148.0-insider"), "http://127.0.0.1:8080/o/r/releases/tags/v1.148.0-insider");
     }
 
     #[test]
     fn the_page_has_upstreams_styles_the_notes_and_the_checkbox() {
-        let page = release_notes_page("# RSCode 1.148.0\n\n## Fixes\n\n![shot](images/a.png)", "https://github.com/rokartur/rscode/releases/", true, |code, _| code.to_owned(), "");
-        assert!(page.contains("<base href=\"https://github.com/rokartur/rscode/releases/\" >"));
+        let page = release_notes_page("# JDE 1.148.0\n\n## Fixes\n\n![shot](images/a.png)", "https://github.com/SomeMedic/JDE/releases/", true, |code, _| code.to_owned(), "");
+        assert!(page.contains("<base href=\"https://github.com/SomeMedic/JDE/releases/\" >"));
         assert!(page.contains("max-width: 980px;") && page.contains("padding: 10px 20px;"), "renderBody's and DEFAULT_MARKDOWN_STYLES' rules");
         assert!(!page.contains("${"), "no template placeholder left");
-        assert!(page.contains(">RSCode 1.148.0</h1>"));
+        assert!(page.contains(">JDE 1.148.0</h1>"));
         assert!(page.contains("src=\"images/a.png\""), "relative media resolves against the base");
         assert!(page.contains("input.checked = true;") && page.contains("\"Show release notes after an update\""));
     }

@@ -316,7 +316,7 @@ impl Workbench {
         let destination_was_empty = self.part_containers(destination).is_empty();
         // A whole panel moves in its displayed order. Keep the receiving bar's items where they
         // are and transfer pinning too, including tabs that are absent from the visible strip.
-        let transfer = cfg!(feature = "jde-preview").then(|| {
+        let transfer = cfg!(feature = "jde-ui").then(|| {
             let mut ids: Vec<_> = self.bar_items(destination).into_iter().map(|(id, _)| id).collect();
             let mut unpinned = self.unpinned_containers(destination);
             unpinned.retain(|id| ids.contains(&id.as_str()));
@@ -376,7 +376,7 @@ impl Workbench {
             }
         }
         // Establish only the initial order. in_bar_order still applies the user's saved arrangement.
-        if cfg!(feature = "jde-preview") && part == Part::Panel
+        if cfg!(feature = "jde-ui") && part == Part::Panel
             && let Some(index) = tabs.iter().position(|tab| tab.id == super::terminal_view::TERMINAL_VIEW_ID)
         {
             tabs[..=index].rotate_right(1);
@@ -442,7 +442,7 @@ impl Workbench {
             false => ("screen-full", crate::nls::tr("Maximize Panel Size")),
         };
         let arrangement = self.arrangement();
-        let maximize_icon = if cfg!(feature = "jde-preview") && arrangement.panel == Position::Bottom {
+        let maximize_icon = if cfg!(feature = "jde-ui") && arrangement.panel == Position::Bottom {
             if self.is_panel_maximized() { "chevron-down" } else { "chevron-up" }
         } else {
             maximize_icon
@@ -483,7 +483,7 @@ impl Workbench {
         let mut previous_inactive = false;
         let icon_bar = self.icon_composite_bar(part);
         // Keep a draggable target for the active view when a vertical panel cannot fit a text label.
-        let compact_active = cfg!(feature = "jde-preview") && shown.is_empty() && icon_bar.is_none() && {
+        let compact_active = cfg!(feature = "jde-ui") && shown.is_empty() && icon_bar.is_none() && {
             let bar = self.composite_bar(part);
             let room = bar.title_bounds.get().size.width - bar.actions_bounds.get().size.width - bar.global_actions_bounds.get().size.width;
             f32::from(room) >= panel_insets(window) + ICON_TAB_WIDTH + overflow_action_size(part)
@@ -694,7 +694,7 @@ impl Workbench {
 
     fn pane_composite_card(&self, part: Part, background: &str) -> Div {
         let card = div().flex_1().min_w_0().flex().flex_col().overflow_hidden().bg(self.color(background));
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             return card;
         }
         let card = card.border_1();
@@ -711,7 +711,7 @@ impl Workbench {
         let tabs_bar = title_bars(part)[0];
         let bottom_line = div().absolute().bottom_0().left_0().right_0().h(px(1.)).bg(self.connected_pane_tab_border(part));
         let bar = self.composite_bar(part);
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let background = if drop_feedback {
             self.color("editorGroup.dropBackground")
         } else if preview {
@@ -754,11 +754,11 @@ impl Workbench {
         let bar = self.composite_bar(part);
         // The actions keep their width: the tab layout measures them, so they must not shrink for tabs that overflow.
         // paneCompositePart.css `.no-global-actions`: the separator ends the view's actions only while the part has its own.
-        let separator = !cfg!(feature = "jde-preview") && !actions.is_empty();
+        let separator = !cfg!(feature = "jde-ui") && !actions.is_empty();
         let view_actions = div().relative().flex_none().h_full().flex().items_center().gap(px(4.)).child(size_tracker(bar.actions_bounds.clone())).when_some(view_actions, |bar, (view, view_actions)| {
             bar.child(self.action_bar(view, false, div().flex().items_center().child(view_actions), cx)).when(separator, |bar| bar.child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(self.color("disabledForeground"))))
         });
-        let global_actions = div().relative().flex_none().h_full().flex().items_center().when(cfg!(feature = "jde-preview"), |bar| bar.ml(px(5.))).child(size_tracker(bar.global_actions_bounds.clone())).child(self.action_bar(global_bar, false, div().flex().items_center().gap(px(4.)).children(actions.into_iter().map(|(icon, title, command, toggled)| {
+        let global_actions = div().relative().flex_none().h_full().flex().items_center().when(cfg!(feature = "jde-ui"), |bar| bar.ml(px(5.))).child(size_tracker(bar.global_actions_bounds.clone())).child(self.action_bar(global_bar, false, div().flex().items_center().gap(px(4.)).children(actions.into_iter().map(|(icon, title, command, toggled)| {
                 let toggled_background = self.theme.color("actionBar.toggledBackground").unwrap_or(self.color("inputOption.activeBackground"));
                 let action = self.icon(icon, 22., 16., foreground).id(command).debug_selector(move || command.to_owned()).rounded(px(4.)).cursor_pointer().when(toggled, |action| action.bg(toggled_background)).child(self.action_hover(title, command, HoverOptions::managed())).on_click(cx.listener(
                     move |workbench, _, window, cx| {
@@ -780,7 +780,7 @@ impl Workbench {
         let hover_group = SharedString::from(format!("panel-tab-{id}"));
         // tabs.css `text-transform: none !important` on panel tabs; only the uppercase setting changes them.
         let label = self.view_header_text(view.title, true);
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let (width, label_width) = panel_tab_width(view, &label, active, self, window);
         let dragged = DraggedComposite { id, label: view.title.into(), icon: None, foreground, background: self.color(background) };
         let status_badge = self.tab_status_badge(view).and_then(|content| {
@@ -1054,7 +1054,7 @@ impl Workbench {
 
     /// paneCompositePart.ts `.empty-pane-message-area`, in `editorGroup.dropBackground` while a tab is dragged over the part.
     fn empty_pane_message(&self, part: Part, drop_feedback: bool) -> Div {
-        let secondary = cfg!(feature = "jde-preview") && part == Part::AuxiliaryBar;
+        let secondary = cfg!(feature = "jde-ui") && part == Part::AuxiliaryBar;
         let hint = if !secondary {
             crate::nls::tr("Drag a view here to display.")
         } else if crate::nls::is_russian() {
@@ -1127,15 +1127,15 @@ fn panel_tab_label(view: &CompositeTab, workbench: &Workbench) -> String {
 }
 
 fn compact_title(window: &Window) -> bool {
-    cfg!(feature = "jde-preview") && window.viewport_size().width <= px(1200.)
+    cfg!(feature = "jde-ui") && window.viewport_size().width <= px(1200.)
 }
 
 fn panel_insets(window: &Window) -> f32 {
-    if !cfg!(feature = "jde-preview") { 24. } else if compact_title(window) { 25. } else { 33. }
+    if !cfg!(feature = "jde-ui") { 24. } else if compact_title(window) { 25. } else { 33. }
 }
 
 fn tab_padding(window: &Window) -> f32 {
-    if !cfg!(feature = "jde-preview") { 16. } else if compact_title(window) { 7. } else { 13. }
+    if !cfg!(feature = "jde-ui") { 16. } else if compact_title(window) { 7. } else { 13. }
 }
 
 fn active_label_size(window: &Window) -> f32 {
@@ -1148,7 +1148,7 @@ fn panel_tab_width(view: &CompositeTab, label: &str, active: bool, workbench: &W
         Some(_) => 18.,
         None => workbench.painted_tab_badge(view).map_or(0., |badge| 2. + badge_width(text_width(&badge.number.to_string(), 10., window))),
     };
-    let highlighted = cfg!(feature = "jde-preview") && active;
+    let highlighted = cfg!(feature = "jde-ui") && active;
     let label_width = if highlighted {
         let (family, size) = window.adjusted_text_font("JDE Halo Display", px(active_label_size(window)));
         let mut font = gpui::font(family);
@@ -1158,7 +1158,7 @@ fn panel_tab_width(view: &CompositeTab, label: &str, active: bool, workbench: &W
     } else {
         text_width(label, 13., window)
     };
-    let label_width = if cfg!(feature = "jde-preview") { label_width.ceil().min(220.) } else { label_width };
+    let label_width = if cfg!(feature = "jde-ui") { label_width.ceil().min(220.) } else { label_width };
     let dot = if highlighted { 16. } else { 0. };
     (2. * tab_padding(window) + label_width + dot + badge, label_width)
 }
@@ -1310,7 +1310,7 @@ mod tests {
             for part in [Part::Panel, Part::AuxiliaryBar] {
                 let mut title = workbench.pane_composite_title(part, Vec::new(), None, Vec::new(), false, false, cx);
                 let radii = &title.style().corner_radii;
-                let corner = (!cfg!(feature = "jde-preview")).then_some(px(8.).into());
+                let corner = (!cfg!(feature = "jde-ui")).then_some(px(8.).into());
                 assert_eq!((radii.top_left, radii.top_right), (corner, corner));
             }
         });

@@ -309,7 +309,7 @@ impl Workbench {
 
     /// Preview keeps Testing reachable before the first adapter registers, using its real welcome view.
     pub(super) fn testing_explorer_available(&self) -> bool {
-        cfg!(feature = "jde-preview") || !self.testing.controllers.is_empty()
+        cfg!(feature = "jde-ui") || !self.testing.controllers.is_empty()
     }
 
     /// Whether Testing has a view: the Test Explorer once a controller registers (its `when` is
@@ -379,7 +379,9 @@ impl Workbench {
         let mut body = div().id("testing-tree").debug_selector(|| "testing-tree".into()).track_focus(&self.testing_view.tree_focus).flex().flex_col();
         if !has_tests {
             // testing.contribution.ts `registerViewWelcomeContent` of the Test Explorer.
-            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).child(crate::nls::tr("No tests have been found in this workspace yet.")));
+            body = body.child(div().px(px(20.)).py(px(13.)).text_size(px(13.)).line_height(px(20.))
+                .when(cfg!(feature = "jde-ui"), |body| body.text_color(self.foreground_or("descriptionForeground")).whitespace_normal())
+                .child(crate::nls::tr("No tests have been found in this workspace yet.")));
             body = body.child(div().px(px(20.)).child(self.testing_button(crate::nls::tr("Install Additional Test Extensions..."), "testing.searchForTestExtension", cx)));
         } else {
             let mut rows = Vec::new();
@@ -399,7 +401,11 @@ impl Workbench {
     /// testingExplorerView.ts `ResultSummaryView` while no result exists: "No test results yet." in its 27px
     /// container (testing.css `.result-summary-container`).
     fn result_summary(&self) -> Option<Div> {
-        self.testing.results.is_empty().then(|| div().h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).child(crate::nls::tr("No test results yet.")))
+        self.testing.results.is_empty().then(|| {
+            div().min_h(px(27.)).flex_none().px(px(12.)).pb(px(8.)).line_height(px(19.)).whitespace_normal()
+                .when(cfg!(feature = "jde-ui"), |summary| summary.text_color(self.foreground_or("descriptionForeground")))
+                .child(crate::nls::tr("No test results yet."))
+        })
     }
 
     /// The view title's "...": the `viewAs`, `sortBy` and `displayAction` groups of testExplorerActions.ts.
@@ -506,8 +512,12 @@ impl Workbench {
         super::views_welcome::sidebar_button()
             .id(command)
             .debug_selector(|| command.to_owned())
+            .role(gpui::Role::Button)
+            .aria_label(label.to_owned())
             .bg(self.color("button.background"))
             .text_color(self.color("button.foreground"))
+            .hover(|button| button.bg(self.color("button.hoverBackground")))
+            .active(|button| button.opacity(0.84))
             .cursor_pointer()
             .child(div().debug_selector(|| "testing-welcome-label".into()).min_w_0().w_full().child(label.to_owned()))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {

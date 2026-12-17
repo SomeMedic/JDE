@@ -71,7 +71,7 @@ fn the_code_editor_draws_with_the_configured_font() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[test]
 #[ignore = "requires JDE_TEST_APP_ROOT pointing at a packaged Preview's Resources/app"]
 fn halo_packaged_editor_and_terminal_metrics() {

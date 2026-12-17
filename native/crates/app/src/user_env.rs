@@ -7,8 +7,38 @@ use std::sync::{Arc, OnceLock};
 use futures::{channel::oneshot, future::Shared};
 
 type Variables = HashMap<String, String>;
-type Lookup = Shared<oneshot::Receiver<Result<Arc<Variables>, String>>>;
+type Lookup = Shared<oneshot::Receiver<Result<Arc<Variables>, LookupError>>>;
 static LOGIN: OnceLock<Lookup> = OnceLock::new();
+
+/// The login-shell worker can finish before the display language is set.
+/// Keep its result as data until the first window asks for the message.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LookupError {
+    #[cfg(unix)]
+    Timeout,
+    #[cfg(unix)]
+    System(String),
+    #[cfg(unix)]
+    Exit { code: String, signal: String },
+    WorkerStopped,
+}
+
+impl LookupError {
+    fn message(&self) -> String {
+        match self {
+            #[cfg(unix)]
+            Self::Timeout => crate::nls::tr("Unable to resolve your shell environment in a reasonable time. Please review your shell configuration and restart.").into(),
+            #[cfg(unix)]
+            Self::System(error) => crate::nls::format("Unable to resolve your shell environment: {0}", &[error]),
+            #[cfg(unix)]
+            Self::Exit { code, signal } => {
+                let cause = crate::nls::format("Unexpected exit code from spawned shell (code {0}, signal {1})", &[code, signal]);
+                crate::nls::format("Unable to resolve your shell environment: {0}", &[&cause])
+            }
+            Self::WorkerStopped => crate::nls::tr("Unable to resolve your shell environment: worker stopped").into(),
+        }
+    }
+}
 
 #[cfg(unix)]
 pub fn start(force_disable: bool, user_data: &Path) -> std::io::Result<()> {
@@ -33,7 +63,7 @@ pub fn start(_force_disable: bool, _user_data: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(any(unix, test))]
-fn lookup(resolve: impl FnOnce() -> Result<Variables, String> + Send + 'static) -> std::io::Result<Lookup> {
+fn lookup(resolve: impl FnOnce() -> Result<Variables, LookupError> + Send + 'static) -> std::io::Result<Lookup> {
     use futures::FutureExt;
     let (sender, receiver) = oneshot::channel();
     std::thread::Builder::new().name("login-shell".into()).spawn(move || {
@@ -49,8 +79,8 @@ pub fn pending() -> bool {
 /// A failed lookup falls back to inherited variables. Only the first window reports it.
 pub async fn ready() -> Option<String> {
     match LOGIN.get()?.clone().await {
-        Ok(result) => result.err(),
-        Err(_) => Some("Unable to resolve your shell environment: worker stopped".into()),
+        Ok(result) => result.err().map(|error| error.message()),
+        Err(_) => Some(LookupError::WorkerStopped.message()),
     }
 }
 
@@ -98,9 +128,21 @@ mod tests {
 
     #[test]
     fn failed_login_releases_every_waiter() {
-        let login = lookup(|| Err("timeout".into())).unwrap();
+        let login = lookup(|| Err(LookupError::WorkerStopped)).unwrap();
         let (first, second) = block_on(futures::future::join(login.clone(), login));
-        assert_eq!(first.unwrap().unwrap_err(), "timeout");
-        assert_eq!(second.unwrap().unwrap_err(), "timeout");
+        assert_eq!(first.unwrap().unwrap_err(), LookupError::WorkerStopped);
+        assert_eq!(second.unwrap().unwrap_err(), LookupError::WorkerStopped);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn login_errors_use_the_window_language_after_the_worker_returns() {
+        let login = lookup(|| Err(LookupError::System("bad {0}/shell".into()))).unwrap();
+        let error = block_on(login).unwrap().unwrap_err();
+        assert_eq!(error.message(), "Unable to resolve your shell environment: bad {0}/shell");
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(error.message(), "Не удалось загрузить окружение оболочки: bad {0}/shell");
+        assert!(LookupError::Timeout.message().starts_with("Истекло время"));
+        assert!(LookupError::WorkerStopped.message().starts_with("Не удалось"));
     }
 }

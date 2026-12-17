@@ -12,7 +12,7 @@ use crate::languages::Languages;
 use crate::theme::{color_themes, load_theme};
 use crate::workbench::Workbench;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_interface_font_applies_live_and_resets_without_changing_code_or_terminal(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -170,12 +170,12 @@ fn the_app_icon_setting_swaps_the_dock_icon_and_follows_the_appearance(cx: &mut 
     std::fs::write(&user_settings, r#"{ "window.appIcon": "default" }"#).unwrap();
     workbench.update(cx, |workbench, cx| workbench.reload_changed_settings_files(cx));
     // Preview has one approved Fusion icon for both appearances. Explicit alternatives still change.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         assert_eq!(default_light, include_bytes!("../../../../../../port/preview/brand/Fusion.png").as_slice());
         assert_eq!(icon(cx), Some(default_light));
     }
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     assert!(icon(cx).is_some_and(|image| image != default_light && image != crate::app_icon::BARS_DARK), "the dark default");
     assert_eq!(crate::app_icon::image("default", true, true), None, "the bundle's own icon in RSCode.app");
     assert_eq!(Some(logo(cx).as_slice()), icon(cx), "the update tooltip shows the default icon, not VS Code's code-icon.svg");
@@ -224,6 +224,11 @@ fn settings_files_edited_outside_the_app_reach_the_watcher(cx: &mut TestAppConte
     wait_for(3.into(), cx);
     std::thread::sleep(std::time::Duration::from_millis(200));
     std::fs::write(folder.join(".vscode/settings.json"), r#"{ "editor.tabSize": 5 }"#).unwrap();
+    wait_for(5.into(), cx);
+    std::fs::create_dir_all(folder.join(".jde")).unwrap();
+    std::fs::write(folder.join(".jde/settings.json"), r#"{ "editor.tabSize": 2 }"#).unwrap();
+    wait_for(2.into(), cx);
+    std::fs::remove_file(folder.join(".jde/settings.json")).unwrap();
     wait_for(5.into(), cx);
     std::fs::remove_dir_all(dir).unwrap();
 }

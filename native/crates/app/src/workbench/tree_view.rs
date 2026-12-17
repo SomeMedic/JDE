@@ -657,7 +657,7 @@ impl Workbench {
             .line_height(px(16.))
             .bg(background)
             .text_color(foreground)
-            .when(!cfg!(feature = "jde-preview"), |button| button.px(px(8.)).py(px(4.)).overflow_hidden().whitespace_nowrap())
+            .when(!cfg!(feature = "jde-ui"), |button| button.px(px(8.)).py(px(4.)).overflow_hidden().whitespace_nowrap())
             .child(self.button_label(label, foreground))
             .when_some(title, |button, title| button.child(self.hover_target(gpui::SharedString::from(id), HoverContent::Text(title), HoverOptions::mouse())))
             .when(!enabled, |button| button.opacity(0.4))

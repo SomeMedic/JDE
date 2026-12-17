@@ -10,6 +10,18 @@ use crate::theme::load_theme;
 use crate::workbench::Workbench;
 use storage::Storage;
 
+#[cfg(feature = "jde-ui")]
+#[test]
+fn restored_picker_position_is_bounded_after_resize() {
+    assert_eq!(super::widget_width(390.), 366.);
+    assert_eq!(super::widget_width(720.), 480.);
+    assert_eq!(super::widget_width(1440.), 600.);
+    assert_eq!(super::picker_axis(730., 300., 200.), 100.);
+    assert_eq!(super::picker_axis(-140., 300., 200.), 0.);
+    assert_eq!(super::picker_axis(50., 300., 200.), 50.);
+    assert_eq!(super::picker_axis(50., 300., 480.), 0.);
+}
+
 #[gpui::test]
 fn dragging_the_header_moves_the_quick_input_and_a_double_click_puts_it_back(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -412,7 +424,7 @@ fn space_checks_the_focused_item_once_an_arrow_key_moved_into_the_list(cx: &mut 
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_palette_resets_pause_and_reverses_close_without_losing_focus(cx: &mut TestAppContext) {
     use std::time::Duration;
@@ -458,7 +470,7 @@ fn preview_palette_resets_pause_and_reverses_close_without_losing_focus(cx: &mut
     assert!(!visible(cx));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_long_waits_start_at_1200ms_and_stop_on_completion(cx: &mut TestAppContext) {
     use crate::workbench::art::Wait;

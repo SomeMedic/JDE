@@ -70,7 +70,7 @@ impl Workbench {
         width: f32,
         profiles: &[Profile],
         current: &Profile,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let editor = &self.user_data_profiles.editor;
@@ -174,10 +174,10 @@ impl Workbench {
                 )
                 .on_click(cx.listener(|w, _, window, cx| w.import_profile(window, cx))),
             );
-        let selected = profiles
-            .iter()
-            .find(|p| Some(p.id.as_str()) == editor.selected.as_deref())
-            .unwrap_or(current);
+        let selected = profiles.iter().position(|p| Some(p.id.as_str()) == editor.selected.as_deref());
+        let index = if creating { profiles.len() } else { selected.unwrap_or_default() };
+        let turn = self.service_passage("jde-profile", index, window);
+        let selected = selected.and_then(|i| profiles.get(i)).unwrap_or(current);
         let (body, actions, id) = match &editor.new_profile {
             Some(new) => self.profile_creation_form(new, profiles, window, cx),
             None => self.profile_detail_form(selected, current, window, cx),
@@ -201,7 +201,7 @@ impl Workbench {
             .text_size(px(if compact { 12. } else { 14. }))
             .text_color(ink)
             .child(sidebar)
-            .child(panel)
+            .child(turn.reveal(panel, 1))
             .into_any_element()
     }
 

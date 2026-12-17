@@ -28,10 +28,14 @@ SENSITIVE_VALUE = re.compile(
     r"\b(?:gh[pousr]_|github_pat_|sk[-_]|xox[baprs]-|glpat-|AIza|AKIA|ASIA)[a-z0-9_-]{4,}|"
     r"\beyJ[\w-]{5,}\.[\w-]+\.[\w-]+|"
     r"""(?:token|password|passwd|passphrase|secret|api[._ -]?key|authorization|cookie|credential)["']?\s*[=:]\s*\S|"""
-    r"(?<![a-z0-9])[a-f0-9]{32,}(?![a-z0-9])|"
-    r"(?<![\w/])[A-Za-z0-9+/_-]{48,}={0,2}(?!\w)",
+    r"(?<![a-z0-9])[a-f0-9]{32,}(?![a-z0-9])",
     re.IGNORECASE,
 )
+OPAQUE = re.compile(r"(?<![\w/])[A-Za-z0-9+/_-]{48,}={0,2}(?!\w)")
+# Slashes are also Base64 characters. A complete local executable path made of
+# short, ordinary components is not by itself evidence of a token. Known
+# credential patterns and sensitive keys are still checked independently.
+TOOL_PATH = re.compile(r"/(?:Users|Applications|Library|opt|usr|private|var|tmp)(?:/[A-Za-z0-9_-]{1,31})+/bin/[A-Za-z][A-Za-z0-9_-]{0,30}")
 
 
 class Refusal(Exception):
@@ -62,8 +66,14 @@ def screen(value):
     elif isinstance(value, list):
         for item in value:
             screen(item)
-    elif isinstance(value, str) and SENSITIVE_VALUE.search(value):
-        raise Refusal("possible embedded credential")
+    elif isinstance(value, str):
+        if SENSITIVE_VALUE.search(value):
+            raise Refusal("possible embedded credential")
+        for match in OPAQUE.finditer(value):
+            whole_value = (match.start() == 0 and match.end() == len(value))
+            quoted = (match.start() > 0 and value[match.start() - 1] == '"' and value[match.end():match.end() + 1] == '"')
+            if not ((whole_value or quoted) and TOOL_PATH.fullmatch(match[0])):
+                raise Refusal("possible embedded credential")
 
 
 def validate(data, kind):
@@ -106,7 +116,7 @@ def directory(path, forbidden=None):
         os.close(fd)
 
 
-def read_file(folder, name, kind):
+def read_bytes(folder, name):
     before = os.stat(name, dir_fd=folder, follow_symlinks=False)
     if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > MAX_BYTES:
         raise Refusal("expected a single regular file up to 8 MiB")
@@ -120,52 +130,13 @@ def read_file(folder, name, kind):
         if (len(data) != before.st_size or after.st_nlink != 1 or
                 after.st_mtime_ns != before.st_mtime_ns or after.st_ctime_ns != before.st_ctime_ns):
             raise Refusal("source changed while reading")
-    validate(data, kind)
     return data
 
 
 def collect(profile):
-    files = {}
-    total = 0
-
-    def add(folder, name, kind):
-        nonlocal total
-        try:
-            data = read_file(folder, name, kind)
-            total += len(data)
-            if total > MAX_TOTAL or len(files) >= MAX_FILES:
-                raise Refusal("profile exceeds 32 MiB or 512 files")
-        except Refusal as error:
-            raise Refusal(f"{kind} rejected ({error})") from None
-        files[("snippets" if kind == "snippets" else "User", name)] = data
-
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    user = os.open("User", flags, dir_fd=profile)
+    user = os.open("User", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=profile)
     try:
-        for name in ("settings.json", "keybindings.json"):
-            try:
-                os.stat(name, dir_fd=user, follow_symlinks=False)
-            except FileNotFoundError:
-                continue
-            add(user, name, name)
-        try:
-            snippets = os.open("snippets", flags, dir_fd=user)
-        except FileNotFoundError:
-            snippets = None
-        if snippets is not None:
-            try:
-                seen = set()
-                with os.scandir(snippets) as entries:
-                    for entry in entries:
-                        name = entry.name
-                        key = unicodedata.normalize("NFC", name).casefold()
-                        if (name.startswith(".") or not name.endswith((".json", ".code-snippets"))
-                                or any(not ch.isprintable() or ch in "/\\:" for ch in name) or key in seen):
-                            raise Refusal("unexpected or ambiguous entry in snippets")
-                        seen.add(key)
-                        add(snippets, name, "snippets")
-            finally:
-                os.close(snippets)
+        files = collect_user(user)
     finally:
         os.close(user)
     if not files:
@@ -173,7 +144,51 @@ def collect(profile):
     return files
 
 
-def install(parent, leaf, files):
+def collect_user(user):
+    """Read the three portable resources of a User or named profile directory."""
+    files = {}
+    total = 0
+
+    def add(folder, name, kind):
+        nonlocal total
+        try:
+            data = read_bytes(folder, name)
+            validate(data, kind)
+            total += len(data)
+            if total > MAX_TOTAL or len(files) >= MAX_FILES:
+                raise Refusal("profile exceeds 32 MiB or 512 files")
+        except Refusal as error:
+            raise Refusal(f"{kind} rejected ({error})") from None
+        files[("snippets", name) if kind == "snippets" else (name,)] = data
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    for name in ("settings.json", "keybindings.json"):
+        try:
+            os.stat(name, dir_fd=user, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        add(user, name, name)
+    try:
+        snippets = os.open("snippets", flags, dir_fd=user)
+    except FileNotFoundError:
+        return files
+    try:
+        seen = set()
+        with os.scandir(snippets) as entries:
+            for entry in entries:
+                name = entry.name
+                key = unicodedata.normalize("NFC", name).casefold()
+                if (name.startswith(".") or not name.endswith((".json", ".code-snippets"))
+                        or any(not ch.isprintable() or ch in "/\\:" for ch in name) or key in seen):
+                    raise Refusal("unexpected or ambiguous entry in snippets")
+                seen.add(key)
+                add(snippets, name, "snippets")
+    finally:
+        os.close(snippets)
+    return files
+
+
+def install(parent, leaf, files, *, receipt=None):
     """Exclusively create the destination. On error remove only entries we actually created."""
     created = []
     with ExitStack() as opened:
@@ -184,18 +199,35 @@ def install(parent, leaf, files):
             created.append((parent_fd, name, identity(os.fstat(fd)), os.rmdir))
             return fd
 
+        def write(folder, name, data):
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+            with os.fdopen(fd, "wb") as stream:
+                created.append((folder, name, identity(os.fstat(fd)), os.unlink))
+                stream.write(data)
+                stream.flush()
+                os.fsync(fd)
+
         try:
             target = make_directory(parent, leaf)
-            folders = {"User": make_directory(target, "User")}
-            for (folder, name), data in files.items():
-                if folder not in folders:
-                    folders[folder] = make_directory(folders["User"], folder)
-                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folders[folder])
-                with os.fdopen(fd, "wb") as stream:
-                    created.append((folders[folder], name, identity(os.fstat(fd)), os.unlink))
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(fd)
+            root = ".jde-import-staging" if receipt else "User"
+            folders = {(): make_directory(target, root)}
+            for path, data in files.items():
+                if any(part in ("", ".", "..") or "/" in part for part in path):
+                    raise Refusal("invalid profile path")
+                folder = ()
+                for part in path if data is None else path[:-1]:
+                    child = (*folder, part)
+                    if child not in folders:
+                        folders[child] = make_directory(folders[folder], part)
+                    folder = child
+                if data is not None:
+                    write(folders[folder], path[-1], data)
+            if receipt:
+                name, data = receipt(target)
+                write(target, name, data)
+                if set(os.listdir(target)) != {root, name}:
+                    raise Refusal("destination changed during migration")
+                os.rename(root, "User", src_dir_fd=target, dst_dir_fd=target)
         except BaseException:
             for folder, name, original, remove in reversed(created):
                 try:

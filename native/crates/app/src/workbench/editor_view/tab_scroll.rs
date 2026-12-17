@@ -17,7 +17,7 @@ use super::TabRow;
 /// multiEditorTabsControl.ts `TAB_WIDTH.fit`: with less room than this left beside them, sticky tabs scroll too.
 const TAB_WIDTH_FIT: f32 = 120.;
 /// `--modern-ui-connected-tab-shoulder-radius` and `--modern-ui-connected-tab-cap-radius`: 6px plus the stroke.
-pub(in crate::workbench) const CONNECTED_TAB_RADIUS: f32 = if cfg!(feature = "jde-preview") { 18. } else { 7. };
+pub(in crate::workbench) const CONNECTED_TAB_RADIUS: f32 = if cfg!(feature = "jde-ui") { 18. } else { 7. };
 /// multiEditorTabsControl.ts `MOUSE_WHEEL_EVENT_THRESHOLD` (ms) and `MOUSE_WHEEL_DISTANCE_THRESHOLD`.
 const MOUSE_WHEEL_EVENT_THRESHOLD: f32 = 150.;
 const MOUSE_WHEEL_DISTANCE_THRESHOLD: f32 = 1.5;

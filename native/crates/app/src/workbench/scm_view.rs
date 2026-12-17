@@ -227,7 +227,7 @@ impl ScmView {
 
     fn invalidate_rows(&mut self, method: &str, args: &[Value]) {
         let provider = args.first().and_then(Value::as_u64).unwrap_or_default();
-        if cfg!(feature = "jde-preview") && method == "$registerSourceControl" {
+        if cfg!(feature = "jde-ui") && method == "$registerSourceControl" {
             self.action_heights.insert(provider, Rc::new(std::cell::Cell::new(36.)));
         } else if method == "$unregisterSourceControl" {
             self.action_heights.remove(&provider);
@@ -286,7 +286,7 @@ impl ScmView {
 
 impl Workbench {
     pub(in crate::workbench) fn register_scm_commands(&mut self) {
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             self.register_scm_review_commands();
         }
         // editTelemetryContribution.ts registers these fallbacks even without AI contribution tracking.
@@ -680,7 +680,7 @@ impl Workbench {
     /// ancestors; the view shown again or a change of the shown repositories reveals it only where no collapsed
     /// ancestor hides it (#351225).
     pub(in crate::workbench) fn auto_reveal_scm_resource(&mut self) {
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             self.sync_scm_review();
         }
         let shown = self.scm.changes_drawn.replace(false);
@@ -1041,7 +1041,7 @@ impl Workbench {
     /// A repository's input, action button (`scm.showActionButton`) and groups; the groups show when some has
     /// changes, or for the only repository without an action button.
     fn push_scm_repository_children(&self, rows: &mut ScmRows, provider: &Provider, repository_count: usize, level: usize, window: &Window, cx: &mut Context<Self>) {
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let has_some_changes = provider.groups.iter().any(|group| !group.resources.is_empty());
         if preview && provider.id == "git" && repository_count == 1 && !provider.groups.is_empty() && !has_some_changes && provider.count() == 0 {
             rows.push(1 + level, false, 92., self.scm_clean_worktree().into_any_element());
@@ -1296,7 +1296,7 @@ impl Workbench {
         let focused = editing && self.scm.input_focus.is_focused(window);
         // scmViewPane.ts `getPlaceholderValue`: `{0}` is the Cmd+Enter label, the provider's placeholder else "Message ({0} to commit)".
         let placeholder = provider.input.placeholder.replace("{0}", "\u{2318}Enter");
-        let summary = cfg!(feature = "jde-preview") && provider.id == "git" && !self.scm_wide();
+        let summary = cfg!(feature = "jde-ui") && provider.id == "git" && !self.scm_wide();
         let border = match (focused, &provider.input.validation) {
             (_, Some((_, 0))) => self.theme.color("inputValidation.errorBorder"),
             (_, Some((_, 1))) => self.theme.color("inputValidation.warningBorder"),
@@ -1321,7 +1321,7 @@ impl Workbench {
             .flex()
             .when(summary, |field| field.flex_col().justify_center().gap(px(4.)))
             .when(!summary, |field| field.items_center())
-            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else if in_panel { 4. } else { 2. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 9. } else if in_panel { 4. } else { 2. }))
             .bg(self.color("input.background"))
             .text_color(self.color("input.foreground"))
             .border_1()
@@ -1369,8 +1369,8 @@ impl Workbench {
             .id(gpui::SharedString::from(format!("scm-action-button-{handle}")))
             .debug_selector(|| format!("scm-action-button-{handle}"))
             .flex_1()
-            .when(cfg!(feature = "jde-preview"), |main| main.min_w_0().min_h(px(32.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
-            .when(!cfg!(feature = "jde-preview"), |main| main.h_full())
+            .when(cfg!(feature = "jde-ui"), |main| main.min_w_0().min_h(px(32.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
+            .when(!cfg!(feature = "jde-ui"), |main| main.h_full())
             .flex()
             .items_center()
             .justify_center()
@@ -1385,8 +1385,8 @@ impl Workbench {
         let dropdown = secondary.then(|| {
             div()
                 .flex()
-                .when(cfg!(feature = "jde-preview"), |dropdown| dropdown.flex_none())
-                .when(!cfg!(feature = "jde-preview"), |dropdown| dropdown.h_full())
+                .when(cfg!(feature = "jde-ui"), |dropdown| dropdown.flex_none())
+                .when(!cfg!(feature = "jde-ui"), |dropdown| dropdown.h_full())
                 .items_center()
                 .child(div().w(px(1.)).h(px(16.)).bg(self.theme.color("button.separator").unwrap_or(foreground)))
                 .child(self.icon("chevron-down", 26., 16., foreground).cursor_pointer())
@@ -1394,8 +1394,8 @@ impl Workbench {
         // scmViewPane.ts `ListDelegate.getHeight`: 36px for one line. Preview keeps the
         // four pixels of breathing room when the provider supplies a longer title.
         div()
-            .when(!cfg!(feature = "jde-preview"), |row| row.h(px(36.)))
-            .when(cfg!(feature = "jde-preview"), |row| row.py(px(2.)))
+            .when(!cfg!(feature = "jde-ui"), |row| row.h(px(36.)))
+            .when(cfg!(feature = "jde-ui"), |row| row.py(px(2.)))
             .flex_none()
             .flex()
             .items_center()
@@ -1404,11 +1404,11 @@ impl Workbench {
             .child(
                 div()
                     .flex_1()
-                    .when(cfg!(feature = "jde-preview"), |button| button.min_w_0().min_h(px(32.)))
-                    .when(!cfg!(feature = "jde-preview"), |button| button.h(px(26.)))
+                    .when(cfg!(feature = "jde-ui"), |button| button.min_w_0().min_h(px(32.)))
+                    .when(!cfg!(feature = "jde-ui"), |button| button.h(px(26.)))
                     .flex()
-                    .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 2. }))
-                    .when(cfg!(feature = "jde-preview"), |button| button.overflow_hidden())
+                    .rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 2. }))
+                    .when(cfg!(feature = "jde-ui"), |button| button.overflow_hidden())
                     .bg(background)
                     .text_color(foreground)
                     .when(!enabled, |button| button.opacity(0.4))
@@ -1483,7 +1483,7 @@ impl Workbench {
                 workbench.show_context_menu_actions(actions, &menu_context, Bounds::new(event.position, Default::default()), menu_args.clone(), window, cx);
             }))
             .child(self.icon(if collapsed { "chevron-right" } else { "chevron-down" }, TWISTIE, 16., foreground))
-            .child(div().flex_1().min_w_0().ml(px(3.)).overflow_hidden().whitespace_nowrap().when(cfg!(feature = "jde-preview"), |row| row.font_weight(gpui::FontWeight::SEMIBOLD)).child(self.scm_group_label(provider, group)))
+            .child(div().flex_1().min_w_0().ml(px(3.)).overflow_hidden().whitespace_nowrap().when(cfg!(feature = "jde-ui"), |row| row.font_weight(gpui::FontWeight::SEMIBOLD)).child(self.scm_group_label(provider, group)))
             .child(div().invisible().group_hover(id, |actions| actions.visible()).child(actions))
             .child(badge)
     }
@@ -1530,10 +1530,10 @@ impl Workbench {
             .pr(px(8.))
             .flex()
             .items_center()
-            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 8. } else { 4. }))
             .cursor_pointer()
             .when(resource.faded, |row| row.opacity(0.7))
-            .when(cfg!(feature = "jde-preview") && selected, |row| row.text_color(self.color("focusBorder")))
+            .when(cfg!(feature = "jde-ui") && selected, |row| row.text_color(self.color("focusBorder")))
             .when(selected, |row| row.bg(self.color("list.inactiveSelectionBackground")))
             .hover(|row| row.bg(self.color("list.hoverBackground")))
             .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {

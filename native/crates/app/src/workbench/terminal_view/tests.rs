@@ -2,6 +2,16 @@ use super::super::Workbench;
 use gpui::{FontWeight, px, size};
 use std::path::Path;
 
+#[test]
+fn profile_launch_failure_localizes_only_the_notification() {
+    let title = "Build {1}";
+    let error = serde_json::json!({ "message": "Error: {0} /tmp/a" });
+    assert_eq!(super::profile_launch_error(title, &error), "Could not start terminal profile \"Build {1}\": Error: {0} /tmp/a");
+    let _locale = crate::nls::test_pack::russian();
+    assert_eq!(super::profile_launch_error(title, &error), "Не удалось запустить профиль терминала «Build {1}»: Error: {0} /tmp/a");
+    assert_eq!(super::profile_launch_error(title, &serde_json::Value::Null), "Не удалось запустить профиль терминала «Build {1}».");
+}
+
 /// terminalTabsList.ts: a row 4px in from the pane's edges (modernUI padding.css) with 8px padding (tabs.css), and its label
 /// one line of text, `┌ $(terminal) zsh`, so the icon follows the prefix's space.
 #[gpui::test]

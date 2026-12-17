@@ -23,7 +23,7 @@ use crate::markdown::{MarkdownString, parse, plain_text};
 use crate::markers::{ERROR, HINT, INFO, Marker, WARNING};
 
 /// cornerRadius-large.
-pub(super) const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
+pub(super) const RADIUS: f32 = if cfg!(feature = "jde-ui") { 14. } else { 8. };
 /// sash.ts `size`, centered on the widget's edges.
 const SASH_SIZE: f32 = 4.;
 /// contentHoverWidget.ts `minimumSize`'s width.
@@ -74,14 +74,17 @@ impl Workbench {
         if measured.is_some() {
             size.height = self.content_hover.content_height.get() + 2.;
         }
-        let user_size = self.content_hover.size;
+        // A manually resized hover outlives viewport changes. Constrain the
+        // displayed dimensions only, preserving the user's preferred size.
+        let window_size = window.viewport_size().map(f32::from);
+        let page_max_width = (window_size.width - 2. * 15.).max(0.);
+        let user_size = self.content_hover.size.map(|(width, height)| (width.min(page_max_width), height));
         if let Some((width, height)) = user_size {
             size = Size { width, height };
         }
         // contentWidgets.ts `_reduceAnchorCoordinates`: a full-width glyph is 1em of the editor font.
         let left = secondary_left.max(primary_left - size.width + font.size);
         let editor_bounds = self.text_area_bounds.get();
-        let window_size = window.viewport_size().map(f32::from);
         let left = horizontal_in_page(left - editor.scroll.left + content_left, size.width, editor_bounds, window_size);
         let anchor_top = editor.line_top(view_line, self.editors.viewport) - editor.scroll.top;
         let space_above = editor_bounds.origin.y + anchor_top - TOP_HEIGHT;
@@ -91,14 +94,16 @@ impl Workbench {
             true => height <= space_above.min(size.height),
             false => height > space_below.min(size.height),
         };
-        let top = if above { anchor_top - size.height } else { anchor_top + font.line_height };
         // contentHoverWidget.ts `_updateMaxDimensions` and `_findMaximumRenderingHeight`.
         let last_size = self.content_hover.last_size;
         // contentWidgets.ts `_getMaxWidth`: an overflowing widget keeps OVERFLOWING_WIDGET_WINDOW_PADDING from both window edges.
-        let page_max_width = (window_size.width - 2. * 15.).max(0.);
         let max_width = (editor_bounds.size.width * 0.66).max(750.).max(last_size.0).min(page_max_width);
-        let space = if above { space_above } else { space_below };
-        let max_height = (editor_bounds.size.height / 4.).max(250.).max(last_size.1).min(space);
+        let space = (if above { space_above } else { space_below }).max(2.);
+        let user_size = user_size.map(|(width, height)| (width, height.min(space)));
+        let max_height = (editor_bounds.size.height / 4.).max(250.).max(last_size.1).min(space - 2.);
+        // Position the visible scroll box, not the full markdown document.
+        let drawn_height = user_size.map_or(size.height.min(max_height + 2.), |(_, height)| height);
+        let top = if above { anchor_top - drawn_height } else { anchor_top + font.line_height };
         let limits = ResizeLimits {
             min: (self.content_hover.natural_width.get().map_or(MIN_WIDTH, |width| (width + 2.).min(MIN_WIDTH)), font.line_height + 8.),
             max: (max_width, max_height + 2.),
@@ -150,9 +155,9 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
-            .when(high_contrast || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("editorHoverWidget.background")))
+            .when(high_contrast || cfg!(feature = "jde-ui"), |widget| widget.bg(self.color("editorHoverWidget.background")))
             .when(!high_contrast, |widget| super::floating::surface(widget, self, RADIUS))
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |widget| {
                 // --vscode-shadow-lg under frostedGlass.css's `.monaco-resizable-hover`.
                 widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![BoxShadow {
                     color: rgba(0x00000024).into(),
@@ -184,6 +189,9 @@ impl Workbench {
             // workbench.css `[tabindex="0"]:focus`: a 1px focusBorder outline inside the focused widget.
             .when(focused, |widget| widget.child(div().absolute().inset_0().rounded(px(RADIUS - 1.)).border_1().border_color(self.color("focusBorder"))))
             .when_some(user_size.map(|(width, height)| Size { width, height }).or(measured), |widget, drawn| widget.children(self.content_hover_sashes(drawn, above, limits, cx)));
+        if cfg!(feature = "jde-ui") && self.is_motion_reduced() {
+            return Some(deferred(widget).with_priority(1).into_any_element());
+        }
         let widget = widget.with_animation(("content-hover-fade-in", self.content_hover.shows), Animation::new(Duration::from_millis(100)), |widget, delta| widget.opacity(delta));
         Some(deferred(widget).with_priority(1).into_any_element())
     }

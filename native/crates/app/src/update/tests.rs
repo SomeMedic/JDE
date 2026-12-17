@@ -6,7 +6,7 @@ use serde_json::json;
 use super::*;
 
 fn build() -> Build {
-    Build { version: semver::Version::parse("1.148.0").unwrap(), release: 0, commit: "aaaa".into(), timestamp: 1_000 }
+    Build { jde: false, version: semver::Version::parse("1.148.0").unwrap(), release: 0, commit: "aaaa".into(), timestamp: 1_000 }
 }
 
 fn entry(version: &str, timestamp: i64) -> Vec<u8> {
@@ -14,23 +14,23 @@ fn entry(version: &str, timestamp: i64) -> Vec<u8> {
 }
 
 fn release(version: &str, product_version: &str, timestamp: i64) -> Vec<u8> {
-    json!({ "version": version, "productVersion": product_version, "timestamp": timestamp, "url": "RSCode-darwin-arm64.zip", "sha256hash": "AB".repeat(32) }).to_string().into_bytes()
+    json!({ "version": version, "productVersion": product_version, "timestamp": timestamp, "url": "JDE-darwin-arm64.zip", "sha256hash": "AB".repeat(32) }).to_string().into_bytes()
 }
 
-const FEED: &str = "https://github.com/rokartur/rscode/releases/latest/download/darwin-arm64.json";
+const FEED: &str = "https://github.com/SomeMedic/JDE/releases/latest/download/darwin-arm64.json";
 
 #[test]
 fn each_channel_has_its_feed_under_the_releases_url() {
-    let releases = "https://github.com/rokartur/rscode/releases";
+    let releases = "https://github.com/SomeMedic/JDE/releases";
     assert_eq!(feed_url(releases, "darwin-arm64", "latest"), FEED);
-    assert_eq!(feed_url(&format!("{releases}/"), "darwin-arm64", "pre-release"), "https://github.com/rokartur/rscode/releases/download/pre-release/darwin-arm64-prerelease.json");
-    assert_eq!(feed_url(releases, "darwin-x64", "latest"), "https://github.com/rokartur/rscode/releases/latest/download/darwin-x64.json");
-    assert_eq!(feed_url(releases, "darwin-x64", "pre-release"), "https://github.com/rokartur/rscode/releases/download/pre-release/darwin-x64-prerelease.json");
+    assert_eq!(feed_url(&format!("{releases}/"), "darwin-arm64", "pre-release"), "https://github.com/SomeMedic/JDE/releases/download/pre-release/darwin-arm64-prerelease.json");
+    assert_eq!(feed_url(releases, "darwin-x64", "latest"), "https://github.com/SomeMedic/JDE/releases/latest/download/darwin-x64.json");
+    assert_eq!(feed_url(releases, "darwin-x64", "pre-release"), "https://github.com/SomeMedic/JDE/releases/download/pre-release/darwin-x64-prerelease.json");
 }
 
 #[test]
 fn a_higher_version_is_an_update_and_a_lower_one_never() {
-    let on = |version: &str, timestamp: i64| Build { version: semver::Version::parse(version).unwrap(), release: 0, commit: "aaaa".into(), timestamp };
+    let on = |version: &str, timestamp: i64| Build { jde: false, version: semver::Version::parse(version).unwrap(), release: 0, commit: "aaaa".into(), timestamp };
     let offered = |feed: &[u8], build: &Build| parse_feed(FEED, 200, feed, build).unwrap().map(|update| update.product_version);
     // Only stable releases: the next stable.
     assert_eq!(offered(&release("bbbb", "1.148.0", 2_000), &on("1.147.0", 1_000)).as_deref(), Some("1.148.0"));
@@ -48,9 +48,9 @@ fn a_higher_version_is_an_update_and_a_lower_one_never() {
 
 #[test]
 fn the_vscode_version_then_the_release_then_the_timestamp_decide() {
-    let on = |version: &str, release: u64, timestamp: i64| Build { version: semver::Version::parse(version).unwrap(), release, commit: "aaaa".into(), timestamp };
+    let on = |version: &str, release: u64, timestamp: i64| Build { jde: false, version: semver::Version::parse(version).unwrap(), release, commit: "aaaa".into(), timestamp };
     let offered = |release: Option<u64>, product_version: &str, timestamp: i64, build: &Build| {
-        let mut feed = json!({ "version": "bbbb", "productVersion": product_version, "timestamp": timestamp, "url": "RSCode-darwin-arm64.zip", "sha256hash": "ab".repeat(32) });
+        let mut feed = json!({ "version": "bbbb", "productVersion": product_version, "timestamp": timestamp, "url": "JDE-darwin-arm64.zip", "sha256hash": "ab".repeat(32) });
         if let Some(release) = release {
             feed["release"] = json!(release);
         }
@@ -84,7 +84,7 @@ fn a_release_that_is_not_a_non_negative_integer_is_refused() {
 #[test]
 fn a_later_build_is_an_update_with_its_zip_beside_the_feed() {
     let update = parse_feed(FEED, 200, &entry("bbbb", 2_000), &build()).unwrap().unwrap();
-    assert_eq!(update.url, "https://github.com/rokartur/rscode/releases/latest/download/RSCode-darwin-arm64.zip");
+    assert_eq!(update.url, "https://github.com/SomeMedic/JDE/releases/latest/download/JDE-darwin-arm64.zip");
     assert_eq!(update.sha256hash, "ab".repeat(32));
     assert_eq!((update.version.as_str(), update.product_version.as_str(), update.timestamp), ("bbbb", "1.148.0", 2_000));
 }
@@ -119,12 +119,12 @@ fn a_feed_without_a_sha256_or_with_a_plain_http_zip_is_refused() {
     feed["sha256hash"] = json!("abc");
     assert!(parse_feed(FEED, 200, feed.to_string().as_bytes(), &build()).is_err());
     feed["sha256hash"] = json!("ab".repeat(32));
-    feed["url"] = json!("http://example.com/RSCode.zip");
+    feed["url"] = json!("http://example.com/JDE.zip");
     assert!(parse_feed(FEED, 200, feed.to_string().as_bytes(), &build()).is_err());
-    feed["url"] = json!("file:///tmp/RSCode.zip");
+    feed["url"] = json!("file:///tmp/JDE.zip");
     assert!(parse_feed(FEED, 200, feed.to_string().as_bytes(), &build()).is_err());
     let local = parse_feed("http://127.0.0.1:8080/darwin-arm64.json", 200, &entry("bbbb", 2_000), &build()).unwrap().unwrap();
-    assert_eq!(local.url, "http://127.0.0.1:8080/RSCode-darwin-arm64.zip");
+    assert_eq!(local.url, "http://127.0.0.1:8080/JDE-darwin-arm64.zip");
 }
 
 /// Answers each request with the next reply, on 127.0.0.1: the releases URL and the requested paths.
@@ -158,7 +158,7 @@ fn config(update_url: String, bundle: &std::path::Path) -> Config {
 }
 
 fn writable_bundle(name: &str) -> PathBuf {
-    let bundle = std::env::temp_dir().join(format!("rscode-service-{name}-{}/RSCode.app", std::process::id()));
+    let bundle = std::env::temp_dir().join(format!("jde-service-{name}-{}/JDE.app", std::process::id()));
     std::fs::create_dir_all(&bundle).unwrap();
     bundle
 }
@@ -209,7 +209,7 @@ fn an_explicit_check_without_an_update_says_so_once(cx: &mut gpui::TestAppContex
 #[cfg(target_os = "macos")]
 fn a_read_only_bundle_fails_the_check_with_squirrels_message_when_explicit(cx: &mut gpui::TestAppContext) {
     let bundle = PathBuf::from("/System/Applications/Calculator.app");
-    let (service, events) = service_with(Ok(Config { bundle, staging: std::env::temp_dir().join("rscode-service-unused"), ..config("http://127.0.0.1:9".into(), std::path::Path::new("/unused")) }), cx);
+    let (service, events) = service_with(Ok(Config { bundle, staging: std::env::temp_dir().join("jde-service-unused"), ..config("http://127.0.0.1:9".into(), std::path::Path::new("/unused")) }), cx);
     service.update(cx, |service, cx| {
         service.reconfigure("manual", "latest", cx);
         service.check_for_updates(false, cx);
@@ -295,7 +295,7 @@ fn an_update_found_on_a_metered_connection_waits_for_download(cx: &mut gpui::Tes
 fn a_deferred_download_starts_once_the_connection_is_not_metered(cx: &mut gpui::TestAppContext) {
     let bundle = writable_bundle("metered-resume");
     let (service, _) = service_with(Ok(config("http://127.0.0.1:9/feed.json".into(), &bundle)), cx);
-    let update = Update { version: "bbbb".into(), product_version: "1.149.0".into(), timestamp: 2_000, url: "http://127.0.0.1:9/a.zip".into(), sha256hash: "ab".repeat(32) };
+    let update = Update { release: 0, version: "bbbb".into(), product_version: "1.149.0".into(), timestamp: 2_000, url: "http://127.0.0.1:9/a.zip".into(), sha256hash: "ab".repeat(32) };
     service.update(cx, |service, cx| {
         service.reconfigure("manual", "latest", cx);
         service.set_metered(true, cx);
@@ -338,7 +338,7 @@ fn a_user_setup_install_downloads_the_setup_of_its_feed(cx: &mut gpui::TestAppCo
     let bundle = writable_bundle("user-setup");
     let setup = "MZ the next setup";
     let hash: String = sha2::Sha256::digest(setup).iter().map(|byte| format!("{byte:02x}")).collect();
-    let feed = json!({ "version": "bbbb", "productVersion": "1.149.0", "timestamp": 2_000, "url": "RSCodeUserSetup.exe", "sha256hash": hash }).to_string();
+    let feed = json!({ "version": "bbbb", "productVersion": "1.149.0", "timestamp": 2_000, "url": "JDEUserSetup.exe", "sha256hash": hash }).to_string();
     let reply = |body: &str| -> &'static str { Box::leak(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_boxed_str()) };
     let (url, paths) = serve(Box::leak(Box::new([reply(&feed), reply(setup)])));
     let platform = format!("{}-user", exthost::stores::CURRENT_TARGET_PLATFORM);
@@ -357,16 +357,16 @@ fn a_user_setup_install_downloads_the_setup_of_its_feed(cx: &mut gpui::TestAppCo
         std::thread::sleep(Duration::from_millis(50));
     }
     let State::Ready { app, .. } = service.read_with(cx, |service, _| service.state().clone()) else { panic!("not ready") };
-    assert_eq!(app, bundle.with_file_name("staging").join("RSCodeSetup-bbbb.exe"));
+    assert_eq!(app, bundle.with_file_name("staging").join("JDESetup-bbbb.exe"));
     assert_eq!(std::fs::read_to_string(&app).unwrap(), setup);
-    assert_eq!(paths.try_iter().collect::<Vec<_>>(), [format!("/latest/download/{platform}.json"), "/latest/download/RSCodeUserSetup.exe".to_owned()]);
+    assert_eq!(paths.try_iter().collect::<Vec<_>>(), [format!("/latest/download/{platform}.json"), "/latest/download/JDEUserSetup.exe".to_owned()]);
 }
 
 #[gpui::test]
 fn restart_starts_only_from_ready_and_a_veto_puts_ready_back(cx: &mut gpui::TestAppContext) {
     let bundle = writable_bundle("restart");
     let (service, _) = service_with(Ok(config("http://127.0.0.1:9/feed.json".into(), &bundle)), cx);
-    let update = Update { version: "bbbb".into(), product_version: "1.148.0".into(), timestamp: 2_000, url: "https://example.com/a.zip".into(), sha256hash: "ab".repeat(32) };
+    let update = Update { release: 0, version: "bbbb".into(), product_version: "1.148.0".into(), timestamp: 2_000, url: "https://example.com/a.zip".into(), sha256hash: "ab".repeat(32) };
     let ready = State::Ready { update: update.clone(), app: bundle.clone() };
     service.update(cx, |service, cx| {
         assert!(!service.begin_restart(cx));
@@ -399,4 +399,38 @@ fn fetch_feed_reads_the_status_and_body_of_a_local_feed() {
     assert_eq!(fetch_feed(&url).unwrap(), (404, b"Not Found".to_vec()));
     assert_eq!(fetch_feed(&url).unwrap(), (200, b"{\n}\n".to_vec()));
     server.join().unwrap();
+}
+
+#[test]
+fn jde_updates_are_ordered_by_product_version_and_build_not_packaging_time() {
+    let installed = Build { jde: true, version: semver::Version::parse("0.1.0").unwrap(), release: 2, ..build() };
+    let offer = |version: &str, number: u64| {
+        let mut feed: serde_json::Value = serde_json::from_slice(&release("bbbb", version, 9_000)).unwrap();
+        feed["jdeVersion"] = json!(version);
+        feed["release"] = json!(number);
+        parse_feed(FEED, 200, feed.to_string().as_bytes(), &installed).unwrap().map(|item| item.product_version)
+    };
+    assert!(parse_feed(FEED, 200, &entry("old-feed", 9_000), &installed).is_err());
+    assert_eq!(offer("0.0.9", 99), None);
+    assert_eq!(offer("0.1.0+build", 2), None);
+    assert_eq!(offer("0.1.0", 2), None);
+    assert_eq!(offer("0.1.0", 3).as_deref(), Some("0.1.0"));
+    assert_eq!(offer("0.1.1", 1).as_deref(), Some("0.1.1"));
+}
+
+#[test]
+fn the_staged_jde_must_be_the_exact_offered_build_and_profile() {
+    let offered = json!({
+        "version": "bbb", "productVersion": "0.2.0", "jdeVersion": "0.2.0", "release": 3,
+        "timestamp": 9000, "sha256hash": "ab".repeat(32), "url": "JDE.zip",
+    });
+    let installed = Build { jde: true, version: semver::Version::parse("0.1.0").unwrap(), ..build() };
+    let update = parse_feed(FEED, 200, offered.to_string().as_bytes(), &installed).unwrap().unwrap();
+    let valid = json!({"commit": "bbb", "jdeVersion": "0.2.0", "release": 3, "dataFolderName": ".jde"});
+    update.check_manifest(&valid).unwrap();
+    for (field, mismatch) in [("commit", json!("aaa")), ("jdeVersion", json!("0.3.0")), ("release", json!(2)), ("dataFolderName", json!(".jde-preview"))] {
+        let mut wrong = valid.clone();
+        wrong[field] = mismatch;
+        assert!(update.check_manifest(&wrong).is_err(), "{field}");
+    }
 }

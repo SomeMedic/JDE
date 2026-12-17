@@ -1,0 +1,6 @@
+{
+  "name": "routes",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "tsc", "test": "node dist/transit.test.js", "start": "node dist/main.js" }
+}

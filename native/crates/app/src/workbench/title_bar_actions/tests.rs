@@ -79,8 +79,8 @@ fn the_title_bar_menus_toggle_the_command_center_and_the_layout_controls(cx: &mu
     let full_width = workbench.update_in(cx, |_, window, _| f32::from(window.viewport_size().width));
     let width = full_width - controls;
     // Keep the press on the draggable space outside the four layout buttons.
-    let mid_y = if cfg!(feature = "jde-preview") { 28. } else { 17. };
-    let bar = point(px(width - if cfg!(feature = "jde-preview") { 184. } else { 150. }), px(15.));
+    let mid_y = if cfg!(feature = "jde-ui") { 28. } else { 17. };
+    let bar = point(px(width - if cfg!(feature = "jde-ui") { 184. } else { 150. }), px(15.));
     let title = point(px(full_width / 2.), px(mid_y));
     let user_settings = || serde_json::from_str::<Value>(&std::fs::read_to_string(dir.join("User/settings.json")).unwrap()).unwrap();
 
@@ -182,7 +182,7 @@ fn title_bar_drag_region<'a>(dir: &str, frameless: bool, cx: &'a mut TestAppCont
     let controls = if frameless { frameless_on_linux(cx) } else { 0. };
     cx.run_until_parked();
     let width = workbench.update_in(cx, |_, window, _| f32::from(window.viewport_size().width));
-    (point(px(width - controls - if cfg!(feature = "jde-preview") { 184. } else { 150. }), px(15.)), cx)
+    (point(px(width - controls - if cfg!(feature = "jde-ui") { 184. } else { 150. }), px(15.)), cx)
 }
 
 fn press(position: Point<Pixels>, click_count: usize, cx: &mut VisualTestContext) {
@@ -319,11 +319,11 @@ fn the_title_bar_menu_shows_contributed_global_actions(cx: &mut TestAppContext) 
     cx.run_until_parked();
     let left = |selector: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn")).left();
     let lead = left("title-bar-action-port.lead", cx);
-    let layout = left(if cfg!(feature = "jde-preview") { "workbench.action.toggleFullScreen" } else { "workbench.action.customizeLayout" }, cx);
+    let layout = left(if cfg!(feature = "jde-ui") { "workbench.action.toggleFullScreen" } else { "workbench.action.customizeLayout" }, cx);
     let nav = left("title-bar-action-port.nav", cx);
     let bell = left("title-bar-action-notifications.toggleList", cx);
     assert!(lead < layout && layout < nav && nav < bell, "{lead:?} {layout:?} {nav:?} {bell:?}");
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         let control = cx.debug_bounds("workbench.action.toggleFullScreen").expect("the full screen control");
         right_click(control.center(), cx);
         assert_eq!(menu_titles(&workbench, cx)[0], "Customize Layout...");

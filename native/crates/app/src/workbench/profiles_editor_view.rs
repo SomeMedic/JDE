@@ -3,7 +3,7 @@
 //! (Use for Current Window, Use for New Windows, its contents and the folders and workspaces using it), or the form
 //! of a new profile (name, the profile to copy from, Create).
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
 
 use std::cell::Cell;
@@ -46,7 +46,7 @@ pub struct ProfilesEditor {
     pub name_view: InputView,
     pub name_focus: Option<FocusHandle>,
     pub focus: Option<FocusHandle>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     details: Option<preview::ProfileDetails>,
     expanded: HashSet<&'static str>,
     /// The Icon row's icon, the picker's anchor.
@@ -134,7 +134,7 @@ impl Workbench {
     pub(super) fn dispose_profiles_editor(&mut self, cx: &mut Context<Self>) {
         let editor = &mut self.user_data_profiles.editor;
         editor.open = false;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         { editor.details = None; }
         editor.new_profile = None;
         self.icon_select.picker = None;
@@ -148,7 +148,7 @@ impl Workbench {
         let copy = copy_flags(copy_from.as_deref(), template.as_ref());
         let editor = &mut self.user_data_profiles.editor;
         self.icon_select.picker = None;
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         { editor.details = None; }
         editor.new_profile = Some(NewProfile { copy_from, template, error: None, default_name: name.clone(), icon: icon.clone(), default_icon: icon, preview: None, use_default: BTreeSet::new(), copy });
         editor.selected = None;
@@ -183,7 +183,7 @@ impl Workbench {
     fn select_profile(&mut self, profile: &Profile, cx: &mut Context<Self>) {
         let editor = &mut self.user_data_profiles.editor;
         editor.selected = Some(profile.id.clone());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         { editor.details = None; }
         editor.new_profile = None;
         self.icon_select.picker = None;
@@ -280,7 +280,7 @@ impl Workbench {
         if let Some(template) = template
             && let Err(error) = self.apply_profile_template(&template, &profile, cx)
         {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not apply profile '{0}'. {1}", &[&profile.name, &error]));
         }
         if !preview {
             return self.finish_new_profile(&profile, cx);
@@ -310,13 +310,13 @@ impl Workbench {
         let Some(new_profile) = &mut self.user_data_profiles.editor.new_profile else { return };
         if let Some(previewed) = new_profile.preview.take() {
             self.remove_profile(&previewed, window, cx);
-            if !cfg!(feature = "jde-preview") { return; }
+            if !cfg!(feature = "jde-ui") { return; }
         }
         let editor = &mut self.user_data_profiles.editor;
         editor.new_profile = None;
         self.icon_select.picker = None;
         editor.selected = self.user_data_profiles.state.as_ref().map(|state| state.current.id.clone());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         {
             editor.name = InputBox::new(self.user_data_profiles.state.as_ref().map(|state| state.current.name.clone()).unwrap_or_default());
             editor.name_view.reset();
@@ -374,7 +374,7 @@ impl Workbench {
         }
         let update = storage::profiles::UpdateOptions { icon: Some(Some(icon.to_owned())), ..Default::default() };
         if let Err(error) = self.edit_profiles(cx, |profiles, storage| profiles.update_profile(id, update, storage)) {
-            self.notify_error(error);
+            self.notify_error(crate::nls::format("Could not update the profile. {0}", &[&error]));
         }
         cx.notify();
     }
@@ -404,7 +404,7 @@ impl Workbench {
         flags.retain(|_, used| *used);
         let update = storage::profiles::UpdateOptions { use_default_flags: Some(flags), ..Default::default() };
         if let Err(error) = self.edit_profiles(cx, |profiles, storage| profiles.update_profile(profile_id, update, storage)) {
-            return self.notify_error(error);
+            return self.notify_error(crate::nls::format("Could not update the profile. {0}", &[&error]));
         }
         self.on_did_change_profiles(window, cx);
     }
@@ -472,7 +472,7 @@ impl Workbench {
                 .when(index == 0 || index != active + 1, |button| button.border_l_1())
                 .when(index == 0, |button| button.rounded_l(px(3.)))
                 .when(index == last, |button| button.rounded_r(px(3.)))
-                .when(cfg!(feature = "jde-preview"), |button| {
+                .when(cfg!(feature = "jde-ui"), |button| {
                     let accent = self.foreground_or("textLink.foreground");
                     let ink = self.color("foreground");
                     button.h(px(27.)).rounded(px(7.)).border_color(gpui::transparent_black()).px(px(9.)).text_size(px(12.))
@@ -567,8 +567,8 @@ impl Workbench {
             let written = std::fs::write(&path, template.to_string());
             let _ = workbench.update(cx, |workbench, cx| {
                 match written {
-                    Ok(()) => drop(workbench.prompt_notification(crate::notifications::Severity::Info, crate::nls::tr("Profile '{0}' was exported successfully.").replace("{0}", &name), &[])),
-                    Err(error) => workbench.notify_error(format!("{}: {error}", path.display())),
+                    Ok(()) => drop(workbench.prompt_notification(crate::notifications::Severity::Info, crate::nls::format("Profile '{0}' was exported successfully.", &[&name]), &[])),
+                    Err(error) => workbench.notify_error(crate::nls::format("Could not export the profile to '{0}'. {1}", &[&path.to_string_lossy(), &error.to_string()])),
                 }
                 cx.notify();
             });
@@ -623,7 +623,7 @@ impl Workbench {
             let template = fetched.await;
             let _ = workbench.update_in(cx, |workbench, window, cx| match template {
                 Ok(template) => workbench.start_new_profile(None, Some(template), window, cx),
-                Err(error) => workbench.notify_error(error),
+                Err(error) => workbench.notify_error(crate::nls::format("Could not import the profile. {0}", &[&error])),
             });
         })
         .detach();
@@ -639,7 +639,7 @@ impl Workbench {
             let template = std::fs::read_to_string(&path).map_err(|error| error.to_string()).and_then(|content| profile_template::parse_template(&content));
             let _ = workbench.update_in(cx, |workbench, window, cx| match template {
                 Ok(template) => workbench.start_new_profile(None, Some(template), window, cx),
-                Err(error) => workbench.notify_error(error),
+                Err(error) => workbench.notify_error(crate::nls::format("Could not import the profile. {0}", &[&error])),
             });
         })
         .detach();
@@ -703,7 +703,7 @@ impl Workbench {
     }
 
     pub(super) fn profiles_editor_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = ModalHeader { icon: if cfg!(feature = "jde-preview") { "account" } else { "settings" }, title: crate::nls::tr("Profiles"), json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
+        let header = ModalHeader { icon: if cfg!(feature = "jde-ui") { "account" } else { "settings" }, title: crate::nls::tr("Profiles"), json_title: "", json_command: "", json_args: Vec::new(), resource: None, args: Vec::new() };
         let focus = self.user_data_profiles.editor.focus.clone().expect("the editor is open");
         self.modal_editor_part(header, &focus, window, cx, |workbench, width, height, window, cx| workbench.profiles_editor_pane(width, height, window, cx))
     }
@@ -724,7 +724,7 @@ impl Workbench {
         let previewed = self.user_data_profiles.editor.new_profile.as_ref().and_then(|new_profile| new_profile.preview.as_ref()).map(|profile| profile.id.clone());
         let profiles: Vec<Profile> = cx.global::<UserDataProfilesService>().profiles.profiles().into_iter().filter(|profile| Some(&profile.id) != previewed.as_ref()).collect();
         let current = state.current.clone();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if width > 0. {
             return self.preview_profiles_pane(width, &profiles, &current, window, cx);
         }
@@ -1161,7 +1161,7 @@ impl Workbench {
             .text_color(self.color(foreground))
             .border_1()
             .border_color(self.theme.color(if primary { "button.border" } else { "button.secondaryBorder" }).unwrap_or(gpui::transparent_black().into()))
-            .when(cfg!(feature = "jde-preview"), |button| button.flex_none().mr(px(0.)).rounded(px(10.)).py(px(8.)).px(px(14.)))
+            .when(cfg!(feature = "jde-ui"), |button| button.flex_none().mr(px(0.)).rounded(px(10.)).py(px(8.)).px(px(14.)))
             .when(!enabled, |button| button.opacity(0.4))
             .when(enabled, |button| {
                 button

@@ -633,7 +633,7 @@ pub fn parse(text: &str, errors: &mut Vec<ParseError>, options: ParseOptions) ->
 
 /// Settings cannot be safely patched when the parser reads the last occurrence
 /// of a key but the syntax tree edit would replace the first one.
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(crate) fn parse_unique_object(text: &str) -> Result<Map<String, Value>, Option<String>> {
     let mut errors = Vec::new();
     let mut builder = ValueBuilder { stack: vec![(Value::Array(Vec::new()), None)], errors: &mut errors, duplicate: None };

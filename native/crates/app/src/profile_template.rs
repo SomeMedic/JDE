@@ -75,7 +75,7 @@ pub fn export_template(profile: &Profile, name: &str, flags: Flags, registry: &R
 
 /// `isUserDataProfileTemplate` after `JSON.parse`.
 pub fn parse_template(content: &str) -> Result<Value, String> {
-    let invalid = || "Invalid profile content.".to_owned();
+    let invalid = || crate::nls::tr("Invalid profile content.").to_owned();
     let template: Value = serde_json::from_str(content).map_err(|_| invalid())?;
     let string_or_missing = |key: &str| template.get(key).is_none_or(Value::is_string);
     match template.is_object() && ["settings", "globalState", "extensions", "mcp"].into_iter().all(string_or_missing) {

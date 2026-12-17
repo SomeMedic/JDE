@@ -115,9 +115,15 @@ jobs:
       - id: build
         if: github.event_name != 'pull_request' && !cancelled()
         working-directory: native
-        run: cargo build -p app --locked
-      - if: ${{ github.event_name != 'pull_request' && !cancelled() && steps.build.outcome == 'success' }}
-        run: APP=native/target/debug/rscode VSCODE_GPUI_EXTENSIONS=$PWD/upstream/extensions port/tools/linux/smoke
+        run: cargo build --release -p app --locked --features gpui_platform/runtime_shaders
+      - name: Package the default JDE build from source
+        if: github.event_name != 'pull_request' && steps.build.outcome == 'success'
+        run: |
+          JDE_MAC_RUNTIME="$RUNNER_TEMP/jde-mac-runtime" OUT="$RUNNER_TEMP/JDE.app" bun port/tools/package-app --local
+          codesign --verify --deep --strict "$RUNNER_TEMP/JDE.app"
+      - name: Smoke test the packaged editor
+        if: github.event_name != 'pull_request' && success()
+        run: APP="$RUNNER_TEMP/JDE.app/Contents/MacOS/jde" port/tools/linux/smoke
 
   # The app itself, which no test starts: a window, the extension host, git and emmet active, an edit saved to disk.
   # Runs on main/dispatch (CD), not on pull requests; macOS's smoke run is in safety-macos.

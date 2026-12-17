@@ -59,6 +59,34 @@ fn keyboard_focus_skips_separators_and_disabled_items_and_loops() {
     assert_eq!(focus_next(&[item(false)], 0), None);
 }
 
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
+fn long_context_menu_scrolls_to_the_last_command(cx: &mut TestAppContext) {
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx));
+    let viewport = workbench.update_in(cx, |workbench, window, cx| {
+        let actions = (0..100).map(|i| MenuAction::Command {
+            id: format!("cmd.{i}"), title: format!("Открыть в новом окне проекта {i}"), enabled: true, checked: false, alt: None,
+        }).collect();
+        workbench.show_context_menu_actions(actions, &Default::default(), Bounds::default(), vec![], window, cx);
+        window.viewport_size()
+    });
+    cx.run_until_parked();
+    let panel = cx.debug_bounds("context-menu-0").unwrap();
+    assert!(panel.top() >= px(0.) && panel.bottom() <= viewport.height);
+    cx.simulate_keystrokes("end");
+    cx.run_until_parked();
+    let row = cx.debug_bounds("context-menu-highlight-0").expect("End reveals the last command");
+    assert!(row.top() >= panel.top() && row.bottom() <= panel.bottom());
+    workbench.read_with(cx, |workbench, _| {
+        let root = &workbench.context_menu.as_ref().unwrap().levels[0];
+        assert_eq!(root.focused, Some(99));
+        assert!(root.scroll.get().unwrap().offset().y < px(0.));
+    });
+}
+
 /// globalCompositeBar.ts: the Manage menu opens right of the button, top aligned, or bottom aligned near the edge.
 #[test]
 fn the_manage_menu_opens_beside_its_button() {
@@ -110,7 +138,7 @@ fn submenus_open_on_hover_and_keys_and_run_their_items(cx: &mut TestAppContext) 
         let root = &workbench.context_menu.as_ref().unwrap().levels[0];
         (root.origin, root.width)
     });
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         let panel = cx.debug_bounds("context-menu-0").expect("root menu");
         assert_eq!(panel.origin, origin);
@@ -123,7 +151,7 @@ fn submenus_open_on_hover_and_keys_and_run_their_items(cx: &mut TestAppContext) 
     cx.executor().advance_clock(Duration::from_millis(249));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(1)]), "the submenu waits 250ms");
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     assert!(cx.debug_bounds("context-menu-highlight-0").unwrap().contains(&row(1.)));
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
@@ -135,7 +163,7 @@ fn submenus_open_on_hover_and_keys_and_run_their_items(cx: &mut TestAppContext) 
     cx.executor().advance_clock(Duration::from_millis(749));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(0), None]));
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     assert!(cx.debug_bounds("context-menu-highlight-0").unwrap().contains(&row(0.)));
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();

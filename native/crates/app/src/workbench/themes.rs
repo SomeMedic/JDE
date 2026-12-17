@@ -15,7 +15,7 @@ use crate::commands::Outcome;
 use crate::main_thread_quick_open::Owner;
 use crate::quick_input::{Button, Entry, Event, Item, Kind, QuickInput};
 use crate::theme::{ColorThemeEntry, ThemeKind};
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 use crate::theme::{JDE_DESIGN, JDE_THEMES, jde_theme_label};
 
 const COLOR_THEME_SETTING: &str = "workbench.colorTheme";
@@ -324,7 +324,7 @@ impl Workbench {
                 if let Some(theme) = restore {
                     // Cancellation must never overwrite a stored value, including
                     // a legacy theme that fell back to the JDE default on load.
-                    let target = if cfg!(feature = "jde-preview") && theme_type == ThemeType::Color { SettingTarget::Preview } else { SettingTarget::Auto };
+                    let target = if cfg!(feature = "jde-ui") && theme_type == ThemeType::Color { SettingTarget::Preview } else { SettingTarget::Auto };
                     self.set_theme(theme_type, &theme, target, cx);
                 }
             }
@@ -352,7 +352,7 @@ impl Workbench {
         let settings = self.settings.lock().unwrap();
         let key = color_theme_setting_id(&settings, self.host_colors);
         let configured = settings.get_value(Some(key), &Default::default());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let configured = if self.color_themes.first().is_some_and(|theme| theme.extension_id == JDE_DESIGN)
             && !self.color_themes.iter().any(|entry| Some(entry.settings_id.as_str()) == configured.as_ref().and_then(serde_json::Value::as_str))
         {
@@ -433,7 +433,7 @@ impl Workbench {
 /// The `selectTheme` picks without a preferred color scheme: light, dark, then high contrast themes, each
 /// group headed by a separator (`toEntries`), with the settings id of each item by handle.
 fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     if themes.iter().any(|entry| entry.extension_id == JDE_DESIGN) {
         return JDE_THEMES.iter()
             .filter(|(id, _)| themes.iter().any(|entry| entry.extension_id == JDE_DESIGN && entry.settings_id == *id))

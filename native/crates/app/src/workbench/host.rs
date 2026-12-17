@@ -81,7 +81,8 @@ impl Workbench {
 
     /// window.ts `vscode:showResolveShellEnvError`: the error of resolving the login shell's environment at startup.
     pub fn show_resolve_shell_env_error(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
-        let reply = self.prompt_notification(crate::notifications::Severity::Error, message, &["Restart", "Configure", "Learn More"]);
+        let choices = ["Restart", "Configure", "Learn More"].map(crate::nls::tr);
+        let reply = self.prompt_notification(crate::notifications::Severity::Error, message, &choices);
         cx.spawn_in(window, async move |workbench, cx| {
             let Ok(Ok(choice)) = reply.await else { return };
             let _ = workbench.update_in(cx, |workbench, window, cx| match choice.as_u64() {

@@ -126,7 +126,7 @@ impl Workbench {
                             .text_size(px(20.))
                             .line_height(px(36.))
                             .child(art::logo(35.))
-                            .child("JDE Preview 14"),
+                            .child(format!("{} {}", crate::product::name_short(), crate::product::display_version())),
                     )
                     .child(
                         div()
@@ -225,7 +225,8 @@ impl Workbench {
         div().flex().gap(px(8.)).children(tiles)
     }
 
-    pub(in crate::workbench) fn preview_updates_body(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(in crate::workbench) fn preview_updates_body(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let turn = self.service_passage("jde-updates-page", 0, window);
         let foreground = self.foreground_or("foreground");
         let muted = self.foreground_or("descriptionForeground");
         let accent = self.foreground_or("textLink.foreground");
@@ -319,11 +320,11 @@ impl Workbench {
             .debug_selector(|| "jde-preview-updates".into())
             .flex().flex_col().items_center()
             .text_size(px(14.)).line_height(px(22.)).text_color(foreground)
-            .child(self.preview_updates_hero(compact))
-            .child(div().w(relative(0.88)).max_w(px(985.)).py(px(38.)).gap(px(if compact { 34. } else { 58. })).flex_none().flex().flex_col().items_start()
+            .child(turn.reveal(self.preview_updates_hero(compact), 0))
+            .child(div().w(relative(0.88)).max_w(px(985.)).map(|d| turn.reveal(d, 1)).py(px(38.)).gap(px(if compact { 34. } else { 58. })).flex_none().flex().flex_col().items_start()
                 .child(row()
-                    .child(text(local("Settings at Your Fingertips", "Настройки под рукой"),
-                        local("Adjust the editor, files, terminal and window without leaving your project. The code preview reflects changes as you make them.", "Настраивайте редактор, файлы, терминал и окно прямо в проекте. На примере кода сразу видно, как изменится его оформление.")).child(link))
+                    .child(text(local("Smoother Navigation", "Плавные переходы"),
+                        local("Try switching between settings or guide steps. To skip transitions, set workbench.reduceMotion to “on” in Settings.", "Переключите раздел настроек или перейдите к следующему шагу урока. Чтобы отключить переходы, задайте для workbench.reduceMotion значение «on».")).child(link))
                     .child(image().child(settings_button("updates-settings-sample").child(self.preview_updates_settings()))))
                 .child(row()
                     .child(text(local("Five JDE Themes", "Пять тем JDE"),

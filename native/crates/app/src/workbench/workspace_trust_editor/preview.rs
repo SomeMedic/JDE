@@ -11,10 +11,10 @@ fn local(en: &'static str, ru: &'static str) -> &'static str {
 
 fn action(target: &str, trust: bool) -> &'static str {
     match (target, trust) {
-        (_, false) => local("Revoke Trust", "Отозвать доверие"),
-        ("folder", true) => local("Trust Folder", "Доверять папке"),
-        ("workspace", true) => local("Trust Workspace", "Доверять рабочей области"),
-        _ => local("Trust Window", "Доверять окну"),
+        (_, false) => crate::nls::tr("Revoke Trust"),
+        ("folder", true) => crate::nls::tr("Trust Folder"),
+        ("workspace", true) => crate::nls::tr("Trust Workspace"),
+        _ => crate::nls::tr("Trust Window"),
     }
 }
 
@@ -38,21 +38,15 @@ impl Workbench {
         }
         let label = action(self.trust_target(), trust);
         let description = if trust {
-            local(
-                "Tasks, debugging and extensions will be able to run code here.",
-                "Задачи, отладка и расширения смогут запускать код.",
-            )
+            crate::nls::tr("Tasks, debugging and extensions will be able to run code here.")
         } else {
-            local("Restrictions will apply again.", "Снова начнут действовать ограничения.")
+            crate::nls::tr("Restrictions will apply again.")
         };
         self.prompt_for_trust_action(label, format!("{description}\n{}", self.trust_location()), window, cx, move |w, window, cx| {
             if w.workspace_trust.is_trusted() != trust {
                 w.set_workspace_trust(trust, window, cx);
                 if !trust && w.workspace_trust.is_trusted() {
-                    w.notify_error(local(
-                        "This project is still trusted. Check the trusted parent folders and trust settings.",
-                        "Доверие к проекту сохранилось. Проверьте родительские папки в списке доверенных и настройки доверия.",
-                    ));
+                    w.notify_error(crate::nls::tr("This project is still trusted. Check the trusted parent folders and trust settings."));
                 }
             }
         });
@@ -60,8 +54,8 @@ impl Workbench {
 
     /// Removing a parent can affect other workspaces, so name the actual entry.
     pub(super) fn confirm_remove_trusted_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let label = local("Remove from Trusted Folders", "Убрать из доверенных папок");
-        let description = local("This may also affect projects inside this folder.", "Это может затронуть и другие проекты в этой папке.");
+        let label = crate::nls::tr("Remove from Trusted Folders");
+        let description = crate::nls::tr("This may also affect projects inside this folder.");
         self.prompt_for_trust_action(label, format!("{description}\n{}", path_label(&path, None)), window, cx, move |w, window, cx| {
             if w.workspace_trust.trusted_paths().any(|entry| entry == path) {
                 w.delete_trusted_folder(&path, window, cx);

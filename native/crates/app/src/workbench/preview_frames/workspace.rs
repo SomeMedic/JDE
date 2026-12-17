@@ -73,9 +73,17 @@ fn capture_workspace_acceptance() {
         let user = fixture.join("User");
         fs::create_dir_all(&user).unwrap();
         let mut defaults = json!({"workbench.reduceMotion":"off","explorer.compactFolders":false,"jde.winter.snow":true});
+        let service_motion = std::env::var("JDE_TEST_SERVICE_MOTION").ok();
+        let reduced = service_motion.as_deref() == Some("reduced");
+        if reduced {
+            defaults["workbench.reduceMotion"] = json!("on");
+        }
         if std::env::var_os("JDE_TEST_LARGE_UI").is_some() {
             defaults["jde.ui.fontFamily"] = json!(".SystemUIFont");
             defaults["jde.ui.fontSize"] = json!(18);
+        }
+        if let Ok(font) = std::env::var("JDE_TEST_UI_FAMILY") {
+            defaults["jde.ui.fontFamily"] = json!(font);
         }
         if std::env::var_os("JDE_TEST_DETAILS").is_some() {
             defaults["window.autoDetectColorScheme"] = json!(false);
@@ -153,7 +161,7 @@ fn capture_workspace_acceptance() {
         };
         render(&mut cx);
         cx.update(|cx| handle.update(cx, |w, window, cx| {
-            assert!(!w.is_motion_reduced());
+            assert_eq!(w.is_motion_reduced(), reduced);
             assert!(w.terminal_view_visible());
             assert_eq!(w.editors.active().unwrap().document().path, flight);
             assert!(!w.editors.active().unwrap().is_dirty());
@@ -166,6 +174,105 @@ fn capture_workspace_acceptance() {
             assert!(text.contains(if compact { "128 passed" } else { "3 passed" }), "{text}");
             cx.notify();
         }).unwrap());
+
+        #[cfg(feature = "screenshot")]
+        if std::env::var_os("JDE_TEST_VISUAL_MATRIX").is_some() {
+            use crate::notifications::Severity;
+            use crate::workbench::dialog_view::{CustomDialog, DialogButton};
+            let ru = locale == "ru";
+            let local = |ru_label: &'static str, en_label: &'static str| if ru { ru_label } else { en_label };
+            let capture = |name: &str, width, height, scale, cx: &mut HeadlessAppContext| {
+                cx.update_window(handle.into(), |_, window, _| window.resize(size(px(width), px(height)))).unwrap();
+                cx.simulate_window_scale_factor_change(handle.into(), scale);
+                render(cx);
+                std::thread::sleep(std::time::Duration::from_millis(340));
+                render(cx);
+                let image = cx.capture_screenshot(handle.into()).unwrap();
+                assert_eq!(image.dimensions(), ((width * scale) as u32, (height * scale) as u32));
+                image.save(output.join(format!("{name}-{width}.png"))).unwrap();
+            };
+            if std::env::var_os("JDE_TEST_NOTICES").is_some() {
+                // Use the product's actual warning and actions. Braces in the
+                // filename must survive formatting in either display language.
+                let path = folder.join("navigation-{1}.txt");
+                fs::write(&path, "step\n  waypoint\n".repeat(150_001)).unwrap();
+                cx.update(|cx| handle.update(cx, |w, window, cx| {
+                    w.open_file(path.clone(), false, window, cx);
+                    let item = &w.notifications.model.items[0];
+                    assert!(item.message.raw.starts_with(local("navigation-{1}.txt — большой файл.", "navigation-{1}.txt: tokenization")));
+                    assert_eq!(item.primary[0].label, local("Больше не показывать", "Don't Show Again"));
+                    assert_eq!(item.primary[1].label, local("Включить функции", "Forcefully Enable Features"));
+                    drop(w.execute_command("notifications.showList", vec![], window, cx));
+                    assert!(w.notifications.center_visible);
+                }).unwrap());
+                capture("large-file", 1152., 720., 1., &mut cx);
+                cx.update(|cx| handle.update(cx, |w, window, cx| {
+                    drop(w.execute_command("notifications.hideList", vec![], window, cx));
+                    let timed_out = crate::nls::tr("Unable to resolve your shell environment in a reasonable time. Please review your shell configuration and restart.");
+                    w.show_resolve_shell_env_error(timed_out.into(), window, cx);
+                    let item = &w.notifications.model.items[0];
+                    assert!(item.message.raw.starts_with(local("Истекло время ожидания", "Unable to resolve your shell environment")));
+                    assert_eq!(item.primary[0].label, local("Перезапустить", "Restart"));
+                    assert_eq!(item.primary[1].label, local("Настроить", "Configure"));
+                    assert_eq!(item.primary[2].label, local("Подробнее", "Learn More"));
+                    drop(w.execute_command("notifications.showList", vec![], window, cx));
+                    assert!(w.notifications.center_visible);
+                }).unwrap());
+                capture("notices", 860., 550., 1., &mut cx);
+                cx.update_window(handle.into(), |_, window, _| window.remove_window()).unwrap();
+                fs::remove_file(path).unwrap();
+                return;
+            }
+            for &(id, code) in crate::theme::JDE_THEMES.iter() {
+                cx.update(|cx| handle.update(cx, |w, _, cx| {
+                    w.winter.seek_ms(Some(14_000));
+                    w.set_color_theme(id, SettingTarget::Preview, cx);
+                    assert_eq!(w.theme.settings_id, id);
+                    assert_eq!(w.editors.active().unwrap().document().path, flight);
+                    assert!(w.terminal_view_visible());
+                }).unwrap());
+                capture(code, 1152., 720., 2., &mut cx);
+            }
+            cx.update(|cx| handle.update(cx, |w, _, cx| {
+                w.restore_color_theme(cx);
+                w.notify_warning(local("Расширение не ответило вовремя", "The extension did not respond in time"));
+                let _reply = w.prompt_notification(Severity::Error,
+                    local("Не удалось сохранить файл. Содержимое изменено другой программой.", "Unable to save. Another application changed the file."),
+                    &[local("Сравнить с сохранённой версией", "Compare with saved version"),
+                      local("Сохранить в другом расположении", "Save in another location")]);
+                cx.notify();
+            }).unwrap());
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                w.execute_command("notifications.showList", vec![], window, cx);
+                assert!(w.notifications.center_visible);
+            }).unwrap());
+            capture("notification", 860., 550., 1., &mut cx);
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                w.execute_command("notifications.hideList", vec![], window, cx);
+                let _answer = w.show_custom_dialog(CustomDialog {
+                    icon: "warning", message: local("Есть несохранённые файлы", "Unsaved files").into(),
+                    detail: Some(local("Изменения будут потеряны, если закрыть окно без сохранения.", "Closing this window will discard your changes.").into()),
+                    details: vec![], inputs: vec![], checkbox: None, checkbox_checked: false, cancel: Some(1),
+                    buttons: vec![
+                        DialogButton { label: local("Сохранить изменения во всех открытых редакторах рабочей области", "Save changes in all open workspace editors").into(), detail: None },
+                        DialogButton { label: local("Отмена", "Cancel").into(), detail: None },
+                    ],
+                }, cx);
+            }).unwrap());
+            capture("dialog", 720., 480., 2., &mut cx);
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                w.close_custom_dialog(1, cx);
+                w.execute_command("workbench.action.openSettings2", vec![], window, cx);
+            }).unwrap());
+            capture("basics", 850., 560., 2., &mut cx);
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                w.preview_open_basic_section(4, window, cx);
+            }).unwrap());
+            capture("window", 900., 610., 1., &mut cx);
+            capture("window", 1440., 900., 2., &mut cx);
+            cx.update_window(handle.into(), |_, window, _| window.remove_window()).unwrap();
+            break;
+        }
 
         #[cfg(feature = "screenshot")]
         if std::env::var_os("JDE_TEST_FILES_HOVER").is_some() {
@@ -199,10 +306,45 @@ fn capture_workspace_acceptance() {
 
         #[cfg(feature = "screenshot")]
         if std::env::var_os("JDE_TEST_SERVICES").is_some() {
+            // Advance the same tracks as a live window. The optional filmstrip uses
+            // the actual Metal renderer at fixed times, independent of PNG write speed.
+            let seek = |ms, cx: &mut HeadlessAppContext| {
+                cx.update(|cx| handle.update(cx, |w, _, cx| {
+                    w.part_grid.motion.seek_ms(Some(ms));
+                    cx.notify();
+                }).unwrap());
+            };
+            let timed = service_motion.is_some();
+            if timed {
+                seek(0, &mut cx);
+            }
             let capture = |name: &str, cx: &mut HeadlessAppContext| {
                 render(cx);
                 std::thread::sleep(std::time::Duration::from_millis(210));
-                frame(cx).save(output.join(format!("{name}-{width}.png"))).unwrap();
+                let mut first = None;
+                if timed && !matches!(name, "hover" | "restricted") {
+                    let step = if compact && !reduced { 1 } else { 4 };
+                    for i in (0..12).step_by(step) {
+                        seek((i * 1000 + 30) / 60, cx);
+                        let image = frame(cx);
+                        image.save(output.join(format!("{name}-{width}-{i:02}.png"))).unwrap();
+                        if i == 0 {
+                            first = Some(image);
+                        }
+                    }
+                }
+                if timed {
+                    seek(260, cx);
+                }
+                let settled = frame(cx);
+                settled.save(output.join(format!("{name}-{width}.png"))).unwrap();
+                if let Some(first) = first {
+                    // Dynamic data in the process list is captured separately.
+                    assert_eq!(first == settled, reduced, "{name} at {width}, reduced motion = {reduced}");
+                }
+                if timed {
+                    seek(0, cx);
+                }
                 eprintln!("captured {name}-{width}");
             };
             let run = |cmd: &'static str, cx: &mut HeadlessAppContext| {
@@ -240,8 +382,21 @@ fn capture_workspace_acceptance() {
                 }).unwrap());
                 capture(section, &mut cx);
             }
+            if timed {
+                cx.update(|cx| handle.update(cx, |w, window, cx| w.open_advanced_settings(window, cx)).unwrap());
+                capture("advanced", &mut cx);
+                cx.update(|cx| handle.update(cx, |w, window, cx| w.open_jde_about(window, cx)).unwrap());
+                capture("about", &mut cx);
+            }
             close(&mut cx);
+            if timed {
+                capture("close-settings", &mut cx);
+                seek(500, &mut cx);
+            }
             run("workbench.action.togglePanel", &mut cx);
+            if timed {
+                seek(0, &mut cx);
+            }
             run("workbench.action.openWalkthrough", &mut cx);
             capture("welcome", &mut cx);
             run("welcome.showAllWalkthroughs", &mut cx);
@@ -250,6 +405,14 @@ fn capture_workspace_acceptance() {
                 w.execute_command("workbench.action.openWalkthrough", vec![json!({"category":"jde.welcome","step":"find"})], window, cx);
             }).unwrap());
             capture("lesson", &mut cx);
+            if timed {
+                cx.update(|cx| handle.update(cx, |w, window, cx| {
+                    w.execute_command("workbench.action.openWalkthrough", vec![json!({"category":"jde.welcome","step":"terminal"})], window, cx);
+                }).unwrap());
+                capture("next", &mut cx);
+                run("welcome.showAllWalkthroughs", &mut cx);
+                capture("back", &mut cx);
+            }
             run("workbench.action.openGlobalKeybindings", &mut cx);
             capture("keys", &mut cx);
             run("keybindings.editor.focusKeybindings", &mut cx);
@@ -301,6 +464,9 @@ fn capture_workspace_acceptance() {
             }).unwrap());
             capture("trusted", &mut cx);
             close(&mut cx);
+            if timed {
+                seek(260, &mut cx);
+            }
             let workbench = cx.update(|cx| handle.entity(cx).unwrap());
             let process = cx.open_window(size(px(820.), px(570.)), |window, cx| {
                 crate::workbench::process_explorer::preview_process_window(workbench, window, cx)

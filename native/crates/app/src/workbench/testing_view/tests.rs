@@ -21,7 +21,7 @@ fn workbench(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTe
     })
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn testing_welcome_button_grows_to_fit_the_caption_in_a_narrow_sidebar(app: &mut TestAppContext) {
     use crate::workbench::part_grid::tests::{open, stores};

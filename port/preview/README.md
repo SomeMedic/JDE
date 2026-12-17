@@ -1,15 +1,22 @@
-# JDE Preview 14
+# JDE Preview
 
-Локальная сборка для проверки служебных страниц и настроек на macOS. Обычная JDE открывает свой профиль. У Preview отдельные идентификатор `dev.somemedic.jde.preview14`, профиль `~/.jde-preview-14`, каталог расширений и хранилище. Сборка не регистрирует типы документов и ссылки в Finder.
+Утверждённый интерфейс входит в обычную JDE по умолчанию. Флаг `jde-preview` изолирует экспериментальную сборку с идентификатором `dev.somemedic.jde.preview`, профилем `~/.jde-preview` и собственными расширениями. Нумерованные профили прежних сборок остаются на месте.
+
+## Движение на служебных страницах
+
+При открытии страницы заголовок появляется чуть раньше содержимого. Переход занимает до 196 мс. В руководствах и основных настройках направление смены раздела видно по смещению до 9 пикселей за 156 мс. В областях с прокруткой, таблицами и встроенным веб-представлением меняется прозрачность. При закрытии модального окна редактор получает управление сразу, затемнение исчезает за 108 мс.
+
+Для проверки откройте «Добро пожаловать», перейдите в «Руководства», выберите урок, смените шаг и вернитесь к списку. В настройках переключите разделы, перейдите к расширенным настройкам и закройте окно в середине перехода. Повторите с `workbench.reduceMotion` в значении `on`. В этом режиме и при высокой контрастности новые переходы отключены.
 
 ## Сборка
 
-Нужны [окружение JDE](../../docs/JDE.md), исходники Code OSS 1.150.0 в `VSCODE_SRC` и готовый локальный пакет с совместимым runtime. Запускайте команды из корня проекта. Укажите путь к подписанному пакету обычной JDE с совместимым runtime в `JDE_RUNTIME`. При использовании резервной копии достаточно распаковать её во временный каталог на время сборки. Для повторной сборки выберите новый свободный выходной путь.
+Подготовьте [окружение JDE](../../docs/JDE.md) и исходники Code OSS 1.150.0 в `VSCODE_SRC`. Запускайте команды из корня проекта. Для повторной упаковки выберите новый свободный путь.
 
 ```sh
+bun port/tools/build-exthost
 (cd native && cargo build --locked --release -p app --features gpui_platform/runtime_shaders,jde-preview)
-python3 port/tools/jde-local-app "${CARGO_TARGET_DIR:-native/target}/release/rscode" "output/preview-14/JDE Preview 14.app" --runtime "${JDE_RUNTIME:?}" --preview
-codesign --verify --deep --strict "output/preview-14/JDE Preview 14.app"
+OUT="$PWD/output/JDE Preview.app" bun port/tools/package-app --local --preview
+codesign --verify --deep --strict "output/JDE Preview.app"
 ```
 
 Флаг сборки и параметр упаковщика должны совпадать. Проверка выполняется до копирования. Подпись локальная, для запуска на машине сборки.
@@ -22,7 +29,9 @@ codesign --verify --deep --strict "output/preview-14/JDE Preview 14.app"
 
 Для проверки служебных страниц задайте `JDE_TEST_SERVICES=1` при запуске теста `capture_workspace_acceptance`. Повторите запуск с `JDE_TEST_LOCALE=ru` и `JDE_TEST_LOCALE=en` в разных каталогах снимков. Добавьте `JDE_TEST_LARGE_UI=1`, чтобы проверить системную гарнитуру при размере 18 пикселей. Эти тесты используют временный проект Orbit и отдельное хранилище.
 
-## Настройки и боковые панели Preview 14
+Для покадровой проверки добавьте к `JDE_TEST_SERVICES=1` переменную `JDE_TEST_SERVICE_MOTION=on`. Затем повторите с `JDE_TEST_SERVICE_MOTION=reduced` и новым каталогом. Тест сравнивает первый кадр каждого перехода с результатом через 260 мс. В первом режиме кадры должны отличаться, во втором совпадать. На ширине 1152 точки сохраняются промежуточные кадры через 1/60 секунды по внутренним часам анимации. Эти снимки проверяют отрисовку и не измеряют частоту кадров дисплея.
+
+## Настройки и боковые панели Preview 15
 
 Нажмите ⌘, в открытом проекте. Поверх редактора появятся основные настройки. Слева можно изменить тему, шрифт, размер текста, перенос строк, отступы, автосохранение и форматирование. При автосохранении после задержки рядом появляется выбор интервала. Область применения задаётся в верхней строке. Справа расположен пример кода с пятью кнопками выбора темы. В узком окне пример переезжает под форму.
 
@@ -93,9 +102,9 @@ printf '╭─┬─╮ ╔═╗ ▀▁▂▃▄▅▆▇█ ❯ ∅ ❄ е́ �
 На macOS тест `native/crates/app/src/workbench/preview_frames.rs::capture_packaged_workbench` отрисовывает рабочее окно через GPUI и Metal вне рабочего стола. Он использует ресурсы готового пакета и временный проект с тестовыми данными Git и терминала. В каждом запуске нужны новый каталог для кадров и отдельный процесс для выбранного языка.
 
 ```sh
-export JDE_TEST_APP_ROOT="$PWD/output/preview-14/JDE Preview 14.app/Contents/Resources/app"
+export JDE_TEST_APP_ROOT="$PWD/output/JDE Preview.app/Contents/Resources/app"
 for locale in ru en; do
-  export JDE_TEST_LOCALE="$locale" JDE_TEST_FRAMES="$PWD/output/preview-14/frames-$locale"
+  export JDE_TEST_LOCALE="$locale" JDE_TEST_FRAMES="$PWD/output/preview-15/frames-$locale"
   (cd native && cargo test --locked -p app --features gpui_platform/runtime_shaders,screenshot,jde-preview -- --ignored --test-threads=1 capture_packaged_workbench) || break
 done
 ```
@@ -106,7 +115,7 @@ done
 
 Для проверки кнопок в заголовке «Файлы» задайте `JDE_TEST_FILES_HOVER=1` в сценарии `capture_workspace_acceptance`. Тест по очереди наводит курсор на каждую из пяти кнопок и уводит его за пределы панели. В каждом кадре проверяется фон вокруг всех пяти значков.
 
-Для проверки Preview 14 используйте фильтр `capture_workspace_acceptance` и `JDE_TEST_DETAILS=1` с отдельным каталогом для каждого языка. Сохраняются восемь кадров на каждый размер окна. Тест проверяет обе формы настроек, список тем, его закрытие, выбор темы мышью и повторное чтение сохранённого значения.
+Для проверки Preview 15 используйте фильтр `capture_workspace_acceptance` и `JDE_TEST_DETAILS=1` с отдельным каталогом для каждого языка. Сохраняются восемь кадров на каждый размер окна. Тест проверяет обе формы настроек, список тем, его закрытие, выбор темы мышью и повторное чтение сохранённого значения.
 
 ## Ресурсы
 
@@ -122,7 +131,7 @@ python3 -B port/preview/themes/generate.py --check
 Для сверки переводов и значков настроек с исходными макетами нужен локальный каталог `.omx/design/JDE-Gallery-02/kits/Settings-04/source`. Он исключён из Git. В репозитории уже есть готовые `native/crates/app/src/settings_editor/ru.json` и `port/preview/settings/pebble.tsv`.
 
 ```sh
-python3 -B port/preview/settings/translations.py --bundle 'output/preview-14/JDE Preview 14.app' --check --audit
+python3 -B port/preview/settings/translations.py --bundle 'output/JDE Preview.app' --check --audit
 node port/preview/settings/glyphs.cjs --check
 ```
 

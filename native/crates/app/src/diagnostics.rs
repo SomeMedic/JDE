@@ -171,9 +171,9 @@ fn sorted(items: HashMap<String, usize>) -> Vec<(String, usize)> {
     items
 }
 
-/// `collectLaunchConfigs`: the `type` of each configuration in `.vscode/launch.json`.
+/// `collectLaunchConfigs`: the `type` of each configuration in the folder's launch.json.
 fn collect_launch_configs(folder: &Path) -> Vec<(String, usize)> {
-    let Ok(text) = std::fs::read_to_string(folder.join(".vscode/launch.json")) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(config::service::folder_config_file(folder, "launch.json")) else { return Vec::new() };
     let mut errors = Vec::new();
     let json = config::json::parse(&text, &mut errors, Default::default());
     if !errors.is_empty() {

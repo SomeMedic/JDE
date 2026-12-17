@@ -61,7 +61,7 @@ fn terminal_ligatures_respect_the_switch_and_explicit_features() {
     assert_eq!(custom.is_calt_enabled(), Some(true));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[test]
 #[ignore = "requires JDE_TEST_APP_ROOT pointing at a packaged Preview's Resources/app"]
 fn halo_packaged_terminal_grid() {

@@ -131,11 +131,11 @@ pub(super) async fn resolve_with_interaction(this: &WeakEntity<Workbench>, cx: &
                 match run_command(this, cx, &command, vec![so_far]).await? {
                     Value::Null => None,
                     Value::String(text) => Some(text),
-                    _ => return Err(format!("Cannot substitute command variable '{command}' because command did not return a result of type string.")),
+                    _ => return Err(crate::nls::format("Cannot substitute command variable '{0}' because command did not return a result of type string.", &[&command])),
                 }
             }
             Interactive::Input(name) => {
-                let Some(inputs) = inputs else { return Err(format!("Variable '{name}' must be defined in an 'inputs' section of the debug or task configuration.")) };
+                let Some(inputs) = inputs else { return Err(crate::nls::format("Variable '{0}' must be defined in an '{1}' section of the debug or task configuration.", &[name, "inputs"])) };
                 show_user_input(this, cx, section, name, inputs, commands).await?
             }
         };
@@ -157,12 +157,12 @@ pub(super) async fn resolve_with_interaction_replace(this: &WeakEntity<Workbench
 /// typed (`configResolveInputLru`) offered first.
 async fn show_user_input(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, section: &str, variable: &str, inputs: &[Value], commands: &Map<String, Value>) -> Result<Option<String>, String> {
     let Some(info) = inputs.iter().rev().find(|input| input["id"] == variable) else {
-        return Err(format!("Undefined input variable '{variable}' encountered. Remove or define '{variable}' to continue."));
+        return Err(crate::nls::format("Undefined input variable '{0}' encountered. Remove or define '{0}' to continue.", &[variable]));
     };
     let kind = info["type"].as_str().unwrap_or_default();
-    let missing = |attribute: &str| format!("Input variable '{variable}' is of type '{kind}' and must include '{attribute}'.");
+    let missing = |attribute: &str| crate::nls::format("Input variable '{0}' is of type '{1}' and must include '{2}'.", &[variable, kind, attribute]);
     let key = format!("{section}.{variable}");
-    let previous = this.update(cx, |workbench, _| read_input_lru(&workbench.workspace_storage.lock().unwrap()).into_iter().find(|(stored, _)| *stored == key).map(|(_, value)| value)).map_err(|_| "Canceled".to_owned())?;
+    let previous = this.update(cx, |workbench, _| read_input_lru(&workbench.workspace_storage.lock().unwrap()).into_iter().find(|(stored, _)| *stored == key).map(|(_, value)| value)).map_err(|_| crate::nls::tr("Canceled").to_owned())?;
     let top = commands.get(&format!("input:{variable}")).and_then(Value::as_str).map(str::to_owned).or(previous).or_else(|| info["default"].as_str().map(str::to_owned));
     match kind {
         "promptString" => {
@@ -223,10 +223,10 @@ async fn show_user_input(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowConte
             match run_command(this, cx, command, args).await? {
                 Value::Null => Ok(None),
                 Value::String(text) => Ok(Some(text)),
-                _ => Err(format!("Cannot substitute input variable '{variable}' because command '{command}' did not return a result of type string.")),
+                _ => Err(crate::nls::format("Cannot substitute input variable '{0}' because command '{1}' did not return a result of type string.", &[variable, command])),
             }
         }
-        _ => Err(format!("Input variable '{variable}' can only be of type 'promptString', 'pickString', or 'command'.")),
+        _ => Err(crate::nls::format("Input variable '{0}' can only be of type 'promptString', 'pickString', or 'command'.", &[variable])),
     }
 }
 
@@ -238,15 +238,15 @@ async fn ask(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, input: Q
         workbench.show_quick_input(id, window, cx);
         workbench.flush_quick_input_events(window, cx);
     })
-    .map_err(|_| "Canceled".to_owned())?;
+    .map_err(|_| crate::nls::tr("Canceled").to_owned())?;
     Ok(receiver.await.ok().flatten())
 }
 
 async fn run_command(this: &WeakEntity<Workbench>, cx: &mut AsyncWindowContext, command: &str, args: Vec<Value>) -> Result<Value, String> {
-    let outcome = this.update_in(cx, |workbench, window, cx| workbench.execute_command(command, args, window, cx)).map_err(|_| "Canceled".to_owned())?;
+    let outcome = this.update_in(cx, |workbench, window, cx| workbench.execute_command(command, args, window, cx)).map_err(|_| crate::nls::tr("Canceled").to_owned())?;
     let result = match outcome {
         Outcome::Ready(result) => result,
-        Outcome::Pending(receiver) => receiver.await.map_err(|_| "Canceled".to_owned())?,
+        Outcome::Pending(receiver) => receiver.await.map_err(|_| crate::nls::tr("Canceled").to_owned())?,
     };
     result.map_err(|error| error["message"].as_str().or(error.as_str()).unwrap_or_default().to_owned())
 }

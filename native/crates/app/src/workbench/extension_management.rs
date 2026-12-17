@@ -30,6 +30,26 @@ const SELECT_INSTALL_VSIX: &str = "workbench.extensions.action.installVSIX";
 /// `INSTALL_EXTENSION_FROM_VSIX_COMMAND_ID`.
 const INSTALL_FROM_VSIX: &str = "workbench.extensions.command.installFromVSIX";
 
+/// Translate only native gallery failures. Keep network, adapter and publisher
+/// diagnostics verbatim and use the original error for the command reply.
+fn install_notice(error: &anyhow::Error) -> String {
+    use exthost::stores::{InstallError, CURRENT_TARGET_PLATFORM, target_platform_label};
+    match error.downcast_ref::<InstallError>() {
+        Some(InstallError::DisabledStore { id, store }) => crate::nls::format("The extension '{0}' cannot be installed because its store '{1}' is disabled.", &[id, store]),
+        Some(InstallError::RemovedStore { id, store }) => crate::nls::format("The extension '{0}' cannot be installed because its store '{1}' was removed.", &[id, store]),
+        Some(InstallError::NoStore(id)) => crate::nls::format("The extension '{0}' cannot be installed because no extension store is enabled. Enable one in Extensions: Manage Stores...", &[id]),
+        Some(InstallError::NotFound { id, version: Some(version) }) => crate::nls::format("The extension '{0}' cannot be installed because the requested version '{1}' was not found.", &[id, version]),
+        Some(InstallError::NotFound { id, version: None }) => crate::nls::format("The extension '{0}' cannot be installed because it was not found.", &[id]),
+        Some(InstallError::Blocked) => crate::nls::tr("This extension has been blocked by the Extension Marketplace and must not be used.").into(),
+        Some(InstallError::Platform(id)) => crate::nls::format("The '{0}' extension is not available in {1} for the {2} platform.", &[id, exthost::product_name(), target_platform_label(CURRENT_TARGET_PLATFORM)]),
+        Some(InstallError::NoRelease(name)) => crate::nls::format("Can't install release version of '{0}' extension because it has no release version.", &[name]),
+        Some(InstallError::Incompatible { id, version }) => crate::nls::format("Can't install '{0}' extension because it is not compatible with the current version of {1} (version {2}).", &[id, exthost::product_name(), version]),
+        Some(InstallError::CorruptArchive) => crate::nls::tr("end of central directory record signature not found").into(),
+        Some(InstallError::Signature(code)) => crate::nls::format("Signature verification failed with '{0}' error.", &[code]),
+        None => format!("{error:#}"),
+    }
+}
+
 impl Workbench {
     pub(super) fn register_extension_management_commands(&mut self) {
         self.commands.register(SELECT_INSTALL_VSIX, |workbench, _, window, cx| {
@@ -145,9 +165,8 @@ impl Workbench {
             let installed = match prepare.await {
                 Ok(jobs) => workbench.update(cx, |workbench, cx| workbench.run_extension_jobs(jobs, done, cx, |error| error)),
                 Err(error) => workbench.update(cx, |workbench, _| {
-                    let error = format!("{error:#}");
-                    workbench.notify_error(error.clone());
-                    Outcome::Ready(Err(serialized_error(&error)))
+                    workbench.notify_error(install_notice(&error));
+                    Outcome::Ready(Err(serialized_error(&format!("{error:#}"))))
                 }),
             };
             let result = match installed {
@@ -197,9 +216,8 @@ impl Workbench {
         let store = match self.stores.install_store(&id, installed, None) {
             Ok(store) => store,
             Err(error) => {
-                let error = format!("{error:#}");
-                self.notify_error(error.clone());
-                return Outcome::Ready(Err(serialized_error(&error)));
+                self.notify_error(install_notice(&error));
+                return Outcome::Ready(Err(serialized_error(&format!("{error:#}"))));
             }
         };
         let lookup = {
@@ -212,9 +230,8 @@ impl Workbench {
             let extension = match lookup.await {
                 Ok(extension) => extension,
                 Err(error) => {
-                    let error = format!("{error:#}");
-                    let _ = workbench.update(cx, |workbench, _| workbench.notify_error(error.clone()));
-                    return drop(sender.send(Err(serialized_error(&error))));
+                    let _ = workbench.update(cx, |workbench, _| workbench.notify_error(install_notice(&error)));
+                    return drop(sender.send(Err(serialized_error(&format!("{error:#}")))));
                 }
             };
             let (message, detail, install_label) = install_prompt(&extension.display_name, &extension.publisher_display_name, &justification);
@@ -248,9 +265,8 @@ impl Workbench {
         let store = match self.stores.install_store(&id, installed.filter(|_| !builtin), store.as_deref()) {
             Ok(store) => store,
             Err(error) => {
-                let error = format!("{error:#}");
-                self.notify_error(error.clone());
-                return Outcome::Ready(Err(serialized_error(&error)));
+                self.notify_error(install_notice(&error));
+                return Outcome::Ready(Err(serialized_error(&format!("{error:#}"))));
             }
         };
         let (downloads, verify_setting) = self.download_settings();
@@ -304,12 +320,12 @@ impl Workbench {
                     workbench.run_extension_jobs(jobs, None, cx, |error| error)
                 }),
                 Err(error) => workbench.update(cx, |workbench, cx| {
-                    let error = format!("{error:#}");
-                    if error != super::trusted_publishers::CANCELED {
-                        workbench.notify_error(error.clone());
+                    let detail = format!("{error:#}");
+                    if detail != super::trusted_publishers::CANCELED {
+                        workbench.notify_error(install_notice(&error));
                     }
                     cx.notify();
-                    Outcome::Ready(Err(serialized_error(&error)))
+                    Outcome::Ready(Err(serialized_error(&detail)))
                 }),
             };
             let result = match installed {
@@ -348,7 +364,7 @@ impl Workbench {
             let versions = match versions {
                 Ok(versions) => versions,
                 Err(error) => return workbench.update(cx, |workbench, cx| {
-                    workbench.notify_error(format!("{error:#}"));
+                    workbench.notify_error(install_notice(&error));
                     cx.notify();
                 }),
             };

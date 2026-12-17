@@ -919,7 +919,7 @@ impl Workbench {
         let viewport = window.viewport_size();
         let hidden = self.setting("accessibility.hideAccessibleView") == json!(true);
         let (left, top) = if hidden { (-2000., -2000.) } else { (((f32::from(viewport.width) - width) / 2.).round(), TOP) };
-        let preview = cfg!(feature = "jde-preview");
+        let preview = cfg!(feature = "jde-ui");
         let toolbar_focused = self.accessibility.view.toolbar_focus.is_focused(window);
         let icon_color = self.color("icon.foreground");
         let focus_border = self.color("focusBorder");

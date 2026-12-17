@@ -69,7 +69,7 @@ fn waiting() -> String {
     format!("({}) was pressed. Waiting for second key of chord...", key_label("cmd+k"))
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn terminal_shortcuts_update_actions_and_hints_after_rebinding(cx: &mut TestAppContext) {
     use crate::keybindings::{default_keybindings, primary_keys};

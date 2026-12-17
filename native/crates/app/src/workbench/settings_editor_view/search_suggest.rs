@@ -15,7 +15,7 @@ use crate::settings_editor::search_suggestions;
 
 const TRIGGER_CHARACTERS: [char; 2] = ['@', ':'];
 /// The `lineHeight` of `getSuggestEnabledInputOptions`, which the rows take.
-const ITEM_HEIGHT: f32 = if cfg!(feature = "jde-preview") { 26. } else { 20. };
+const ITEM_HEIGHT: f32 = if cfg!(feature = "jde-ui") { 26. } else { 20. };
 const MAX_VISIBLE: usize = 12;
 /// suggest.css `.suggest-widget` width and the large corner radius.
 const WIDTH: f32 = 430.;
@@ -155,7 +155,7 @@ impl Workbench {
                 .cursor_pointer()
                 .text_color(foreground)
                 .when(selected, |row| row.bg(self.color("editorSuggestWidget.selectedBackground")))
-                .when(cfg!(feature = "jde-preview"), |row| {
+                .when(cfg!(feature = "jde-ui"), |row| {
                     crate::workbench::floating::row(row, self, selected)
                         .pl(px(9.))
                         .when(!selected, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
@@ -170,7 +170,7 @@ impl Workbench {
             div()
                 .id("settings-suggest-widget")
                 .absolute()
-                .top(px(if cfg!(feature = "jde-preview") { 42. } else { 22. }))
+                .top(px(if cfg!(feature = "jde-ui") { 42. } else { 22. }))
                 .left(px(left))
                 .w(px(WIDTH))
                 .rounded(px(RADIUS))
@@ -178,14 +178,14 @@ impl Workbench {
                 .border_1()
                 .border_color(self.theme.color("editorSuggestWidget.border").unwrap_or(transparent()))
                 .bg(self.color("editorSuggestWidget.background"))
-                .when(!cfg!(feature = "jde-preview"), |widget| widget.shadow(vec![gpui::BoxShadow {
+                .when(!cfg!(feature = "jde-ui"), |widget| widget.shadow(vec![gpui::BoxShadow {
                     color: self.color("widget.shadow").into(),
                     offset: gpui::point(px(0.), px(2.)),
                     blur_radius: px(8.),
                     spread_radius: px(0.),
                     inset: false,
                 }]))
-                .when(cfg!(feature = "jde-preview"), |widget| crate::workbench::floating::surface(widget, self, 14.).p(px(5.)).occlude())
+                .when(cfg!(feature = "jde-ui"), |widget| crate::workbench::floating::surface(widget, self, 14.).p(px(5.)).occlude())
                 .text_size(px(13.))
                 .on_scroll(cx.listener(|workbench, event: &ScrollEvent, window, cx| {
                     let Some(suggest) = &mut workbench.settings_editor.suggest else { return };

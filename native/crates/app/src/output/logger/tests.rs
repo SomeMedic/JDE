@@ -71,6 +71,15 @@ fn compares_the_complete_formatted_stack_and_keeps_suppression_per_handler() {
 }
 
 #[test]
+fn localized_error_context_keeps_the_original_cause() {
+    let _ru = crate::nls::test_pack::russian();
+    assert_eq!(to_error_message(&Value::Null, false), "Произошла неизвестная ошибка. Подробности см. в журнале.");
+    let system = json!({"code":"ENOENT","errno":-2,"syscall":"open","message":"Missing {1}/main.rs","stack":"opaque"});
+    assert_eq!(to_error_message(&json!([system, "x"]), false), "Системная ошибка (Missing {1}/main.rs) (всего ошибок: 2)");
+    assert_eq!(to_error_message(&json!("Cancel"), false), "Cancel");
+}
+
+#[test]
 fn system_errors_and_format_arguments() {
     // Only an error with a stack goes through `detectSystemErrorMessage`.
     let system = json!({ "message": "ENOENT: no such file", "code": "ENOENT", "errno": -2, "syscall": "open", "stack": "Error: ENOENT" });

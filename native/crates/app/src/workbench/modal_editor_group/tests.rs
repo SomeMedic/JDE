@@ -9,9 +9,9 @@ use crate::languages::Languages;
 use crate::theme::load_theme;
 use crate::workbench::Workbench;
 
-const SETTINGS_SURFACE: &str = if cfg!(feature = "jde-preview") { "jde-settings-basic" } else { "settings-sash" };
+const SETTINGS_SURFACE: &str = if cfg!(feature = "jde-ui") { "jde-settings-basic" } else { "settings-sash" };
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_settings_remain_modal_over_the_current_file_and_return_focus(cx: &mut TestAppContext) {
     let (workbench, cx, dir) = preferences_window(cx, "settings-focus");
@@ -114,7 +114,7 @@ fn use_modal_off_opens_keybindings_json_in_the_active_group(cx: &mut TestAppCont
     for command in ["workbench.action.openSettings2", "workbench.action.openGlobalKeybindings", "workbench.profiles.actions.manageProfiles", "workbench.trust.manage"] {
         workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command(command, vec![], window, cx)));
         cx.run_until_parked();
-        if cfg!(feature = "jde-preview") && command == "workbench.action.openSettings2" {
+        if cfg!(feature = "jde-ui") && command == "workbench.action.openSettings2" {
             workbench.read_with(cx, |w, _| assert!(w.modal_shows(super::SETTINGS_EDITOR_PATH)));
             run(&workbench, "workbench.action.closeModalEditor", cx);
         }
@@ -123,7 +123,7 @@ fn use_modal_off_opens_keybindings_json_in_the_active_group(cx: &mut TestAppCont
         assert!(!workbench.modal_group_open());
         let paths: Vec<_> = workbench.editors.group_tabs(0).0.iter().map(|editor| editor.document().path.to_string_lossy().into_owned()).collect();
         let mut expected = vec![keybindings.to_string_lossy().into_owned(), "/keybindingseditor".into(), "/profileseditor".into(), "/workspacetrusteditor".into()];
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             expected.insert(1, "/settingseditor".into());
         }
         assert_eq!(paths, expected);
@@ -326,13 +326,13 @@ fn a_wheel_over_the_settings_modal_scrolls_the_settings_list(cx: &mut TestAppCon
     run(&workbench, "workbench.action.openSettings2", cx);
     // The short font list can fit without scrolling. Exercise the full catalog and
     // target its actual viewport, which also moves in the stacked layout.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     let over_list = {
         workbench.update_in(cx, |w, window, cx| w.open_advanced_settings(window, cx));
         cx.run_until_parked();
         cx.debug_bounds("jde-setting-rows").expect("the advanced list is drawn").center()
     };
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     let over_list = cx.debug_bounds("settings-sash").expect("the Settings editor is drawn").center() + gpui::point(gpui::px(100.), gpui::px(0.));
     cx.simulate_event(gpui::ScrollEvent { position: over_list, delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-60.))), ..Default::default() });
     cx.run_until_parked();
@@ -359,7 +359,7 @@ fn open_modal_editor_in_main_window_moves_its_editors_to_the_main_part(cx: &mut 
         assert_eq!(workbench.editors.id, 0);
         let (editors, active) = workbench.editors.group_tabs(0);
         let paths: Vec<_> = editors.iter().map(|editor| editor.document().path.clone()).collect();
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             assert_eq!(paths, [dir.join("settings.json")]);
             assert_eq!(active, Some(0));
         } else {
@@ -372,10 +372,10 @@ fn open_modal_editor_in_main_window_moves_its_editors_to_the_main_part(cx: &mut 
 
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-w"));
     cx.run_until_parked();
-    assert_eq!(cx.debug_bounds(SETTINGS_SURFACE).is_some(), !cfg!(feature = "jde-preview"));
+    assert_eq!(cx.debug_bounds(SETTINGS_SURFACE).is_some(), !cfg!(feature = "jde-ui"));
     assert!(cx.debug_bounds("modal-editor").is_none());
     workbench.read_with(cx, |workbench, _| {
-        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-preview"));
+        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-ui"));
         assert!(!workbench.modal_group_open());
     });
 }
@@ -394,7 +394,7 @@ fn the_workspace_trust_editor_moves_to_the_main_part(cx: &mut TestAppContext) {
         assert!(!workbench.modal_group_open());
         let (editors, active) = workbench.editors.group_tabs(0);
         let paths: Vec<_> = editors.iter().map(|editor| editor.document().path.clone()).collect();
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             assert_eq!(paths, [Path::new("/workspacetrusteditor").to_path_buf()]);
             assert_eq!(active, Some(0));
         } else {
@@ -410,7 +410,7 @@ fn the_workspace_trust_editor_moves_to_the_main_part(cx: &mut TestAppContext) {
     cx.run_until_parked();
     workbench.read_with(cx, |workbench, _| {
         assert!(!workbench.trust_editor.open);
-        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-preview"));
+        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-ui"));
     });
 }
 

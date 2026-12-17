@@ -1,5 +1,10 @@
 //! JDE's workbench tracks. Commands commit the real state and focus first. Only the
 //! presentation follows it, never the saved grid, editor model, scroll state or PTY.
+#[cfg(feature = "jde-ui")]
+mod services;
+#[cfg(feature = "jde-ui")]
+pub(super) use services::Passage;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -198,6 +203,8 @@ pub(super) struct Motion {
     terminal: Cell<Swap<Terminal>>,
     panel: Cell<Swap<Option<&'static str>>>,
     panel_direction: Cell<f32>,
+    #[cfg(feature = "jde-ui")]
+    scrim: Cell<Swap<bool>>,
     #[cfg(test)]
     seek: Cell<Option<u64>>,
 }
@@ -239,7 +246,7 @@ impl Workbench {
                 return false;
             }
         }
-        cfg!(feature = "jde-preview") && !self.is_motion_reduced()
+        cfg!(feature = "jde-ui") && !self.is_motion_reduced()
     }
 
     pub(super) fn moving_grid(&mut self, places: Places, dragging: bool, cx: &mut Context<Self>) -> Option<Entity<GridLayer>> {
@@ -410,7 +417,7 @@ impl PaneGlide {
 
 impl Workbench {
     pub(super) fn panel_glide(&self, active: Option<&'static str>, body: Div, window: &Window) -> Div {
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return body;
         }
         let m = &self.part_grid.motion;
@@ -437,7 +444,7 @@ impl Workbench {
     }
 
     pub(super) fn pane_glide(&self, first: Option<u32>, count: usize, groups: usize, window: &Window) -> PaneGlide {
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return PaneGlide::default();
         }
         let m = &self.part_grid.motion;
@@ -562,7 +569,7 @@ impl Folders {
 
 impl Workbench {
     pub(super) fn folder_motion(&self, rows: &[crate::explorer::Row], height: f32, window: &Window) -> FolderTransition {
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return FolderTransition::default();
         }
         let first = ((-f32::from(self.explorer.scroll.offset().y) / height) as usize).min(rows.len());
@@ -622,7 +629,7 @@ impl Tabs {
 
 impl Workbench {
     pub(super) fn group_glide(&self, group: u32, window: &Window) -> f32 {
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return 1.;
         }
         let m = &self.part_grid.motion;
@@ -650,7 +657,7 @@ impl Workbench {
     }
 
     pub(super) fn tab_glide(&self, index: usize, active: bool, tab: Div) -> Div {
-        if !cfg!(feature = "jde-preview") {
+        if !cfg!(feature = "jde-ui") {
             return tab;
         }
         let states = self.part_grid.motion.tabs.borrow();
@@ -806,7 +813,7 @@ mod tests {
         assert!(f.track.is_none());
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     fn moving_window<'a>(app: &'a mut gpui::TestAppContext, name: &str, ms: u64) -> (PathBuf, Entity<Workbench>, &'a mut gpui::VisualTestContext) {
         use super::super::part_grid::tests::{open, stores};
         use config::registry::Registry;
@@ -828,7 +835,39 @@ mod tests {
         (dir, w, cx)
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
+    #[gpui::test]
+    fn closing_settings_during_entrance_releases_the_editor_before_the_shade(app: &mut gpui::TestAppContext) {
+        let (dir, w, cx) = moving_window(app, "settings", 38);
+        cx.update(|window, cx| {
+            w.update(cx, |w, cx| {
+                w.execute_command("workbench.action.openSettings2", vec![], window, cx);
+                assert!(w.modal_group_open());
+            });
+            drop(window.draw(cx));
+        });
+        w.read_with(cx, |w, _| {
+            let shade = w.part_grid.motion.scrim.get();
+            assert!(shade.current == Some(true) && shade.track.is_some());
+        });
+        cx.update(|window, cx| {
+            w.update(cx, |w, cx| w.close_modal_group(window, cx));
+            drop(window.draw(cx));
+        });
+        w.update(cx, |w, cx| {
+            assert!(!w.modal_group_open());
+            let shade = w.part_grid.motion.scrim.get();
+            assert!(shade.current == Some(false) && shade.track.is_some());
+            w.part_grid.motion.seek_ms(Some(200));
+            cx.notify();
+        });
+        cx.update(|window, cx| drop(window.draw(cx)));
+        w.read_with(cx, |w, _| assert!(w.part_grid.motion.scrim.get().track.is_none()));
+        cx.update(|window, _| window.remove_window());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "jde-ui")]
     #[gpui::test]
     fn grabbing_the_panel_during_reveal_starts_dragging_at_the_drawn_seam(app: &mut gpui::TestAppContext) {
         use gpui::{Modifiers, MouseButton, point};
@@ -862,7 +901,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[gpui::test]
     fn sidebar_frames_leave_the_status_bar_cached_and_shortcuts_and_reduced_motion_take_effect_at_once(app: &mut gpui::TestAppContext) {
         let (dir, w, cx) = moving_window(app, "grid", 0);

@@ -118,7 +118,7 @@ impl Workbench {
         let written = settings_import::write(&import, &target, &self.settings.lock().unwrap().configuration);
         let written = match written {
             Ok(written) => written,
-            Err(error) => return self.notify_error(error),
+            Err(error) => return self.notify_error(crate::nls::format("Could not import settings from {0}. {1}", &[name, &error])),
         };
         self.reload_changed_settings_files(cx);
         crate::profile_template::store_user_state(&mut self.profile_storage.lock().unwrap(), &import.ui_state);

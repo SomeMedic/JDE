@@ -30,7 +30,7 @@ fn chord(key: &str) -> super::Chord {
     parse_keybinding(key)[0]
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[test]
 fn terminal_shortcuts_follow_physical_backquote_on_english_and_russian_layouts() {
     use crate::keyboard_layout::KeyEvent;

@@ -1,7 +1,7 @@
 //! Workspace extension recommendations: workspaceExtensionsConfig.ts reads `extensions.json` of each folder and the
 //! workspace file's `extensions` key, workspaceRecommendations.ts validates the ids, and
 //! extensionIgnoredRecommendationsService.ts drops the unwanted and globally ignored ones.
-//! Port decision: a folder's `extensions.json` is read from `.vscode/` and `.rscode/`, `.rscode/` winning per key.
+//! Folder recommendations follow the same precedence as the folder settings.
 
 use std::path::Path;
 
@@ -21,7 +21,7 @@ pub struct ExtensionsConfig {
     pub unwanted_recommendations: Option<Vec<String>>,
 }
 
-/// `resolveWorkspaceFolderExtensionConfig`: `<folder>/.vscode/extensions.json`, then `.rscode/extensions.json` per key.
+/// `resolveWorkspaceFolderExtensionConfig`: merge recommendations per key across the configuration directories.
 pub fn read_folder_config(folder: &Path) -> ExtensionsConfig {
     let mut config = ExtensionsConfig::default();
     for dir in FOLDER_CONFIG_DIRS {

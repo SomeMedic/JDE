@@ -98,6 +98,7 @@ def backup_matches(base, size):
 
 
 def measure(binary, base, size):
+    background_window(base / "profile")
     command = [binary, "--user-data-dir", base / "profile", "--shared-data-dir", base / "shared",
                "--extensions-dir", base / "extensions", "--skip-welcome", "--disable-workspace-trust", base / "sample"]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "VSCODE_", "ELECTRON_"))}
@@ -158,5 +159,5 @@ def main():
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from jde_serial import run_serially
+    from jde_serial import background_window, run_serially
     sys.exit(run_serially(main))

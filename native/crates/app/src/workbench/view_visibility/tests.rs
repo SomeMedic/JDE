@@ -98,7 +98,7 @@ fn the_debug_container_more_actions_list_its_view_container_title_items(cx: &mut
     workbench.update(cx, |workbench, cx| workbench.show_debug_view(cx));
     cx.run_until_parked();
     // Click at the resting location, after the sidebar has finished opening.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     {
         workbench.update(cx, |workbench, cx| {
             workbench.part_grid.motion.seek_ms(Some(400));
@@ -160,7 +160,7 @@ fn the_launch_picker_shrinks_before_the_run_and_debug_title(cx: &mut TestAppCont
     // The label's 8px padding-left sits outside its share.
     // The preview sidebar has a fractional 1:2 split at 2x. Its grid snaps each
     // edge to the nearest physical pixel, so the two shares may differ by one.
-    let rounding = if cfg!(feature = "jde-preview") { 0.5 } else { 0. };
+    let rounding = if cfg!(feature = "jde-ui") { 0.5 } else { 0. };
     let difference = (f32::from(label.size.width) - 8.) * 2. - f32::from(actions.size.width);
     assert!(difference.abs() <= rounding, "label {label:?}, actions {actions:?}");
     assert!(picker.right() <= actions.right(), "picker {picker:?} overflows actions {actions:?}");

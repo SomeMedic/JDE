@@ -180,12 +180,12 @@ impl Workbench {
     /// `openExtensionsFile`: the folder's extensions.json, created from the template when missing, with the cursor
     /// after the last recommendation.
     fn open_extensions_file(&mut self, folder: &Path, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
-        let path = config::service::folder_config_dir(folder).join("extensions.json");
+        let path = config::service::folder_config_file(folder, "extensions.json");
         let created = !path.exists();
         if created {
             let written = std::fs::create_dir_all(path.parent().expect("a config dir")).and_then(|()| std::fs::write(&path, EXTENSIONS_CONFIGURATION_INITIAL_CONTENT.replace("{product}", crate::product::name_long())));
             if let Err(error) = written {
-                return Outcome::error(crate::nls::format("Unable to create 'extensions.json' file inside the '.vscode' folder ({0}).", &[&error.to_string()]));
+                return Outcome::error(crate::nls::format("Unable to write {0}: {1}", &[&path.to_string_lossy(), &error.to_string()]));
             }
         }
         self.open_at_recommendations(path, &[Segment::Key("recommendations".into())], created, window, cx);
@@ -283,11 +283,11 @@ impl Workbench {
     }
 }
 
-/// The folder's extensions.json whose `recommendations` count (`.rscode/` wins per key), else where a new one goes.
+/// The folder's extensions.json whose `recommendations` count, else where a new one goes.
 fn folder_extensions_file(folder: &Path) -> PathBuf {
     let has_recommendations = |file: &PathBuf| recommendations::read_json(file).is_some_and(|value| value.get("recommendations").is_some());
     let mut files = config::service::FOLDER_CONFIG_DIRS.iter().rev().map(|dir| folder.join(dir).join("extensions.json"));
-    files.find(has_recommendations).unwrap_or_else(|| config::service::folder_config_dir(folder).join("extensions.json"))
+    files.find(has_recommendations).unwrap_or_else(|| config::service::folder_config_file(folder, "extensions.json"))
 }
 
 /// `addOrRemoveWorkspaceFolderRecommendation` and `addOrRemoveWorkspaceRecommendation` (`prefix` `extensions`):

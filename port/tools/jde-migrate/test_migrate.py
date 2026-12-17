@@ -70,6 +70,22 @@ class Migration(unittest.TestCase):
         self.assertEqual(self.cli("--apply")[0], 1)
         self.assertEqual((self.target / "User/settings.json").read_bytes(), files["settings.json"].encode())
 
+    def test_absolute_tool_path_is_not_an_opaque_token(self):
+        prefix = "/opt/development/tools/kotlin/current/server/bin/"
+        self.settings.write_text(json.dumps({"kotlin.languageServer.path": prefix + "kotlin-language-server"}))
+        self.copy()
+        self.assertEqual((self.target / "User/settings.json").read_bytes(), self.settings.read_bytes())
+
+    def test_sensitive_values_still_block_import_alongside_tool_paths(self):
+        path = "/opt/development/tools/kotlin/current/server/bin/kotlin-language-server"
+        for token in ("z" * 52, "ghp_fixturevalue", "token=fixture", "A" * 48 + "=="):
+            self.settings.write_text(json.dumps({"kotlin.languageServer.path": path, "custom": token}))
+            self.rejected()
+            self.settings.write_text(json.dumps({"kotlin.languageServer.path": path.replace("current", token)}))
+            self.rejected()
+            self.settings.write_text(json.dumps({"kotlin.languageServer.path": path}) + " // " + token)
+            self.rejected()
+
     def test_tokens_in_settings_and_comments_abort_without_echoing_data(self):
         for example in [
             '{"extension.apiKey": "fixture"}', '{"x": {"Authorization": "fixture"}}',

@@ -290,6 +290,42 @@ pub enum InstalledStore<'a> {
     Removed(String),
 }
 
+/// Failures produced by the gallery itself. Keep the existing command and CLI
+/// diagnostics in Display, and let the workbench localize the structured data.
+#[derive(Debug)]
+pub enum InstallError {
+    DisabledStore { id: String, store: String },
+    RemovedStore { id: String, store: String },
+    NoStore(String),
+    NotFound { id: String, version: Option<String> },
+    Blocked,
+    Platform(String),
+    NoRelease(String),
+    Incompatible { id: String, version: String },
+    CorruptArchive,
+    Signature(&'static str),
+}
+
+impl std::error::Error for InstallError {}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DisabledStore { id, store } => write!(f, "The extension '{id}' cannot be installed because its store '{store}' is disabled."),
+            Self::RemovedStore { id, store } => write!(f, "The extension '{id}' cannot be installed because its store '{store}' was removed."),
+            Self::NoStore(id) => write!(f, "The extension '{id}' cannot be installed because no extension store is enabled. Enable one in Extensions: Manage Stores..."),
+            Self::NotFound { id, version: Some(version) } => write!(f, "The extension '{id}' cannot be installed because the requested version '{version}' was not found."),
+            Self::NotFound { id, version: None } => write!(f, "The extension '{id}' cannot be installed because it was not found."),
+            Self::Blocked => f.write_str(vscode::BLOCKED_MESSAGE),
+            Self::Platform(id) => write!(f, "The '{id}' extension is not available in {} for the {} platform.", crate::product_name(), target_platform_label(CURRENT_TARGET_PLATFORM)),
+            Self::NoRelease(name) => write!(f, "Can't install release version of '{name}' extension because it has no release version."),
+            Self::Incompatible { id, version } => write!(f, "Can't install '{id}' extension because it is not compatible with the current version of {} (version {version}).", crate::product_name()),
+            Self::CorruptArchive => f.write_str(vscode::CORRUPT_ZIP_MESSAGE),
+            Self::Signature(code) => write!(f, "Signature verification failed with '{code}' error."),
+        }
+    }
+}
+
 /// One store's answer to a search, so that a store that fails leaves the others' results standing.
 #[derive(Debug)]
 pub struct StorePage {
@@ -425,8 +461,8 @@ impl Stores {
     pub fn install_store(&self, id: &str, installed: Option<&ScannedExtension>, requested: Option<&str>) -> anyhow::Result<Option<String>> {
         match installed.map(|extension| self.installed_store(extension)) {
             Some(InstalledStore::Enabled(store)) => Ok(Some(store.id.clone())),
-            Some(InstalledStore::Disabled(store)) => bail!("The extension '{id}' cannot be installed because its store '{}' is disabled.", store.name),
-            Some(InstalledStore::Removed(store)) => bail!("The extension '{id}' cannot be installed because its store '{store}' was removed."),
+            Some(InstalledStore::Disabled(store)) => bail!(InstallError::DisabledStore { id: id.into(), store: store.name.clone() }),
+            Some(InstalledStore::Removed(store)) => bail!(InstallError::RemovedStore { id: id.into(), store }),
             Some(InstalledStore::None) | None => Ok(requested.map(str::to_owned)),
         }
     }
@@ -435,8 +471,8 @@ impl Stores {
     fn enabled_store(&self, extension: &str, id: &str) -> anyhow::Result<&Store> {
         match self.get(id) {
             Some(store) if store.enabled => Ok(store),
-            Some(store) => bail!("The extension '{extension}' cannot be installed because its store '{}' is disabled.", store.name),
-            None => bail!("The extension '{extension}' cannot be installed because its store '{id}' was removed."),
+            Some(store) => bail!(InstallError::DisabledStore { id: extension.into(), store: store.name.clone() }),
+            None => bail!(InstallError::RemovedStore { id: extension.into(), store: id.into() }),
         }
     }
 
@@ -447,7 +483,7 @@ impl Stores {
             None => self.enabled().collect(),
         };
         if stores.is_empty() {
-            bail!("The extension '{extension}' cannot be installed because no extension store is enabled. Enable one in Extensions: Manage Stores...");
+            bail!(InstallError::NoStore(extension.into()));
         }
         Ok(stores)
     }

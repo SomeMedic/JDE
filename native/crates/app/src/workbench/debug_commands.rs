@@ -481,7 +481,7 @@ impl Workbench {
         (start < end).then(|| line[start..end].iter().collect())
     }
 
-    /// debugCommands.ts CONFIGURE: the launch.json of the selected folder (`.rscode/` when the folder has one),
+    /// debugCommands.ts CONFIGURE: the effective launch.json of the selected folder,
     /// created with the empty configuration list upstream writes without initial configurations.
     fn open_launch_json(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let (folder, _) = self.selected_launch();
@@ -491,7 +491,7 @@ impl Workbench {
 
     /// launch.ts `openConfigFile` of a folder's launch.json, created when missing.
     pub(super) fn open_folder_launch_json(&mut self, folder: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
-        let file = config::service::folder_config_dir(&folder).join("launch.json");
+        let file = config::service::folder_config_file(&folder, "launch.json");
         if !file.exists() {
             let content = format!(
                 "{{\n\t// {}\n\t// {}\n\t// {} https://go.microsoft.com/fwlink/?linkid=830387\n\t\"version\": \"0.2.0\",\n\t\"configurations\": []\n}}",

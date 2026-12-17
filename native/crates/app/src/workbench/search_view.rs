@@ -127,11 +127,11 @@ pub struct SearchView {
     /// The row under the mouse: it shows its actions in place of its count badge.
     pub hovered: Option<RowKey>,
     pub state: SearchUiState,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) previous_focus: Option<FocusHandle>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) typed_at: Option<std::time::Instant>,
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) story: Option<super::quick_input_view::motion::Story>,
     /// The search input's error: an invalid regex, a search path that does not exist.
     pub validation: Option<String>,
@@ -177,11 +177,11 @@ impl SearchView {
             anchor: None,
             hovered: None,
             state: SearchUiState::Idle,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             previous_focus: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             typed_at: None,
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             story: None,
             validation: None,
             message: None,
@@ -457,7 +457,7 @@ impl Workbench {
             .child(self.search_toggle("case-sensitive", view.match_case, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::MatchCase, window, cx))))
             .child(self.search_toggle("whole-word", view.whole_word, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::WholeWord, window, cx))))
             .child(self.search_toggle("regex", view.regex, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::Regex, window, cx))));
-        let height = if cfg!(feature = "jde-preview") { 34. } else { 26. };
+        let height = if cfg!(feature = "jde-ui") { 34. } else { 26. };
         let query = self.search_input_box(InputId::Search(SearchField::Query), crate::nls::tr("Search"), height, query_toggles, window, cx);
         let replace = view.replace_active.then(|| {
             let preserve_case = self.search_toggle("preserve-case", view.preserve_case, true, cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.toggle_search_option(SearchOption::PreserveCase, window, cx)));
@@ -465,7 +465,7 @@ impl Workbench {
             div()
                 .mt(px(6.))
                 .flex()
-                .child(div().w(px(198.)).when(cfg!(feature = "jde-preview"), |row| row.flex_1().min_w_0()).child(self.search_input_box(InputId::Search(SearchField::Replace), crate::nls::tr("Replace"), height, div().child(preserve_case), window, cx)))
+                .child(div().w(px(198.)).when(cfg!(feature = "jde-ui"), |row| row.flex_1().min_w_0()).child(self.search_input_box(InputId::Search(SearchField::Replace), crate::nls::tr("Replace"), height, div().child(preserve_case), window, cx)))
                 .child(div().ml(px(4.)).pt(px((height - 23.) / 2.)).child(replace_all))
         });
         let widget = div().relative().pl(px(18.)).child(toggle_replace).child(query).children(replace);
@@ -498,11 +498,11 @@ impl Workbench {
                 .child(self.search_input_box(InputId::Search(SearchField::Exclude), crate::nls::tr("e.g. *.ts, src/**/exclude"), 25., div().child(excludes), window, cx))
         });
         let query_details = div().relative().ml(px(18.)).min_h(px(13.)).child(more).children(details);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let story = view.story.as_ref().filter(|_| view.validation.is_none() && view.result.is_empty())
             .and_then(|story| story.draw(self.is_motion_reduced(), cx))
             .map(|layer| div().w_full().flex().justify_center().my(px(14.)).child(layer));
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let story: Option<Div> = None;
         // searchview.css .search-widgets-container: margin 0 12px 0 2px inside the pane's 4px wider body.
         let widgets = div().ml(px(2.)).mr(px(8.)).py(px(6.)).flex().flex_col().child(widget).child(query_details);
@@ -565,11 +565,11 @@ impl Workbench {
             .pl(px(6.))
             .pr(px(2.))
             .border_1()
-            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else { 4. }))
+            .rounded(px(if cfg!(feature = "jde-ui") { 9. } else { 4. }))
             .bg(self.color("input.background"))
             .border_color(border)
             .text_color(self.foreground_or("input.foreground"))
-            .when(cfg!(feature = "jde-preview") && matches!(id, InputId::Search(SearchField::Query)), |row| {
+            .when(cfg!(feature = "jde-ui") && matches!(id, InputId::Search(SearchField::Query)), |row| {
                 row.child(self.icon("search", 15., 15., self.foreground_or("descriptionForeground")).mr(px(6.)))
             })
             .child(div().flex_1().min_w_0().h_full().flex().child(self.input_text(id, InputLook { password: false, placeholder, focused }, cx)))
@@ -689,8 +689,8 @@ impl Workbench {
             .pl(px(11. + indent))
             .flex()
             .items_center()
-            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
-            .when(cfg!(feature = "jde-preview") && is_selected, |row| {
+            .rounded(px(if cfg!(feature = "jde-ui") { 7. } else { 4. }))
+            .when(cfg!(feature = "jde-ui") && is_selected, |row| {
                 row.child(div().absolute().left(px(2.)).top(px(4.)).bottom(px(4.)).w(px(3.)).rounded(px(2.)).bg(self.color("focusBorder")))
             })
             .when(!is_focused && !is_selected, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
@@ -808,7 +808,7 @@ impl Workbench {
             .items_center()
             .overflow_hidden()
             .whitespace_nowrap()
-            .when(cfg!(feature = "jde-preview"), |row| row.font_family("JDE Halo Mono").text_size(px(12.)))
+            .when(cfg!(feature = "jde-ui"), |row| row.font_family("JDE Halo Mono").text_size(px(12.)))
             .children(line_number)
             .child(div().flex_none().child(preview.before))
             .child(matched)

@@ -121,7 +121,7 @@ fn the_panel_sash_drags_back_a_snapped_editor_and_a_hidden_panel(cx: &mut TestAp
     let (Some([x, _, width, height]), _) = grid(window_cx) else { panic!("the editor shows") };
     let x = x + width / 2.;
     let top = workbench.read_with(window_cx, |workbench, _| workbench.title_bar_height(false));
-    let offset = if cfg!(feature = "jde-preview") { 0. } else { 2. };
+    let offset = if cfg!(feature = "jde-ui") { 0. } else { 2. };
     drag(point(px(x), px(top + height + offset)), point(px(x), px(top + 5.)), window_cx);
     assert!(workbench.read_with(window_cx, |workbench, _| workbench.is_panel_maximized()));
     drag(point(px(x), px(top + 2.)), point(px(x), px(top + 300.)), window_cx);
@@ -145,7 +145,7 @@ fn dragging_the_side_bar_sash_resizes_it_stores_the_size_and_past_half_its_minim
     let side_bar_width = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.part_grid.grid.as_ref().unwrap().part_bounds(Part::SideBar).map_or(0., |bounds| bounds[2]));
     let width = side_bar_width(window_cx);
     let start = workbench.read_with(window_cx, |w, _| w.part_grid.grid.as_ref().unwrap().part_bounds(Part::SideBar).unwrap()[0]);
-    let offset = if cfg!(feature = "jde-preview") { 0. } else { 2. };
+    let offset = if cfg!(feature = "jde-ui") { 0. } else { 2. };
     let sash = point(px(start + width + offset), px(300.));
     window_cx.simulate_mouse_move(sash, None, Modifiers::none());
     window_cx.simulate_mouse_down(sash, MouseButton::Left, Modifiers::none());
@@ -599,7 +599,7 @@ fn toggling_the_activity_bar_restores_its_location(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_rail_keeps_search_second_and_opens_actual_views(cx: &mut TestAppContext) {
     use crate::workbench::search_view::SideBarView;
@@ -626,7 +626,7 @@ fn preview_rail_keeps_search_second_and_opens_actual_views(cx: &mut TestAppConte
     assert!(workbench.read_with(cx, |w, _| w.side_bar_view == SideBarView::Search));
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_rail_opens_profiles_and_settings_and_preserves_manage_menu(cx: &mut TestAppContext) {
     for selector in ["profiles", "manage"] {
@@ -649,7 +649,7 @@ fn preview_rail_opens_profiles_and_settings_and_preserves_manage_menu(cx: &mut T
     }
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 fn activate_rail_button(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext, bar: &'static str, key: &'static str, keyboard: bool) {
     cx.run_until_parked();
     let bounds = workbench.read_with(cx, |w, cx| w.drawn_action_bar_item_bounds(bar, key, cx));
@@ -666,7 +666,7 @@ fn activate_rail_button(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTest
     cx.run_until_parked();
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_rail_routes_all_eight_buttons_by_click_and_enter_in_both_languages(app: &mut TestAppContext) {
     use crate::workbench::search_view::SideBarView;
@@ -708,7 +708,7 @@ fn preview_rail_routes_all_eight_buttons_by_click_and_enter_in_both_languages(ap
     }
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_rail_respects_profile_order_hidden_views_and_extension_registered_after_startup(app: &mut TestAppContext) {
     use crate::workbench::search_view::SideBarView;

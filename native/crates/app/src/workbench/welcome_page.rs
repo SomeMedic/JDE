@@ -29,9 +29,9 @@ use crate::theme::ThemeKind;
 use crate::walkthroughs::{self, Icon, LinkedText, Media, Node, StartupEditor, ThemePaths, Walkthrough, Walkthroughs};
 use crate::webview::{self, Webview, WebviewEvent};
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod preview;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub(super) use preview::celestial;
 
 /// `Schemas.walkThrough`, the scheme of `GettingStartedInput.RESOURCE` and of the Editor Playground.
@@ -48,7 +48,7 @@ const WEBVIEW_ORIGIN: &str = "5f4c8d2e-1b3a-4e6f-9a7d-welcomepage01";
 
 #[derive(Default)]
 pub struct WelcomePage {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) guides: preview::Guides,
     /// The walkthroughs service, loaded with the profile storage by `run_startup_page`.
     model: Option<Walkthroughs>,
@@ -124,9 +124,9 @@ impl Workbench {
             Outcome::done()
         });
         self.commands.register("welcome.showAllWalkthroughs", |workbench, _, window, cx| {
-            #[cfg(feature = "jde-preview")]
+            #[cfg(feature = "jde-ui")]
             workbench.open_guides(window, cx);
-            #[cfg(not(feature = "jde-preview"))]
+            #[cfg(not(feature = "jde-ui"))]
             workbench.show_walkthrough_picker(Some(crate::nls::tr("Select a walkthrough to open")), None, window, cx);
             Outcome::done()
         });
@@ -158,7 +158,7 @@ impl Workbench {
         };
         // Preview substitutes the default landing page only. Respect an explicit
         // startup editor, an interrupted walkthrough and the --skip-welcome switch.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.station.is_some() {
             if !skip_welcome && !user_set && self.setting("workbench.welcome.enabled") != false {
                 return;
@@ -254,7 +254,7 @@ impl Workbench {
         if !progressed.is_empty() {
             self.steps_progressed(progressed, window);
         }
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         self.sync_welcome_art(window, cx);
         self.update_welcome_media(window, cx);
     }
@@ -266,7 +266,7 @@ impl Workbench {
 
     /// `GettingStartedInput.getName`.
     pub(super) fn walkthrough_editor_name(&self, path: &Path) -> String {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if path == Path::new(super::release_notes::PREVIEW_PATH) {
             return super::release_notes::preview_title().into();
         }
@@ -278,7 +278,7 @@ impl Workbench {
             return path.to_string_lossy().into_owned();
         }
         let title = self.welcome.category.as_deref().and_then(|id| self.welcome.model.as_ref()?.get(id)).map(|walkthrough| walkthrough.page_title.clone());
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.welcome.guides.catalog || self.welcome.category.as_deref().is_some_and(preview::is_jde) {
             return title.unwrap_or_else(|| preview::local("Guides", "Руководства").into());
         }
@@ -289,7 +289,7 @@ impl Workbench {
     }
 
     pub(super) fn walkthrough_editor_body(&self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if path == Path::new(super::release_notes::PREVIEW_PATH) {
             return self.preview_updates_body(window, cx);
         }
@@ -308,14 +308,18 @@ impl Workbench {
         )
         .absolute()
         .size_full();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         let preview = self.preview_welcome_slide(window, cx);
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         let preview: Option<Stateful<Div>> = None;
+        #[cfg(feature = "jde-ui")]
+        let contributed = preview.is_none();
         let slide = preview.unwrap_or_else(|| match self.welcome.category.is_some() {
             true => self.welcome_details(window, cx),
             false => self.welcome_categories(window, cx),
         });
+        #[cfg(feature = "jde-ui")]
+        let slide = slide.when(contributed, |d| self.service_passage("jde-extension-guide", 0, window).fade(d, 0));
         let mut page = div()
             .id("welcome-page")
             .flex_1()
@@ -368,7 +372,7 @@ impl Workbench {
         };
         let mut model = Walkthroughs::load(progress.as_deref(), metadata.as_deref());
         let context = self.welcome_context(window);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         for walkthrough in preview::courses() {
             model.register(walkthrough, &context);
         }
@@ -516,7 +520,7 @@ impl Workbench {
             return;
         }
         self.open_welcome_page(true, window, cx);
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if category.is_none() {
             self.welcome.guides.catalog = false;
             self.welcome.previous = None;
@@ -539,7 +543,7 @@ impl Workbench {
         // buildCategorySlide activates the walkthrough's extension with the id after its extension prefix.
         let walkthrough_id = category.split_once('#').map_or(category, |(_, id)| id).to_owned();
         drop(self.host.activate_by_event(&format!("onWalkthrough:{walkthrough_id}")));
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if preview::is_jde(category) {
             self.welcome.guides.catalog = true;
         }
@@ -568,7 +572,7 @@ impl Workbench {
 
     /// `escape`: back from a walkthrough, else `runSkip` closes the page.
     fn welcome_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.welcome.guides.catalog && self.welcome.category.is_none() {
             self.welcome.guides.catalog = false;
             self.focus_welcome_slide(window, cx);
@@ -770,7 +774,7 @@ impl Workbench {
     /// The step list's Up and Down (`stepListContainer` keydown) and Escape (`welcome.goBack`).
     fn welcome_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         if self.guide_key_down(key, window, cx) {
             cx.stop_propagation();
             return;
@@ -823,7 +827,7 @@ impl Workbench {
             .flex_col()
             .justify_end()
             .overflow_hidden()
-            .child(div().pt(px(5.)).when(cfg!(feature = "jde-preview"), |heading| heading.font_family("JDE Halo Display")).text_size(px(35.1)).line_height(px(42.)).whitespace_nowrap().child(crate::product::name_long()))
+            .child(div().pt(px(5.)).when(cfg!(feature = "jde-ui"), |heading| heading.font_family("JDE Halo Display")).text_size(px(35.1)).line_height(px(42.)).whitespace_nowrap().child(crate::product::name_long()))
             .child(div().mt(px(10.92)).mb(px(18.2)).text_size(px(18.2)).line_height(px(25.48)).text_color(self.color("descriptionForeground")).child(crate::nls::tr("Editing evolved")));
         let footer = div().flex().justify_center().child(self.welcome_show_on_startup(cx));
         // media/gettingStarted.css `.gettingStartedCategoriesContainer`: columns 1fr 6fr 1fr 6fr 1fr, at most 1200px.

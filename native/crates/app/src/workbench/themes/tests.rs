@@ -24,7 +24,7 @@ fn rows(workbench: &Workbench, _: &gpui::App) -> Vec<String> {
     rows
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn preview_theme_catalogue_is_shared_by_the_registry_picker_and_reloads(cx: &mut TestAppContext) {
     use config::registry::JDE_THEME_KEYS;
@@ -400,7 +400,7 @@ fn laid_out_workbench(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut
     workbench.update_in(cx, |workbench, window, cx| {
         drop(workbench.execute_command("workbench.action.togglePanel", Vec::new(), window, cx));
         // Compare settled frames. Otherwise the first theme change coincides with the panel sliding in.
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         workbench.part_grid.motion.seek_ms(Some(215));
         let action = |label: &str| Action { id: label.into(), label: label.into(), run: Run::Command(String::new(), Vec::new()) };
         let mut notification = Notification::new(Severity::Info, "message");

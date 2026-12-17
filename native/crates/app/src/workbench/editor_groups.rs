@@ -869,7 +869,7 @@ impl Workbench {
         .right(px(right));
         let centered_chrome = self.centered_layout_chrome(margins, cx);
         // floatingPanels.css floats the main window's parts; an editor window's part fills it.
-        let floating = !cfg!(feature = "jde-preview") && self.editor_groups.part == MAIN_PART;
+        let floating = !cfg!(feature = "jde-ui") && self.editor_groups.part == MAIN_PART;
         let card = div()
             .flex_1()
             // A long breadcrumbs path must not widen the part past the window.
@@ -901,10 +901,10 @@ impl Workbench {
                 let size = self.editor_groups.part_bounds.get().size;
                 let entrance = self.group_glide(group, window);
                 let top = if toolbar.is_some() { 35. } else { 0. };
-                #[cfg(feature = "jde-preview")]
+                #[cfg(feature = "jde-ui")]
                 let horizon = (self.editor_groups.part == MAIN_PART && self.workspace().is_some())
                     .then(|| self.horizon_view(size.width, (size.height - top).max(0.), window, cx));
-                #[cfg(not(feature = "jde-preview"))]
+                #[cfg(not(feature = "jde-ui"))]
                 let horizon: Option<Div> = None;
                 let watermark = horizon.unwrap_or_else(|| {
                     let shortcuts = (size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));

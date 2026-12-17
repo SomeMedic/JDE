@@ -104,13 +104,13 @@ pub(super) struct Reactions {
     // Completion order, not launch order. Keep the final result as static text until
     // the next launch. An idle window requests no animation frames.
     finished: RefCell<VecDeque<Completion>>,
-    #[cfg(all(test, feature = "jde-preview"))]
+    #[cfg(all(test, feature = "jde-ui"))]
     frozen: Option<Instant>,
 }
 
 impl Reactions {
     fn now(&self) -> Instant {
-        #[cfg(all(test, feature = "jde-preview"))]
+        #[cfg(all(test, feature = "jde-ui"))]
         if let Some(time) = self.frozen {
             return time;
         }
@@ -118,19 +118,19 @@ impl Reactions {
     }
 
     fn animating(&self) -> bool {
-        #[cfg(all(test, feature = "jde-preview"))]
+        #[cfg(all(test, feature = "jde-ui"))]
         if self.frozen.is_some() {
             return false;
         }
         true
     }
 
-    #[cfg(all(test, feature = "jde-preview"))]
+    #[cfg(all(test, feature = "jde-ui"))]
     pub(super) fn freeze_now(&mut self) {
         self.frozen = Some(Instant::now());
     }
 
-    #[cfg(all(test, feature = "jde-preview"))]
+    #[cfg(all(test, feature = "jde-ui"))]
     pub(super) fn freeze_save(&mut self, ms: u64) {
         self.frozen = Some(self.saves.values().map(|saved| saved.at).max().expect("a confirmed write") + Duration::from_millis(ms));
     }
@@ -234,7 +234,7 @@ pub(super) fn all_passed(result: &TestResult) -> bool {
 impl Workbench {
     /// Sample the real timeline for deterministic preview captures without scheduling
     /// further frames or touching the filesystem, process, terminal, or test host.
-    #[cfg(all(test, feature = "jde-preview"))]
+    #[cfg(all(test, feature = "jde-ui"))]
     pub(super) fn preview_reaction_frame(&mut self, name: &str, ms: u64) {
         self.reactions = Reactions::default();
         let now = Instant::now();
@@ -299,7 +299,7 @@ impl Workbench {
     }
 
     pub(super) fn reaction_status(&self) -> Option<Div> {
-        if !cfg!(feature = "jde-preview") || self.has_save_conflict() {
+        if !cfg!(feature = "jde-ui") || self.has_save_conflict() {
             return None;
         }
         let now = self.reactions.now();
@@ -354,7 +354,7 @@ impl Workbench {
     }
 
     pub(super) fn reaction_terminal_title(&self) -> Option<Div> {
-        if !cfg!(feature = "jde-preview") || self.has_save_conflict() || self.narrow_panel_title(super::terminal_view::TERMINAL_VIEW_ID) {
+        if !cfg!(feature = "jde-ui") || self.has_save_conflict() || self.narrow_panel_title(super::terminal_view::TERMINAL_VIEW_ID) {
             return None;
         }
         let now = self.reactions.now();

@@ -53,7 +53,7 @@ impl Workbench {
             }
         };
         if images.is_empty() {
-            self.notify(Notification::new(Severity::Info, "No images found in this folder."));
+            self.notify(Notification::new(Severity::Info, crate::nls::tr("No images found in this folder.")));
             cx.notify();
             return;
         }

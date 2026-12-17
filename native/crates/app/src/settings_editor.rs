@@ -6,7 +6,7 @@
 mod tests;
 
 mod catalog;
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 pub use catalog::setting_help;
 pub mod lists;
 pub mod validation;
@@ -259,7 +259,7 @@ impl Model {
             for setting in &group.settings {
                 indexes.push(settings.len());
                 let mut setting = setting.clone();
-                if cfg!(feature = "jde-preview") {
+                if cfg!(feature = "jde-ui") {
                     catalog::localize(&mut setting);
                 }
                 settings.push(setting);
@@ -286,7 +286,7 @@ impl Model {
         let extension_groups: Vec<(&SettingsGroup, &Vec<usize>)> = groups.iter().zip(&group_indexes).filter(|(group, _)| group.extension_id.is_some()).collect();
         children.push(extensions_group(&extension_groups, &settings, exclude_advanced, extension_name));
         let index = settings.iter().enumerate().map(|(i, s)| (s.key.clone(), i)).collect();
-        let search_index = if cfg!(feature = "jde-preview") { settings.iter().map(catalog::SearchEntry::new).collect() } else { Vec::new() };
+        let search_index = if cfg!(feature = "jde-ui") { settings.iter().map(catalog::SearchEntry::new).collect() } else { Vec::new() };
         Model { settings, root: Group { id: "root".into(), label: "root".into(), settings: Vec::new(), children }, index, search_index }
     }
 
@@ -657,11 +657,11 @@ fn display_category(category: &str) -> String {
 /// `settingKeyToDisplayFormat`: the category before the last dot, trimmed of what the group id says, and the label.
 pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_setting: bool) -> (String, String) {
     let display_label = match key {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "jde.ui.fontFamily" => Some("Interface Font"),
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "jde.ui.fontSize" => Some("Interface Font Size"),
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         "jde.winter.snow" => Some("Falling Snow"),
         "chat.agent.sandbox.network.allowNetwork" => Some("Allow Outbound Connections"),
         "chat.agent.sandbox.allowUnsandboxedCommands" => Some("Allow Sandbox Bypass"),
@@ -925,7 +925,7 @@ pub fn local_search(filter: &str, model: &Model, groups: &[SettingsGroup], value
     if filter.is_empty() {
         return None;
     }
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         return Some(catalog::search(&filter, model, groups, value_of));
     }
     let title_pattern = regex::RegexBuilder::new(&regex::escape(&filter)).case_insensitive(true).build().expect("escaped");
@@ -1059,7 +1059,7 @@ pub fn inspect_setting(configuration: &Configuration, key: &str, target: Target,
     let mut default_value = inspected.default_value.clone().unwrap_or(Value::Null);
     let has_policy_value = inspected.policy_value.is_some();
     let mut is_configured = match language {
-        #[cfg(feature = "jde-preview")]
+        #[cfg(feature = "jde-ui")]
         Some(id) => {
             // The language filter writes the single-language block. A value
             // inherited from [go][rust] cannot be removed by resetting [rust].
@@ -1073,7 +1073,7 @@ pub fn inspect_setting(configuration: &Configuration, key: &str, target: Target,
                 block.identifiers.len() == 1 && block.identifiers[0] == id && block.keys.iter().any(|k| k == key)
             }))
         }
-        #[cfg(not(feature = "jde-preview"))]
+        #[cfg(not(feature = "jde-ui"))]
         Some(_) => language_inspected.as_ref().is_some_and(|language_inspected| target_layer(language_inspected).override_value.is_some()),
         None => selected.value.is_some(),
     };
@@ -1256,7 +1256,7 @@ pub fn search(model: &Model, groups: &[SettingsGroup], filters: &Filters, value_
         true => local_search(&parsed.query, model, groups, value_of).map_or_else(Vec::new, |(matches, _)| matches),
         false => (0..model.settings.len()).map(|index| SettingMatch { index, match_type: match_type::NONE, key_match_score: 0 }).collect(),
     };
-    matches.retain(|found| show_advanced || (cfg!(feature = "jde-preview") && has_query) || should_show_setting(&model.settings[found.index], parsed, filters.raw_query));
+    matches.retain(|found| show_advanced || (cfg!(feature = "jde-ui") && has_query) || should_show_setting(&model.settings[found.index], parsed, filters.raw_query));
     sort_results(&mut matches, &toc_order(model), has_query);
     // `SearchResultModel.updateChildren`.
     let shown = matches.into_iter().map(|found| found.index).filter(|&index| {

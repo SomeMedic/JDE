@@ -1,4 +1,4 @@
-//! `window.appIcon`, a RSCode setting: the Dock icon look, its light or dark rendering following the system
+//! `window.appIcon`, a JDE setting: the Dock icon look, its light or dark rendering following the system
 //! appearance. Finder and Launchpad keep the bundle's icon; only `NSApplication.applicationIconImage` changes.
 
 #[cfg(target_os = "macos")]
@@ -15,7 +15,7 @@ pub const BARS_CREAM_LIGHT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/Ap
 pub const BARS_CREAM_DARK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/AppIconBarsCream-Dark.png"));
 
 /// The PNG the Dock shows for the setting's `look`; `None` is the bundle's own icon (its Assets.car follows the
-/// appearance itself), which a run outside RSCode.app does not have.
+/// appearance itself), which a run outside JDE.app does not have.
 #[cfg(target_os = "macos")]
 pub fn image(look: &str, dark: bool, bundled: bool) -> Option<&'static [u8]> {
     match (look, dark) {
@@ -45,9 +45,9 @@ pub fn logo(look: &str, dark: bool) -> &'static [u8] {
 /// The desktop file's icon, as package-linux installs it.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn logo(_look: &str, _dark: bool) -> &'static [u8] {
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     return include_bytes!("../../../../port/preview/brand/Fusion.png");
-    #[cfg(not(feature = "jde-preview"))]
+    #[cfg(not(feature = "jde-ui"))]
     include_bytes!("../../../../port/AppIcon.png")
 }
 

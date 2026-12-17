@@ -169,6 +169,24 @@ fn a_hover_wider_than_the_window_keeps_clear_of_both_window_edges(cx: &mut TestA
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
+fn a_manually_sized_hover_fits_a_smaller_window_without_forgetting_its_size(cx: &mut TestAppContext) {
+    let (workbench, cx, dir, _) = open(cx, "resize-window");
+    show_markdown(&workbench, cx, &"Подробное описание операции ".repeat(120));
+    cx.simulate_resize(size(gpui::px(600.), gpui::px(420.)));
+    workbench.update(cx, |workbench, cx| {
+        workbench.content_hover.size = Some((800., 600.));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let hover = cx.debug_bounds("content-hover").unwrap();
+    assert!(hover.left() >= gpui::px(15.) && hover.right() <= gpui::px(585.));
+    assert!(hover.top() >= gpui::px(0.) && hover.bottom() <= gpui::px(420.));
+    assert_eq!(workbench.read_with(cx, |workbench, _| workbench.content_hover.size), Some((800., 600.)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// hoverCopyButton.ts `_copyContent`: the part's text goes to the clipboard and aria.ts `status` reads it out.
 #[gpui::test]
 fn the_copy_button_copies_the_part_and_announces_it(cx: &mut TestAppContext) {

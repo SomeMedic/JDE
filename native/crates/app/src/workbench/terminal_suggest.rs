@@ -704,7 +704,7 @@ impl Workbench {
             .cursor_pointer()
             .text_color(foreground)
             .when(selected, |row| row.bg(self.color("editorSuggestWidget.selectedBackground")).when_some(outline, |row, outline| row.border_1().border_color(outline)))
-            .when(cfg!(feature = "jde-preview"), |row| super::floating::row(row.mx(px(3.)).pl(px(4.)), self, selected))
+            .when(cfg!(feature = "jde-ui"), |row| super::floating::row(row.mx(px(3.)).pl(px(4.)), self, selected))
             .when(focused && partial, |row| row.border_1().border_color(focus_border))
             .when(!focused, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, _, cx| {

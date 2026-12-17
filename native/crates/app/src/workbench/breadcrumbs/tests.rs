@@ -148,7 +148,7 @@ fn a_click_shows_the_file_picker(cx: &mut TestAppContext) {
     let (scale, outline) = workbench.update_in(cx, |workbench, window, _| (window.scale_factor(), workbench.theme.color("list.focusOutline").or(workbench.theme.color("focusBorder")).unwrap()));
     let radii: Vec<f32> = cx.read_rendered_frame(|scene, _| scene.quads.iter().filter(|quad| quad.border_color == outline.into() && quad.border_widths.top.0 > 0.).map(|quad| quad.corner_radii.top_left.0 / scale).collect());
     // Preview insets the list and gives the focus ring the same radius as its row.
-    let (inset, corner_radius) = if cfg!(feature = "jde-preview") { (6., 8.) } else { (0., 4.) };
+    let (inset, corner_radius) = if cfg!(feature = "jde-ui") { (6., 8.) } else { (0., 4.) };
     let measured = (item.right() - label.right(), tree.left() - item.left(), tree.top() - item.bottom(), f32::from(tree.size.width).round() == width.round(), contents.left() - tree.left(), file_contents.left() - tree.left(), radii.contains(&corner_radius));
     assert_eq!(measured, (gpui::px(8.), gpui::px(0.), gpui::px(10.), true, gpui::px(1. + inset + 8. + 16. + 6.), gpui::px(1. + inset + 8.), true), "{:?} {width} {radii:?}", tree.size.width);
 

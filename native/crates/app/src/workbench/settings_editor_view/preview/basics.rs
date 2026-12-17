@@ -17,8 +17,14 @@ pub(in crate::workbench::settings_editor_view) enum BasicSection {
 // save delay), so it keeps its explicit order below.
 type Field = (&'static str, &'static str, &'static str);
 
+// Keep the delay and indent selectors usable at 18 px. Below this breakpoint
+// the whole control moves under its label, while switches stay on the right.
+fn basic_field_width(width: f32, scale: f32) -> f32 {
+    if width < 400. * scale { width } else { (width - 150. * scale).min(260. * scale) }
+}
+
 impl BasicSection {
-    const ALL: [Self; 5] = [Self::General, Self::Editor, Self::Files, Self::Terminal, Self::Window];
+    pub(super) const ALL: [Self; 5] = [Self::General, Self::Editor, Self::Files, Self::Terminal, Self::Window];
 
     fn tab(self) -> (&'static str, &'static str, &'static str) {
         match self {
@@ -197,8 +203,11 @@ impl Workbench {
             .h(px(23.))
             .rounded_full()
             .p(px(2.))
+            .border_1()
+            .border_color(gpui::transparent_black())
             .flex()
             .flex_none()
+            .items_center()
             .bg(if checked { self.color("button.background") } else { self.foreground_or("descriptionForeground") })
             .when(checked, |bar| bar.justify_end())
             .child(div().size(px(17.)).rounded_full().bg(if checked { self.color("button.foreground") } else { self.color("editor.background") }))
@@ -206,8 +215,8 @@ impl Workbench {
             .when(!disabled, |bar| {
                 bar.cursor_pointer()
                     .tab_index(0)
-                    .border_1()
-                    .border_color(gpui::transparent_black())
+                    .hover(|bar| bar.border_color(self.color("focusBorder")))
+                    .active(|bar| bar.opacity(0.78))
                     .focus(|bar| bar.border_color(self.color("focusBorder")))
                     .on_click(cx.listener(move |w, _, _, cx| change(w, cx)))
                     .on_key_down(cx.listener(move |w, e: &KeyDownEvent, _, cx| {
@@ -228,12 +237,17 @@ impl Workbench {
         div()
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
             .w_full()
             .min_h(px(45.))
+            .py(px(5.))
             .gap(px(10.))
-            .child(art::setting_icon(key, 17., color.into()))
-            .child(div().min_w_0().flex_1().when(focused, |title| title.text_color(color)).child(label))
+            .child(
+                div().flex().flex_1().min_w(px(95.)).items_center().gap(px(10.))
+                    .child(art::setting_icon(key, 17., color.into()))
+                    .child(div().min_w_0().flex_1().when(focused, |title| title.text_color(color)).child(label)),
+            )
             .child(control)
             .on_mouse_down(
                 MouseButton::Right,
@@ -401,7 +415,8 @@ impl Workbench {
             .aria_disabled(disabled)
             .w(px(width))
             .max_w_full()
-            .h(px(if key == SCOPE { 40. } else { 28. }))
+            .min_h(px(if key == SCOPE { 40. } else { 28. }))
+            .py(px(3.))
             .px(px(9.))
             .flex()
             .items_center()
@@ -419,12 +434,13 @@ impl Workbench {
                     .tab_index(0)
                     .focus(|b| b.border_color(self.color("focusBorder")))
                     .hover(|b| b.bg(self.color("toolbar.hoverBackground")))
+                    .active(|b| b.border_color(self.color("focusBorder")))
                     .on_click(cx.listener(open))
             })
             .into_any_element()
     }
 
-    fn basic_toolbar(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn basic_toolbar(&self, width: f32, scale: f32, window: &Window, cx: &mut Context<Self>) -> Div {
         let scope = match self.settings_editor.target {
             Target::Workspace => local("Workspace", "Рабочая область").to_owned(),
             Target::WorkspaceFolder => self
@@ -436,14 +452,16 @@ impl Workbench {
                 .unwrap_or_else(|| tr("Folder").into()),
             _ => local("For Me", "Для меня").to_owned(),
         };
-        let narrow = width < 670.;
+        let narrow = width < 670. * scale;
+        let compact = width < 440. * scale;
         let tools = div()
             .flex()
             .flex_none()
             .items_center()
+            .max_w_full()
             .gap(px(12.))
-            .child(self.basic_select(SCOPE, scope, if width < 420. { 122. } else { 166. }, window, cx))
-            .child(self.advanced_toggle(width < 388., cx));
+            .child(self.basic_select(SCOPE, scope, (166. * scale).min((width - 52.).max(0.)), window, cx))
+            .child(self.advanced_toggle(compact, cx));
         div()
             .flex()
             .flex_none()
@@ -499,7 +517,8 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .flex_none()
-                .h(px(32.))
+                .min_h(px(32.))
+                .py(px(4.))
                 .px(px(if compact { 9. } else { 13. }))
                 .gap(px(7.))
                 .rounded(px(11.))
@@ -511,6 +530,7 @@ impl Workbench {
                 .focus(|button| button.border_color(self.color("focusBorder")))
                 .when(active, |button| button.bg(self.color("toolbar.hoverBackground")))
                 .when(!active, |button| button.hover(|b| b.bg(self.color("list.hoverBackground"))))
+                .active(|b| b.bg(self.color("toolbar.activeBackground")))
                 .when(!compact, |button| button.child(self.icon(icon, 16., 16., color).flex_none()))
                 .child(label)
                 .on_click(cx.listener(move |w, _, window, cx| w.select_basic_section(section, window, cx)))
@@ -563,7 +583,7 @@ impl Workbench {
             if let Some(title) = heading.take() {
                 let first = section == BasicSection::Window && i < groups.1;
                 let above = i >= groups.1 && (section != BasicSection::Window || editor.basic_key_visible(UI_FAMILY));
-                let heading = div().flex().flex_none().items_center().justify_between().mb(px(6.)).when(above, |h| h.mt(px(18.)))
+                let heading = div().flex().flex_none().flex_wrap().items_center().justify_between().mb(px(6.)).when(above, |h| h.mt(px(18.)))
                     .child(self.preview_heading(title.into()))
                     .when(first, |h| h.child(self.interface_font_reset(cx)));
                 form = form.child(heading);
@@ -579,9 +599,9 @@ impl Workbench {
         form
     }
 
-    fn basic_form(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn basic_form(&self, width: f32, scale: f32, window: &Window, cx: &mut Context<Self>) -> Div {
         let editor = &self.settings_editor;
-        let field = (width * 0.55).min(260.);
+        let field = basic_field_width(width, scale);
         if editor.preview.basic_section != BasicSection::General {
             return self.basic_section_form(width, field, window, cx);
         }
@@ -609,7 +629,7 @@ impl Workbench {
             .items_center()
             .gap(px(8.))
             .w(px(field))
-            .child(self.basic_select("editor.insertSpaces", spaces.into(), field - 74., window, cx))
+            .child(self.basic_select("editor.insertSpaces", spaces.into(), (field - 74.).max(0.), window, cx))
             .child(self.basic_select("editor.tabSize", size.to_string(), 66., window, cx))
             .into_any_element();
         form = form.child(self.basic_row("editor.insertSpaces", local("Indentation", "Отступы"), controls, window, cx));
@@ -842,12 +862,13 @@ impl Workbench {
             .when(section == BasicSection::General, |panel| panel.child(self.basic_swatches(cx)))
     }
 
-    pub(super) fn preview_basics(&self, width: f32, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn preview_basics(&self, width: f32, height: f32, turn: crate::workbench::motion::Passage, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let editor = &self.settings_editor;
         let pad = if width < 700. { 14. } else { 26. };
         let inner = (width - 2. * pad).clamp(0., 1110.);
-        let stacked = inner < 820.;
-        let left = if stacked { inner } else { (inner * 0.44).max(400.) };
+        let scale = f32::from(window.adjusted_text_font("JDE Halo Sans", px(14.)).1).max(14.) / 14.;
+        let stacked = inner < 400. * scale + 420.;
+        let left = if stacked { inner } else { (inner * 0.44).max(400. * scale) };
         let right = if stacked { inner } else { inner - left - 28. };
         let sample_height = if stacked { 430. } else { (height - 144.).clamp(388., 508.) };
         let body = div()
@@ -859,8 +880,8 @@ impl Workbench {
             .flex_col()
             .flex_none()
             .gap(px(15.))
-            .child(self.basic_toolbar(inner, window, cx))
-            .child(self.basic_sections(inner, cx))
+            .child(self.basic_toolbar(inner, scale, window, cx))
+            .child(self.basic_sections(inner / scale, cx))
             .child(
                 div()
                     .id("jde-basic-controls")
@@ -870,8 +891,8 @@ impl Workbench {
                     .w_full()
                     .gap(px(28.))
                     .when(stacked, |d| d.flex_col())
-                    .child(self.basic_form(left, window, cx))
-                    .child(self.basic_live_sample(right, sample_height, cx)),
+                    .child(turn.reveal(self.basic_form(left, scale, window, cx), 0))
+                    .child(turn.reveal(self.basic_live_sample(right, sample_height, cx), 1)),
             );
         div()
             .id("jde-basic-viewport")
@@ -881,7 +902,7 @@ impl Workbench {
             .bg(self.color("editor.background"))
             .text_color(self.color("foreground"))
             .text_size(px(14.))
-            .line_height(px(20.))
+            .line_height(gpui::relative(1.43))
             .child(div().w(px(inner)).mx_auto().pt(px(18.)).pb(px(20.)).child(body))
             .into_any_element()
     }
@@ -890,6 +911,40 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn basic_fields_reflow_before_localized_compound_controls_collapse() {
+        for scale in [1., 18. / 14.] {
+            for width in [245., 330., 380., 400., 440., 510., 565., 730.] {
+                let field = basic_field_width(width, scale);
+                assert!(field <= width && field > 74.);
+                // A compound selector needs its action, arrow and secondary field.
+                assert!(field == width || field >= 250. * scale && width - field >= 150. * scale);
+            }
+        }
+        assert_eq!(basic_field_width(440., 18. / 14.), 440.);
+        assert_eq!(basic_field_width(480., 1.), 260.);
+    }
+
+    #[gpui::test]
+    fn advanced_boolean_uses_a_stable_full_width_switch_after_click(cx: &mut gpui::TestAppContext) {
+        let (w, cx) = super::super::super::tests::settings_editor_window(cx);
+        w.update_in(cx, |w, window, cx| {
+            w.part_grid.motion.seek_ms(Some(250));
+            w.open_advanced_settings(window, cx);
+            w.set_settings_search("@id:editor.formatOnSave".into(), window, cx);
+            w.flush_settings_search(cx);
+        });
+        cx.run_until_parked();
+        let name = "setting-checkbox-editor.formatOnSave";
+        let switch = cx.debug_bounds(name).expect("boolean in inspector");
+        assert!(switch.size.width > px(100.) && switch.size.height >= px(39.));
+        let before = w.read_with(cx, |w, _| w.setting("editor.formatOnSave"));
+        cx.simulate_click(switch.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds(name), Some(switch));
+        w.read_with(cx, |w, _| assert_ne!(before, w.setting("editor.formatOnSave")));
+    }
 
     fn register_design(w: &mut Workbench, cx: &mut Context<Workbench>) {
         let manifest: Value = serde_json::from_str(include_str!("../../../../../../../port/preview/package.json")).unwrap();

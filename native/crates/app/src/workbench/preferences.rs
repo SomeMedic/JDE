@@ -20,6 +20,7 @@ use crate::editor::Reveal;
 use crate::commands::Outcome;
 use crate::default_settings::{default_settings_content, raw_default_settings};
 use crate::notifications::{Notification, Severity};
+use crate::nls::tr;
 use crate::editor::{EditReason, Position, Selection, TextDocument, VerticalReveal};
 use crate::keybindings::{self, Item as KeybindingItem};
 use crate::keybindings_editor;
@@ -100,7 +101,7 @@ impl Workbench {
         });
         self.commands.register("workbench.action.openWorkspaceSettingsFile", |workbench, args, window, cx| {
             if workbench.settings.lock().unwrap().workspace.is_none() {
-                workbench.notify(Notification::new(Severity::Info, "Open a folder or workspace first to create workspace or folder settings."));
+                workbench.notify(Notification::new(Severity::Info, tr("Open a folder or workspace first to create workspace or folder settings.")));
                 return Outcome::done();
             }
             workbench.open_settings_json(Target::Workspace, None, OpenSettingsOptions::sanitize(&args), window, cx)
@@ -109,7 +110,7 @@ impl Workbench {
         self.commands.register("_workbench.action.openFolderSettings", |workbench, args, window, cx| {
             let folder = match args.first().map(uri_parts) {
                 Some(Ok((_, path))) => path,
-                _ => return Outcome::error("Folder resource required."),
+                _ => return Outcome::error(tr("Folder resource required.")),
             };
             workbench.open_settings_editor(None, Some((Target::WorkspaceFolder, Some(folder))), window, cx);
             Outcome::done()
@@ -122,7 +123,7 @@ impl Workbench {
                     let workspace = workbench.settings.lock().unwrap().workspace.clone();
                     let folder = workspace.and_then(|workspace| workspace.folders.get(index as usize).map(|folder| folder.fs_path().to_path_buf()));
                     let outcome = workbench.open_settings_json(Target::WorkspaceFolder, folder.as_deref(), OpenSettingsOptions::default(), window, cx);
-                    super::quick_access::show_failure("Preferences: Open Folder Settings (JSON)".into(), outcome, window, cx);
+                    super::quick_access::show_failure(tr("Preferences: Open Folder Settings (JSON)").into(), outcome, window, cx);
                 });
             })
             .detach();
@@ -227,7 +228,7 @@ impl Workbench {
     }
 
     /// The inspector already knows the selected folder. Do not prompt again and risk editing a different one.
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     pub(super) fn open_jde_settings_json(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let language = crate::settings_editor::parse_query(&self.settings_editor.search.value).language_filter;
         let options = OpenSettingsOptions { reveal_setting: key.map(|key| (key, true)), language, ..OpenSettingsOptions::default() };

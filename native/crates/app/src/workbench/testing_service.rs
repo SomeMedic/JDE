@@ -219,11 +219,11 @@ impl Workbench {
                 let request = arg(0);
                 let targets = json!({ "group": request["profile"]["group"].as_u64().unwrap_or(GROUP_RUN), "targets": [{ "testIds": request["include"], "controllerId": request["controllerId"], "profileId": request["profile"]["id"] }] });
                 let id = request["id"].as_str();
-                if cfg!(feature = "jde-preview") && id.is_some_and(|id| testing.results.iter().any(|result| result.id == id)) {
+                if cfg!(feature = "jde-ui") && id.is_some_and(|id| testing.results.iter().any(|result| result.id == id)) {
                     return Outcome::done();
                 }
                 let run = testing.create_result(id.map(str::to_owned), targets);
-                if cfg!(feature = "jde-preview") {
+                if cfg!(feature = "jde-ui") {
                     testing.feedback.insert(run, self.reactions.launch(Job::Tests));
                 }
             }
@@ -306,7 +306,7 @@ impl Workbench {
             return;
         }
         result.mark_complete(now_millis());
-        let passed = cfg!(feature = "jde-preview") && reactions::all_passed(result);
+        let passed = cfg!(feature = "jde-ui") && reactions::all_passed(result);
         let serialized = result.to_json();
         let launch = self.testing.feedback.remove(run);
         self.finish_reaction(launch, passed);
@@ -356,7 +356,7 @@ impl Workbench {
             request["exclude"] = json!(self.testing.excluded);
         }
         let run = self.testing.create_result(None, request.clone());
-        if cfg!(feature = "jde-preview") {
+        if cfg!(feature = "jde-ui") {
             self.testing.feedback.insert(run.clone(), self.reactions.launch(Job::Tests));
         }
         self.show_test_results_on_start(&run, cx);
@@ -436,7 +436,7 @@ mod tests {
     use crate::workbench::Workbench;
     use crate::workspace_trust::{Startup, WorkspaceTrust};
 
-    #[cfg(feature = "jde-preview")]
+    #[cfg(feature = "jde-ui")]
     #[gpui::test]
     fn preview_late_duplicate_or_cancelled_test_results_never_celebrate(cx: &mut TestAppContext) {
         let (workbench, cx, _host) = crate::workbench::testing_gutter::tests::workbench_with_tests("testing-reactions", &[("c\0t", "t", 1)], cx);

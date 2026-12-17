@@ -148,7 +148,7 @@ impl Workbench {
             }
             let outcome = workbench.update_in(cx, |workbench, window, cx| match workbench.commands.get(&id) {
                 Some(handler) => workbench.run_handler(&id, &handler, args, window, cx),
-                None => Outcome::error(format!("command '{id}' not found")),
+                None => Outcome::error(crate::nls::format("command '{0}' not found", &[&id])),
             });
             let result = match outcome {
                 Ok(Outcome::Ready(result)) => result,

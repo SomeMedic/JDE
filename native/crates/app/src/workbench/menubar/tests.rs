@@ -38,6 +38,30 @@ fn command<'a>(menubar: &'a Menubar, menu: &str, id: &str) -> &'a MenuAction {
     actions.iter().find(|action| matches!(action, MenuAction::Command { id: found, .. } if found == id)).unwrap()
 }
 
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
+#[gpui::test]
+fn jde_chrome_keeps_actions_and_status_in_bounds_with_large_text(app: &mut TestAppContext) {
+    let (w, cx) = workbench_with_settings(None, r#"{"jde.ui.fontSize":18,"jde.ui.fontFamily":"Menlo"}"#, app);
+    w.update_in(cx, |w, window, cx| {
+        drop(w.execute_command("workbench.action.files.newUntitledFile", Vec::new(), window, cx));
+        w.status_message = Some(("Поиск файлов в очень длинном пути проекта ".repeat(8), gpui::Task::ready(())));
+        cx.notify();
+    });
+    for width in [1440., 1152., 700., 540., 400., 1440.] {
+        cx.simulate_resize(gpui::size(px(width), px(560.)));
+        cx.run_until_parked();
+        let center = cx.debug_bounds("command-center-label").unwrap();
+        let first = cx.debug_bounds("menubar-0").unwrap();
+        let controls = cx.debug_bounds("workbench.action.toggleSidebarVisibility").unwrap();
+        assert!(first.right() <= center.left() && center.right() <= controls.left(), "width {width}");
+        let left = cx.debug_bounds("jde-status-left").unwrap();
+        let right = cx.debug_bounds("jde-status-right").unwrap();
+        assert!(left.left() >= px(0.) && left.right() <= right.left() && right.right() <= px(width));
+        assert!(left.size.width > px(0.) && right.size.width > px(0.));
+        assert!(cx.debug_bounds("status-bar-entry-status.notifications").unwrap().right() <= px(width));
+    }
+}
+
 /// The Preferences menu is a top-level menu on macOS only, for the app menu; elsewhere it is in File.
 fn main_menu_titles() -> Vec<&'static str> {
     let mut titles = vec!["File", "Edit", "Selection", "View", "Go", "Help"];

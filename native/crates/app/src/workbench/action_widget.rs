@@ -15,19 +15,19 @@ use crate::commands::Outcome;
 use crate::editor::{Position, column_x};
 use crate::terminal::quick_fix::QuickFix;
 
-const UI_FONT: &str = if cfg!(feature = "jde-preview") { "JDE Halo Sans" } else { ".SystemUIFont" };
+const UI_FONT: &str = if cfg!(feature = "jde-ui") { "JDE Halo Sans" } else { ".SystemUIFont" };
 const FONT_SIZE: f32 = 13.;
 /// cornerRadius-large and cornerRadius-medium.
 const RADIUS: f32 = 8.;
 const ROW_RADIUS: f32 = 6.;
 /// `.action-widget` padding and border.
-const PADDING: f32 = if cfg!(feature = "jde-preview") { 6. } else { 4. };
+const PADDING: f32 = if cfg!(feature = "jde-ui") { 6. } else { 4. };
 /// `.monaco-list-row` padding `0 12px 0 6px` and the 6px gaps around the 12px icon.
 const ROW_PADDING_LEFT: f32 = 6.;
 const ROW_PADDING_RIGHT: f32 = 12.;
-const ICON_SIZE: f32 = if cfg!(feature = "jde-preview") { 14. } else { 12. };
-const GAP: f32 = if cfg!(feature = "jde-preview") { 8. } else { 6. };
-const KEY_PADDING: f32 = if cfg!(feature = "jde-preview") { 5. } else { 0. };
+const ICON_SIZE: f32 = if cfg!(feature = "jde-ui") { 14. } else { 12. };
+const GAP: f32 = if cfg!(feature = "jde-ui") { 8. } else { 6. };
+const KEY_PADDING: f32 = if cfg!(feature = "jde-ui") { 5. } else { 0. };
 /// `.action-widget-action-bar`: 4px margin, 1px border, 2px padding and a 22px line.
 const ACTION_BAR_HEIGHT: f32 = 4. + 1. + 2. + 22.;
 /// contextview.ts `getAnchorRect`: a point anchor is a 1px wide, 2px high box.
@@ -306,7 +306,7 @@ impl Workbench {
         let chrome = 2. * PADDING + 2. + if shown.bar.is_empty() { 0. } else { ACTION_BAR_HEIGHT };
         let list_height = shown.list.compute_height(anchor.y, ANCHOR_HEIGHT, window_size.height, chrome, &mut shown.show_above);
         let list_width = shown.list.compute_width(bar_width, |item| row_width(item, &shown.looks, &shown.list, window));
-        let list_width = if cfg!(feature = "jde-preview") { list_width.min((window_size.width - 2. * PADDING - 2.).max(0.)) } else { list_width };
+        let list_width = if cfg!(feature = "jde-ui") { list_width.min((window_size.width - 2. * PADDING - 2.).max(0.)) } else { list_width };
         let size = (list_width + 2. * PADDING + 2., list_height + chrome);
         let shown = self.action_widget.shown.as_ref()?;
         // contextview.ts `layout`: below the anchor's 1x2 box when it fits, else above it, else against the far edge.
@@ -329,7 +329,7 @@ impl Workbench {
                 .pl(px(26.))
                 .pr(px(8.))
                 .flex()
-                .when(cfg!(feature = "jde-preview"), |bar| bar.w(px(list_width)).overflow_hidden())
+                .when(cfg!(feature = "jde-ui"), |bar| bar.w(px(list_width)).overflow_hidden())
                 .children(shown.bar.iter().enumerate().map(|(index, (label, _))| {
                     div()
                         .id(("action-widget-bar", index))
@@ -338,7 +338,7 @@ impl Workbench {
                         .line_height(px(22.))
                         .text_color(link)
                         .cursor_pointer()
-                        .when(cfg!(feature = "jde-preview"), |link| link.min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().hover(|link| link.underline()))
+                        .when(cfg!(feature = "jde-ui"), |link| link.min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().hover(|link| link.underline()))
                         .child(label.clone())
                         .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
                             cx.stop_propagation();
@@ -361,9 +361,9 @@ impl Workbench {
             .text_size(px(FONT_SIZE))
             .text_color(self.foreground_or("menu.foreground"))
             .occlude()
-            .when(high_contrast || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("menu.background")))
+            .when(high_contrast || cfg!(feature = "jde-ui"), |widget| widget.bg(self.color("menu.background")))
             .map(|widget| super::floating::surface(widget, self, 14.))
-            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-ui"), |widget| {
                 // --vscode-shadow-lg blurs 12px; GPUI's blur_radius is the sigma, half the CSS blur.
                 widget.child(self.frosted_glass("menu.background", RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
@@ -411,8 +411,8 @@ impl Workbench {
         }
         if let Some(keybinding) = &look.keybinding {
             let key = div().ml(px(FONT_SIZE / 2.)).text_size(px(12.)).text_color(self.color("descriptionForeground"))
-                .when(cfg!(feature = "jde-preview"), |key| key.px(px(KEY_PADDING)).rounded(px(5.)).line_height(px(18.)))
-                .when(cfg!(feature = "jde-preview") && !self.theme.kind.is_high_contrast(), |key| {
+                .when(cfg!(feature = "jde-ui"), |key| key.px(px(KEY_PADDING)).rounded(px(5.)).line_height(px(18.)))
+                .when(cfg!(feature = "jde-ui") && !self.theme.kind.is_high_contrast(), |key| {
                     key.bg(self.color("keybindingLabel.background")).text_color(self.foreground_or("keybindingLabel.foreground"))
                 });
             row_element = row_element.child(key.child(keybinding.clone()));

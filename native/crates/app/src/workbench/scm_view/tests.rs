@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::host_sync::{HostMessage, HostSync};
 use crate::workbench::Workbench;
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 mod review;
 
 fn workbench_in<'a>(name: &str, cx: &'a mut TestAppContext) -> (gpui::Entity<Workbench>, Receiver<HostMessage>, &'a mut VisualTestContext) {
@@ -179,7 +179,7 @@ fn the_repositories_view_shows_on_focus_with_nested_repositories(cx: &mut TestAp
     });
 }
 
-#[cfg(feature = "jde-preview")]
+#[cfg(feature = "jde-ui")]
 #[gpui::test]
 fn the_scm_action_row_tracks_wrapped_titles_and_shrinks_again(app: &mut TestAppContext) {
     use gpui::px;

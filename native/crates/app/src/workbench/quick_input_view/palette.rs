@@ -43,9 +43,7 @@ impl Workbench {
         }
         let viewport = window.viewport_size();
         let width = widget_width(f32::from(viewport.width));
-        let (top, left) = self.quick_inputs.view_state.unwrap_or_default();
-        let top = top.map_or(TOP, |y| (f32::from(viewport.height) * y).round());
-        let left = (f32::from(viewport.width) * left.unwrap_or(0.5) - width / 2.).round();
+        let (top, left) = self.picker_position(window, width, true);
         let trim = (0.5 * (width - 350.).max(0.) * (1. - reveal)).round();
         let commands = input.input_box.value.starts_with('>');
         let ru = crate::nls::is_russian();
@@ -60,6 +58,7 @@ impl Workbench {
         let accept = caps("quickInput.accept");
         let hide = caps("quickInput.hide");
         let navigation = back.is_some() || next.is_some();
+        let compact = width < 410.;
         let has_accept = accept.is_some();
         let footer = div()
             .flex_none()
@@ -74,7 +73,8 @@ impl Workbench {
             .text_size(px(12.))
             .children(back)
             .children(next)
-            .when(navigation, |bar| bar.child(div().ml(px(5.)).mr(px(14.)).child(if ru { "Выбрать" } else { "Select" })))
+            .when(navigation && !compact, |bar| bar.child(div().ml(px(5.)).mr(px(14.)).child(if ru { "Выбрать" } else { "Select" })))
+            .when(navigation && compact, |bar| bar.child(div().w(px(10.))))
             .children(accept)
             .when(has_accept, |bar| {
                 bar.child(div().ml(px(5.)).child(match (commands, ru) {

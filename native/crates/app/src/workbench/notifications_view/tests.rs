@@ -65,9 +65,39 @@ fn russian_notification_tooltip_keeps_extension_messages_and_buttons_verbatim(cx
     workbench.update(cx, |workbench, _| {
         let item = &workbench.notifications.model.items[0];
         assert_eq!(item.message.raw, "Task not found");
+        assert_eq!(item.source.as_deref(), Some("Расширение"));
         assert_eq!(item.primary[0].label, "Show Output");
         assert_eq!(workbench.notifications_tooltip(2), "Одно новое уведомление (в процессе: 2)");
     });
+}
+
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
+fn long_notification_actions_wrap_without_hiding_the_second_choice(cx: &mut TestAppContext) {
+    let (workbench, cx) = workbench(cx);
+    let _language = crate::nls::test_pack::russian();
+    let commands = json!([
+        { "title": "Проверить настройки всех расширений в текущей рабочей области", "handle": 0 },
+        { "title": "Открыть журнал диагностики для устранения неполадок", "handle": 1 }
+    ]);
+    let mut reply = show_message(&workbench, vec![json!(3), json!("Ошибка подключения"), json!({}), commands], cx);
+    workbench.update_in(cx, |workbench, window, cx| {
+        let item = &workbench.notifications.model.items[0];
+        let wide = super::notification_layout(item, super::WIDTH, window);
+        let narrow = super::notification_layout(item, 230., window);
+        assert!(wide.stacked && narrow.stacked);
+        assert!(narrow.height > wide.height);
+        drop(workbench.execute_command("notifications.showList", Vec::new(), window, cx));
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("notification-action-0").unwrap();
+    let second = cx.debug_bounds("notification-action-1").unwrap();
+    let row = cx.debug_bounds("notification-row").unwrap();
+    assert!(first.bottom() < second.top() && second.bottom() <= row.bottom());
+    assert!(first.left() >= row.left() && second.right() <= row.right());
+    cx.simulate_click(second.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(reply.try_recv().unwrap(), Some(Ok(json!(1))));
 }
 
 #[gpui::test]
@@ -85,6 +115,19 @@ fn closing_a_message_answers_undefined_and_center_hides_toasts(cx: &mut TestAppC
     cx.run_until_parked();
     assert_eq!(reply.try_recv().unwrap(), Some(Ok(Value::Null)));
     workbench.update(cx, |workbench, _| assert!(!workbench.notifications.center_visible && workbench.notifications.model.items.is_empty()));
+}
+
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
+fn empty_notification_center_makes_room_for_the_localized_hint(cx: &mut TestAppContext) {
+    let (workbench, cx) = workbench(cx);
+    let _language = crate::nls::test_pack::russian();
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("notifications.showList", Vec::new(), window, cx)));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("notifications-empty").is_some());
+    let _reply = show_message(&workbench, vec![json!(2), json!("Предупреждение"), json!({}), json!([])], cx);
+    assert!(cx.debug_bounds("notifications-empty").is_none());
+    assert!(cx.debug_bounds("notification-row").is_some());
 }
 
 #[gpui::test]
@@ -116,6 +159,23 @@ fn progress(workbench: &gpui::Entity<Workbench>, method: &str, args: Vec<Value>,
         _ => drop(workbench.end_progress(&args, window, cx)),
     });
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn progress_localizes_only_the_default_cancel_button(cx: &mut TestAppContext) {
+    let (workbench, cx) = workbench(cx);
+    let _language = crate::nls::test_pack::russian();
+    for (id, cancellable, expected) in [(1, json!(true), "Отмена"), (2, json!("Cancel"), "Cancel")] {
+        let title = format!("Working {id}");
+        progress(&workbench, "start", vec![json!(id), json!({ "location": 15, "title": title, "cancellable": cancellable }), json!("port.messages")], cx);
+        workbench.read_with(cx, |workbench, _| {
+            let item = &workbench.notifications.model.items[0];
+            assert_eq!(item.message.raw, title);
+            assert_eq!(item.primary[0].label, expected);
+            assert_eq!(item.primary[0].id, "progress.cancel");
+            assert_eq!(item.secondary[0].label, "Управление расширением");
+        });
+    }
 }
 
 #[gpui::test]
@@ -201,7 +261,7 @@ fn window_progress_moves_into_the_open_center_and_back(cx: &mut TestAppContext) 
 #[test]
 fn notification_width_reserves_borders_and_gutters_in_narrow_preview_windows() {
     assert_eq!(super::notification_width(1280.), 450.);
-    if cfg!(feature = "jde-preview") {
+    if cfg!(feature = "jde-ui") {
         assert_eq!(super::notification_width(468.), 450.);
         assert_eq!(super::notification_width(360.), 342.);
         assert_eq!(super::notification_width(0.), 0.);
