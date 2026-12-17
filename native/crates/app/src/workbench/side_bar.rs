@@ -40,7 +40,10 @@ impl Workbench {
         // transparent 1px edge at the activity bar shows the surface (white in Light Modern).
         let part_background = self.theme.modern_side_bar_background().unwrap_or_else(|| self.color("surface.background"));
         let card = div().flex_1().min_w_0().overflow_hidden().flex().flex_col().bg(part_background);
-        let card = if self.compact_density() {
+        let card = if cfg!(feature = "jde-preview") {
+            // The grid owns the resize seam. Retain the vertical inset used by pane layout.
+            card.py(px(1.))
+        } else if self.compact_density() {
             // floatingPanels.css: a right rail draws the seam it shares with the side bar.
             let edges = [false, !(activity_bar_visible && !left), true, self.part_at_left_edge(super::layout::Part::SideBar)];
             card.border_1().border_color(gpui::transparent_black()).child(self.compact_card_strokes(self.theme.side_bar_card_border(), edges, true))

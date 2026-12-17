@@ -440,7 +440,7 @@ impl Workbench {
             .p(px(3.))
             .when_some(row_border, |row, color| row.border_1().border_color(color))
             .when(row_border.is_none(), |row| row.p(px(4.)))
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. }))
             .bg(self.color("input.background"))
             .flex()
             .items_center()
@@ -467,14 +467,15 @@ impl Workbench {
             .rounded(px(8.))
             .bg(self.color("editorWidget.background"))
             .text_color(self.foreground_or("input.foreground"))
-            .when_some(shadow, |element, color| element.shadow(vec![BoxShadow { color: color.into(), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(2.), inset: false }]))
+            .when(!self.theme.kind.is_high_contrast(), |element| super::floating::surface(element, self, 10.))
+            .when_some(shadow.filter(|_| !cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast()), |element, color| element.shadow(vec![BoxShadow { color: color.into(), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(2.), inset: false }]))
             .track_focus(&self.rename.focus)
             .cursor_default()
             .occlude()
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
             .when(preview_label.is_some(), |element| element.pt(px(4.)).px(px(4.)))
             .child(row)
-            .children(preview_label.map(|label| div().w(px(200.)).h(px(18.2)).font_family(".SystemUIFont").line_height(px(18.2)).text_size(px(font.size * 0.8)).opacity(0.8).child(label)));
+            .children(preview_label.map(|label| div().w(px(200.)).h(px(18.2)).font_family(super::peek_view::UI_FONT).line_height(px(18.2)).text_size(px(font.size * 0.8)).opacity(0.8).child(label)));
         Some(deferred(element).with_priority(1).into_any_element())
     }
 }

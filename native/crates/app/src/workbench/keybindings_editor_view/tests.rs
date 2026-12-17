@@ -188,7 +188,7 @@ fn keys_define_a_keybinding_that_lands_in_keybindings_json(cx: &mut TestAppConte
     assert!(shown_commands(&workbench, cx).len() > 100, "every command is listed");
 
     // Cmd+Down goes from the search to the table, Enter there defines the focused row's keys. Escape in the
-    // define widget closes the modal, as in 1.147.0: its capture listener runs closeModalEditor first.
+    // define widget closes the legacy modal. Preview dismisses only the child dialog first.
     cx.simulate_input("copy");
     filter(cx);
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-down"));
@@ -196,6 +196,11 @@ fn keys_define_a_keybinding_that_lands_in_keybindings_json(cx: &mut TestAppConte
     cx.simulate_keystrokes("enter");
     assert!(workbench.read_with(cx, |workbench, _| workbench.keybindings_editor.define.is_some()), "Enter in the table opens the define widget");
     cx.simulate_keystrokes("escape");
+    #[cfg(feature = "jde-preview")]
+    {
+        assert!(workbench.read_with(cx, |workbench, _| workbench.keybindings_editor.open && workbench.keybindings_editor.define.is_none()));
+        cx.simulate_keystrokes("escape");
+    }
     assert!(workbench.read_with(cx, |workbench, _| !workbench.keybindings_editor.open));
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-k secondary-s"));
     filter(cx);
@@ -323,4 +328,26 @@ fn the_search_matches_the_builds_meta_word(cx: &mut TestAppContext) {
     };
     search(&workbench, &format!("{meta} f19"), cx);
     assert_eq!(shown_commands(&workbench, cx), ["test.meta"]);
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_shortcut_filter_preserves_the_original_query(cx: &mut TestAppContext) {
+    let (workbench, cx, _) = keybindings_editor_window(cx, "my-edits", r#"[{"key":"ctrl+alt+9","command":"workbench.action.files.save"}]"#);
+    let query = "@command:workbench.action.files.save";
+    search(&workbench, query, cx);
+    let before = shown_commands(&workbench, cx);
+    let filter_button = cx.debug_bounds("jde-user-shortcuts").expect("My Changes control").center();
+    cx.simulate_click(filter_button, gpui::Modifiers::none());
+    cx.run_until_parked();
+    workbench.read_with(cx, |w, _| {
+        let editor = &w.keybindings_editor;
+        assert!(editor.only_user);
+        assert_eq!(editor.search.value, query);
+        assert!(!editor.entries.is_empty());
+        assert!(editor.entries.iter().all(|entry| entry.row.source == Source::User));
+    });
+    cx.simulate_click(filter_button, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(shown_commands(&workbench, cx), before);
 }

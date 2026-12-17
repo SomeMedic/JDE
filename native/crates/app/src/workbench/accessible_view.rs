@@ -919,6 +919,7 @@ impl Workbench {
         let viewport = window.viewport_size();
         let hidden = self.setting("accessibility.hideAccessibleView") == json!(true);
         let (left, top) = if hidden { (-2000., -2000.) } else { (((f32::from(viewport.width) - width) / 2.).round(), TOP) };
+        let preview = cfg!(feature = "jde-preview");
         let toolbar_focused = self.accessibility.view.toolbar_focus.is_focused(window);
         let icon_color = self.color("icon.foreground");
         let focus_border = self.color("focusBorder");
@@ -930,7 +931,8 @@ impl Workbench {
                     .id(("accessible-view-action", index))
                     .debug_selector(move || format!("accessible-view-action-{index}"))
                     .cursor_pointer()
-                    .rounded(px(4.))
+                    .rounded(px(if preview { 7. } else { 4. }))
+                    .when(preview && action.enabled, |button| button.hover(|button| button.bg(self.color("toolbar.hoverBackground"))))
                     .border_1()
                     .border_color(if focused { focus_border } else { gpui::transparent_black().into() })
                     // actionbar.css `.action-item.disabled .action-label`.
@@ -941,7 +943,14 @@ impl Workbench {
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.run_accessible_view_toolbar_action(index, window, cx))),
             );
         }
-        let title_bar = div().h(px(TITLE_HEIGHT)).flex().items_center().rounded_t(px(5.)).child(div().w_full().py(px(3.)).flex().justify_center().overflow_hidden().child(if shown.help { crate::nls::tr("Accessibility Help") } else { crate::nls::tr("Accessible View") })).child(toolbar);
+        let title_bar = div()
+            .h(px(TITLE_HEIGHT))
+            .flex()
+            .items_center()
+            .rounded_t(px(5.))
+            .when(preview, |bar| bar.px(px(8.)).font_weight(gpui::FontWeight::SEMIBOLD))
+            .child(div().w_full().py(px(3.)).flex().justify_center().overflow_hidden().child(if shown.help { crate::nls::tr("Accessibility Help") } else { crate::nls::tr("Accessible View") }))
+            .child(toolbar);
         let char_width = self.editors.viewport.char_width;
         let selection_color = self.color("editor.selectionBackground");
         let cursor_color = self.color("editorCursor.foreground");
@@ -981,6 +990,7 @@ impl Workbench {
             .h(px(height))
             .cursor_text()
             .bg(self.color("editor.background"))
+            .when(preview, |body| body.rounded_b(px(14.)))
             .role(Role::MultilineTextInput)
             .aria_label(self.accessible_view_aria_label(shown))
             .when_some(page, |body, page| body.a11y_synthetic_children(move |builder| page.build(builder)))
@@ -1006,10 +1016,13 @@ impl Workbench {
                 .flex_col()
                 .bg(self.color("editorWidget.background"))
                 .text_color(self.color("editorWidget.foreground"))
+                .when(!preview, |frame| {
+                    frame.rounded(px(6.))
+                        .shadow(vec![gpui::BoxShadow { color: gpui::rgba(0x00000026).into(), offset: gpui::point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }])
+                })
+                .map(|frame| super::floating::surface(frame, self, 16.))
                 .border_2()
                 .border_color(focus_border)
-                .rounded(px(6.))
-                .shadow(vec![gpui::BoxShadow { color: gpui::rgba(0x00000026).into(), offset: gpui::point(px(0.), px(0.)), blur_radius: px(10.), spread_radius: px(0.), inset: false }])
                 .child(title_bar)
                 .child(body)
                 .into_any_element(),

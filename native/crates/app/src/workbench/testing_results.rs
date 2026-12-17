@@ -809,7 +809,7 @@ impl Workbench {
                 let text = testing_message_colorizer::remove_ansi_escape_codes(message_text(&value));
                 workbench.editors.open(document(workbench, TEST_DATA_SCHEME, MESSAGE_PART, &text), false);
                 let editor = workbench.editors.active_mut().expect("just opened");
-                editor.text_decorations = testing_message_colorizer::colorize_test_message(message_text(&value));
+                editor.text_decorations.update(|entries| *entries = testing_message_colorizer::colorize_test_message(message_text(&value)));
                 // wordHighlighter.ts runs on an explicit cursor move or the text focus, which a model set here is not.
                 editor.highlights.clear();
             }

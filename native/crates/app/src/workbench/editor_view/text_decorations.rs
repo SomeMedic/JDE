@@ -128,7 +128,7 @@ impl Workbench {
     /// The decorations that reach model lines `lines`, walked once per frame so that each line in view looks only
     /// at these.
     pub(in crate::workbench) fn decorations_on(editor: &OpenEditor, lines: RangeInclusive<usize>) -> Vec<&TextDecoration> {
-        editor.text_decorations.iter().filter(|decoration| decoration.start.line <= *lines.end() && *lines.start() <= decoration.end.line).collect()
+        editor.text_decorations.on_lines(lines).collect()
     }
 
     /// The boxes of the decorations on model line `line`: a range spans its chars, after the injected text at its
@@ -358,7 +358,8 @@ impl Workbench {
         // One type's decorations are set together, so the mark of the last key is reused.
         let mut marks = Vec::new();
         let mut last: Option<(&str, Option<(Rgba, u64)>)> = None;
-        for decoration in &editor.text_decorations {
+        for block in editor.text_decorations.blocks() {
+            let decoration = &block[0];
             let mark = match last {
                 Some((key, mark)) if key == decoration.key => mark,
                 _ => {
@@ -369,7 +370,7 @@ impl Workbench {
                 }
             };
             if let Some((color, lane)) = mark {
-                marks.push((decoration.start.line, decoration.end.line, color, lane));
+                marks.extend(block.iter().map(|entry| (entry.start.line, entry.end.line, color, lane)));
             }
         }
         marks
@@ -381,7 +382,7 @@ impl Workbench {
         let line = anchor.line;
         let max_column = editor.document().lines[line].chars().count();
         let mut parts = Vec::new();
-        for decoration in editor.text_decorations.iter().filter(|decoration| !decoration.hover_message.is_empty() && decoration.start.line <= line && line <= decoration.end.line) {
+        for decoration in editor.text_decorations.on_lines(line..=line).filter(|decoration| !decoration.hover_message.is_empty()) {
             let whole_line = self.decoration_style(decoration).is_some_and(|style| style.is_whole_line);
             let start = if decoration.start.line == line { decoration.start.column } else { 0 };
             let end = if decoration.end.line == line { decoration.end.column } else { max_column };

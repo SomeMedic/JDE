@@ -1,12 +1,14 @@
 # Architecture
 
-This file is the map of RSCode: what is where, why, and which rules hold everywhere. Read it before the first change. It does not explain how each module works: the module's own `//!` header does that, and [docs/](docs/README.md) has one file per large area.
+This guide maps JDE's components and the rules they share. Read it before the first change. Each module's `//!` header explains how it works, and [docs/](docs/README.md) has one file per large area.
 
 The file names code as a path plus a symbol, never a line number: `app/src/main.rs::open_window` is the word `open_window` in `native/crates/app/src/main.rs`. A path starts at the repo root or at a crate of `native/crates`. If a cited path or symbol is gone, `bun port/tools/docs-check.ts` fails.
 
 ## What the app is
 
-RSCode is VS Code 1.150.0 with the Electron, DOM and TypeScript workbench replaced by one native Rust process that draws with GPUI. Extensions do not change: they run in VS Code's own extension host, a JavaScript process on Bun, and talk to the Rust side over upstream's RPC protocol.
+JDE (Just Development Environment) is an IDE based on RSCode's native port of VS Code 1.150.0. **Vesper** is JDE's native Rust engine. It runs the editor and workbench in one process. Extensions run in VS Code's extension host, a separate JavaScript process on Bun, and talk to Vesper over upstream's RPC protocol.
+
+**Halo** is the name of JDE's graphics engine. The current implementation uses GPUI from gpui-fast. The planned animation work will build on this rendering path. The GPUI dependencies and their upstream names stay intact.
 
 The port is 1:1. Each Rust module follows a named upstream file and ports its behavior and its tests. The module header names that file, so the upstream source is the specification. A deliberate difference is a decision in `port/notes.md`.
 

@@ -113,6 +113,19 @@ pub fn visible_contents(contents: &[ViewContent], context: &HashMap<String, Valu
     visible
 }
 
+/// Shared by the empty views and extension tree messages. Let the label set the
+/// height after layout has accounted for the sidebar's width and button padding.
+pub(super) fn sidebar_button() -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .when(cfg!(feature = "jde-preview"), |button| button.min_w_0().min_h(px(26.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
+        .when(!cfg!(feature = "jde-preview"), |button| button.h(px(26.)))
+}
+
 impl Workbench {
     /// The view's `.welcome-view-content`, or `None` when no content shows.
     pub(super) fn view_welcome(&self, view: &str, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
@@ -144,13 +157,8 @@ impl Workbench {
         let foreground = self.color("button.foreground");
         let href = href.to_owned();
         div().w_full().max_w(px(300.)).mt(px(13.)).child(
-            div()
+            sidebar_button()
                 .id(("view-welcome-button", index))
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .bg(self.color("button.background"))
@@ -264,6 +272,40 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("codicon-github").is_some());
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[gpui::test]
+    fn sidebar_buttons_fit_long_english_and_russian_labels(cx: &mut gpui::TestAppContext) {
+        struct Buttons;
+        impl gpui::Render for Buttons {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+                let button = |id: &'static str, text: &'static str| {
+                    sidebar_button().debug_selector(|| id.into()).child(div().min_w_0().w_full().debug_selector(|| format!("{id}-label")).child(text))
+                };
+                div().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w(px(160.))
+                        .child(button("short", "Run"))
+                        .child(button("en", "Install Additional Test Extensions..."))
+                        .child(button("ru", "Установить дополнительные расширения для тестирования…")),
+                )
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, _| Buttons);
+        cx.run_until_parked();
+        let short = cx.debug_bounds("short").unwrap();
+        assert_eq!(short.size.height, px(26.));
+        for (id, label_id) in [("en", "en-label"), ("ru", "ru-label")] {
+            let button = cx.debug_bounds(id).unwrap();
+            let label = cx.debug_bounds(label_id).unwrap();
+            assert!(button.size.height > short.size.height, "{id}: {button:?}");
+            assert_eq!(button.size.height, label.size.height + px(8.));
+            assert_eq!(button.size.width, label.size.width + px(16.));
+        }
     }
 
     struct Paragraph;

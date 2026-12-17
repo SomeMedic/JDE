@@ -1,6 +1,7 @@
 //! JDE's offline variant of contrib/localization/common/localizationsActions.ts and
 //! services/localization/electron-browser/localeService.ts. Both display languages ship with JDE.
 
+#[cfg(any(not(feature = "jde-preview"), test))]
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -24,6 +25,10 @@ const LANGUAGES: [LanguageItem; 2] = [
     LanguageItem { locale: "en", label: "English", translated_label: "Английский" },
     LanguageItem { locale: "ru", label: "Русский", translated_label: "Russian" },
 ];
+
+fn current_language() -> &'static str {
+    if crate::nls::is_russian() { "ru" } else { "en" }
+}
 
 impl Workbench {
     pub(super) fn register_localization_commands(&mut self) {
@@ -55,7 +60,7 @@ impl Workbench {
     }
 
     fn configure_display_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = language_picker(&language_packs::nls().language);
+        let input = language_picker(current_language());
         let id = self.quick_inputs.add(input, Owner::DisplayLanguage(LANGUAGES.to_vec()));
         self.show_quick_input(id, window, cx);
         self.flush_quick_input_events(window, cx);
@@ -77,38 +82,114 @@ impl Workbench {
         }
     }
 
-    /// Clearing the preference follows the system language. For either command, ask before
-    /// writing a change that requires a restart so cancelling leaves argv.json untouched.
+    /// Ask before writing the preference. Cancel leaves both the UI and argv.json untouched.
     fn set_locale(&mut self, locale: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> std::io::Result<()> {
         let target = locale.unwrap_or_else(crate::nls::system_language);
-        if target == language_packs::nls().language {
+        if target == current_language() {
             return self.write_locale(locale);
         }
-        let (message, buttons) = if crate::nls::is_russian() {
-            ("Перезапустить JDE и переключить интерфейс на английский язык?", ["Перезапустить", "Отмена"])
+        #[cfg(feature = "jde-preview")]
+        let (message, detail, buttons) = if crate::nls::is_russian() {
+            ("Переключить интерфейс JDE на английский язык?", Some("Уже загруженные расширения сменят язык при следующем запуске JDE."), ["Переключить", "Отмена"])
         } else {
-            ("Restart JDE to switch to Russian?", ["Restart", "Cancel"])
+            ("Switch JDE to Russian?", Some("Already loaded extensions will switch languages the next time JDE starts."), ["Switch", "Cancel"])
         };
-        let answer = dialog::show_message_box(window, dialog::InTests::Confirm, PromptLevel::Info, message, None, &buttons, None, cx);
+        #[cfg(not(feature = "jde-preview"))]
+        let (message, detail, buttons) = if crate::nls::is_russian() {
+            ("Перезапустить JDE и переключить интерфейс на английский язык?", None, ["Перезапустить", "Отмена"])
+        } else {
+            ("Restart JDE to switch to Russian?", None, ["Restart", "Cancel"])
+        };
+        let answer = dialog::show_message_box(window, dialog::InTests::Confirm, PromptLevel::Info, message, detail, &buttons, None, cx);
         cx.spawn_in(window, async move |workbench, cx| {
             if answer.await.map(|(index, _)| index) != Ok(0) {
                 return;
             }
-            let _ = workbench.update_in(cx, |workbench, _, cx| match workbench.write_locale(locale) {
-                Ok(()) => relaunch(cx),
-                Err(error) => workbench.notify_error(error.to_string()),
+            let _ = workbench.update_in(cx, |workbench, _window, cx| {
+                #[cfg(feature = "jde-preview")]
+                let result = workbench.apply_preview_locale(locale, _window, cx);
+                #[cfg(not(feature = "jde-preview"))]
+                let result = workbench.write_locale(locale).map(|()| relaunch(cx));
+                if let Err(error) = result {
+                    workbench.notify_error(error.to_string());
+                }
             });
         })
         .detach();
         Ok(())
     }
 
+    /// Only the presentation changes. Keep the workbench, extension host, editors and PTYs alive.
+    #[cfg(feature = "jde-preview")]
+    pub(super) fn apply_preview_locale(&mut self, locale: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> std::io::Result<()> {
+        self.write_locale(locale)?;
+        let target = locale.unwrap_or_else(crate::nls::system_language);
+        if current_language() == target {
+            return Ok(());
+        }
+        crate::nls::set_ui_russian(target == "ru");
+        self.refresh_native_labels(cx);
+        for other in cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()) {
+            if other.window_id() != window.window_handle().window_id() {
+                cx.defer(move |cx| _ = other.update(cx, |workbench, _, cx| workbench.refresh_native_labels(cx)));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "jde-preview")]
+    fn refresh_native_labels(&mut self, cx: &mut Context<Self>) {
+        self.settings.lock().unwrap().set_russian_messages(crate::nls::is_russian());
+        // Workbench::new and set_running_extensions install the built-ins first, followed by
+        // extension contributions and dynamic items (profiles, paths and repositories).
+        for (item, translated) in self.menus.iter_mut().zip(crate::menus::workbench_menus()) {
+            *item = translated;
+        }
+        // Keep resource conditions, keybindings and dynamically registered commands intact.
+        // The same command ID can have different labels in different contexts. Match in
+        // registration order, skipping built-ins removed by the current profile.
+        let mut live = self.quick_access.menu.iter_mut().peekable();
+        for translated in crate::command_palette::menu(&[]) {
+            if let Some(item) = live.next_if(|item| item.source.is_none() && item.id == translated.id) {
+                item.title = translated.title;
+                item.category = translated.category;
+                item.description = translated.description;
+            }
+        }
+        // Invalidate the Keyboard Shortcuts editor's cached command labels on its next draw.
+        self.keybindings.generation += 1;
+        self.installed_menubar = None;
+        self.settings_editor_configuration_changed(cx);
+        cx.notify();
+    }
+
     /// `writeLocaleValue` into argv.json.
     fn write_locale(&self, locale: Option<&str>) -> std::io::Result<()> {
         let argv_file = crate::output::log_levels::argv_file(&self.user_data());
+        #[cfg(feature = "jde-preview")]
+        if ["file", files::user_data::SCHEME].iter().any(|scheme| self.editors.model(scheme, &argv_file).is_some_and(|model| model.is_dirty())) {
+            let message = if crate::nls::is_russian() { "Сначала сохраните изменения в argv.json." } else { "Save your changes to argv.json first." };
+            return Err(std::io::Error::other(message));
+        }
         let configuration = self.settings.lock().unwrap().configuration.clone();
         crate::nls::write_argv_locale(&argv_file, locale, |content| config::service::formatting_options(content, &configuration, &argv_file))
     }
+}
+
+/// Stage the update beside argv.json and refuse a concurrent edit just as for editor saves.
+#[cfg(feature = "jde-preview")]
+pub(crate) fn write_preview_argv(path: &std::path::Path, original: Option<&str>, updated: &str) -> std::io::Result<()> {
+    use super::text_files::{SaveError, atomic};
+    use sha2::{Digest, Sha256};
+
+    let expected = original.map(|text| Sha256::digest(text.as_bytes()).into());
+    atomic::write(path, updated.as_bytes(), |target| atomic::check_version(target, expected), false).map_err(|error| {
+        std::io::Error::other(match error {
+            SaveError::ModifiedSince => crate::nls::tr("The file changed on disk. Save a copy or reopen the file.").to_owned(),
+            SaveError::WriteLocked { .. } | SaveError::PermissionDenied => crate::nls::tr("Cannot write to a read-only file or a file without write permission.").to_owned(),
+            SaveError::Other(message) => message,
+        })
+    })
 }
 
 /// Keep both languages searchable by native name, translated name and locale code.
@@ -139,6 +220,7 @@ fn language_picker(current: &str) -> QuickInput {
 
 /// An old command-line locale would override the new setting in argv.json. Everything
 /// following the end-of-options marker is a path, even if it looks like a locale flag.
+#[cfg(any(not(feature = "jde-preview"), test))]
 fn restart_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     let mut args = args.into_iter().peekable();
     let mut kept = Vec::new();
@@ -159,7 +241,7 @@ fn restart_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
 
 /// `hostService.restart`: preserve the binary, working folder and non-locale arguments.
 // Not gpui's `App::restart`: it relaunches with `open`, which loses the working folder of an unbundled binary.
-#[cfg(unix)]
+#[cfg(all(unix, not(feature = "jde-preview")))]
 fn relaunch(cx: &mut Context<Workbench>) {
     use std::os::unix::process::CommandExt as _;
     let script = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; cd "$1"; shift; exec "$@""#;
@@ -181,7 +263,7 @@ fn relaunch(cx: &mut Context<Workbench>) {
 }
 
 // shortcut: the new process starts before this one exits; wait for it once single instance runs on Windows (port/ledger.md M24 row app/src/launch.rs:5).
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "jde-preview")))]
 fn relaunch(cx: &mut Context<Workbench>) {
     let exe = std::env::current_exe().expect("the running binary");
     match std::process::Command::new(exe).args(restart_args(std::env::args_os().skip(1))).spawn() {

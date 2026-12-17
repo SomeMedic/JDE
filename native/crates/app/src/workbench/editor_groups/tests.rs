@@ -750,6 +750,7 @@ fn the_pill_tab_style_draws_floating_pills(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let strip = cx.debug_bounds("editor-tab-strip").expect("the tab strip");
+    assert_eq!(strip.size.height, gpui::px(32.));
     let active = cx.debug_bounds("tab-pill-0").expect("the active tab's pill");
     assert_eq!((active.left() - strip.left(), active.top() - strip.top(), active.size.height), (gpui::px(4.), gpui::px(4.), gpui::px(24.)));
     let name = cx.debug_bounds("tab-name-0").unwrap();
@@ -766,16 +767,23 @@ fn the_pill_tab_style_draws_floating_pills(cx: &mut TestAppContext) {
 #[gpui::test]
 fn connected_tabs_take_the_modern_panel_border(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_with("connected-border", &["a.txt"], cx);
-    let border = workbench.update(cx, |workbench, cx| {
+    workbench.update(cx, |workbench, cx| {
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
         std::fs::create_dir_all(dir.join("User")).unwrap();
-        let customized = r##"{ "workbench.experimental.modernUIEditorTabStyle": "connected", "workbench.colorCustomizations": { "modernPanel.border": "#ff0000" } }"##;
-        std::fs::write(dir.join("User/settings.json"), customized).unwrap();
-        workbench.reload_changed_settings_files(cx);
-        workbench.connected_tab_border()
+        let mut border = |colors: serde_json::Value| {
+            let customized = json!({ "workbench.experimental.modernUIEditorTabStyle": "connected", "workbench.colorCustomizations": colors });
+            std::fs::write(dir.join("User/settings.json"), customized.to_string()).unwrap();
+            workbench.reload_changed_settings_files(cx);
+            workbench.connected_tab_border()
+        };
+        if cfg!(feature = "jde-preview") {
+            assert_eq!(border(json!({})).a, 0., "the preview has no implicit separator");
+        }
+        assert_eq!(border(json!({ "modernPanel.border": "#ff0000" })), gpui::rgb(0xff0000));
+        assert_eq!(border(json!({ "modernPanel.border": "#ff0000", "editorGroupHeader.tabsBorder": "#0088ff" })), gpui::rgb(0x0088ff));
+        assert_eq!(border(json!({ "tab.border": "#abcdef" })), gpui::rgb(0xabcdef));
     });
-    assert_eq!(border, gpui::rgb(0xff0000));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

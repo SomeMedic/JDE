@@ -24,6 +24,40 @@ pub(super) const CONFLICT_EDITOR_HELP: &str = "Use the actions in the editor too
 const LEARN_MORE_URL: &str = "https://go.microsoft.com/fwlink/?linkid=868264";
 
 impl Workbench {
+    /// Ask about the exact revision rejected at the atomic write boundary.
+    /// The caller still receives a failed save, so a pending close cannot discard edits.
+    #[cfg(feature = "jde-preview")]
+    pub(super) fn prompt_disk_conflict(&mut self, scheme: String, path: PathBuf, revision: (u32, u32), disk: [u8; 32], cx: &mut Context<Self>) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (title, detail) = if crate::nls::is_russian() {
+            ("Файл изменился на диске", format!("У файла «{name}» появилась другая версия. Сравните изменения перед сохранением."))
+        } else {
+            ("File Changed on Disk", format!("A different version of “{name}” is on disk. Compare the changes before saving."))
+        };
+        let buttons = ["Compare", "Overwrite", "Cancel"].map(|label| crate::nls::tr(label).to_owned());
+        let answer = self.show_custom_message_box(gpui::PromptLevel::Warning, title.into(), Some(detail), buttons.into(), None, cx);
+        self.guard_destructive_choice(1);
+        cx.spawn(async move |entity, cx| {
+            let Ok((button @ (0 | 1), _)) = answer.await else { return };
+            let window = entity.update(cx, |w, _| w.auxiliary_windows.main_window).ok().flatten().and_then(|window| window.downcast::<Self>());
+            let Some(window) = window else { return };
+            let _ = window.update(cx, |w, window, cx| {
+                if cx.entity_id() != entity.entity_id() || w.save_revision(&scheme, &path) != Some(revision)
+                    || w.editors.active_diff().is_some() || !w.editors.active().is_some_and(|editor| editor.model_id == revision.0)
+                {
+                    return;
+                }
+                if button == 0 {
+                    w.open_save_conflict_editor(&scheme, &path, window, cx);
+                } else {
+                    // Participants ran on the first attempt. Only replace the bytes the user confirmed.
+                    let options = SaveOptions { force: true, skip_participants: true, destination: Some(Some(disk)), ..SaveOptions::default() };
+                    drop(w.save_model_with(scheme, path, SaveReason::Explicit, options, cx));
+                }
+            });
+        }).detach();
+    }
+
     pub(super) fn register_save_conflict_commands(&mut self) {
         self.commands.register("workbench.files.action.resolveConflict", |workbench, args, window, cx| {
             let Some(Ok((scheme, path))) = args.first().map(uri_parts) else { return Outcome::done() };
@@ -64,10 +98,14 @@ impl Workbench {
         let text = encoding::decode(&bytes, &encoding);
         if self.editors.model(CONFLICT_RESOLUTION_SCHEME, path).is_some() {
             self.update_model(CONFLICT_RESOLUTION_SCHEME, path, &text, true, cx);
-            return Ok(());
+        } else {
+            let document = TextDocument::from_text(CONFLICT_RESOLUTION_SCHEME, path, &text, encoding, language_id.as_deref(), &self.languages, &self.settings.lock().unwrap());
+            self.editors.open_model(document);
         }
-        let document = TextDocument::from_text(CONFLICT_RESOLUTION_SCHEME, path, &text, encoding, language_id.as_deref(), &self.languages, &self.settings.lock().unwrap());
-        self.editors.open_model(document);
+        #[cfg(feature = "jde-preview")]
+        if let Some(model) = self.editors.model_mut(CONFLICT_RESOLUTION_SCHEME, path) {
+            model.document_mut().disk_version = Some(crate::editor::disk_version(&bytes));
+        }
         Ok(())
     }
 
@@ -93,6 +131,45 @@ impl Workbench {
         let Some(Ok((scheme, path))) = args.first().map(uri_parts) else { return Outcome::done() };
         let (scheme, path) = (scheme.to_string(), path);
         let Some(conflict_editor) = self.editors.active_tab().map(|editor| editor.model_id) else { return Outcome::done() };
+        #[cfg(feature = "jde-preview")]
+        if !self.skip_dialogs {
+            let Some(diff) = self.editors.active_diff() else { return Outcome::done() };
+            if self.active_conflict_resolution_path() != Some(path.as_path()) || diff.modified.scheme != scheme || !self.dialogs.is_empty() {
+                return Outcome::done();
+            }
+            let Some(disk) = self.editors.model(CONFLICT_RESOLUTION_SCHEME, &path).and_then(|original| original.document().disk_version) else { return Outcome::done() };
+            if !accept {
+                let Some(revision) = self.save_revision(&scheme, &path) else { return Outcome::done() };
+                let (title, detail, load) = if crate::nls::is_russian() {
+                    ("Загрузить версию с диска?", "Несохранённые изменения в JDE будут потеряны.", "Загрузить с диска")
+                } else {
+                    ("Load the Version From Disk?", "Unsaved changes in JDE will be lost.", "Load From Disk")
+                };
+                let buttons = vec![load.into(), crate::nls::tr("Cancel").into()];
+                let answer = self.show_custom_message_box(gpui::PromptLevel::Warning, title.into(), Some(detail.into()), buttons, None, cx);
+                self.guard_destructive_choice(0);
+                cx.spawn_in(window, async move |workbench, cx| {
+                    if !matches!(answer.await, Ok((0, _))) {
+                        return;
+                    }
+                    let _ = workbench.update_in(cx, |w, window, cx| {
+                        if w.editors.active_tab().map(|editor| editor.model_id) != Some(conflict_editor)
+                            || w.active_conflict_resolution_path() != Some(path.as_path()) || w.save_revision(&scheme, &path) != Some(revision) {
+                            return;
+                        }
+                        if let Err(error) = w.revert_text_file_checked(&scheme, &path, Some(disk), cx) {
+                            w.notify_error(error);
+                            return;
+                        }
+                        for key in std::mem::take(&mut w.text_files.conflict_messages) {
+                            w.close_notification(key, window, cx);
+                        }
+                        w.reopen_after_conflict(&scheme, path, conflict_editor, window, cx);
+                    });
+                }).detach();
+                return Outcome::done();
+            }
+        }
         for key in std::mem::take(&mut self.text_files.conflict_messages) {
             self.close_notification(key, window, cx);
         }
@@ -103,9 +180,15 @@ impl Workbench {
             self.reopen_after_conflict(&scheme, path, conflict_editor, window, cx);
             return Outcome::done();
         }
-        let saved = self.save_model_with(scheme.clone(), path.clone(), SaveReason::Explicit, SaveOptions { force: true, ignore_modified_since: true, ..SaveOptions::default() }, cx);
+        let mut options = SaveOptions { force: true, ignore_modified_since: true, ..SaveOptions::default() };
+        if cfg!(feature = "jde-preview") && !self.skip_dialogs {
+            options.destination = self.editors.model(CONFLICT_RESOLUTION_SCHEME, &path).map(|original| original.document().disk_version);
+        }
+        let saved = self.save_model_with(scheme.clone(), path.clone(), SaveReason::Explicit, options, cx);
         cx.spawn_in(window, async move |workbench, cx| {
-            let _ = saved.await;
+            if !saved.await.unwrap_or(false) && cfg!(feature = "jde-preview") {
+                return;
+            }
             let _ = workbench.update_in(cx, |workbench, window, cx| workbench.reopen_after_conflict(&scheme, path, conflict_editor, window, cx));
         })
         .detach();

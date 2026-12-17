@@ -1,0 +1,10 @@
+{
+  "theme.D1": "JDE · Moon Dust",
+  "theme.A1": "JDE · Eclipse",
+  "theme.I1": "JDE · Sea Foam",
+  "theme.J1": "JDE · Frost",
+  "theme.E1": "JDE · Evergreen",
+  "jde.ui.fontFamily.description": "Choose a font for menus, tabs and panels. Leave empty to use JDE Halo Sans. The editor and terminal keep their own fonts.",
+  "jde.ui.fontSize.description": "Set the base text size for menus, tabs and panels in pixels (12–18). The editor and terminal keep their own sizes.",
+  "jde.winter.snow.description": "Show falling snow in Evergreen. Snow settles on panels and tabs. Move the pointer over it to brush it away."
+}

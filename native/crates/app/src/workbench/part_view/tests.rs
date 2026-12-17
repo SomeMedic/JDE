@@ -94,6 +94,9 @@ fn the_side_bar_draws_again_on_a_workbench_change_and_its_own_scroll_only(cx: &m
 fn the_other_parts_stay_cached_through_a_side_bar_scroll(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("panel", cx);
     workbench.update(cx, |workbench, cx| {
+        // Measure scrolling after both panel reveals settle. During the reveal their
+        // clipping bounds deliberately change, invalidating the cached GPUI scene.
+        workbench.part_grid.motion.seek_ms(Some(215));
         workbench.set_part_hidden(Part::Panel, false, cx);
         workbench.set_part_hidden(Part::AuxiliaryBar, false, cx);
     });

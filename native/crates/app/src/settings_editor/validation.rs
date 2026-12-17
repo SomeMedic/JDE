@@ -13,6 +13,12 @@ use crate::theme::parse_hex;
 
 /// `createValidator(prop)(value)`: the error messages for `value`, or "" when it is valid.
 pub fn validate(schema: &Value, value: &Value) -> String {
+    #[cfg(feature = "jde-preview")]
+    if schema["patternErrorMessage"].as_str().is_some_and(|s| s.starts_with("Default path for file dialogs must"))
+        && let Some(message) = config::service::constraint_error(schema, value, crate::nls::is_russian())
+    {
+        return message;
+    }
     let types = types(schema);
     let nullable = types.contains(&"null");
     let numeric = (types.contains(&"number") || types.contains(&"integer")) && (types.len() == 1 || types.len() == 2 && nullable);

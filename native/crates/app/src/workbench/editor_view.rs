@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     Axis, Bounds, Context, DispatchPhase, Div, DragMoveEvent, ElementInputHandler, ExternalPaths, Hitbox, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point,
-    PathBuilder, Rgba, ScrollDelta, ScrollEvent, Stateful, StyledText, Task, Window, canvas, div, fill, font, point, prelude::*, px, rgb, size,
+    PathBuilder, Rgba, ScrollDelta, ScrollEvent, Stateful, Task, Window, canvas, div, fill, font, point, prelude::*, px, rgb, size,
 };
 
 pub(super) mod diff_editor_view;
@@ -64,7 +64,9 @@ pub(super) const EDITOR_FONT: &str = "Menlo";
 const DECORATIONS_WIDTH: f32 = 26.;
 /// The workbench text editor sets lineNumbersMinChars to 3 (textEditor.ts).
 const LINE_NUMBERS_MIN_CHARS: usize = 3;
-const TAB_STRIP_HEIGHT: f32 = 32.;
+// Floating pills keep a 24px face and 4px of space above and below in both builds.
+const PILL_ROW_HEIGHT: f32 = 32.;
+const TAB_STRIP_HEIGHT: f32 = if cfg!(feature = "jde-preview") { 38. } else { PILL_ROW_HEIGHT };
 /// editorTabsControl.ts `EDITOR_TAB_HEIGHT.normal`: the single tab's title, which has no modern UI tab row.
 const SINGLE_TAB_TITLE_HEIGHT: f32 = 35.;
 /// The sticky tabs' own bar above the strip (`pinnedTabsOnSeparateRow`), measured in the reference.
@@ -76,6 +78,11 @@ pub(super) const TAB_ACTIONS: &str = "editor-tab-actions";
 /// The group title's editor actions toolbar (editorTabsControl.ts `createEditorActionsToolBar`).
 pub(super) const EDITOR_ACTIONS: &str = "editor-actions";
 
+struct TabLabel {
+    cut: Option<f32>,
+    description: Option<String>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum TabRow {
     /// The strip connected to the editor; its first tab meets the part's rounded corner. The active tab's fill is
@@ -86,7 +93,7 @@ enum TabRow {
     /// (`connected-tab-upper-row`, `wrapped`).
     Upper { wrapped: bool, first: bool },
 }
-pub(super) const BREADCRUMBS_HEIGHT: f32 = 22.;
+pub(super) const BREADCRUMBS_HEIGHT: f32 = if cfg!(feature = "jde-preview") { 33. } else { 22. };
 /// scrollableElement.ts `HIDE_TIMEOUT`; scrollbars.css fades in over 100ms and out over 800ms.
 const SCROLLBAR_HIDE_TIMEOUT: Duration = Duration::from_millis(500);
 const SCROLLBAR_FADE_IN: Duration = Duration::from_millis(100);
@@ -193,17 +200,39 @@ impl Workbench {
             .on_drop(cx.listener(move |workbench, dragged: &super::editor_groups::DraggedTab, window, cx| workbench.drop_tab_at_end(dragged, group, window, cx)))
     }
 
+    fn tab_row_height(&self, connected: bool) -> f32 {
+        if !connected { PILL_ROW_HEIGHT } else if self.jde_compact_layout { 36. } else { TAB_STRIP_HEIGHT }
+    }
+
+    fn breadcrumb_row_height(&self) -> f32 {
+        if self.jde_compact_layout { 29. } else { BREADCRUMBS_HEIGHT }
+    }
+
     fn tab_strip_contents(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let connected = self.connected_editor_tabs();
+        let height = self.tab_row_height(connected);
         // multieditortabscontrol.css: .editor-actions is cursor default, its action items pointer (actionbar.css).
         // Centered above the strip's bottom border, as the tabs are.
-        let actions = self.editor_title_toolbar(window, cx).map(|actions| actions.cursor_default().h(px(TAB_STRIP_HEIGHT - 1.)).px(px(4.)).gap(px(4.)));
+        // The entire strip shares one context for this draw. Check the add-tab
+        // menu before the toolbar scopes editorLangId to the title.
+        let context = self.key_context(window);
+        let show_add_tab = !crate::menus::menu_actions(&self.menus, crate::menus::MenuId::EditorTabsBarAddTab, &context).is_empty();
+        let actions = self.editor_title_toolbar(|| context, cx).map(|actions| {
+            let actions = actions.cursor_default().h(px(height - 1.));
+            if connected && self.jde_compact_layout {
+                actions.pl(px(4.)).pr(px(13.)).gap(px(4.))
+            } else if connected && cfg!(feature = "jde-preview") {
+                actions.pl(px(6.)).pr(px(24.)).gap(px(11.))
+            } else {
+                actions.px(px(4.)).gap(px(4.))
+            }
+        });
         if let Some(wrap) = self.tab_wrap_rows() {
-            return self.wrapped_tab_strip(wrap, actions, window, cx);
+            return self.wrapped_tab_strip(wrap, actions, show_add_tab, window, cx);
         }
         let actions = actions.map(|actions| actions.relative());
         // The line under the strip (tabs-border-bottom) runs below the shoulders; the active fill covers it. Pills
         // float without it (modernUI tabs.css `--modern-ui-editor-tabs-border: transparent`).
-        let connected = self.connected_editor_tabs();
         let bottom_line = connected.then(|| div().absolute().bottom_0().left_0().right_0().h(px(1.)).bg(self.connected_tab_border()));
         // multiRowEditorTabsControl.ts: with `workbench.editor.pinnedTabsOnSeparateRow` the sticky tabs get a bar of
         // their own above the others while the group has both (`two-tab-bars`); only the lower bar has the actions.
@@ -215,18 +244,18 @@ impl Workbench {
         let lower = div()
             .debug_selector(|| "editor-tab-strip".into())
             .relative()
-            .h(px(TAB_STRIP_HEIGHT))
+            .h(px(height))
             .flex_none()
             .cursor_pointer()
             .flex()
             .map(|lower| match connected {
-                true => lower.bg(self.tab_strip_background()),
+                true => lower.bg(self.tab_strip_background()).when(cfg!(feature = "jde-preview"), |bar| bar.pl(px(if self.jde_compact_layout { 9. } else { 10. }))),
                 // tabs.css: the pills' strip is editorGroupHeader.tabsBackground over the editor's, 2px in from the start.
                 false => lower.bg(self.pill_tab_strip_background()).pl(px(2.)),
             })
             .when(!two_bars, |lower| self.clip_to_part_corners(lower))
             .children(bottom_line)
-            .child(self.tab_bar_tabs(lower_tabs, false, TAB_STRIP_HEIGHT, window, cx));
+            .child(self.tab_bar_tabs(lower_tabs, false, height, show_add_tab, window, cx));
         let (lower, actions) = self.measure_tab_strip(lower, actions, 0.);
         let lower = lower.children(actions);
         if !two_bars {
@@ -236,8 +265,8 @@ impl Workbench {
         // tabs.css: pills keep both bars 32px high and shift their fills instead.
         let upper = div().flex_none().cursor_pointer().pl(px(2.)).flex();
         let upper = match connected {
-            true => upper.h(px(UPPER_TAB_BAR_HEIGHT)).pt(px(2.)).bg(self.tab_strip_background()).child(self.tab_bar_tabs(0..sticky_count, true, UPPER_TAB_BAR_HEIGHT - 2., window, cx)),
-            false => upper.h(px(TAB_STRIP_HEIGHT)).bg(self.pill_tab_strip_background()).child(self.tab_bar_tabs(0..sticky_count, true, TAB_STRIP_HEIGHT, window, cx)),
+            true => upper.h(px(UPPER_TAB_BAR_HEIGHT)).pt(px(2.)).bg(self.tab_strip_background()).child(self.tab_bar_tabs(0..sticky_count, true, UPPER_TAB_BAR_HEIGHT - 2., show_add_tab, window, cx)),
+            false => upper.h(px(height)).bg(self.pill_tab_strip_background()).child(self.tab_bar_tabs(0..sticky_count, true, height, show_add_tab, window, cx)),
         };
         // tabs.css: the last pinned border is the line between the two bars.
         let last_pinned = self.theme.editor_tab_strokes(!self.editor_groups.drawing_inactive).last_pinned_border;
@@ -248,9 +277,15 @@ impl Workbench {
     /// editorGroupView.ts `titleHeight.offset`: the height of the title's tabs, without the breadcrumbs under them.
     fn editor_title_offset(&self, show_tabs: &str) -> f32 {
         match show_tabs {
-            "multiple" if self.two_tab_bars() && self.connected_editor_tabs() => TAB_STRIP_HEIGHT + UPPER_TAB_BAR_HEIGHT,
-            "multiple" if self.two_tab_bars() => 2. * TAB_STRIP_HEIGHT,
-            "multiple" => self.tab_wrap_rows().map_or(TAB_STRIP_HEIGHT, |(rows, _)| self.wrapped_strip_height(rows.len())),
+            "multiple" => {
+                let connected = self.connected_editor_tabs();
+                let height = self.tab_row_height(connected);
+                if self.two_tab_bars() {
+                    height + if connected { UPPER_TAB_BAR_HEIGHT } else { PILL_ROW_HEIGHT }
+                } else {
+                    self.tab_wrap_rows().map_or(height, |(rows, _)| self.wrapped_strip_height(rows.len()))
+                }
+            }
             "single" => SINGLE_TAB_TITLE_HEIGHT,
             _ => 0.,
         }
@@ -259,14 +294,14 @@ impl Workbench {
     /// The editor actions toolbar of a group title (`MenuId.EditorTitle`, Split Editor, lock, more), drawn only with
     /// `workbench.editor.editorActionsLocation: default` and tabs (editorTabsControl.ts `editorActionsEnabled`). The
     /// active group's is a tab stop.
-    fn editor_title_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    fn editor_title_toolbar(&self, context: impl FnOnce() -> HashMap<String, Value>, cx: &mut Context<Self>) -> Option<Div> {
         if self.editor_actions_location() != "default" {
             return None;
         }
         let icon_color = self.color("icon.foreground");
         let bar = (!self.editor_groups.drawing_inactive).then_some(EDITOR_ACTIONS);
         let more = self.title_action(bar, "more", self.editor_title_more_button(icon_color, false, cx), cx);
-        let toolbar = div().flex_none().flex().items_center().children(self.editor_title_primary_actions(bar, icon_color, window, cx)).child(more);
+        let toolbar = div().flex_none().flex().items_center().children(self.editor_title_primary_actions(bar, icon_color, context, cx)).child(more);
         Some(match bar {
             Some(bar) => self.action_bar(bar, false, toolbar, cx),
             None => toolbar,
@@ -282,7 +317,7 @@ impl Workbench {
     }
 
     /// The editor title toolbar's primary actions; the title bar shows them in `color` when the editor actions are there.
-    pub(super) fn editor_title_primary_actions(&self, bar: Option<&'static str>, color: gpui::Rgba, window: &Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    pub(super) fn editor_title_primary_actions(&self, bar: Option<&'static str>, color: gpui::Rgba, context: impl FnOnce() -> HashMap<String, Value>, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let mut actions = Vec::new();
         // searchEditor.contribution.ts: Rerun Search sits in the editor title of a search editor.
         if self.active_search_editor().is_some() {
@@ -295,7 +330,7 @@ impl Workbench {
         if self.editor_groups.drawing_inactive {
             return actions;
         }
-        let mut ordered = self.editor_title_actions(bar, window, cx);
+        let mut ordered = self.editor_title_actions(bar, context(), cx);
         let split = self.icon("split-horizontal", 22., 16., color).id("split-editor").debug_selector(|| "split-editor".into()).cursor_pointer().on_click(cx.listener(|workbench, _, window, cx| {
             workbench.execute_command("workbench.action.splitEditor", Vec::new(), window, cx);
         }));
@@ -386,7 +421,7 @@ impl Workbench {
         title
             .cursor_pointer()
             .child(div().flex_1().min_w_0().h_full().flex().items_center().overflow_hidden().child(label).children(breadcrumbs))
-            .children(self.editor_title_toolbar(window, cx).map(|actions| actions.cursor_default().pr(px(8.)).gap(px(4.)).when(!active_group, |actions| actions.opacity(0.5))))
+            .children(self.editor_title_toolbar(|| self.key_context(window), cx).map(|actions| actions.cursor_default().pr(px(8.)).gap(px(4.)).when(!active_group, |actions| actions.opacity(0.5))))
             .on_click(cx.listener(|workbench, event: &gpui::ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     workbench.execute_command("workbench.action.keepEditor", Vec::new(), window, cx);
@@ -398,6 +433,43 @@ impl Workbench {
                     drop(workbench.close_editors(vec![index], window, cx));
                 }
             }))
+    }
+
+    /// The preview shortens long labels, so give same-name files their parent paths. Check the
+    /// entire group once (including pinned tabs), never the whole set again for each label.
+    fn preview_tab_descriptions(&self) -> HashMap<usize, String> {
+        let mut descriptions = HashMap::new();
+        if !cfg!(feature = "jde-preview") {
+            return descriptions;
+        }
+        let explicit = matches!(self.setting("workbench.editor.labelFormat").as_str(), Some("short" | "medium" | "long"));
+        if !explicit && self.editors.editors.len() < 2 {
+            return descriptions;
+        }
+        let mut first = HashMap::new();
+        let mut duplicates = HashMap::new();
+        for (index, editor) in self.editors.editors.iter().enumerate() {
+            let doc = editor.document();
+            if doc.scheme != "file" || self.editors.diffs.contains_key(&editor.model_id) {
+                continue;
+            }
+            if explicit {
+                if let Some(parent) = self.single_tab_description(editor) {
+                    descriptions.insert(index, parent);
+                }
+            } else if let Some(name) = doc.path.file_name() {
+                let initial = *first.entry(name.to_owned()).or_insert(index);
+                if initial != index {
+                    duplicates.entry(initial).or_insert_with(|| vec![initial]).push(index);
+                }
+            }
+        }
+        // Only ambiguous filenames need path shortening. The common case allocates no parent strings.
+        for group in duplicates.into_values() {
+            let parents: Vec<_> = group.iter().map(|&index| self.single_tab_description(&self.editors.editors[index]).unwrap_or_default()).collect();
+            descriptions.extend(group.into_iter().zip(crate::quick_input::shorten(&parents)));
+        }
+        descriptions
     }
 
     /// singleEditorTabsControl.ts `getVerbosity` over `workbench.editor.labelFormat`: the folder of a file, short as
@@ -430,7 +502,7 @@ impl Workbench {
     /// floatingPanels.css: the floating part's `.content` clips the strip to its 7px corners (overflow hidden). GPUI
     /// clips to rectangles only, so the strip rounds the corners it reaches itself.
     fn clip_to_part_corners(&self, strip: Div) -> Div {
-        if self.editor_groups.part != super::editor_groups::MAIN_PART || self.compact_density() {
+        if cfg!(feature = "jde-preview") || self.editor_groups.part != super::editor_groups::MAIN_PART || self.compact_density() {
             return strip;
         }
         let [inner_left, inner_right, ..] = self.editor_groups.drawing_inner_corners;
@@ -439,9 +511,8 @@ impl Workbench {
 
     /// The `navigation` group of `MenuId.EditorTitle` by order: the diff editor's built-in actions and the
     /// extensions' `editor/title` items, run with the active editor's resource.
-    fn editor_title_actions(&self, bar: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> Vec<(f64, gpui::AnyElement)> {
+    fn editor_title_actions(&self, bar: Option<&'static str>, mut context: HashMap<String, Value>, cx: &mut Context<Self>) -> Vec<(f64, gpui::AnyElement)> {
         let mut items = self.diff_title_actions(cx);
-        let mut context = self.key_context(window);
         // A notebook's cell editors and a multi diff's file sides keep `editorLangId` in their own scoped context, which
         // the title does not see.
         if self.active_notebook_editor().is_some() || self.editors.active_multi_diff().is_some() {
@@ -477,6 +548,12 @@ impl Workbench {
         let mut navigation: Vec<_> = self.menus.iter().filter(|item| item.menu == crate::menus::MenuId::EditorTitle && item.group == "navigation" && item.when.as_ref().is_none_or(|when| when.evaluate(&context))).collect();
         // `MenuInfo.compareMenuItems`: equal orders sort by title (the stable sort by order below keeps it).
         navigation.sort_by(|a, b| crate::command_palette::locale_compare(&a.title, &b.title));
+        // Preserve contributed Run actions, including a direct play button outside the submenu.
+        let direct_run = cfg!(feature = "jde-preview") && navigation.iter().any(|item| {
+            let crate::menus::Entry::Command { id, .. } = &item.entry else { return false };
+            matches!(id.as_str(), "workbench.action.debug.run" | "workbench.action.debug.start")
+                || matches!(self.command_icons.get(id), Some(crate::menus::CommandIcon::Codicon(name)) if matches!(name.as_str(), "play" | "run" | "debug-start"))
+        });
         for item in navigation {
             match &item.entry {
                 crate::menus::Entry::Command { id, toggled, .. } => {
@@ -496,8 +573,23 @@ impl Workbench {
                 }
                 crate::menus::Entry::Submenu { submenu: submenu @ (crate::menus::MenuId::EditorTitleRun | crate::menus::MenuId::MultiDiffEditorFileListToggle), .. } => {
                     let exclude_primary = *submenu == crate::menus::MenuId::MultiDiffEditorFileListToggle;
-                    if let Some(button) = self.split_button(*submenu, item.title.clone(), exclude_primary, &context, resource.clone(), foreground, cx) {
+                    let run = cfg!(feature = "jde-preview") && *submenu == crate::menus::MenuId::EditorTitleRun;
+                    let color = if run { self.color("focusBorder") } else { foreground };
+                    if let Some(button) = self.split_button(*submenu, item.title.clone(), exclude_primary, &context, resource.clone(), color, cx) {
                         actions.push((item.order, self.title_action(bar, &actions.len().to_string(), button, cx)));
+                    } else if run && !direct_run && self.editors.active_diff().is_none() && self.editors.pane_editor().is_some_and(|editor| {
+                        let doc = editor.document();
+                        doc.scheme == "file" && doc.open_error.is_none()
+                    }) {
+                        // When no extension provides a runner, use the same commands as the Run menu.
+                        for (id, icon, title) in [
+                            ("workbench.action.debug.run", "play", if crate::nls::is_russian() { "Запустить без отладки" } else { "Run Without Debugging" }),
+                            ("workbench.action.debug.selectandstart", "chevron-down", if crate::nls::is_russian() { "Выбрать и начать отладку" } else { "Select and Start Debugging" }),
+                        ] {
+                            let icon = crate::menus::CommandIcon::Codicon(icon.into());
+                            let button = self.command_button_with_icon(id, Some(&icon), title.into(), Vec::new(), color, cx);
+                            actions.push((item.order, self.title_action(bar, id, button, cx)));
+                        }
                     }
                 }
                 crate::menus::Entry::Submenu { .. } => {}
@@ -538,6 +630,10 @@ impl Workbench {
     pub(super) fn connected_tab_border(&self) -> Rgba {
         match self.theme.kind {
             ThemeKind::HighContrastDark | ThemeKind::HighContrastLight => self.color("focusBorder"),
+            // Preview removes the theme's implicit separator, while keeping explicit user colors.
+            _ if cfg!(feature = "jde-preview") && !self.theme.customizes("modernPanel.border") => {
+                self.theme.custom_tab_border().unwrap_or(gpui::transparent_black().into())
+            }
             _ => self.theme.custom_tab_border().unwrap_or_else(|| {
                 ["modernPanel.border", "editorGroupHeader.tabsBorder", "tab.border", "editor.background"]
                     .into_iter()
@@ -651,7 +747,8 @@ impl Workbench {
 
     /// A tab sized to its label (tab.sizing fit): 8px before the label, 30.5px after it for the close action; `cut`
     /// to a width, the label ends in an ellipsis as a sticky shrink tab's does.
-    fn tab(&self, index: usize, active: bool, row: TabRow, cut: Option<f32>, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn tab(&self, index: usize, active: bool, row: TabRow, label: TabLabel, window: &Window, cx: &mut Context<Self>) -> Div {
+        let TabLabel { cut, description } = label;
         let editor = &self.editors.editors[index];
         let upper = matches!(row, TabRow::Upper { .. });
         let wrapped = matches!(row, TabRow::Upper { wrapped: true, .. } | TabRow::Main { wrapped: true, .. });
@@ -662,18 +759,33 @@ impl Workbench {
             _ if wrapped => 2.,
             TabRow::Upper { .. } => 6.,
             TabRow::Main { .. } if self.two_tab_bars() => 2.,
-            TabRow::Main { .. } => 4.,
+            TabRow::Main { .. } => (PILL_ROW_HEIGHT - 24.) / 2.,
         });
         let pill = pill_top.is_some();
+        let preview_connected = cfg!(feature = "jde-preview") && !pill;
+        // The inverse corners are opaque squares painted into adjacent tabs. In JDE reserve their
+        // height below the hover fill, independently of the much larger radius of the top caps.
+        let shoulder_radius = px(match (preview_connected, wrapped) {
+            (true, true) => 3.,
+            (true, false) => 5.,
+            _ => tab_scroll::CONNECTED_TAB_RADIUS,
+        });
         // connectedEditorTabs.css: the upper bar's tabs are 28px high, their label and icon 2px from the top.
         let content_top = match (pill_top, upper || wrapped) {
             (Some(top), _) => top,
             (None, true) => 2.,
+            (None, false) if preview_connected => (self.tab_row_height(true) - 22.) / 2.,
             (None, false) => 3.5,
         };
         // Compact sticky tabs show only the icon and no actions, shrink ones cut the label.
         let sticky_sizing = self.sticky_tab_width(index).or(cut);
         let compact = sticky_sizing == Some(28.);
+        let spacious = preview_connected && sticky_sizing.is_none() && !wrapped;
+        let (leading, icon_gap, min_width, name_width, action_inset) = if self.jde_compact_layout {
+            (13., 7., 107., if active { 132. } else { 87. }, 9.)
+        } else {
+            (22., 9., 137., 154., 18.)
+        };
         let readonly = self.readonly(&editor.document().scheme, &editor.document().path).is_some();
         // modernTabColorCustomizations.ts: the group's tab colors with the user's legacy `tab.*` customizations.
         let colors = self.theme.editor_tab_colors(!self.editor_groups.drawing_inactive, !pill);
@@ -709,6 +821,7 @@ impl Workbench {
             .flex()
             .items_baseline()
             .debug_selector(move || format!("tab-name-{index}"))
+            .when(preview_connected && active, |label| label.font_weight(gpui::FontWeight::SEMIBOLD))
             .when(editor.preview, |label| label.italic())
             .when_some(decoration_color, |label, color| label.text_color(color))
             .when(orphaned, |label| label.line_through().text_color(self.foreground_or("list.errorForeground")))
@@ -722,9 +835,10 @@ impl Workbench {
                     let rest = div().min_w_0().overflow_hidden().text_ellipsis().child(rest.to_string());
                     label.min_w_0().overflow_hidden().child(div().min_w_0().overflow_hidden().flex().child(div().flex_none().child(first.to_string())).child(rest))
                 }
+                None if spacious => label.child(div().max_w(px(name_width)).overflow_hidden().text_ellipsis().child(self.editor_name(editor))),
                 None => label.child(self.editor_name(editor)),
             })
-            .children(self.untitled_description(editor).map(|description| {
+            .children(description.or_else(|| self.untitled_description(editor)).map(|description| {
                 // iconlabel.css `.label-description`: 0.9em at 0.7 opacity (0.95 in light themes), 0.5em after the name.
                 let opacity = if self.theme.kind == ThemeKind::Light { 0.95 } else { 0.7 };
                 super::icon_label::label_description().opacity(opacity).child(description)
@@ -737,9 +851,9 @@ impl Workbench {
         };
         // textFileService.ts decorations: a read-only file's label ends in the lockSmall badge at 0.75 opacity. The
         // iconlabel.css `::after` font-size 90% (11.7px) wins over the decoration rule's 16px, which loads first.
-        let lock = readonly.then(|| self.icon("lock-small", 11.7, 11.7, foreground).mt(px(9.5)).ml(px(5.)).opacity(0.75));
+        let lock = readonly.then(|| self.icon("lock-small", 11.7, 11.7, foreground).mt(px(if preview_connected { content_top + 6. } else { 9.5 })).ml(px(5.)).opacity(0.75));
         // In a tab the badge sits right before the action's padding, without the list rows' 16px end margin.
-        let badge = badge.map(|badge| badge.debug_selector(move || format!("tab-badge-{index}")).mt(px(3.5)).mr(px(0.)).line_height(px(24.)));
+        let badge = badge.map(|badge| badge.debug_selector(move || format!("tab-badge-{index}")).mt(px(if preview_connected { content_top } else { 3.5 })).mr(px(0.)).line_height(px(24.)));
         // A sticky shrink tab's `.monaco-icon-label` holds the name, lock and badge with 5px after them and clips them, so the
         // name gives way to the badge first (the reference shows "1, U" alone in an 80px tab).
         let (label, lock, badge) = match sticky_sizing {
@@ -766,15 +880,19 @@ impl Workbench {
         }
         .unwrap_or(self.color("toolbar.hoverBackground"));
         let action_icon_of = |name: &str| self.styled_icon(name, 20., 16., |icon| icon.text_color(action_foreground).when(!active, |icon| icon.group_hover(tab_group.clone(), |icon| icon.text_color(hover_foreground))));
+        // Preserve the center and icon size of the tab action while giving the
+        // connected Preview tab a 24-point hit target, including during save.
+        let hit_pad = if preview_connected { 2. } else { 0. };
         let close = div()
             .id(("close", index))
+            .when(preview_connected, |button| button.p(px(hit_pad)))
             .debug_selector(move || format!("tab-action-{index}"))
             .group(action_group.clone())
             .relative()
             .rounded(px(4.))
             .hover(|action| action.bg(button_background))
-            .child(action_icon_of(rest_icon).group_hover(action_group.clone(), |icon| icon.invisible()))
-            .child(action_icon_of(action_icon).absolute().top_0().left_0().invisible().group_hover(action_group, |icon| icon.visible()))
+            .child(self.save_tab_signature(index).unwrap_or_else(|| action_icon_of(rest_icon)).group_hover(action_group.clone(), |icon| icon.invisible()))
+            .child(action_icon_of(action_icon).absolute().top(px(hit_pad)).left(px(hit_pad)).invisible().group_hover(action_group, |icon| icon.visible()))
             // The tab's ActionBar has no hover delegate, so it makes an instant one (actionbar.ts).
             .when(sticky, |close| close.child(self.hover_target(("tab-unpin-hover", index), super::hover::HoverContent::Text(crate::nls::tr("Unpin Editor").into()), super::hover::HoverOptions::managed())))
             .on_click(cx.listener(move |workbench, _, window, cx| {
@@ -796,7 +914,7 @@ impl Workbench {
             TabRow::Main { wrapped, .. } => wrapped,
             TabRow::Upper { wrapped, .. } => wrapped && !dirty && !sticky,
         };
-        let trailing = if pill || narrow { 28. } else { 30.5 };
+        let trailing = if spacious && self.jde_compact_layout { 35. } else if spacious { 54. } else if pill || narrow { 28. } else { 30.5 };
         let tab = div()
             .id(("tab", index))
             .debug_selector(move || format!("editor-tab-{index}"))
@@ -807,17 +925,22 @@ impl Workbench {
             .text_color(foreground)
             // GPUI lays text out before group hitboxes exist, so the label's hover color is the tab's own hover style.
             .when(!active && decoration_color.is_none() && !orphaned, |tab| tab.hover(move |tab| tab.text_color(hover_foreground)))
-            .when(!active && !upper && !pill, |tab| tab.child(self.inactive_tab_hover_fill(colors, last_pinned_border, tab_group.clone())))
+            .when(!active && !upper && !pill, |tab| {
+                tab.child(self.inactive_tab_hover_fill(colors, last_pinned_border, tab_group.clone(), shoulder_radius).debug_selector(move || format!("tab-hover-fill-{index}")))
+            })
             .when_some(pill_top, |tab, top| tab.child(self.pill_tab_fill(active, colors, strokes, last_pinned_border, top, tab_group.clone()).debug_selector(move || format!("tab-pill-{index}"))))
             .when(self.shows_tab_divider(index, active, row), |tab| {
                 // A pill's divider centers on its content box, inside the border-block.
                 let divider = self.tab_divider().when_some(pill_top, |divider, top| divider.top(px(top + 4.)).mt_0());
                 tab.child(divider.debug_selector(move || format!("tab-divider-{index}")))
             })
+            .when(spacious, |tab| tab.min_w(px(min_width)))
             .when_some(sticky_sizing, |tab, width| tab.w(px(width)))
             .map(|tab| match (file_icon, compact) {
                 (Some(icon), true) => tab.pl(px(5.)).child(icon.mt(px(content_top))),
                 (None, true) => tab.px(px(4.)).child(label.flex_1().justify_center()),
+                (Some(icon), false) if spacious => tab.pl(px(leading)).pr(px(trailing)).child(icon.mt(px(content_top))).child(label.ml(px(icon_gap))),
+                (None, false) if spacious => tab.pl(px(leading)).pr(px(trailing)).child(label),
                 (Some(icon), false) => tab.pl(px(6.)).pr(px(trailing)).child(icon.mt(px(content_top))).child(label.ml(px(6.))),
                 (None, false) => tab.pl(px(8.)).pr(px(trailing)).child(label),
             })
@@ -859,10 +982,17 @@ impl Workbench {
                     (None, true) if matches!(row, TabRow::Upper { wrapped: true, .. }) => (4., 4.),
                     (None, true) if matches!(row, TabRow::Main { wrapped: true, .. }) => (4., 3.5),
                     (None, true) => (4., 6.5),
+                    (None, false) if preview_connected => (content_top + 2., if spacious { action_inset } else { 6.5 }),
                     (None, false) => (5.5, 6.5),
                 };
-                tab.child(div().absolute().top(px(close_top)).right(px(close_right)).when(!(active || dirty || sticky || close_focused), |close| close.opacity(0.).group_hover(tab_group.clone(), |close| close.opacity(1.))).child(close))
+                tab.child(div().absolute().top(px(close_top - hit_pad)).right(px(close_right - hit_pad)).when(!(active || dirty || sticky || close_focused), |close| close.opacity(0.).group_hover(tab_group.clone(), |close| close.opacity(1.))).child(close))
             });
+        #[cfg(feature = "jde-preview")]
+        let tab = if active && !self.editor_groups.drawing_inactive {
+            tab.children(self.returning.tab(self.editors.id, editor.model_id))
+        } else {
+            tab
+        };
         if !active || pill {
             return div().h_full().flex_none().child(tab);
         }
@@ -888,13 +1018,13 @@ impl Workbench {
         let surface = colors.active_background.unwrap_or(self.color("editor.background"));
         let hover_surface = colors.active_hover_background.unwrap_or(surface);
         let border = self.connected_tab_border();
-        let radius = px(7.);
+        let radius = px(tab_scroll::CONNECTED_TAB_RADIUS);
         let surface_bg = |piece: Div| piece.bg(surface).group_hover(tab_group.clone(), move |piece| piece.bg(hover_surface));
-        let shoulder = |piece: Div| surface_bg(piece.absolute().bottom_0().size(radius));
+        let shoulder = |piece: Div| surface_bg(piece.absolute().bottom_0().size(shoulder_radius));
         let strip_corner = || div().size_full().bg(self.tab_strip_background()).border_b_1().border_color(border);
         let TabRow::Main { first, clip, after_sticky, .. } = row else { unreachable!("the upper bar's tab returned above") };
         // connectedEditorTabs.css: the first tab's top left corner is the part's, square in compact density.
-        let square_corner = first && self.compact_density();
+        let square_corner = !cfg!(feature = "jde-preview") && first && self.compact_density();
         // connectedTabClipping.ts: a fill scrolled almost out of the bar is not drawn.
         if clip.hidden {
             return div().h_full().flex_none().child(tab);
@@ -903,12 +1033,27 @@ impl Workbench {
         // beside sticky tabs (`.connected-tab-left-clipped::before`), at the end 7px inside the bar before its shoulder
         // (`.tab-connected-overflow-edge.connected-tab-right-clipped`).
         // A wrapped last row's fill starts in the tab's 2px border-block and reaches through the strip's bottom line.
-        let (fill_top, fill_height) = if wrapped { (2., WRAPPED_TAB_ROW_HEIGHT - 1.) } else { (-1., TAB_STRIP_HEIGHT + 1.) };
-        let fill = || surface_bg(div().absolute().top(px(fill_top)).h(px(fill_height))).border_t_1().border_color(border);
+        let (fill_top, fill_height) = if wrapped {
+            (2., WRAPPED_TAB_ROW_HEIGHT - 1.)
+        } else if cfg!(feature = "jde-preview") {
+            (2., self.tab_row_height(true) - 2.)
+        } else {
+            (-1., TAB_STRIP_HEIGHT + 1.)
+        };
+        let fill = || {
+            let fill = div().absolute().top(px(fill_top)).h(px(fill_height)).border_t_1().border_color(border);
+            if cfg!(feature = "jde-preview") && !self.theme.kind.is_high_contrast() {
+                let top = self.theme.color("tab.hoverBackground").unwrap_or(surface);
+                fill.bg(gpui::linear_gradient(180., gpui::linear_color_stop(top, 0.), gpui::linear_color_stop(surface, 0.44)))
+                    .group_hover(tab_group.clone(), move |piece| piece.bg(hover_surface))
+            } else {
+                surface_bg(fill)
+            }
+        };
         // The part's `.content` clips the first tab's square top left corner to its 7px radius (connectedEditorTabs.css
         // rounds only the fill's top right). GPUI clips to rectangles only: the fill starts past the corner and a piece
         // of the clipped shape fills it.
-        let part_corner = first && !wrapped && !square_corner && clip.left == 0. && self.editor_groups.part == super::editor_groups::MAIN_PART && !self.editor_groups.drawing_inner_corners[0];
+        let part_corner = !cfg!(feature = "jde-preview") && first && !wrapped && !square_corner && clip.left == 0. && self.editor_groups.part == super::editor_groups::MAIN_PART && !self.editor_groups.drawing_inner_corners[0];
         let content_radius = px(PART_CONTENT_RADIUS);
         // connectedEditorTabs.css: a wrapped row's first active fill reaches into the strip's 2px padding, and is square
         // (`.tab.last-in-row + .tab.active`).
@@ -935,31 +1080,32 @@ impl Workbench {
             })
             // The first tab meets the part's own rounded corner, so it has no left shoulder; nor has one at the bar's start.
             // The shoulders overlap the fill by its stroke, so the fill's side border runs on into their curves.
-            .when(!first && !clip.left_edge, |tab| tab.child(shoulder(div().left(px(1.) - radius)).child(strip_corner().border_r_1().rounded_br(radius))))
+            .when(!first && !clip.left_edge, |tab| {
+                tab.child(shoulder(div().left(px(1.) - shoulder_radius)).debug_selector(move || format!("tab-left-shoulder-{index}")).child(strip_corner().border_r_1().rounded_br(shoulder_radius)))
+            })
             .child(tab)
             .when(clip.left > 0., |tab| tab.child(fill().left(px(clip.left)).w(radius).when(!after_sticky, |cap| cap.border_l_1()).rounded_tl(radius)))
             .when(clip.right > 0., |tab| {
                 tab.child(div().absolute().top_0().bottom_0().right(px(clip.right) - radius).w(radius).bg(self.tab_strip_background()))
                     .child(fill().right(px(clip.right)).w(radius).border_r_1().rounded_tr(radius))
             })
-            .child(shoulder(div().right(px(clip.right + 1.) - radius)).child(strip_corner().border_l_1().rounded_bl(radius)))
+            .child(shoulder(div().right(px(clip.right + 1.) - shoulder_radius)).debug_selector(move || format!("tab-right-shoulder-{index}")).child(strip_corner().border_l_1().rounded_bl(shoulder_radius)))
             .when_some(active_border, |tab, color| tab.child(div().absolute().bottom_0().left_0().right_0().h(px(1.)).bg(color)))
     }
 
     /// connectedEditorTabs.css: an inactive tab's `.tab-fill` is inset 2px at the sides and reaches 1px below the tab, in
     /// the explicit inactive color, else the strip's; hovered, the explicit hover color, else `color-mix(foreground 6%,
     /// strip background)`.
-    fn inactive_tab_hover_fill(&self, colors: crate::theme::EditorTabColors, last_pinned_border: Option<Rgba>, tab_group: gpui::SharedString) -> Div {
+    fn inactive_tab_hover_fill(&self, colors: crate::theme::EditorTabColors, last_pinned_border: Option<Rgba>, tab_group: gpui::SharedString, shoulder_radius: Pixels) -> Div {
         let hover = colors.hover_background.unwrap_or_else(|| crate::theme::color_mix(self.color("foreground"), 0.06, self.tab_strip_background()));
-        div()
-            .children(last_pinned_border.map(last_pinned_line))
-            .absolute()
-            .left(px(2.))
-            .right(px(2.))
-            .top_0()
-            .bottom(px(-1.))
-            .rounded(px(4.))
-            .when_some(colors.inactive_background, |fill, background| fill.bg(background))
+        let fill = div().children(last_pinned_border.map(last_pinned_line)).absolute().left(px(2.)).right(px(2.));
+        let fill = if cfg!(feature = "jde-preview") {
+            fill.top(shoulder_radius).bottom(shoulder_radius).rounded(px(8.))
+        } else {
+            fill.top_0().bottom(px(-1.)).rounded(px(4.))
+        };
+        fill
+            .when_some(colors.inactive_background.filter(|bg| !cfg!(feature = "jde-preview") || *bg != self.tab_strip_background()), |fill, background| fill.bg(background))
             .group_hover(tab_group, move |fill| fill.bg(hover))
     }
 
@@ -1040,6 +1186,12 @@ impl Workbench {
         if document.scheme == crate::notebook::NOTEBOOK_EDITOR_SCHEME && self.host.notebooks.interactives.iter().any(|interactive| interactive.repl && interactive.notebook == document.path.to_string_lossy()) {
             return self.predefined_file_icon("debug-line-by-line", line_height, foreground);
         }
+        #[cfg(feature = "jde-preview")]
+        if document.scheme == super::welcome_page::WALKTHROUGH_SCHEME
+            && let Some(icon) = self.welcome_preview_icon(&document.path, line_height, foreground)
+        {
+            return Some(icon);
+        }
         // walkThroughPart.css: the playground's `vs_code_editor_walkthrough.md` file icon is code-icon.svg.
         if document.scheme == super::welcome_page::WALKTHROUGH_SCHEME && self.is_playground(editor) {
             let icon = self.app_root.join("src/vs/workbench/browser/media/code-icon.svg");
@@ -1055,7 +1207,7 @@ impl Workbench {
         }
         // releaseNotesEditor.ts opens its webview with `Codicon.vscode`; the port draws its own logo (port/notes.md, Branding).
         if self.is_release_notes(&document.path) {
-            return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path()).size(px(16.)).text_color(foreground)));
+            return Some(div().flex().items_center().h(px(line_height)).child(gpui::svg().external_path(super::letterpress_path(&self.app_root)).size(px(16.)).text_color(foreground)));
         }
         if document.scheme == TERMINAL_EDITOR_SCHEME {
             return self.terminal_editor_icon(editor, line_height, foreground);
@@ -1082,10 +1234,12 @@ impl Workbench {
     pub(super) fn breadcrumbs(&self, editor: &OpenEditor, cx: &mut Context<Self>) -> Div {
         let foreground = self.color("breadcrumb.foreground");
         // editorGroupView.ts: the title's bottom border, drawn over the breadcrumbs' last row.
-        let title_border = ["editorGroupHeader.border", "contrastBorder"].into_iter().find_map(|key| self.theme.color(key));
+        let title_border = ["editorGroupHeader.border", "contrastBorder"].into_iter().find_map(|key| self.theme.color(key))
+            .filter(|_| !cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast());
         div()
             .relative()
-            .h(px(BREADCRUMBS_HEIGHT))
+            .h(px(self.breadcrumb_row_height()))
+            .when(cfg!(feature = "jde-preview"), |crumbs| crumbs.text_size(px(12.)))
             .flex_none()
             .overflow_hidden()
             .flex()
@@ -1150,7 +1304,7 @@ impl Workbench {
 
     fn breadcrumbs_widget(&self, editor: &OpenEditor, inline: bool, cx: &mut Context<Self>) -> Div {
         let foreground = self.color("breadcrumb.foreground");
-        let line_height = if inline { SINGLE_TAB_TITLE_HEIGHT } else { BREADCRUMBS_HEIGHT };
+        let line_height = if inline { SINGLE_TAB_TITLE_HEIGHT } else { self.breadcrumb_row_height() };
         let (notebook_path, notebook_items) = self.notebook_breadcrumbs_of(editor, foreground, line_height).unzip();
         let (scheme, path) = self.breadcrumbs_resource(editor, notebook_path.clone());
         let (segments, is_relative, has_root_folder) = self.breadcrumb_file_segments(&scheme, &path);
@@ -1240,14 +1394,14 @@ impl Workbench {
                 .when(hoverable, |item| item.hover(|item| item.text_color(focus_foreground)))
                 .map(|item| match inline {
                     true => item.when(slash, |item| item.child(div().text_size(px(13. * 0.9)).child("/"))),
-                    false => item.when(index == 0, |item| item.pl(px(16.))),
+                    false => item.when(index == 0, |item| item.pl(px(if self.jde_compact_layout { 19. } else if cfg!(feature = "jde-preview") { 28. } else { 16. }))),
                 })
                 .when_some(icon, |item, icon| item.child(icon))
                 .child(segment)
                 .map(|item| match inline {
                     true => item.when(root_folder, |item| item.child(div().text_size(px(13. * 0.9)).child("\u{a0}\u{2022}\u{a0}"))).when(index == last, |item| item.pr(px(4.))),
                     // editortitlecontrol.css: the last item hides its separator and ends in 8px of padding.
-                    false => item.when(index < last, |item| item.child(self.breadcrumb_separator(foreground, hoverable.then_some(focus_foreground)))).when(index == last, |item| item.pr(px(8.))),
+                    false => item.when(index < last, |item| item.child(self.breadcrumb_separator(foreground, hoverable.then_some(focus_foreground)).when(cfg!(feature = "jde-preview"), |sep| sep.mx(px(4.))))).when(index == last, |item| item.pr(px(8.))),
                 })
         });
         div()
@@ -1312,8 +1466,16 @@ impl Workbench {
         } else if editor.document().scheme == crate::notebook::CELL_SCHEME {
             // cellEditorOptions.ts: lineDecorationsWidth 0, only the folding controls.
             metrics.decorations_width = DECORATIONS_WIDTH - 10.;
-        } else if self.editor_has_comment_threads(editor) {
-            metrics.decorations_width += comment_glyph::reserved_width(true);
+        } else {
+            if self.editor_has_comment_threads(editor) {
+                metrics.decorations_width += comment_glyph::reserved_width(true);
+            }
+            // Widen the shared metrics so pointer mapping and overlays stay aligned with the text.
+            if cfg!(feature = "jde-preview") && metrics.line_numbers != LineNumbers::Off && matches!(editor.document().scheme.as_str(), "file" | "untitled") {
+                let padding = if self.jde_compact_layout { 4. } else { 10. };
+                metrics.line_numbers_width += padding;
+                metrics.decorations_width += padding;
+            }
         }
         // walkThroughPart.ts `getEditorOptions`: lineNumbersMinChars 1.
         if editor.document().scheme == super::walkthrough_part::SNIPPET_SCHEME && metrics.line_numbers != LineNumbers::Off {
@@ -1381,6 +1543,18 @@ impl Workbench {
         self.host.send_changes(&self.editors, &|editor| options[&crate::host_sync::snapshot_id(editor)].clone(), &|editor| readonly.contains(&editor.document().uri_string()));
     }
 
+    /// Halo Mono stores its fixed-width operator substitutions in discretionary ligatures.
+    /// Leave other families and the default feature set alone unless the user opts in.
+    fn halo_ligatures(&self, editor: &OpenEditor, family: &str) -> Option<gpui::FontFeatures> {
+        if !cfg!(feature = "jde-preview") || family != "JDE Halo Mono" {
+            return None;
+        }
+        let document = editor.document();
+        let overrides = config::configuration::Overrides { resource: Some(&document.path), override_identifier: Some(&document.language_id) };
+        let value = self.settings.lock().unwrap().get_value(Some("editor.fontLigatures"), &overrides);
+        halo_ligature_features(value.as_ref()?)
+    }
+
     /// One of several live code editors stacked in one scrolling view (`EditorGroup::stacked_editors`, a notebook's
     /// cells): the group's code editor for the model it edits, the lines of the others; sized by its caller.
     pub(super) fn embedded_code_editor(&self, editor: &OpenEditor, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1389,7 +1563,9 @@ impl Workbench {
         }
         let metrics = self.editor_metrics(editor, window);
         let rows = self.editor_lines(editor, 0..editor.view_line_count(), metrics, window, cx);
-        div().flex_1().flex().flex_col().font_family(metrics.font_family).font_weight(metrics.font_weight).text_size(px(metrics.font_size)).line_height(px(metrics.line_height)).children(rows)
+        div().flex_1().flex().flex_col().fixed_font_family(metrics.font_family)
+            .when_some(self.halo_ligatures(editor, metrics.font_family), |area, features| area.font_features(features))
+            .font_weight(metrics.font_weight).text_size(px(metrics.font_size)).line_height(px(metrics.line_height)).children(rows)
     }
 
     pub(super) fn text_area(&self, editor: &OpenEditor, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1459,7 +1635,8 @@ impl Workbench {
             .flex_1()
             .relative()
             .overflow_hidden()
-            .font_family(metrics.font_family)
+            .fixed_font_family(metrics.font_family)
+            .when_some(self.halo_ligatures(editor, metrics.font_family), |area, features| area.font_features(features))
             .text_size(px(metrics.font_size))
             .line_height(px(metrics.line_height))
             .when(!inactive, |area| area.track_focus(&self.editor_focus))
@@ -2122,6 +2299,7 @@ impl Workbench {
         let primary_line = editor.selection().head.line;
         // currentLineHighlight.ts: every cursor's line, drawn only while all selections are empty.
         let all_empty = selections.iter().all(|selection| selection.is_empty());
+        let selection_foreground = selection_text_color(&self.theme, focused && !all_empty);
         let bracket_matches = self.bracket_matches(editor);
         // Past the cap there are no marks, the banner shows instead.
         let unicode = self.unicode_highlights(editor).filter(|(_, highlights)| !highlights.has_more);
@@ -2206,6 +2384,8 @@ impl Workbench {
             }
         }
         let decorations = if range.is_empty() { Vec::new() } else { Self::decorations_on(editor, editor.segment(range.start).line..=editor.segment(range.end - 1).line) };
+        #[cfg(feature = "jde-preview")]
+        let returning_line = (self.returning.tracks(self.editors.id, editor.model_id) && !self.editor_groups.drawing_inactive).then(|| editor.head_view_line(0));
         let drawn = range
             .map(|view_line| {
                 let segment = editor.segment(view_line);
@@ -2218,6 +2398,7 @@ impl Workbench {
                 let collapsed = fold_starts.get(&index).copied().filter(|_| segment.first);
                 // lineNumbers.ts marks only the primary cursor's line active.
                 let number = line_number_column(metrics.line_numbers_width)
+                    .when(cfg!(feature = "jde-preview"), |number| number.text_size(px(metrics.font_size * 6. / 7.)))
                     .text_color(if index == primary_line { colors.active_number } else { colors.number })
                     // lineNumbers.css `.relative-current-line-number`: the cursor's line number aligns left.
                     .when(metrics.line_numbers == LineNumbers::Relative && index == primary_line, |number| number.text_left())
@@ -2369,7 +2550,8 @@ impl Workbench {
                     content = content.child(highlight);
                 }
                 // wordHighlighter.ts stops on blur: a notebook cell or playground snippet without the focus has none.
-                for (_, columns) in editor.highlights.iter().filter(|(line, _)| *line == index && (!stacked || focused)) {
+                let hits = if stacked && !focused { &[][..] } else { editor.highlights_in(index, index, |line| line) };
+                for (_, columns) in hits {
                     let (start, end) = layout.range(columns.start, columns.end);
                     let (start, end) = (start * char_width, end * char_width);
                     let mut highlight = div().absolute().top_0().h_full().left(px(start)).w(px(end - start));
@@ -2439,21 +2621,20 @@ impl Workbench {
                     highlights = crate::syntax::overlay_colors(highlights, &colored);
                 }
                 let highlights = super::semantic_tokens::overlay_semantic_styles(highlights, &self.semantic_token_styles(editor, index, tab_size));
-                let highlights = gpui::combine_highlights(highlights, self.link_styles(editor, index, tab_size));
-                let highlights = gpui::combine_highlights(highlights, self.linked_editing_styles(editor, index, tab_size));
-                let highlights = text_decorations::overlay_text_decoration_styles(highlights.collect(), &self.text_decoration_styles(editor, &decorations, index, tab_size));
-                let runs = gpui::combine_highlights(highlights, find_colors);
-                let runs = gpui::combine_highlights(runs, self.marker_text_styles(editor, index, tab_size));
-                let runs = gpui::combine_highlights(runs, self.definition_link_styles(editor, index, tab_size));
+                let highlights = overlay_line_styles(highlights, self.link_styles(editor, index, tab_size));
+                let highlights = overlay_line_styles(highlights, self.linked_editing_styles(editor, index, tab_size));
+                let highlights = text_decorations::overlay_text_decoration_styles(highlights, &self.text_decoration_styles(editor, &decorations, index, tab_size));
+                let runs = overlay_line_styles(highlights, find_colors);
+                let runs = overlay_line_styles(runs, self.marker_text_styles(editor, index, tab_size));
+                let runs = overlay_line_styles(runs, self.definition_link_styles(editor, index, tab_size));
+                let selection = selection_foreground.filter(|_| !selected.is_empty()).map(|color| (selected.as_slice(), color));
                 let mut show_more = None;
                 match line_overflow(text, self.stop_rendering_line_after) {
-                    None => content = content.children(injected_text_view::line_text_pieces(runs.collect(), text, &layout, tab_size, char_width)),
+                    None => content = content.children(injected_text_view::line_text_pieces(runs, text, &layout, tab_size, char_width, selection)),
                     Some((limit, byte, label)) => {
                         // viewLineRenderer.ts: the first `stopRenderingLineAfter` chars, then the .mtkoverflow "Show more" span.
-                        let rendered = expand_tabs(&text[..byte], tab_size);
-                        let len = rendered.len();
-                        let runs: Vec<_> = runs.filter(|(range, _)| range.start < len).map(|(range, style)| (range.start..range.end.min(len), style)).collect();
-                        content = content.child(div().absolute().top_0().left_0().whitespace_nowrap().child(StyledText::new(rendered).with_highlights(runs)));
+                        let prefix = injected_text_view::overflow_text(&text[..byte], tab_size, runs.into_iter(), selection);
+                        content = content.child(div().absolute().top_0().left_0().whitespace_nowrap().child(prefix));
                         let foreground = self.theme.color("button.foreground").unwrap_or(colors.text);
                         let span = div()
                             .absolute()
@@ -2515,6 +2696,14 @@ impl Workbench {
                 let segment_columns = (segment.start_x(&layout), if segment.last { f32::MAX } else { segment.end_x(&layout) });
                 // The click handlers take the model text's visible column; the injected text's x is left out here.
                 let layout_x_at = move |workbench: &Workbench, x: gpui::Pixels| ((f32::from(x) - workbench.text_area_left.get() - metrics.content_left() + scroll_left + shift) / char_width).clamp(segment_columns.0, segment_columns.1);
+                #[cfg(feature = "jde-preview")]
+                let return_focus = (returning_line == Some(view_line)).then(|| {
+                    let selection = editor.selection();
+                    let caret = layout.cursor_x(selection.head.column, editor.drawn_past_injections(0)) * char_width - shift;
+                    let (left, right) = selection_range(0, selection, view_line).unwrap_or((caret, caret));
+                    let origin = metrics.content_left() - scroll_left;
+                    self.returning.selection(origin + left, origin + right, origin + caret)
+                });
                 let visible_at = move |workbench: &Workbench, x: gpui::Pixels| {
                     let x = layout_x_at(workbench, x);
                     workbench.editors.active().map_or(x, |editor| editor.line_layout(index).model_visible(x))
@@ -2624,12 +2813,10 @@ impl Workbench {
                             _ => {}
                         }
                     }));
-                div()
-                    .w_full()
-                    .h(px(metrics.line_height))
-                    .relative()
-                    .flex()
-                    .when(settings_file, |row| row.on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, window, cx| workbench.edit_setting_mouse_moved(model_id, index, window, cx))))
+                let row = div().w_full().h(px(metrics.line_height)).relative().flex();
+                #[cfg(feature = "jde-preview")]
+                let row = row.children(return_focus);
+                row.when(settings_file, |row| row.on_mouse_move(cx.listener(move |workbench, _: &MouseMoveEvent, window, cx| workbench.edit_setting_mouse_moved(model_id, index, window, cx))))
                     .children(self.diff_margin(editor, index, metrics))
                     .child(
                         div()
@@ -2685,7 +2872,8 @@ impl Workbench {
         let icon_size = 1.4 * metrics.font_size;
         let icon = self.icon(name, metrics.line_height, icon_size, Rgba { a: color.a * opacity, ..color });
         // review.css `.inline-comment`: the folding icons move 11px right of the comment glyphs.
-        let left = if metrics.decorations_width > DECORATIONS_WIDTH { 13. } else { 2. };
+        let threshold = if cfg!(feature = "jde-preview") { DECORATIONS_WIDTH + 10. } else { DECORATIONS_WIDTH };
+        let left = if metrics.decorations_width > threshold { 13. } else { 2. };
         let chevron_width = 0.625 * icon_size;
         let press = move |workbench: &mut Workbench, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Workbench>| {
             cx.stop_propagation();
@@ -3063,16 +3251,19 @@ impl Workbench {
         let mut quick_diff = self.quick_diff_ruler_lines(editor);
         let [(mut resolved_lines, resolved), (mut unresolved_lines, unresolved), (mut draft_lines, draft)] = self.comment_ruler_lines(editor);
         let mut decoration_marks = self.text_decoration_ruler_marks(editor);
-        for lines in [&mut highlight_lines, &mut read_lines, &mut write_lines, &mut bracket_lines, &mut range_lines, &mut find_lines, &mut current_find_lines, &mut info_lines, &mut error_lines, &mut marker_info_lines, &mut marker_warning_lines, &mut marker_error_lines, &mut resolved_lines, &mut unresolved_lines, &mut draft_lines] {
-            for (start, end) in lines.iter_mut() {
+        // Without wraps or folds the model and view indices are identical, even for long highlight lists.
+        if editor.wraps() || editor.folding.has_hidden() {
+            for lines in [&mut highlight_lines, &mut read_lines, &mut write_lines, &mut bracket_lines, &mut range_lines, &mut find_lines, &mut current_find_lines, &mut info_lines, &mut error_lines, &mut marker_info_lines, &mut marker_warning_lines, &mut marker_error_lines, &mut resolved_lines, &mut unresolved_lines, &mut draft_lines] {
+                for (start, end) in lines.iter_mut() {
+                    (*start, *end) = editor.view_lines_of(*start, *end);
+                }
+            }
+            for (start, end, ..) in quick_diff.iter_mut() {
                 (*start, *end) = editor.view_lines_of(*start, *end);
             }
-        }
-        for (start, end, ..) in quick_diff.iter_mut() {
-            (*start, *end) = editor.view_lines_of(*start, *end);
-        }
-        for (start, end, ..) in decoration_marks.iter_mut() {
-            (*start, *end) = editor.view_lines_of(*start, *end);
+            for (start, end, ..) in decoration_marks.iter_mut() {
+                (*start, *end) = editor.view_lines_of(*start, *end);
+            }
         }
         // diffEditorItemTemplate.ts: a multi diff file's editor has `overviewRulerBorder: false` and `scrollBeyondLastLine: false`.
         let in_multi_diff = self.editors.multi_diff_side(editor.model_id).is_some();
@@ -3386,6 +3577,31 @@ impl Workbench {
             (languages.name(&document.language_id).to_string(), crate::nls::tr("Select Language Mode"), "workbench.action.editor.changeLanguageMode", "status.editor.mode"),
         ]
     }
+}
+
+fn selection_text_color(theme: &crate::theme::Theme, active: bool) -> Option<Rgba> {
+    // editorColors.ts supplies the high-contrast foreground even when the theme JSON omits it.
+    // Regular themes keep syntax colors unless they supply a selection foreground.
+    if cfg!(feature = "jde-preview") && active { theme.color("editor.selectionForeground") } else { None }
+}
+
+fn halo_ligature_features(value: &Value) -> Option<gpui::FontFeatures> {
+    static LIGATURES: std::sync::LazyLock<gpui::FontFeatures> = std::sync::LazyLock::new(|| gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"dlig"), 1)]));
+    let enabled = match value {
+        Value::Bool(enabled) => *enabled,
+        Value::String(value) if value.trim() == "true" => true,
+        Value::String(value) => value
+            .split(',')
+            .rev()
+            .find_map(|feature| {
+                let mut fields = feature.split_ascii_whitespace();
+                let tag = fields.next()?;
+                matches!(tag, "dlig" | "'dlig'" | "\"dlig\"").then(|| matches!(fields.next(), None | Some("on" | "1")) && fields.next().is_none())
+            })
+            .unwrap_or(false),
+        _ => false,
+    };
+    enabled.then(|| LIGATURES.clone())
 }
 
 #[derive(Clone, Copy)]
@@ -3763,6 +3979,22 @@ fn tab_action_overlay(active: bool, strokes: crate::theme::EditorTabStrokes) -> 
     (focused.unwrap_or(transparent), hovered.unwrap_or(transparent))
 }
 
+/// The tokenizer, semantic overlay and decoration cascade already emit
+/// disjoint runs in order. Do not sort their endpoints again for every
+/// absent link, find result, marker and definition on every visible line.
+fn overlay_line_styles(
+    base: Vec<(Range<usize>, gpui::HighlightStyle)>,
+    extra: Vec<(Range<usize>, gpui::HighlightStyle)>,
+) -> Vec<(Range<usize>, gpui::HighlightStyle)> {
+    if extra.is_empty() {
+        debug_assert!(base.iter().all(|(range, _)| !range.is_empty()));
+        debug_assert!(base.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start));
+        base
+    } else {
+        gpui::combine_highlights(base, extra).collect()
+    }
+}
+
 /// tabs.css `box-shadow: inset 1px 0` in the last pinned border: the fill's leading edge inside its border.
 fn last_pinned_line(color: Rgba) -> Div {
     div().absolute().left(px(1.)).top(px(1.)).bottom(px(1.)).w(px(1.)).bg(color)
@@ -3866,6 +4098,44 @@ mod tests {
     use crate::theme::load_theme;
     use crate::workbench::Workbench;
     use Corner::{Extern, Flat, Intern};
+
+    #[test]
+    fn line_overlay_keeps_adjacent_tokens_and_overlapping_styles() {
+        let color = gpui::HighlightStyle::color(gpui::rgb(0x5caab2).into());
+        let dim = gpui::HighlightStyle { fade_out: Some(0.35), ..Default::default() };
+        let base = vec![(0..2, color), (2..4, color), (6..9, dim)];
+        for extra in [vec![], vec![(1..6, dim), (4..7, color)], vec![(0..0, dim)]] {
+            let expected: Vec<_> = gpui::combine_highlights(base.clone(), extra.clone()).collect();
+            assert_eq!(super::overlay_line_styles(base.clone(), extra), expected);
+        }
+    }
+
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn halo_respects_high_contrast_selection_defaults_without_recoloring_regular_themes() {
+        let themes = scan_extension(&Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults"), true).unwrap();
+        for (name, expected) in [
+            ("Default High Contrast", Some(gpui::rgb(0x000000))),
+            ("Default High Contrast Light", Some(gpui::rgb(0xffffff))),
+            ("Dark Modern", None),
+        ] {
+            let theme = load_theme(std::slice::from_ref(&themes), name).unwrap();
+            assert_eq!(super::selection_text_color(&theme, true), expected, "{name}");
+            assert_eq!(super::selection_text_color(&theme, false), None);
+        }
+    }
+
+    #[test]
+    fn halo_operators_require_an_explicit_ligature_request() {
+        for value in [json!(false), json!(null), json!("false"), json!("'liga', 'calt'"), json!("'dlig' 1, 'dlig' off"), json!("'dlig' 0")] {
+            assert!(super::halo_ligature_features(&value).is_none());
+        }
+        for value in [json!(true), json!("true"), json!("'dlig'"), json!("'liga' off, 'dlig' 1"), json!("\"dlig\" on")] {
+            let features = super::halo_ligature_features(&value).unwrap();
+            assert_eq!(features.tag_value_list(), &[(gpui::FontFeatureTag::expect_valid(*b"dlig"), 1)]);
+        }
+    }
 
     #[test]
     fn line_numbers_render_as_line_numbers_ts() {
@@ -4030,11 +4300,65 @@ mod tests {
 
         workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("workbench.action.hideEditorActions", Vec::new(), window, cx));
         let (close, customize, more, _) = title_bar(cx);
-        assert_eq!((close, customize, more.is_some()), (None, true, false), "hidden: no editor actions anywhere");
+        // Preview exposes Customize Layout in the layout controls' context menu.
+        // The title_bar_actions tests exercise the menu on the full-screen button.
+        assert_eq!((close, customize, more.is_some()), (None, !cfg!(feature = "jde-preview"), false), "hidden: no editor actions anywhere");
+        if cfg!(feature = "jde-preview") {
+            assert!(cx.debug_bounds("workbench.action.toggleFullScreen").is_some());
+        }
 
         workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("workbench.action.showMultipleEditorTabs", Vec::new(), window, cx));
         let (_, _, _, label) = title_bar(cx);
         assert_eq!(label, "Search", "with tabs the command center names the workspace");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[gpui::test]
+    fn preview_tab_hover_clears_both_active_shoulders(cx: &mut TestAppContext) {
+        let settings = json!({ "workbench.experimental.modernUIEditorTabStyle": "connected" }).to_string();
+        let (dir, workbench, cx) = workbench_in("tab-hover-shoulders", &settings, cx);
+        cx.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(768.)));
+        workbench.update_in(cx, |workbench, window, cx| {
+            for name in ["a.txt", "b.txt", "c.txt"] {
+                let file = dir.join(name);
+                std::fs::write(&file, "").unwrap();
+                workbench.open_file(file, true, window, cx);
+            }
+            workbench.editors.activate(1);
+            workbench.editors_changed(cx);
+        });
+        cx.run_until_parked();
+        for (target, hover, corner) in [
+            ("editor-tab-0", "tab-hover-fill-0", "tab-left-shoulder-1"),
+            ("editor-tab-2", "tab-hover-fill-2", "tab-right-shoulder-1"),
+        ] {
+            let tab = cx.debug_bounds(target).unwrap();
+            let fill = cx.debug_bounds(hover).unwrap();
+            let shoulder = cx.debug_bounds(corner).unwrap();
+            assert!(fill.top() > tab.top() && fill.bottom() < tab.bottom(), "the hover stays inside the full hit target");
+            assert!(fill.bottom() <= shoulder.top(), "{corner} mask {shoulder:?} must not cut into {fill:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[gpui::test]
+    fn preview_tab_labels_distinguish_same_name_files(cx: &mut TestAppContext) {
+        let (dir, workbench, cx) = workbench_in("same-name-tabs", "{}", cx);
+        workbench.update_in(cx, |workbench, window, cx| {
+            for name in ["one/lib.rs", "two/lib.rs", "two/main.rs"] {
+                let file = dir.join(name);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, "").unwrap();
+                workbench.open_file(file, true, window, cx);
+            }
+            let descriptions = workbench.preview_tab_descriptions();
+            assert_eq!(descriptions.len(), 2);
+            assert!(descriptions[&0].ends_with("one"));
+            assert!(descriptions[&1].ends_with("two"));
+        });
+        cx.run_until_parked();
         std::fs::remove_dir_all(dir).unwrap();
     }
 

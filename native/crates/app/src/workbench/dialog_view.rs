@@ -67,6 +67,7 @@ pub struct DialogResult {
 
 pub(super) struct ShownDialog {
     pub(super) dialog: CustomDialog,
+    destructive: Option<usize>,
     pub(super) checked: bool,
     /// The focused element of the inputs followed by the buttons.
     focused: usize,
@@ -100,9 +101,20 @@ impl Workbench {
     pub(crate) fn show_custom_dialog(&mut self, dialog: CustomDialog, cx: &mut Context<Self>) -> oneshot::Receiver<DialogResult> {
         let (reply, receiver) = oneshot::channel();
         let inputs = dialog.inputs.iter().map(|input| ShownInput { input: InputBox::new(input.value.clone()), view: InputView::default(), focus: cx.focus_handle() }).collect();
-        self.dialogs.push(ShownDialog { checked: dialog.checkbox_checked, dialog, focused: 0, reply, inputs, window: None });
+        self.dialogs.push(ShownDialog { destructive: None, checked: dialog.checkbox_checked, dialog, focused: 0, reply, inputs, window: None });
         cx.notify();
         receiver
+    }
+
+    /// Mark only the destructive choice. When it is first, a repeated Enter
+    /// should cancel rather than discard a buffer the user has not reviewed.
+    #[cfg(feature = "jde-preview")]
+    pub(super) fn guard_destructive_choice(&mut self, index: usize) {
+        let shown = self.dialogs.last_mut().expect("just queued");
+        shown.destructive = Some(index);
+        if index == shown.focused && let Some(cancel) = shown.dialog.cancel {
+            shown.focused = cancel;
+        }
     }
 
     /// `IDialogService.input`: a dialog whose inputs take the focus of `window` once it shows.
@@ -224,6 +236,8 @@ impl Workbench {
         let shown = self.dialogs.first()?;
         let dialog = &shown.dialog;
         let foreground = self.color("editorWidget.foreground");
+        let preview = cfg!(feature = "jde-preview");
+        let inset = if preview { 12. } else { 4. };
         let mut buttons = div().flex().justify_end().ml(px(BUTTONS_MARGIN_LEFT));
         let mut buttons_width = BUTTONS_MARGIN_LEFT;
         let focused = self.focused_dialog_element(window);
@@ -232,9 +246,9 @@ impl Workbench {
             let label_width = text_width(&button.shown_label(), 12., FontStyle::Normal, window) + 18.;
             let detail_width = button.detail.as_ref().map_or(0., |detail| text_width(detail, 11., FontStyle::Italic, window) + 40.);
             buttons_width += label_width.max(detail_width) + 8.;
-            buttons = buttons.child(self.dialog_button(index, button, shown.inputs.len() + index == focused, cx));
+            buttons = buttons.child(self.dialog_button(index, button, shown.inputs.len() + index == focused, shown.destructive == Some(index), cx));
         }
-        let width = (buttons_width + 10.).max(MIN_WIDTH).min(f32::from(window.viewport_size().width) * 0.9);
+        let width = (buttons_width + 2. * inset + 2.).max(if preview { 472. } else { MIN_WIDTH }).min(f32::from(window.viewport_size().width) * 0.9);
         // The details are markdown paragraphs, whose 13px margins also sit below the last one.
         let mut body = div().flex().flex_col().when(!dialog.details.is_empty(), |body| body.mb(px(13.)));
         if let Some(detail) = &dialog.detail {
@@ -248,7 +262,18 @@ impl Workbench {
             let focused = shown.inputs[index].focus.is_focused(window);
             let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or_default() };
             let look = InputLook { password: input.password, placeholder: Some(input.placeholder.clone()), focused };
-            div().pt(px(15.)).flex().child(div().flex_1().h(px(26.)).flex().items_center().px(px(6.)).border_1().border_color(border).bg(self.color("input.background")).child(self.input_text(InputId::Dialog(index), look, cx)))
+            let field = div()
+                .flex_1()
+                .h(px(if preview { 32. } else { 26. }))
+                .flex()
+                .items_center()
+                .px(px(if preview { 10. } else { 6. }))
+                .when(preview, |field| field.rounded(px(9.)))
+                .border_1()
+                .border_color(border)
+                .bg(self.color("input.background"))
+                .child(self.input_text(InputId::Dialog(index), look, cx));
+            div().pt(px(15.)).flex().child(field)
         });
         let inputs: Vec<_> = inputs.collect();
         let checkbox = dialog.checkbox.as_ref().map(|label| {
@@ -287,6 +312,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .when(preview, |title| title.text_size(px(15.)).line_height(px(21.)))
                             .child(div().flex_1().min_w_0().whitespace_normal().child(dialog.message.clone())),
                     )
                     .child(body)
@@ -295,14 +321,14 @@ impl Workbench {
             );
         // dialog.ts: the close action resolves with the cancel button; notificationsDialogs.css puts it 8px from the corner.
         let close = dialog.cancel.map(|cancel| {
-            self.icon("close", 22., 16., foreground)
+            self.icon("close", if preview { 26. } else { 22. }, 16., foreground)
                 .id("dialog.close")
                 .role(gpui::Role::Button)
                 .aria_label(crate::nls::tr("Close Dialog"))
                 .absolute()
                 .top(px(8.))
                 .right(px(8.))
-                .rounded(px(4.))
+                .rounded(px(if preview { 8. } else { 4. }))
                 .cursor_pointer()
                 .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
                 .child(self.hover_target("dialog.close", HoverContent::Text(crate::nls::tr("Close Dialog").into()), HoverOptions::mouse()))
@@ -312,12 +338,12 @@ impl Workbench {
             .id("custom-dialog")
             .relative()
             .w(px(width))
-            .p(px(4.))
+            .p(px(inset))
             .flex()
             .flex_col()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(self.color("widget.border"))
+            .when(!preview, |dialog| dialog.rounded(px(8.)).border_1().border_color(self.color("widget.border")))
+            .when(preview, |dialog| dialog.bg(self.color("editorWidget.background")))
+            .map(|dialog| super::floating::surface(dialog, self, 18.))
             .text_color(foreground)
             .text_size(px(13.))
             .line_height(px(18.2))
@@ -329,9 +355,11 @@ impl Workbench {
         // frostedGlass.css (1.148): the glass sits on `.dialog-shadow`, behind the dialog box's border.
         let dialog_shadow = div()
             .relative()
-            .rounded(px(8.))
-            .shadow(vec![BoxShadow { color: rgba(0x00000026).into(), offset: point(px(0.), px(0.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
-            .child(self.frosted_glass_fill("editorWidget.background", 8.))
+            .when(!preview, |frame| {
+                frame.rounded(px(8.))
+                    .shadow(vec![BoxShadow { color: rgba(0x00000026).into(), offset: point(px(0.), px(0.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
+                    .child(self.frosted_glass_fill("editorWidget.background", 8.))
+            })
             .child(dialog_box);
         Some(
             div()
@@ -348,24 +376,33 @@ impl Workbench {
         )
     }
 
-    fn dialog_button(&self, index: usize, button: &DialogButton, focused: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn dialog_button(&self, index: usize, button: &DialogButton, focused: bool, destructive: bool, cx: &mut Context<Self>) -> AnyElement {
         let primary = index == 0;
         let (background, foreground, hover) = match primary {
             true => ("button.background", "button.foreground", "button.hoverBackground"),
             false => ("button.secondaryBackground", "button.secondaryForeground", "button.secondaryHoverBackground"),
         };
-        let hover_color = self.color(hover);
+        let (bg, fg, hover_color) = if destructive && !self.theme.kind.is_high_contrast() {
+            if self.theme.kind.is_light() {
+                (gpui::rgb(0xb72d43), gpui::rgb(0xffffff), gpui::rgb(0x9b2034))
+            } else {
+                (gpui::rgb(0xff9aa9), gpui::rgb(0x321920), gpui::rgb(0xffb3bf))
+            }
+        } else {
+            (self.color(background), self.color(foreground), self.color(hover))
+        };
+        let preview = cfg!(feature = "jde-preview");
         let text_button = div()
-            .h(px(26.))
+            .h(px(if preview { 30. } else { 26. }))
             .px(px(8.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(px(if preview { 9. } else { 4. }))
             .text_size(px(12.))
             .line_height(px(16.))
-            .bg(self.color(background))
-            .text_color(self.color(foreground))
+            .bg(bg)
+            .text_color(fg)
             .border_1()
             .border_color(self.theme.color("button.border").unwrap_or(gpui::transparent_black().into()))
             .hover(move |button| button.bg(hover_color))
@@ -373,7 +410,7 @@ impl Workbench {
             .child(drawn_label(button));
         // button.css: the focus outline is 1px, offset 1px, around the text button only. It sits in 2px of the
         // button's 4px margin, so the ring and its gap are a 1px border and padding inside a 2px margin.
-        let text_button = div().p(px(1.)).rounded(px(5.)).border_1().border_color(gpui::transparent_black()).when(focused, |ring| ring.border_color(self.color("focusBorder"))).child(text_button);
+        let text_button = div().p(px(1.)).rounded(px(if preview { 11. } else { 5. })).border_1().border_color(gpui::transparent_black()).when(focused, |ring| ring.border_color(self.color("focusBorder"))).child(text_button);
         div()
             .id(("dialog-button", index))
             .role(gpui::Role::Button)
@@ -528,8 +565,8 @@ fn icon_color(icon: &str) -> &'static str {
 }
 
 fn text_width(text: &str, size: f32, style: FontStyle, window: &Window) -> f32 {
-    let mut font = window.text_style().font();
+    let (mut font, size) = super::floating::label_font(window, size);
     font.style = style;
     let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(size), &[run], None).width)
+    f32::from(window.text_system().shape_line(text.to_string().into(), size, &[run], None).width)
 }

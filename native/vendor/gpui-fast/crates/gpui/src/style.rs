@@ -442,6 +442,9 @@ pub struct TextStyle {
     /// The font family to use
     pub font_family: SharedString,
 
+    /// Keep a font declaration independent of window-level text overrides.
+    pub fixed_font: bool,
+
     /// The font features to use
     pub font_features: FontFeatures,
 
@@ -492,6 +495,7 @@ impl Default for TextStyle {
             color: black(),
             // todo(linux) make this configurable or choose better default
             font_family: ".SystemUIFont".into(),
+            fixed_font: false,
             font_features: FontFeatures::default(),
             font_fallbacks: None,
             font_size: rems(1.).into(),

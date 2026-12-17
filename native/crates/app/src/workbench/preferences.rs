@@ -74,6 +74,7 @@ impl Workbench {
 struct OpenSettingsOptions {
     query: Option<String>,
     reveal_setting: Option<(String, bool)>,
+    language: Option<String>,
     open_to_side: bool,
 }
 
@@ -84,6 +85,7 @@ impl OpenSettingsOptions {
         OpenSettingsOptions {
             query: args["query"].as_str().map(str::to_string),
             reveal_setting: reveal["key"].as_str().map(|key| (key.to_string(), reveal["edit"].as_bool().unwrap_or(false))),
+            language: None,
             open_to_side: args["openToSide"].as_bool().unwrap_or(false),
         }
     }
@@ -224,6 +226,16 @@ impl Workbench {
         lines.join("\n")
     }
 
+    /// The inspector already knows the selected folder. Do not prompt again and risk editing a different one.
+    #[cfg(feature = "jde-preview")]
+    pub(super) fn open_jde_settings_json(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let language = crate::settings_editor::parse_query(&self.settings_editor.search.value).language_filter;
+        let options = OpenSettingsOptions { reveal_setting: key.map(|key| (key, true)), language, ..OpenSettingsOptions::default() };
+        let folder = self.settings_editor.folder.clone();
+        let outcome = self.open_settings_json(self.settings_editor.target, folder.as_deref(), options, window, cx);
+        super::keyboard::report_failure(outcome, cx);
+    }
+
     /// `open` with `jsonEditor: true`, then `openSettingsJson`: a query naming a setting reveals it.
     fn open_settings_json(&mut self, target: Target, folder: Option<&Path>, mut options: OpenSettingsOptions, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         if let Some(query) = options.query.take().filter(|_| options.reveal_setting.is_none()) {
@@ -255,14 +267,14 @@ impl Workbench {
             self.show_side_by_side(Path::new(default_settings_resource(target)), window, cx);
         }
         if let Some((key, edit)) = options.reveal_setting {
-            self.reveal_setting(&key, edit, cx);
+            self.reveal_setting(&key, edit, options.language.as_deref(), cx);
         }
         Outcome::done()
     }
 
     /// `revealSetting` in the active settings editor: the key, or with `edit` its value, added with its default when
     /// missing (`getPositionToReveal`); an edit triggers suggestions there.
-    fn reveal_setting(&mut self, key: &str, edit: bool, cx: &mut Context<Self>) {
+    fn reveal_setting(&mut self, key: &str, edit: bool, language: Option<&str>, cx: &mut Context<Self>) {
         let settings = self.settings.lock().unwrap();
         let schema = settings.registry.property(key).map(|property| property.schema.clone());
         let is_override = is_override_key(key);
@@ -280,6 +292,9 @@ impl Workbench {
         drop(settings);
         let Some(editor) = self.editors.active() else { return };
         let mut path = vec![Segment::Key(key.to_string())];
+        if let Some(language) = language.filter(|language| !language.is_empty() && !is_override) {
+            path.insert(0, Segment::Key(format!("[{language}]")));
+        }
         if in_workspace_file {
             path.insert(0, Segment::Key("settings".into()));
         }

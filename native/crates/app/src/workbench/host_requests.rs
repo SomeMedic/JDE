@@ -97,8 +97,7 @@ impl Workbench {
             decoration.stickiness = stickiness;
         }
         drop(document);
-        editor.text_decorations.retain(|decoration| decoration.key != key);
-        editor.text_decorations.extend(decorations);
+        editor.text_decorations.replace(key, decorations);
         let injections = self.decoration_content_text(self.editors.active().expect("found above"));
         self.editors.active_mut().expect("found above").set_injected_text(InjectionOwner::DecorationContent, injections);
         cx.notify();

@@ -9,6 +9,7 @@ use gpui::{Context, Task, Window};
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::reactions::{self, Job, Launch};
 use crate::commands::Outcome;
 use super::testing_item_menu::HAS_NON_DEFAULT_PROFILE;
 use crate::testing::{GROUP_COVERAGE, GROUP_DEBUG, GROUP_RUN, Profile, ResultState, TestCollection, TestResult, default_profile};
@@ -41,6 +42,9 @@ pub struct TestingService {
     next_refresh: u64,
     subscribed: bool,
     next_run: u64,
+    /// Removing this token revokes an in-flight run before the asynchronous
+    /// cancellation crosses into the extension host.
+    feedback: HashMap<String, Launch>,
 }
 
 impl TestingService {
@@ -69,6 +73,9 @@ impl TestingService {
             format!("r{}-{}", std::process::id(), self.next_run)
         });
         self.results.insert(0, TestResult::new(id.clone(), request));
+        if let Some(evicted) = self.results.get(128) {
+            self.feedback.remove(&evicted.id);
+        }
         self.results.truncate(128);
         id
     }
@@ -211,7 +218,14 @@ impl Workbench {
             "$startedExtensionTestRun" => {
                 let request = arg(0);
                 let targets = json!({ "group": request["profile"]["group"].as_u64().unwrap_or(GROUP_RUN), "targets": [{ "testIds": request["include"], "controllerId": request["controllerId"], "profileId": request["profile"]["id"] }] });
-                testing.create_result(request["id"].as_str().map(str::to_owned), targets);
+                let id = request["id"].as_str();
+                if cfg!(feature = "jde-preview") && id.is_some_and(|id| testing.results.iter().any(|result| result.id == id)) {
+                    return Outcome::done();
+                }
+                let run = testing.create_result(id.map(str::to_owned), targets);
+                if cfg!(feature = "jde-preview") {
+                    testing.feedback.insert(run, self.reactions.launch(Job::Tests));
+                }
             }
             "$startedTestRunTask" => {
                 if let Some(result) = testing.result_mut(&text(0)) {
@@ -292,7 +306,10 @@ impl Workbench {
             return;
         }
         result.mark_complete(now_millis());
+        let passed = cfg!(feature = "jde-preview") && reactions::all_passed(result);
         let serialized = result.to_json();
+        let launch = self.testing.feedback.remove(run);
+        self.finish_reaction(launch, passed);
         self.host.send("ExtHostTesting", "$publishTestResults", vec![json!([serialized])]);
         self.coverage_result_completed(run, cx);
         self.test_run_finished(run, cx);
@@ -339,6 +356,9 @@ impl Workbench {
             request["exclude"] = json!(self.testing.excluded);
         }
         let run = self.testing.create_result(None, request.clone());
+        if cfg!(feature = "jde-preview") {
+            self.testing.feedback.insert(run.clone(), self.reactions.launch(Job::Tests));
+        }
         self.show_test_results_on_start(&run, cx);
         let trust = match self.request_workspace_trust(&json!({ "message": crate::nls::tr("Running tests may execute code in your workspace.") }), window, cx) {
             Outcome::Ready(answer) => {
@@ -373,14 +393,21 @@ impl Workbench {
         let finished = run.to_owned();
         cx.spawn(async move |this, cx| {
             let mut errors = Vec::new();
+            let mut acknowledged = !replies.is_empty();
             for reply in replies {
                 if let Ok(Ok(answers)) = reply.await {
                     errors.extend(answers.as_array().into_iter().flatten().filter_map(|answer| answer["error"].as_str().map(str::to_owned)));
+                } else {
+                    acknowledged = false;
                 }
             }
             let _ = this.update(cx, |workbench, cx| {
                 if !errors.is_empty() {
                     workbench.notify_error(crate::nls::format("An error occurred attempting to run tests: {0}", &[&errors.join(" ")]));
+                }
+                if !acknowledged || !errors.is_empty() {
+                    let launch = workbench.testing.feedback.remove(&finished);
+                    workbench.finish_reaction(launch, false);
                 }
                 workbench.finish_test_run(&finished, cx);
                 cx.notify();
@@ -392,6 +419,7 @@ impl Workbench {
     /// `testing.cancelRun`: `$cancelExtensionTestRun` of the running results.
     pub(crate) fn cancel_test_runs(&mut self) {
         for result in self.testing.results.iter().filter(|result| result.completed_at.is_none()) {
+            self.testing.feedback.remove(&result.id);
             self.host.send("ExtHostTesting", "$cancelExtensionTestRun", vec![json!(result.id), Value::Null]);
         }
     }
@@ -407,6 +435,30 @@ mod tests {
 
     use crate::workbench::Workbench;
     use crate::workspace_trust::{Startup, WorkspaceTrust};
+
+    #[cfg(feature = "jde-preview")]
+    #[gpui::test]
+    fn preview_late_duplicate_or_cancelled_test_results_never_celebrate(cx: &mut TestAppContext) {
+        let (workbench, cx, _host) = crate::workbench::testing_gutter::tests::workbench_with_tests("testing-reactions", &[("c\0t", "t", 1)], cx);
+        workbench.update_in(cx, |w, window, cx| {
+            let request = |method: &str, args| super::ForwardedRequest { req: 1, proxy: "MainThreadTesting", method: method.into(), args };
+            for (id, cancel, state, expected) in [("cancelled", true, 3, 0), ("failed", false, 4, 0), ("passed", false, 3, 1)] {
+                let start = || request("$startedExtensionTestRun", vec![json!({"id": id, "include": ["c\0t"], "controllerId": "c"})]);
+                drop(w.handle_testing_request(start(), window, cx));
+                drop(w.handle_testing_request(request("$startedTestRunTask", vec![json!(id), json!({"id":"task","ctrlId":"c"})]), window, cx));
+                drop(w.handle_testing_request(request("$addTestsToRun", vec![json!("c"), json!(id), json!([{"extId":"c"}, {"extId":"c\0t"}])]), window, cx));
+                if cancel {
+                    w.cancel_test_runs();
+                }
+                drop(w.handle_testing_request(request("$updateTestStateInRun", vec![json!(id), json!("task"), json!("c\0t"), json!(state)]), window, cx));
+                drop(w.handle_testing_request(request("$finishedExtensionTestRun", vec![json!(id)]), window, cx));
+                drop(w.handle_testing_request(start(), window, cx));
+                drop(w.handle_testing_request(request("$finishedExtensionTestRun", vec![json!(id)]), window, cx));
+                assert_eq!(w.reactions.completion_count(), expected);
+                assert_eq!(w.testing.results.iter().filter(|r| r.id == id).count(), 1);
+            }
+        });
+    }
 
     #[gpui::test]
     fn a_test_run_waits_for_workspace_trust_and_completes_when_it_is_refused(cx: &mut TestAppContext) {

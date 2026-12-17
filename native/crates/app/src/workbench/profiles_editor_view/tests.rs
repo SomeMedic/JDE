@@ -72,3 +72,27 @@ fn preview_opens_a_window_on_a_transient_profile_that_goes_with_it(cx: &mut Test
     let previewed = main.read_with(cx, |workbench, _| workbench.user_data_profiles.editor.new_profile.as_ref().unwrap().preview.clone()).unwrap();
     assert!(previewed.is_none(), "Create after the window closed makes a new profile");
 }
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_profile_cancel_discards_only_the_form_and_restores_the_selection(cx: &mut TestAppContext) {
+    let _data = profiles_service("discard-form", cx);
+    let main = cx.update(|cx| open_window(WindowRequest::default(), cx));
+    main.update(cx, |w, window, cx| {
+        w.open_profiles_editor(window, cx);
+        let current = w.user_data_profiles.state.as_ref().unwrap().current.clone();
+        w.start_new_profile(Some(current.id.clone()), None, window, cx);
+        w.set_new_profile_source("settings", 1, cx);
+        let form = w.user_data_profiles.editor.new_profile.as_ref().unwrap();
+        assert!(form.use_default.contains("settings"));
+        assert!(!form.copy.contains("settings"));
+        assert!(form.copy.contains("keybindings"));
+        w.close_modal_editor(window, cx);
+        let editor = &w.user_data_profiles.editor;
+        assert!(editor.open && editor.new_profile.is_none());
+        assert_eq!(editor.name.value, current.name);
+        assert_eq!(editor.selected.as_deref(), Some(current.id.as_str()));
+    }).unwrap();
+    cx.run_until_parked();
+    assert_eq!(profile_names(main, cx), ["Default"]);
+}

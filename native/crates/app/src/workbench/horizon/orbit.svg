@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="752" height="303" viewBox="0 0 536 216">
+<defs>
+<linearGradient id="arc" x1="0" x2="1" y2="0"><stop stop-color="#9de9ed" stop-opacity=".48"/><stop offset=".45" stop-color="#afb3ff" stop-opacity=".05"/><stop offset="1" stop-color="#b1afff" stop-opacity=".57"/></linearGradient>
+<filter id="near" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="8.553"/></filter>
+<filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="24.234"/></filter>
+<g id="mark" transform="translate(206 46) scale(.2422)"><g transform="scale(4)"><path d="M7.4 59Q5 59 6.697 57.303L40.303 23.697Q42 22 44.4 22L74.6 22Q77 22 75.303 23.697L41.697 57.303Q40 59 37.6 59Z" /><path d="M7.4 106Q5 106 6.697 104.303L87.303 23.697Q89 22 91.4 22L121.6 22Q124 22 122.303 23.697L41.697 104.303Q40 106 37.6 106Z" /><path d="M54.4 106Q52 106 53.697 104.303L122.303 35.697Q124 34 124 36.4L124 70.6Q124 73 122.303 74.697L92.697 104.303Q91 106 88.6 106Z" /></g></g>
+</defs>
+<g opacity=".43">
+ <g transform="translate(268 106) rotate(-13)" fill="none" stroke="url(#arc)">
+ <ellipse rx="201" ry="53"/><ellipse rx="154" ry="43"/><ellipse rx="109" ry="32" opacity=".8"/>
+ </g><path transform="translate(119 49) rotate(0) scale(1)" fill="#ffe3ac" d="M0 -11Q1 -1 9 0Q1 1 0 11Q-1 1 -9 0Q-1 -1 0 -11"/><path transform="translate(388 154) rotate(0) scale(0.7)" fill="#c7c1ff" d="M0 -11Q1 -1 9 0Q1 1 0 11Q-1 1 -9 0Q-1 -1 0 -11"/><path transform="translate(202 197) rotate(0) scale(0.5)" fill="#85f3cf" d="M0 -11Q1 -1 9 0Q1 1 0 11Q-1 1 -9 0Q-1 -1 0 -11"/><path transform="translate(306 14) rotate(0) scale(0.5)" fill="#fff5da" d="M0 -11Q1 -1 9 0Q1 1 0 11Q-1 1 -9 0Q-1 -1 0 -11"/>
+ </g>
+<g xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="#mark" filter="url(#glow)" fill="#63f2db" opacity=".16"/>
+<use xlink:href="#mark" filter="url(#near)" fill="#94ffe2" opacity=".28"/></g>
+</svg>

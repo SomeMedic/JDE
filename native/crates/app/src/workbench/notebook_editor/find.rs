@@ -783,6 +783,7 @@ impl Workbench {
                 .rounded_br(px(4.))
                 .shadow(vec![BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .when(cfg!(feature = "jde-preview"), |widget| super::super::floating::surface(widget, self, 12.))
                 .child(toggle)
                 .child(find_part)
                 .children(replace_part),

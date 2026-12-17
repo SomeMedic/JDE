@@ -2,13 +2,19 @@
 //! decorations and cursor, and the overlay scrollbar of xterm's viewport.
 
 use std::collections::HashMap;
-use ghostty_vt::{Cell, Color, ColorOverrides, Column, CursorShape, Flags, Line, Point, Side};
+use std::sync::LazyLock;
+use ghostty_vt::{Cell, Color, ColorOverrides, Column, CursorShape, Flags, Line, Point, Row, SelectionRange, Side};
+use gpui::{FontFeatureTag, FontFeatures};
 use gpui::{BoxShadow, Corners, Bounds, Font, FontStyle, FontWeight, Hsla, Pixels, Rgba, SharedString, StrikethroughStyle, TextRun, UnderlineStyle, Window, fill, font, outline, point, px, size};
 
 use crate::editor::Scrollbar;
 use crate::terminal::TerminalInstance;
 use crate::terminal::sticky_scroll::StickyScroll;
 use crate::terminal::colors::{TerminalColors, ensure_contrast_ratio};
+
+mod glyphs;
+#[cfg(test)]
+mod tests;
 
 /// xtermTerminal.ts `TerminalScrollbarWidth` under `workbench.experimental.modernUI`, else the classic width.
 pub const SCROLLBAR_WIDTH_MODERN: f32 = 10.;
@@ -33,6 +39,7 @@ pub struct CellMetrics {
     /// DomRenderer's cell width (`enableGpu: false`): the unrounded advance plus the letter spacing.
     pub dom_cell_width: f32,
     pub cell_height: f32,
+    /// Distance from baseline to the cell's bottom, including half the extra line spacing.
     pub descent: f32,
     pub scale: f32,
 }
@@ -40,7 +47,7 @@ pub struct CellMetrics {
 impl CellMetrics {
     pub fn measure(window: &Window, family: SharedString, font_size: f32, line_height: f32, letter_spacing: f32, normal_weight: FontWeight, bold_weight: FontWeight) -> Self {
         let text_system = window.text_system();
-        let font_id = text_system.resolve_font(&font(family.clone()));
+        let font_id = text_system.resolve_font(&Font { weight: normal_weight, ..font(family.clone()) });
         let char_width = f32::from(text_system.advance(font_id, px(font_size), 'W').map(|advance| advance.width).unwrap_or(px(font_size * 0.6)));
         let ascent = f32::from(text_system.ascent(font_id, px(font_size)));
         let descent = f32::from(text_system.descent(font_id, px(font_size))).abs();
@@ -48,8 +55,8 @@ impl CellMetrics {
         let scale = window.scale_factor();
         let device_char_width = (char_width * scale).floor();
         let device_char_height = (char_height * scale).ceil();
-        let device_cell_height = (device_char_height * line_height).floor();
-        let device_cell_width = device_char_width + letter_spacing.round();
+        let device_cell_height = (device_char_height * line_height).floor().max(1.);
+        let device_cell_width = (device_char_width + letter_spacing.round()).max(1.);
         CellMetrics {
             family,
             font_size,
@@ -58,9 +65,9 @@ impl CellMetrics {
             line_height,
             letter_spacing,
             cell_width: device_cell_width / scale,
-            dom_cell_width: char_width + letter_spacing,
+            dom_cell_width: (char_width + letter_spacing).max(1. / scale),
             cell_height: device_cell_height / scale,
-            descent,
+            descent: descent + ((device_cell_height - device_char_height) / (2. * scale)).max(0.),
             scale,
         }
     }
@@ -68,17 +75,16 @@ impl CellMetrics {
     /// `getXtermScaledDimensions`: the columns and rows that fit `width` by `height` px, on the font `getFont` takes
     /// from the rendered cell (`dimensions.css.cell`), not the unrounded advance: Menlo 12 at 2x is 7px, not 7.2.
     pub fn grid_size(&self, width: f32, height: f32) -> (u16, u16) {
-        let char_width = self.cell_width - self.letter_spacing.round() / self.scale;
-        let char_height = self.cell_height / self.line_height;
-        let scaled_char_width = char_width * self.scale + self.letter_spacing;
-        let cols = ((width * self.scale) / scaled_char_width).floor().max(1.);
-        let scaled_line_height = ((char_height * self.scale).ceil() * self.line_height).floor();
-        let rows = ((height * self.scale) / scaled_line_height).floor().max(1.);
+        // Use the very same rounded dimensions for PTY resize, paint and hit testing.
+        // Re-applying fractional letter spacing here can lose a column at the right edge.
+        let cols = (width / self.cell_width).floor().max(1.);
+        let rows = (height / self.cell_height).floor().max(1.);
         (cols.min(u16::MAX as f32) as u16, rows.min(u16::MAX as f32) as u16)
     }
 
-    fn font(&self, bold: bool, italic: bool) -> Font {
+    fn font(&self, bold: bool, italic: bool, features: &FontFeatures) -> Font {
         Font {
+            features: features.clone(),
             weight: if bold { self.bold_weight } else { self.normal_weight },
             style: if italic { FontStyle::Italic } else { FontStyle::Normal },
             ..font(self.family.clone())
@@ -86,10 +92,44 @@ impl CellMetrics {
     }
 }
 
+/// xterm's fontLigatures.featureSettings uses CSS OpenType tags. Halo's
+/// optional programming ligatures are in dlig, while xterm defaults to calt.
+pub(super) fn font_features(family: &str, enabled: bool, settings: &str) -> FontFeatures {
+    const DLIG: FontFeatureTag = FontFeatureTag::expect_valid(*b"dlig");
+    const LIGA: FontFeatureTag = FontFeatureTag::expect_valid(*b"liga");
+    static OFF: LazyLock<FontFeatures> = LazyLock::new(|| FontFeatures::new([(FontFeatureTag::CALT, 0), (LIGA, 0), (DLIG, 0)]));
+    static HALO: LazyLock<FontFeatures> = LazyLock::new(|| FontFeatures::new([(FontFeatureTag::CALT, 1), (DLIG, 1)]));
+    if !enabled {
+        return OFF.clone();
+    }
+    if family == "JDE Halo Mono" && matches!(settings.trim(), "" | "\"calt\" on" | "'calt' on") {
+        return HALO.clone();
+    }
+    let mut features = Vec::new();
+    for spec in settings.split(',').rev() {
+        let mut words = spec.split_whitespace();
+        let Some(tag) = words.next().and_then(|tag| tag.trim_matches(['\'', '"']).parse::<FontFeatureTag>().ok()) else { continue };
+        let value = match words.next() {
+            None | Some("on") => 1,
+            Some("off") => 0,
+            Some(number) => match number.parse::<u32>() {
+                Ok(value) => value,
+                Err(_) => continue,
+            },
+        };
+        if words.next().is_none() && !features.iter().any(|&(existing, _)| existing == tag) {
+            features.push((tag, value));
+        }
+    }
+    FontFeatures::new(features)
+}
+
 /// What paints besides the cells: the settings and state xterm's renderer reads.
 pub struct Look<'a> {
     pub colors: &'a TerminalColors,
     pub metrics: &'a CellMetrics,
+    pub custom_glyphs: bool,
+    pub font_features: FontFeatures,
     pub focused: bool,
     /// xterm `isCursorInitialized`: the cursor draws only once set.
     pub cursor_initialized: bool,
@@ -128,6 +168,36 @@ pub fn grid_origin(bounds: Bounds<Pixels>, instance: &TerminalInstance) -> gpui:
     point(bounds.origin.x + px(GUTTER), bounds.origin.y + px(instance.grid_top))
 }
 
+/// A DECSCUSR cursor can land on the second half of a wide cell. Its block,
+/// outline and underline should all use the same bounds as the text.
+fn cursor_span(row: &Row, column: Column) -> (Column, usize) {
+    let mut column = Column(column.0.min(row.len() - 1));
+    if column.0 > 0 && row[column].flags.contains(Flags::WIDE_CHAR_SPACER) {
+        column -= 1;
+    }
+    let width = if row[column].flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
+    (column, width)
+}
+
+fn is_selected(selection: &SelectionRange, point: Point, wide: bool, viewport: &[Row], row: usize) -> bool {
+    if selection.contains(point) {
+        return true;
+    }
+    if !wide {
+        return false;
+    }
+    if selection.contains(Point::new(point.line, point.column + 1)) {
+        return true;
+    }
+    // Match ghostty_vt::Term::line_to_string when the selection ends just
+    // before a wide glyph that was wrapped to the following row.
+    point.column.0 == 0
+        && row > 0
+        && selection.end.line + 1 == point.line
+        && selection.end.column.0 + 1 == viewport[row - 1].len()
+        && viewport[row - 1][selection.end.column].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
+}
+
 pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, window: &mut Window) {
     let metrics = look.metrics;
     let term = &instance.term;
@@ -138,7 +208,7 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
     let colors = look.colors;
     let overrides = term.color_overrides();
     let resolve = |color: Color, bold: bool| resolve_color(color, bold, &overrides, look);
-    let cursor_point = term.cursor().point;
+    let mut cursor_point = term.cursor().point;
     let cursor_shape = term.cursor_style().shape;
     let selection = term.selection_range();
     let cursor_row = cursor_point.line.0 + offset;
@@ -151,6 +221,10 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
     let (top, bottom) = (-offset, rows as i32 - 1 - offset);
     let visible_matches: Vec<(usize, &crate::terminal::search::Match)> = look.find_matches.iter().enumerate().filter(|(_, found)| found.end().line.0 >= top && found.start().line.0 <= bottom).collect();
     let viewport = term.viewport_rows();
+    let mut cursor_width = 1;
+    if let Some(row) = viewport.get(cursor_row as usize) {
+        (cursor_point.column, cursor_width) = cursor_span(row, cursor_point.column);
+    }
     for (row, column) in (0..rows).flat_map(|row| (0..cols).map(move |column| (row, column))) {
         let point = Point::new(Line(row as i32 - offset), Column(column));
         let content = &viewport[row][Column(column)];
@@ -174,7 +248,7 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
         }
         let width = if flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
         let is_cursor = point == cursor_point && cursor_shape != CursorShape::Hidden;
-        let selected = selection.as_ref().is_some_and(|selection| selection.contains(point));
+        let selected = selection.as_ref().is_some_and(|selection| is_selected(selection, point, width == 2, &viewport, row));
         if selected && let Some(selection_foreground) = colors.selection_foreground {
             fg = selection_foreground;
         }
@@ -200,7 +274,7 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
             let selection = if look.focused { colors.selection } else { colors.inactive_selection };
             window.paint_quad(fill(cell_bounds, selection));
         }
-        push_cell_text(content, column, fg, cell_bounds, &mut rows_text[row], &resolve, metrics, window);
+        push_cell_text(content, column, fg, cell_bounds, &mut rows_text[row], &resolve, look, window);
     }
 
     let baseline = |row: usize| {
@@ -208,7 +282,7 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
         px((y * metrics.scale).round() / metrics.scale)
     };
     for (row, line) in rows_text.into_iter().enumerate() {
-        paint_row_text(line, origin.x, baseline(row), metrics, window);
+        paint_row_text(line, origin.x, baseline(row), look, window);
     }
 
     for &(line, column) in look.link_underline {
@@ -221,7 +295,8 @@ pub fn paint(bounds: Bounds<Pixels>, instance: &TerminalInstance, look: &Look, w
     }
 
     if cursor_shown && (0..rows as i32).contains(&cursor_row) {
-        let bounds = cell(cursor_point.column.0.min(cols - 1), cursor_row as usize);
+        let mut bounds = cell(cursor_point.column.0, cursor_row as usize);
+        bounds.size.width *= cursor_width as f32;
         let thickness = px(look.cursor_width.max(1.));
         let shape = if look.focused { Some(cursor_shape) } else { inactive_shape(look.cursor_inactive_style) };
         match shape {
@@ -312,35 +387,31 @@ pub fn paint_sticky_scroll(bounds: Bounds<Pixels>, instance: &TerminalInstance, 
                 window.paint_quad(fill(cell_bounds, bg));
             }
             if cell.c != ' ' && cell.c != '\0' {
-                last_column = Some(column);
+                last_column = Some(column + width as usize - 1);
             }
-            push_cell_text(cell, column, fg, cell_bounds, &mut text, &resolve, metrics, window);
+            push_cell_text(cell, column, fg, cell_bounds, &mut text, &resolve, look, window);
         }
         if sticky.truncated && row + 1 == sticky.count {
             let column = last_column.map_or(0, |column| column + 2);
             if column < term.columns() {
-                let start = text.text.len();
-                text.text.push('…');
-                text.cells.push(CellText { start, column, fg: look.colors.foreground, bold: false, italic: false });
+                text.push(&Cell { c: '…', ..Cell::default() }, column, look.colors.foreground);
             }
         }
         let baseline = f32::from(y) + metrics.cell_height - metrics.descent;
-        paint_row_text(text, origin.x, px((baseline * metrics.scale).round() / metrics.scale), metrics, window);
+        paint_row_text(text, origin.x, px((baseline * metrics.scale).round() / metrics.scale), look, window);
     }
 }
 
 /// The cell's text joins its row's, shaped and painted later; underline and strikethrough paint now.
-fn push_cell_text(cell: &Cell, column: usize, fg: Rgba, cell_bounds: Bounds<Pixels>, line: &mut RowText, resolve: &dyn Fn(Color, bool) -> Rgba, metrics: &CellMetrics, window: &mut Window) {
+fn push_cell_text(cell: &Cell, column: usize, fg: Rgba, cell_bounds: Bounds<Pixels>, line: &mut RowText, resolve: &dyn Fn(Color, bool) -> Rgba, look: &Look, window: &mut Window) {
+    let metrics = look.metrics;
     let flags = cell.flags;
-    if cell.c == ' ' || cell.c == '\0' || flags.contains(Flags::HIDDEN) {
+    if cell.c == '\0' || flags.contains(Flags::HIDDEN) {
         return;
     }
-    let start = line.text.len();
-    line.text.push(cell.c);
-    for &zero_width in cell.zerowidth().into_iter().flatten() {
-        line.text.push(zero_width);
+    if !cell.zerowidth.is_empty() || (cell.c != ' ' && (!look.custom_glyphs || !glyphs::paint(cell.c, cell_bounds, metrics.scale, fg, window))) {
+        line.push(cell, column, fg);
     }
-    line.cells.push(CellText { start, column, fg, bold: flags.contains(Flags::BOLD), italic: flags.contains(Flags::ITALIC) });
     let decoration_width = cell_bounds.size.width;
     if flags.intersects(Flags::ALL_UNDERLINES) {
         let underline_color = cell.underline_color().map_or(fg, |color| resolve(color, false));
@@ -441,6 +512,22 @@ fn paint_overview_ruler(canvas: Bounds<Pixels>, buffer_lines: usize, ruler: &Ove
 struct RowText {
     text: String,
     cells: Vec<CellText>,
+    next_column: usize,
+}
+
+impl RowText {
+    fn push(&mut self, cell: &Cell, column: usize, fg: Rgba) {
+        // A sparse row omits blanks and custom-drawn glyphs. Do not let the
+        // shaper turn "=  >" into "=>", or ligate across a color/cursor edge.
+        if self.cells.last().is_some_and(|previous| column != self.next_column || previous.fg != fg) {
+            self.text.push(' ');
+        }
+        let start = self.text.len();
+        self.text.push(cell.c);
+        self.text.extend(&cell.zerowidth);
+        self.cells.push(CellText { start, column, fg, bold: cell.flags.contains(Flags::BOLD), italic: cell.flags.contains(Flags::ITALIC) });
+        self.next_column = column + if cell.flags.contains(Flags::WIDE_CHAR) { 2 } else { 1 };
+    }
 }
 
 struct CellText {
@@ -452,9 +539,30 @@ struct CellText {
     italic: bool,
 }
 
-/// Shapes a row's text in one pass and paints each glyph at its cell, as xterm draws every cell on the grid
-/// whatever the font's advance.
-fn paint_row_text(line: RowText, left: Pixels, baseline: Pixels, metrics: &CellMetrics, window: &mut Window) {
+fn paint_row_text(line: RowText, left: Pixels, baseline: Pixels, look: &Look, window: &mut Window) {
+    let font_size = px(look.metrics.font_size);
+    layout_row(line, point(left, baseline), look.metrics, &look.font_features, window, |window, origin, font_id, glyph, fg| {
+        let result = if glyph.is_emoji {
+            window.paint_emoji(origin, font_id, glyph.id, font_size)
+        } else {
+            window.paint_glyph(origin, font_id, glyph.id, font_size, Hsla::from(fg))
+        };
+        if let Err(error) = result {
+            eprintln!("[terminal] painting a glyph: {error}");
+        }
+    });
+}
+
+/// Shape a row once. Keep offsets within each grapheme but restart at the
+/// terminal column after it, independent of fallback advances and ligatures.
+fn layout_row(
+    line: RowText,
+    baseline: gpui::Point<Pixels>,
+    metrics: &CellMetrics,
+    features: &FontFeatures,
+    window: &mut Window,
+    mut emit: impl FnMut(&mut Window, gpui::Point<Pixels>, gpui::FontId, &gpui::ShapedGlyph, Rgba),
+) {
     if line.cells.is_empty() {
         return;
     }
@@ -466,7 +574,7 @@ fn paint_row_text(line: RowText, left: Pixels, baseline: Pixels, metrics: &CellM
         match runs.last_mut() {
             Some(run) if run_style == Some(style) => run.len += end - cell.start,
             _ => {
-                runs.push(TextRun { len: end - cell.start, font: metrics.font(cell.bold, cell.italic), color: Hsla::default(), background_color: None, underline: None, strikethrough: None });
+                runs.push(TextRun { len: end - cell.start, font: metrics.font(cell.bold, cell.italic, features), color: Hsla::default(), background_color: None, underline: None, strikethrough: None });
                 run_style = Some(style);
             }
         }
@@ -474,27 +582,25 @@ fn paint_row_text(line: RowText, left: Pixels, baseline: Pixels, metrics: &CellM
     let font_size = px(metrics.font_size);
     let shaped = window.text_system().shape_line(SharedString::from(line.text), font_size, &runs, None);
     let mut cell_index = 0;
-    let mut cluster_x = px(0.);
+    let mut cluster_x = None;
     for run in &shaped.runs {
         for glyph in &run.glyphs {
+            if glyph.index < line.cells[cell_index].start {
+                // BiDi and fallback runs need not be emitted in byte order.
+                cell_index = line.cells.partition_point(|cell| cell.start <= glyph.index).saturating_sub(1);
+                cluster_x = None;
+            }
             while cell_index + 1 < line.cells.len() && line.cells[cell_index + 1].start <= glyph.index {
                 cell_index += 1;
-                cluster_x = glyph.position.x;
-            }
-            if cell_index == 0 && glyph.index == 0 {
-                cluster_x = px(0.).min(glyph.position.x);
+                cluster_x = None;
             }
             let cell = &line.cells[cell_index];
-            let x = left + px(cell.column as f32 * metrics.cell_width) + (glyph.position.x - cluster_x);
-            let origin = point(x, baseline);
-            let result = if glyph.is_emoji {
-                window.paint_emoji(origin, run.font_id, glyph.id, font_size)
-            } else {
-                window.paint_glyph(origin, run.font_id, glyph.id, font_size, Hsla::from(cell.fg))
-            };
-            if let Err(error) = result {
-                eprintln!("[terminal] painting a glyph: {error}");
+            if glyph.index > cell.start && shaped.text.as_bytes().get(glyph.index) == Some(&b' ') {
+                continue; // An artificial separator between nonadjacent cells.
             }
+            let offset = glyph.position.x - *cluster_x.get_or_insert(glyph.position.x);
+            let origin = baseline + point(px(cell.column as f32 * metrics.cell_width) + offset, glyph.position.y);
+            emit(window, origin, run.font_id, glyph, cell.fg);
         }
     }
 }

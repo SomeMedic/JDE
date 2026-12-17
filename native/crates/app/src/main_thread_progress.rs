@@ -36,6 +36,10 @@ pub struct ProgressTask {
     priority: Priority,
     delayed: bool,
     started: Instant,
+    #[cfg(feature = "jde-preview")]
+    pub(crate) story: Option<crate::workbench::quick_input_view::motion::Story>,
+    #[cfg(feature = "jde-preview")]
+    story_wake: Option<gpui::Task<()>>,
     /// Set once the delayed notification is scheduled; its increment is the step that scheduled it.
     scheduled: bool,
     /// The notification's key once it shows, and when.
@@ -75,6 +79,21 @@ impl Workbench {
             Value::Bool(true) => Some("Cancel".to_owned()),
             _ => None,
         };
+        let started = cx.background_executor().now();
+        #[cfg(feature = "jde-preview")]
+        let story_wake = cx.spawn(async move |workbench, cx| {
+            let ready = started + crate::workbench::quick_input_view::motion::LONG;
+            cx.background_executor().timer(ready.saturating_duration_since(cx.background_executor().now())).await;
+            let _ = workbench.update(cx, |w, cx| {
+                let Some(task) = w.notifications.progress.get(&handle).filter(|task| !task.ended && task.started == started) else { return };
+                let title = task.title_and_message().unwrap_or_default();
+                let story = w.new_progress_story(started, &title, cx);
+                if let Some(task) = w.notifications.progress.get_mut(&handle) {
+                    task.story = Some(story);
+                    cx.notify();
+                }
+            });
+        });
         let task = ProgressTask {
             title: options["title"].as_str().map(str::to_owned),
             step_message: None,
@@ -85,7 +104,11 @@ impl Workbench {
             extension_id: args.get(2).and_then(Value::as_str).filter(|_| !delayed).map(str::to_owned),
             priority,
             delayed,
-            started: cx.background_executor().now(),
+            started,
+            #[cfg(feature = "jde-preview")]
+            story_wake: Some(story_wake),
+            #[cfg(feature = "jde-preview")]
+            story: None,
             scheduled: false,
             notification: None,
             ended: false,
@@ -117,6 +140,13 @@ impl Workbench {
         self.end_activity_progress(handle, window, cx);
         let Some(task) = self.notifications.progress.get_mut(&handle) else { return Outcome::done() };
         task.ended = true;
+        #[cfg(feature = "jde-preview")]
+        {
+            task.story_wake = None;
+            if task.story.take().is_some() {
+                cx.notify();
+            }
+        }
         let now = cx.background_executor().now();
         let close_at = match task.delayed {
             true => now,
@@ -127,8 +157,10 @@ impl Workbench {
         cx.spawn_in(window, async move |workbench, cx| {
             cx.background_executor().timer(entry_until.saturating_duration_since(cx.background_executor().now())).await;
             let _ = workbench.update(cx, |workbench, cx| {
-                workbench.notifications.progress.remove(&handle);
-                cx.notify();
+                if workbench.notifications.progress.get(&handle).is_some_and(|task| task.ended && task.notification.map(|(key, _)| key) == notification) {
+                    workbench.notifications.progress.remove(&handle);
+                    cx.notify();
+                }
             });
         })
         .detach();

@@ -14,13 +14,13 @@ use serde_json::Value;
 use textmate::StandardTokenType;
 
 use super::Workbench;
+use super::peek_view::UI_FONT;
 use super::editor_message::horizontal_in_page;
 use crate::commands::Outcome;
 use crate::editor::{OpenEditor, Position, TextDocument, char_column, utf16_column};
 use crate::semantic_tokens::{RuleScope, SemanticTheme, SemanticTokensLegend, TokenStyle, TokenStyleDefinition};
 use crate::theme::{Theme, contrast_ratio, parse_hex};
 
-const UI_FONT: &str = ".SystemUIFont";
 const MONOSPACE_FONT: &str = "Menlo";
 /// style.css `.monaco-workbench`: 13px text with a 1.4em line height, which the widget inherits.
 const FONT_SIZE: f32 = 13.;
@@ -216,6 +216,7 @@ impl Workbench {
             .border_1()
             .border_color(self.color("editorHoverWidget.border"))
             .bg(self.color("editorHoverWidget.background"))
+            .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
             .text_color(self.color("editor.foreground"))
             .font_family(UI_FONT)
             .text_size(px(FONT_SIZE))

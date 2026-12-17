@@ -31,6 +31,27 @@ pub enum Tab {
     Changelog,
 }
 
+impl Tab {
+    fn label(self) -> &'static str {
+        if cfg!(feature = "jde-preview") {
+            match (self, crate::nls::is_russian()) {
+                (Self::Details, true) => "Описание",
+                (Self::Details, false) => "Overview",
+                (Self::Features, true) => "Возможности",
+                (Self::Features, false) => "Features",
+                (Self::Changelog, true) => "Изменения",
+                (Self::Changelog, false) => "Changelog",
+            }
+        } else {
+            crate::nls::tr(match self {
+                Self::Details => "Details",
+                Self::Features => "Features",
+                Self::Changelog => "Changelog",
+            })
+        }
+    }
+}
+
 /// A loaded markdown document: `None` while loading, `Err` with the "No README available." text.
 type Markdown = Option<Result<String, ()>>;
 
@@ -42,6 +63,7 @@ pub struct ExtensionEditor {
     pub tab: Tab,
     readme: Markdown,
     changelog: Markdown,
+    has_local_changelog: bool,
     /// The webview of the shown markdown tab and the tab it shows.
     webview: Option<(Tab, Webview)>,
     /// The selected feature of the Features tab.
@@ -78,7 +100,7 @@ impl Workbench {
         } else {
             let document = TextDocument::from_text(EXTENSION_EDITOR_SCHEME, &path, "", "utf8".into(), None, &self.languages, &self.settings.lock().unwrap());
             self.extension_editors.retain(|editor| editor.path != path);
-            self.extension_editors.push(ExtensionEditor { id: id.clone(), path: path.clone(), gallery: extension.gallery.clone(), tab: Tab::Details, readme: None, changelog: None, webview: None, feature: 0, hovered_feature_row: None, feature_content: Rc::default(), feature_columns: RefCell::default(), page: ScrollHandle::new(), page_bounds: Rc::default(), header_bounds: Rc::default(), webview_at_start: true });
+            self.extension_editors.push(ExtensionEditor { id: id.clone(), path: path.clone(), gallery: extension.gallery.clone(), tab: Tab::Details, readme: None, changelog: None, has_local_changelog: false, webview: None, feature: 0, hovered_feature_row: None, feature_content: Rc::default(), feature_columns: RefCell::default(), page: ScrollHandle::new(), page_bounds: Rc::default(), header_bounds: Rc::default(), webview_at_start: true });
             self.editors.open(document, preview);
         }
         self.editors_changed(cx);
@@ -138,18 +160,21 @@ impl Workbench {
         let name = if tab == Tab::Details { "readme" } else { "changelog" };
         let stores = self.stores.clone();
         let fetch = cx.background_executor().spawn(async move {
-            if let Some(text) = local.as_deref().and_then(|folder| local_markdown(folder, name)) {
-                return Ok(text);
-            }
-            let gallery_extension = gallery.ok_or(())?;
-            let text = if name == "readme" { stores.get_readme(&gallery_extension) } else { stores.get_changelog(&gallery_extension) };
-            text.map_err(|_| ())
+            // Probe the folder once alongside its README, never on a hover or a menu redraw.
+            let has_changelog = local.as_deref().is_some_and(|folder| local_markdown_path(folder, "changelog").is_some());
+            let text = local.as_deref().and_then(|folder| local_markdown(folder, name)).ok_or(()).or_else(|_| {
+                let gallery_extension = gallery.ok_or(())?;
+                let text = if name == "readme" { stores.get_readme(&gallery_extension) } else { stores.get_changelog(&gallery_extension) };
+                text.map_err(|_| ())
+            });
+            (text, has_changelog)
         });
         let path = path.to_owned();
         cx.spawn_in(window, async move |workbench, cx| {
-            let text = fetch.await;
+            let (text, has_changelog) = fetch.await;
             let _ = workbench.update(cx, |workbench, cx| {
                 let Some(editor) = workbench.extension_editors.iter_mut().find(|editor| editor.path == path) else { return };
+                editor.has_local_changelog = has_changelog;
                 match tab {
                     Tab::Details => editor.readme = Some(text),
                     _ => editor.changelog = Some(text),
@@ -172,47 +197,46 @@ impl Workbench {
 
     /// Runs each render: the active extension editor's markdown has its webview, the others none.
     pub(super) fn update_extension_editor_webviews(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !crate::webview::supported() {
+        if self.extension_editors.is_empty() || !crate::webview::supported() {
             return;
         }
         let active = self.editors.active().filter(|editor| editor.document().scheme == EXTENSION_EDITOR_SCHEME).map(|editor| editor.document().path.clone());
         let covered = self.webview_covered();
-        let styles = self.extension_markdown_styles();
-        let tokens_css = self.tokens_css();
-        let theme_styles = self.webview_theme_styles();
-        let events = self.webview_events(window, cx);
-        let pre = self.app_root.join("src/vs/workbench/contrib/webview/browser/pre");
-        for editor in &mut self.extension_editors {
-            let shown = active.as_deref() == Some(editor.path.as_path());
-            if !shown {
+        let mut pending = None;
+        for (index, editor) in self.extension_editors.iter_mut().enumerate() {
+            if active.as_deref() != Some(editor.path.as_path()) || editor.tab == Tab::Features {
                 editor.webview = None;
-                continue;
-            }
-            let markdown = match editor.tab {
-                Tab::Details => &editor.readme,
-                Tab::Changelog => &editor.changelog,
-                Tab::Features => {
-                    editor.webview = None;
-                    continue;
-                }
-            };
-            let Some(Ok(text)) = markdown else { continue };
-            if let Some((_, webview)) = &editor.webview {
+            } else if let Some((_, webview)) = &editor.webview {
                 if covered {
                     webview.hide();
                 }
-                continue;
+            } else {
+                pending = Some(index);
             }
-            let id = format!("extension-editor-{}", editor.id.to_lowercase());
-            let sanitizer = if is_builtin(&self.extensions_viewlet.installed, &editor.id) { &BUILTIN_README_SANITIZER } else { &README_SANITIZER };
-            let mut webview = Webview::new(window, &id, &webview_origin(&editor.id), "", pre.clone(), Vec::new(), events.clone());
-            webview.send("styles", theme_styles.clone());
-            // allowScripts: WebKit runs no listener in a frame sandboxed without scripts, so the host page's link clicks
-            // (pre/index.html `handleInnerClick`) never fire; the CSP's `script-src 'none'` still blocks the readme's own.
-            webview.send("content", json!({ "contents": render_body(&styles, &tokens_css, &render_markdown_document(text, sanitizer, |code, lang| highlight_markdown_code(&self.languages, &self.theme, code, lang))), "title": if editor.tab == Tab::Details { crate::nls::tr("Readme") } else { crate::nls::tr("Changelog") }, "options": { "allowMultipleAPIAcquire": false, "allowScripts": true, "allowForms": false }, "state": Value::Null, "cspSource": "'self' https://*.vscode-cdn.net", "confirmBeforeClose": "keyboardOnly" }));
-            editor.webview = Some((editor.tab, webview));
-            editor.webview_at_start = true;
         }
+        // Only a new document needs syntax colors, a webview bridge and a rendered README.
+        let Some(index) = pending else { return };
+        let editor = &self.extension_editors[index];
+        let markdown = if editor.tab == Tab::Details { &editor.readme } else { &editor.changelog };
+        let Some(Ok(text)) = markdown else { return };
+        let styles = self.extension_markdown_styles();
+        let tokens_css = self.tokens_css();
+        let theme_styles = self.webview_theme_styles();
+        let pre = self.app_root.join("src/vs/workbench/contrib/webview/browser/pre");
+        let id = format!("extension-editor-{}", editor.id.to_lowercase());
+        let sanitizer = if is_builtin(&self.extensions_viewlet.installed, &editor.id) { &BUILTIN_README_SANITIZER } else { &README_SANITIZER };
+        let html = render_body(styles, &tokens_css, &render_markdown_document(text, sanitizer, |code, lang| highlight_markdown_code(&self.languages, &self.theme, code, lang)));
+        let title = if editor.tab == Tab::Details { crate::nls::tr("Readme") } else { crate::nls::tr("Changelog") };
+        let origin = webview_origin(&editor.id);
+        let events = self.webview_events(window, cx);
+        let mut webview = Webview::new(window, &id, &origin, "", pre, Vec::new(), events);
+        webview.send("styles", theme_styles);
+        // allowScripts: WebKit runs no listener in a frame sandboxed without scripts, so the host page's link clicks
+        // (pre/index.html `handleInnerClick`) never fire; the CSP's `script-src 'none'` still blocks the readme's own.
+        webview.send("content", json!({ "contents": html, "title": title, "options": { "allowMultipleAPIAcquire": false, "allowScripts": true, "allowForms": false }, "state": Value::Null, "cspSource": "'self' https://*.vscode-cdn.net", "confirmBeforeClose": "keyboardOnly" }));
+        let editor = &mut self.extension_editors[index];
+        editor.webview = Some((editor.tab, webview));
+        editor.webview_at_start = true;
     }
 
     /// A webview event of an extension editor.
@@ -266,7 +290,8 @@ impl Workbench {
     pub(super) fn extension_editor_name(&self, path: &Path) -> String {
         let editor = self.extension_editors.iter().find(|editor| editor.path == path);
         let name = editor.and_then(|editor| self.editor_extension(editor)).map(|extension| extension.display_name().to_owned());
-        crate::nls::tr("Extension: {0}").replace("{0}", &name.unwrap_or_else(|| path.to_string_lossy().into_owned()))
+        let name = name.unwrap_or_else(|| path.to_string_lossy().into_owned());
+        if cfg!(feature = "jde-preview") { name } else { crate::nls::tr("Extension: {0}").replace("{0}", &name) }
     }
 
     /// The body of an extension editor (extensionEditor.css `.extension-editor`).
@@ -274,13 +299,13 @@ impl Workbench {
         let Some(editor) = self.extension_editors.iter().find(|editor| editor.path == path) else { return div().flex_1() };
         let Some(extension) = self.editor_extension(editor) else { return div().flex_1() };
         let manifest = extension.local.as_ref().map(|local| local.description.clone());
-        let has_changelog = extension.local.as_ref().is_some_and(|local| local_markdown_path(&local.location, "changelog").is_some()) || extension.gallery.as_ref().is_some_and(|gallery| gallery.changelog.is_some());
-        let mut tabs = vec![(Tab::Details, crate::nls::tr("Details"))];
+        let has_changelog = editor.has_local_changelog || extension.gallery.as_ref().is_some_and(|gallery| gallery.changelog.is_some());
+        let mut tabs = vec![(Tab::Details, Tab::Details.label())];
         if manifest.is_some() || extension.gallery.as_ref().is_some_and(|gallery| gallery.manifest.is_some()) {
-            tabs.push((Tab::Features, crate::nls::tr("Features")));
+            tabs.push((Tab::Features, Tab::Features.label()));
         }
         if has_changelog {
-            tabs.push((Tab::Changelog, crate::nls::tr("Changelog")));
+            tabs.push((Tab::Changelog, Tab::Changelog.label()));
         }
         let content = match editor.tab {
             Tab::Details => self.extension_details(editor, &extension, cx),
@@ -298,8 +323,12 @@ impl Workbench {
             .map(|body| if scrolls { body.flex_none().h(page_height) } else { body.flex_1() })
             .child(self.extension_navbar(path, editor.tab, &tabs, cx))
             .child(div().flex_1().min_h_0().flex().child(content));
-        let header = self.extension_editor_header(&extension, cx).relative().child(super::panel::size_tracker(editor.header_bounds.clone()));
-        let page = div().id(EXTENSION_PAGE).flex_1().min_h_0().flex().flex_col().overflow_hidden().track_scroll(&editor.page).mx(px(16.)).child(header).child(body);
+        let compact = cfg!(feature = "jde-preview") && window.viewport_size().height < px(700.);
+        let header = self.extension_editor_header(&extension, compact, cx).relative().child(super::panel::size_tracker(editor.header_bounds.clone()));
+        let page = div().id(EXTENSION_PAGE).flex_1().min_h_0().flex().flex_col().overflow_hidden().track_scroll(&editor.page)
+            .map(|page| if cfg!(feature = "jde-preview") { page.w(gpui::relative(0.9)).max_w(px(if compact { 1280. } else { 976. })).mx_auto() } else { page.mx(px(16.)) })
+            .child(header)
+            .child(body);
         div()
             .debug_selector(|| "extension-editor-page".into())
             .flex_1()
@@ -337,15 +366,19 @@ impl Workbench {
         .size_full()
     }
 
-    fn extension_editor_header(&self, extension: &Extension, cx: &mut Context<Self>) -> Div {
+    fn extension_editor_header(&self, extension: &Extension, compact: bool, cx: &mut Context<Self>) -> Div {
+        let preview = cfg!(feature = "jde-preview");
         let description_color = self.foreground_or("foreground");
         let mut subtitle = div().pt(px(6.)).line_height(px(20.)).flex().flex_wrap().items_center();
         let entry = |content: Div, last: bool| {
-            content.when(!last, |content| content.border_r_1().border_color(gpui::rgba(0x808080b3)).mr(px(14.)).pr(px(14.)))
+            content.when(!last && !preview, |content| content.border_r_1().border_color(gpui::rgba(0x808080b3)).mr(px(14.)).pr(px(14.)))
         };
         let install_count = extension.install_count().filter(|count| *count > 0.);
         let rating = extension.rating().filter(|_| extension.gallery.is_some());
         subtitle = subtitle.child(entry(div().child(extension.publisher_display_name().to_owned()), install_count.is_none() && rating.is_none()));
+        if preview {
+            subtitle = subtitle.gap(px(14.)).child(div().truncate().text_color(self.foreground_or("descriptionForeground")).child(extension.identifier().id));
+        }
         if let Some(count) = install_count {
             subtitle = subtitle.child(entry(div().flex().items_center().child(self.icon("cloud-download", 16., 16., description_color)).child(div().ml(px(6.)).child(group_thousands(count as u64))), rating.is_none()));
         }
@@ -366,9 +399,9 @@ impl Workbench {
             }
             subtitle = subtitle.child(stars);
         }
-        let mut actions = div().mt(px(10.)).flex().flex_wrap().items_center();
+        let mut actions = div().mt(px(10.)).flex().flex_wrap().items_center().when(preview, |row| row.mt(px(if compact { 8. } else { 16. })).gap(px(7.)));
         for button in self.extension_buttons(extension, true) {
-            actions = actions.child(self.extension_button(button, 22., cx).mr(px(6.)));
+            actions = actions.child(self.extension_button(button, if preview { 34. } else { 22. }, cx).mr(px(6.)));
         }
         // `ToggleAutoUpdateForExtensionAction.update`: not for built-ins, nor for a disabled one while auto update is on.
         if !extension.is_builtin() && !(self.auto_update_on() && !extension.enablement.is_enabled()) {
@@ -392,7 +425,9 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(checked, |checkbox| checkbox.child(self.icon("check", 16., 16., self.foreground_or("checkbox.foreground")))),
+                            .when(preview, |checkbox| checkbox.rounded(px(5.)))
+                            .when(preview && checked, |checkbox| checkbox.bg(self.color("button.background")).border_color(self.color("button.background")))
+                            .when(checked, |checkbox| checkbox.child(self.icon("check", 16., 16., self.foreground_or(if preview { "button.foreground" } else { "checkbox.foreground" })))),
                     )
                     .child(crate::nls::tr("Auto Update"))
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
@@ -403,7 +438,9 @@ impl Workbench {
         // `ExtensionEditorManageExtensionAction` shows for every state.
         {
             let id = extension.identifier().id;
-            actions = actions.child(self.icon("gear", 22., 16., self.foreground_or("icon.foreground")).id("extension-editor-manage").rounded(px(4.)).cursor_pointer().on_mouse_down(
+            actions = actions.child(self.icon("gear", 22., 16., self.foreground_or("icon.foreground")).id("extension-editor-manage").rounded(px(4.)).cursor_pointer()
+                .when(preview, |gear| gear.size(px(34.)).rounded(px(9.)).hover(|g| g.bg(self.color("toolbar.hoverBackground"))))
+                .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |workbench, event: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
@@ -412,13 +449,15 @@ impl Workbench {
                 }),
             ));
         }
-        let mut title = div().flex().items_center().child(div().text_size(px(26.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(extension.display_name().to_owned()));
+        let mut title = div().flex().items_center().child(div().text_size(px(26.)).line_height(px(30.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap()
+            .when(preview, |heading| heading.min_w_0().truncate().font_family("JDE Halo Display").when(!compact, |title| title.text_size(px(30.)).line_height(px(37.))))
+            .child(extension.display_name().to_owned()));
         if extension.is_builtin() {
             title = title.child(div().ml(px(10.)).text_size(px(10.)).italic().child(crate::nls::tr("Built-In")));
         }
         // extensionEditor.ts `VersionWidget`: a `code.version` "pre-release" only for an installed pre-release.
         if extension.pre_release() {
-            title = title.child(div().ml(px(10.)).whitespace_nowrap().font_family("Menlo").text_size(px(13.)).child("pre-release"));
+            title = title.child(div().ml(px(10.)).whitespace_nowrap().font_family("Menlo").text_size(px(13.)).child(if preview && crate::nls::is_russian() { "предварительная версия" } else { "pre-release" }));
         }
         div()
             .flex_none()
@@ -428,13 +467,18 @@ impl Workbench {
             .pl(px(20.))
             .overflow_hidden()
             .text_size(px(14.))
-            .child(self.extension_icon(extension, 128.))
-            .child(div().pl(px(12.)).overflow_hidden().child(title).child(subtitle).child(div().mt(px(10.)).child(extension.description().to_owned())).child(actions))
+            .when(preview, |header| header.pt(px(33.)).pb(px(20.)).pl(px(5.)).items_center())
+            .when(compact, |header| header.pt(px(14.)).pb(px(9.)).line_height(px(18.)))
+            .child(self.extension_icon(extension, if preview { 96. } else { 128. }).when(preview, |icon| icon.rounded(px(18.)).overflow_hidden()))
+            .child(div().pl(px(if preview { 32. } else { 12. })).overflow_hidden().child(title).child(subtitle).child(div().mt(px(10.)).child(extension.description().to_owned())).child(actions))
     }
 
     /// The navbar: 36px, the tabs in panel title colors, the checked one underlined.
     fn extension_navbar(&self, path: &Path, active: Tab, tabs: &[(Tab, &'static str)], cx: &mut Context<Self>) -> Div {
-        let mut navbar = div().h(px(37.)).flex_none().flex().pl(px(20.)).border_b_1().border_color(self.color("panelSection.border"));
+        let preview = cfg!(feature = "jde-preview");
+        let accent = self.foreground_or("textLink.foreground");
+        let mut navbar = div().h(px(37.)).flex_none().flex().pl(px(20.)).border_b_1().border_color(self.color("panelSection.border"))
+            .when(preview, |nav| nav.pl(px(0.)).h(px(44.)).gap(px(12.)).border_color(self.foreground_or("foreground").opacity(0.13)));
         for (tab, label) in tabs.iter().copied() {
             let checked = tab == active;
             let path = path.to_owned();
@@ -452,7 +496,8 @@ impl Workbench {
                     .text_color(foreground)
                     .hover(move |tab| tab.text_color(hover))
                     .when(checked, |tab| tab.border_b_1().border_color(self.color("panelTitle.activeBorder")))
-                    .child(label.to_uppercase())
+                    .when(preview, |item| item.px(px(6.)).text_size(px(14.)).when(checked, |item| item.border_b_2().text_color(accent).border_color(accent)))
+                    .child(if preview { label.to_owned() } else { label.to_uppercase() })
                     .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| workbench.switch_extension_tab(&path, tab, window, cx))),
             );
         }
@@ -466,6 +511,7 @@ impl Workbench {
             .flex_1()
             .min_w_0()
             .flex()
+            .when(cfg!(feature = "jde-preview"), |body| body.pt(px(13.)).gap(px(20.)))
             .child(div().flex_1().min_w_0().max_w(gpui::relative(0.75)).mx_auto().h_full().flex().child(self.extension_markdown_area(webview, &editor.readme, crate::nls::tr("No README available."))))
             .child(div().w(gpui::relative(0.25)).min_w(px(175.)).h_full().child(self.additional_details(extension, cx)))
     }
@@ -474,6 +520,23 @@ impl Workbench {
     fn extension_markdown_area(&self, webview: Option<&Webview>, markdown: &Markdown, no_content: &str) -> Div {
         if let Some(Err(())) = markdown {
             return div().flex_1().child(div().ml(px(20.)).mt(px(13.)).child(no_content.to_owned()));
+        }
+        if cfg!(feature = "jde-preview") && webview.is_none() {
+            let Some(Ok(text)) = markdown else {
+                return div().flex_1().p(px(16.)).text_color(self.foreground_or("descriptionForeground")).child(if crate::nls::is_russian() { "Загрузка…" } else { "Loading…" });
+            };
+            // A host without embedded webviews can still show the start of the actual README.
+            // Bound both bytes and lines so a huge, unbroken document cannot stall the workbench.
+            let prefix = &text[..text.floor_char_boundary(text.len().min(2048))];
+            let mut plain = div().id("extension-document-preview").flex_1().min_w_0().p(px(12.)).overflow_y_scroll();
+            for line in prefix.lines().filter(|line| !line.trim().is_empty()).take(12) {
+                let title = line.starts_with('#');
+                let text = line.trim_start_matches('#').trim();
+                plain = plain.child(div().mb(px(10.)).text_size(px(14.)).line_height(px(22.))
+                    .when(title, |d| d.font_family("JDE Halo Display").font_weight(FontWeight::SEMIBOLD).text_size(px(20.)).line_height(px(29.)))
+                    .child(text.to_owned()));
+            }
+            return div().flex().flex_1().min_w_0().min_h_0().child(plain);
         }
         // `place` unhides the view: a covered one stays hidden.
         let view = webview.filter(|_| !self.webview_covered()).map(Webview::view);
@@ -493,16 +556,23 @@ impl Workbench {
 
     /// `AdditionalDetailsWidget`: Installation, Marketplace, Categories and Resources.
     fn additional_details(&self, extension: &Extension, cx: &mut Context<Self>) -> Div {
+        let preview = cfg!(feature = "jde-preview");
+        let muted = self.foreground_or("descriptionForeground");
+        let heading = |title: &str| div().text_size(px(15.6)).pb(px(12.)).when(preview, |d| d.font_family("JDE Halo Display").font_weight(FontWeight::SEMIBOLD).text_size(px(18.))).child(title.to_owned());
         let mut sections: Vec<Div> = Vec::new();
         let rows = |title: &str, entries: Vec<(&str, String, bool)>| {
             let mut info = div().flex().flex_col();
             for (index, (name, value, code)) in entries.into_iter().enumerate() {
-                let value = if code { div().font_family("Menlo").child(value) } else { div().child(value) };
+                let value = if code { div().font_family(if preview { "JDE Halo Mono" } else { "Menlo" }).child(value) } else { div().child(value) };
+                if preview {
+                    info = info.child(div().py(px(4.)).flex().flex_col().gap(px(2.)).text_size(px(13.)).child(div().text_size(px(12.)).text_color(muted).child(name.to_owned())).child(value));
+                    continue;
+                }
                 info = info.child(
                     div().text_size(px(11.7)).flex().gap(px(6.)).px(px(4.)).py(px(2.)).when(index % 2 == 0, |row| row.bg(gpui::rgba(0x8282820a))).child(div().w(gpui::relative(0.4)).overflow_hidden().text_ellipsis().child(name.to_owned())).child(div().flex_1().min_w_0().child(value)),
                 );
             }
-            div().child(div().text_size(px(15.6)).pb(px(12.)).child(title.to_owned())).child(info)
+            div().child(heading(title)).child(info)
         };
         if let Some(local) = &extension.local {
             let mut entries = vec![(crate::nls::tr("Identifier"), local.id.clone(), true)];
@@ -549,9 +619,9 @@ impl Workbench {
             let mut list = div().flex().flex_wrap();
             for category in categories {
                 let category = if crate::nls::is_russian() && crate::extensions_model::CATEGORIES.contains(&category.as_str()) { crate::nls::text(&category).into_owned() } else { category };
-                list = list.child(div().border_1().border_color(gpui::rgba(0x88888873)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.7)).mr(px(6.)).mb(px(3.)).child(category));
+                list = list.child(div().border_1().border_color(gpui::rgba(0x88888873)).px(px(4.)).py(px(2.)).rounded(px(2.)).text_size(px(11.7)).mr(px(6.)).mb(px(3.)).when(preview, |chip| chip.px(px(9.)).py(px(4.)).rounded(px(8.)).border_color(gpui::transparent_black()).bg(self.color("sideBar.background"))).child(category));
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::tr("Categories"))).child(list));
+            sections.push(div().child(heading(crate::nls::tr("Categories"))).child(list));
         }
         let resources = extension.gallery.as_ref().map(gallery_resources).unwrap_or_default();
         if !resources.is_empty() {
@@ -572,12 +642,12 @@ impl Workbench {
                         .on_click(move |_, _, cx| cx.open_url(&uri)),
                 );
             }
-            sections.push(div().child(div().text_size(px(15.6)).pb(px(12.)).child(crate::nls::tr("Resources"))).child(list));
+            sections.push(div().child(heading(crate::nls::tr("Resources"))).child(list));
         }
         let count = sections.len();
         let mut content = div().id("additional-details").p(px(12.)).flex().flex_col();
         for (index, section) in sections.into_iter().enumerate() {
-            content = content.child(section.when(index > 0, |section| section.pt(px(16.))).pb(px(16.)).when(index + 1 < count, |section| section.border_b_1().border_color(gpui::rgba(0x80808038))));
+            content = content.child(section.when(index > 0, |section| section.pt(px(16.))).pb(px(16.)).when(!preview && index + 1 < count, |section| section.border_b_1().border_color(gpui::rgba(0x80808038))));
         }
         // extensionEditor.ts `renderAdditionalDetails`: a DomScrollableElement with the default options.
         div().h_full().flex().flex_col().child(self.dom_scrollable("additional-details", None, content, cx).flex_1())
@@ -651,16 +721,13 @@ impl Workbench {
         webview::theme_data(&self.theme, &label, &self.setting("editor"), self.setting("accessibility.underlineLinks") == true, self.is_motion_reduced())
     }
 
-    /// markdownDocumentRenderer.ts `DEFAULT_MARKDOWN_STYLES`, read from the shipped source.
-    fn extension_markdown_styles(&self) -> String {
-        static STYLES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        STYLES
-            .get_or_init(|| {
-                let source = std::fs::read_to_string(self.app_root.join("src/vs/workbench/contrib/markdown/browser/markdownDocumentRenderer.ts")).unwrap_or_default();
-                let start = source.find("DEFAULT_MARKDOWN_STYLES = `").map(|start| start + "DEFAULT_MARKDOWN_STYLES = `".len());
-                start.and_then(|start| source[start..].find('`').map(|end| source[start..start + end].to_owned())).unwrap_or_default()
-            })
-            .clone()
+    /// Borrow the stylesheet bundled with the matching release, also used by release notes.
+    fn extension_markdown_styles(&self) -> &'static str {
+        static STYLES: LazyLock<&str> = LazyLock::new(|| {
+            let source = include_str!(concat!(env!("VSCODE_SRC"), "/src/vs/workbench/contrib/markdown/browser/markdownDocumentRenderer.ts"));
+            source.split_once("DEFAULT_MARKDOWN_STYLES = `").and_then(|(_, tail)| tail.split_once('`')).map_or("", |(styles, _)| styles)
+        });
+        *STYLES
     }
 }
 
@@ -697,6 +764,15 @@ fn local_markdown(folder: &Path, name: &str) -> Option<String> {
 fn render_body(styles: &str, tokens_css: &str, body: &str) -> String {
     static NONCE: LazyLock<String> = LazyLock::new(|| format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos())));
     let nonce = &*NONCE;
+    let presentation = if cfg!(feature = "jde-preview") {
+        r#"
+            body { font: 14px/1.6 "JDE Halo Sans", -apple-system, system-ui, sans-serif; padding: 10px 12px 75px 4px; }
+            h1, h2, h3 { font-family: "JDE Halo Display", -apple-system, system-ui, sans-serif; font-weight: 600; border: 0; }
+            h1 { font-size: 24px; } h2 { font-size: 19px; } h3 { font-size: 16px; }
+            pre, code { font-family: "JDE Halo Mono", ui-monospace, monospace; }
+            pre { border: 0; border-radius: 12px; padding: 16px; background: var(--vscode-sideBar-background); }
+        "#
+    } else { "" };
     format!(
         r#"<!DOCTYPE html>
 <html>
@@ -709,6 +785,7 @@ fn render_body(styles: &str, tokens_css: &str, body: &str) -> String {
 				padding-bottom: 75px;
 			}}
 			{tokens_css}
+			{presentation}
 		</style>
 	</head>
 	<body>
@@ -885,6 +962,17 @@ mod tests {
         assert!(ran.borrow().is_empty(), "an installed extension's readme runs no command");
         click(&workbench, true, cx);
         assert_eq!(*ran.borrow(), ["update.showCurrentReleaseNotes"]);
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn preview_extension_tabs_follow_display_language_and_keep_markdown_sandbox() {
+        assert_eq!(Tab::Details.label(), "Overview");
+        let _language = crate::nls::test_pack::russian();
+        assert_eq!([Tab::Details.label(), Tab::Features.label(), Tab::Changelog.label()], ["Описание", "Возможности", "Изменения"]);
+        let html = render_body("", "", "<p>Example</p>");
+        assert!(html.contains("JDE Halo Display") && html.contains("<p>Example</p>"));
+        assert!(html.contains("script-src 'none'"));
     }
 
     /// The Settings feature of Markdown Language Features in an editor 900px wide, the side bar hidden; with its count of features.

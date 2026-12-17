@@ -1420,7 +1420,7 @@ impl Workbench {
             .relative()
             .overflow_hidden()
             .bg(self.color("multiDiffEditor.background"))
-            .font_family(self.global_editor_font(window).family)
+            .fixed_font_family(self.global_editor_font(window).family)
             .child(measure)
             .children(editors)
             .children(rows)

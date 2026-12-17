@@ -45,6 +45,9 @@ pub fn logo(look: &str, dark: bool) -> &'static [u8] {
 /// The desktop file's icon, as package-linux installs it.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn logo(_look: &str, _dark: bool) -> &'static [u8] {
+    #[cfg(feature = "jde-preview")]
+    return include_bytes!("../../../../port/preview/brand/Fusion.png");
+    #[cfg(not(feature = "jde-preview"))]
     include_bytes!("../../../../port/AppIcon.png")
 }
 

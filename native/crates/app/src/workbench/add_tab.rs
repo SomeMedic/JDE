@@ -60,9 +60,8 @@ impl Workbench {
     }
 
     /// The `+` after the last tab, while `MenuId.EditorTabsBarAddTab` has entries (`workbench.editor.newTabButton`).
-    pub(super) fn add_tab_button(&self, group: u32, place: AddTabPlace, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let context = self.key_context(window);
-        if menu_actions(&self.menus, MenuId::EditorTabsBarAddTab, &context).is_empty() {
+    pub(super) fn add_tab_button(&self, group: u32, place: AddTabPlace, visible: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if !visible {
             return None;
         }
         let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));

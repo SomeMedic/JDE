@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="252" height="108" viewBox="-3 -51 126 54">
+<defs><linearGradient id="trail6" x1="0" x2="1" y2="0"><stop stop-color="#d1efff"/><stop offset="1" stop-color="#bdcfff" stop-opacity="0"/></linearGradient></defs>
+<g transform="rotate(-22)"><path d="M0 -1.6L122 0L0 1.6Z" fill="url(#trail6)"/><circle r="2.4" fill="#e8ffff"/></g>
+</svg>

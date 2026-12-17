@@ -17,6 +17,11 @@ use crate::model::{Change, ConfigurationModel, ParseFilter, compare, is_override
 use crate::registry::{APPLICATION_SCOPES, FOLDER_SCOPES, PROFILE_SCOPES, Registry, Scope, WORKSPACE_SCOPES};
 use crate::workspace::Workspace;
 
+#[cfg(feature = "jde-preview")]
+mod documents;
+#[cfg(feature = "jde-preview")]
+pub use documents::constraint_error;
+
 /// `ConfigurationTarget` of platform/configuration/common/configuration.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -87,6 +92,8 @@ impl UserFiles {
 }
 
 pub struct Settings {
+    #[cfg(feature = "jde-preview")]
+    documents: std::cell::RefCell<documents::Documents>,
     /// Language of diagnostics for this window. Settings keys and JSON stay unchanged.
     russian_messages: bool,
     pub registry: Registry,
@@ -107,6 +114,13 @@ pub struct Settings {
 }
 
 impl Settings {
+    fn settings_content(&self, path: &Path) -> String {
+        #[cfg(feature = "jde-preview")]
+        return self.document_content(path);
+        #[cfg(not(feature = "jde-preview"))]
+        read_or_empty(path)
+    }
+
     pub fn set_russian_messages(&mut self, enabled: bool) {
         self.russian_messages = enabled;
     }
@@ -139,7 +153,11 @@ impl Settings {
         let default_context_keys = registry.cached_context_keys();
         let has_workspace = workspace.is_some();
         let configuration = Configuration { defaults, has_workspace, default_context_keys, ..Configuration::default() };
-        let mut settings = Settings { russian_messages: false, registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new() };
+        let mut settings = Settings {
+            #[cfg(feature = "jde-preview")]
+            documents: Default::default(),
+            russian_messages: false, registry, configuration, user_home, user_files, workspace, stamps: Vec::new(), trusted: true, policy_values: PolicyValues::new(), provider_folders: HashMap::new()
+        };
         settings.configuration.application = settings.load_application();
         settings.configuration.local_user = settings.load_user();
         // `FolderConfiguration` reads a folder's files through the file service: a folder of another scheme has no
@@ -164,9 +182,13 @@ impl Settings {
         let policy = policy_model(&self.registry, &self.policy_values);
         let mut changes = vec![change, self.configuration.compare_and_update_policy(policy)];
         // The application and profile layers are parsed against the registry's scopes.
-        if self.user_files.default_settings.is_some() {
+        if self.user_files.default_settings.is_some() || cfg!(feature = "jde-preview") {
             changes.push(self.reload_user_layers());
         }
+        // Scope and trust filtering also depends on the active extensions. A
+        // formerly unknown setting may now be valid, or may have been removed.
+        #[cfg(feature = "jde-preview")]
+        changes.push(self.update_workspace_trust(self.trusted));
         merge_changes(&changes)
     }
 
@@ -183,6 +205,8 @@ impl Settings {
     pub fn write_workspace_folders(&mut self, folders: &[Value]) -> Result<Change, String> {
         let file = self.workspace_file().ok_or("Unable to write into workspace configuration file.")?.to_path_buf();
         let content = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        #[cfg(feature = "jde-preview")]
+        self.validate_document(&content, true)?;
         let options = formatting_options(&content, &self.configuration, &file);
         let edits = set_property(&content, &[Segment::Key("folders".into())], Some(&Value::Array(folders.to_vec())), &options);
         std::fs::write(&file, crate::json_edit::apply_edits(&content, &edits)).map_err(|error| error.to_string())?;
@@ -264,6 +288,8 @@ impl Settings {
     pub fn set_profile(&mut self, user_files: UserFiles) -> Change {
         let before = self.configuration.clone();
         self.user_files = user_files;
+        #[cfg(feature = "jde-preview")]
+        self.documents.borrow_mut().retain(&self.watched_files());
         self.stamps = self.watched_files().into_iter().map(|path| (path.clone(), stamp(&path))).collect();
         let overrides = self.reload_user_layers().overrides;
         let after = &self.configuration;
@@ -315,7 +341,9 @@ impl Settings {
         if changed_files.iter().any(|path| self.is_user_file(path)) {
             changes.push(self.reload_user_layers());
         }
-        if let Some(file) = self.workspace_file().filter(|file| changed_files.iter().any(|path| path == file)).map(Path::to_path_buf) {
+        if let Some(file) = self.workspace_file().filter(|file| changed_files.iter().any(|path| path == file)).map(Path::to_path_buf)
+            && self.workspace_document_valid(&file)
+        {
             let folders = Workspace::from_file(file).folders;
             if self.workspace.as_ref().is_some_and(|workspace| workspace.folders != folders) {
                 changes.push(self.set_workspace_folders(folders));
@@ -403,6 +431,11 @@ impl Settings {
                 Ok(content) => content,
                 Err(error) => return Some(Err(self.read_error(&path, &error))),
             };
+            #[cfg(feature = "jde-preview")]
+            if self.validate_document(&content, true).is_err() {
+                // Open the file for manual repair. Do not patch an invalid workspace.
+                return Some(Ok(path));
+            }
             let parsed = json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() });
             if parsed.is_some_and(|workspace| workspace.get("settings").is_none()) {
                 let options = formatting_options(&content, &self.configuration, &path);
@@ -483,6 +516,16 @@ impl Settings {
         self.workspace.as_ref().and_then(|workspace| workspace.file.as_deref())
     }
 
+    fn workspace_document_valid(&self, _file: &Path) -> bool {
+        #[cfg(feature = "jde-preview")]
+        {
+            self.document_content(_file);
+            !self.documents.borrow().has_error(_file)
+        }
+        #[cfg(not(feature = "jde-preview"))]
+        true
+    }
+
     /// The folder of the local `resource`, as `IWorkspaceContextService.getWorkspaceFolder` finds `URI.file` of it: a
     /// `file` folder, also under a nearer folder of another scheme at its path. A folder target passes the folder's own
     /// path (`{ resource: folder.uri }`): at the path of folders of other schemes only, it is one of them, whose settings
@@ -514,7 +557,7 @@ impl Settings {
     /// settings and those listed in `workbench.settings.applyToAllProfiles`; empty otherwise.
     fn load_application(&self) -> ConfigurationModel {
         let Some(default_settings) = &self.user_files.default_settings else { return ConfigurationModel::default() };
-        let content = read_or_empty(default_settings);
+        let content = self.settings_content(default_settings);
         let filter = ParseFilter { scopes: Some(APPLICATION_SCOPES.to_vec()), skip_unregistered: true, ..ParseFilter::default() };
         let model = parse_content(&content, Some(&self.registry), &filter).model;
         let include = string_list(model.get_value(Some(APPLY_ALL_PROFILES_SETTING)));
@@ -531,7 +574,7 @@ impl Settings {
             Some(_) => ParseFilter { scopes: Some(PROFILE_SCOPES.to_vec()), exclude: string_list(self.configuration.application.get_value(Some(APPLY_ALL_PROFILES_SETTING))), ..ParseFilter::default() },
             None => ParseFilter::default(),
         };
-        let settings = parse_content(&read_or_empty(&self.user_files.settings), Some(&self.registry), &filter).model;
+        let settings = parse_content(&self.settings_content(&self.user_files.settings), Some(&self.registry), &filter).model;
         let standalone = [("tasks", &self.user_files.tasks), ("mcp", &self.user_files.mcp)].map(|(name, path)| standalone_model(name, path));
         settings.merge(&standalone.into_iter().flatten().collect::<Vec<_>>())
     }
@@ -539,7 +582,15 @@ impl Settings {
     /// `FolderConfiguration` of each of FOLDER_CONFIG_DIRS, the later winning per key.
     fn load_folder(&self, folder: &Path) -> ConfigurationModel {
         if let Some(files) = self.provider_folders.get(folder) {
-            let models: Vec<ConfigurationModel> = FOLDER_CONFIG_DIRS.iter().map(|dir| self.folder_dir_model(&|name| files.get(&format!("{dir}/{name}")).cloned())).collect();
+            let models: Vec<ConfigurationModel> = FOLDER_CONFIG_DIRS.iter().map(|dir| self.folder_dir_model(&|name| {
+                let key = format!("{dir}/{name}");
+                let content = files.get(&key).cloned();
+                #[cfg(feature = "jde-preview")]
+                if name == "settings.json" {
+                    return Some(self.accept_content(&folder.join(key), content.unwrap_or_default()));
+                }
+                content
+            })).collect();
             return models[0].merge(&models[1..]);
         }
         let models: Vec<ConfigurationModel> = FOLDER_CONFIG_DIRS.iter().map(|dir| self.load_folder_dir(&folder.join(dir))).collect();
@@ -549,7 +600,10 @@ impl Settings {
     /// `.vscode/settings.json` with WORKSPACE_SCOPES in a folder window and FOLDER_SCOPES in a workspace (the window
     /// is trusted, as the reference runs with workspace trust off), plus tasks.json, launch.json and mcp.json.
     fn load_folder_dir(&self, directory: &Path) -> ConfigurationModel {
-        self.folder_dir_model(&|name| std::fs::read_to_string(directory.join(name)).ok())
+        self.folder_dir_model(&|name| {
+            let path = directory.join(name);
+            if name == "settings.json" { Some(self.settings_content(&path)) } else { std::fs::read_to_string(path).ok() }
+        })
     }
 
     /// `load_folder_dir` of the files `read` answers by name.
@@ -586,7 +640,7 @@ impl Settings {
         let Some(file) = self.workspace_file() else {
             return self.configuration.folders.first().map(|(_, model)| model.clone()).unwrap_or_default();
         };
-        let content = std::fs::read_to_string(file).unwrap_or_default();
+        let content = self.settings_content(file);
         let raw = match json::parse(&content, &mut Vec::new(), ParseOptions { allow_trailing_comma: true, allow_empty_content: true, ..ParseOptions::default() }) {
             Some(Value::Object(raw)) => raw,
             _ => Map::new(),
@@ -703,7 +757,9 @@ impl Settings {
             Ok(content) => content,
             Err(error) if missing_file(path, &error) => {
                 let initial = if operation.standalone == Some("tasks") { TASKS_DEFAULT } else { "{}" };
-                self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
+                if !cfg!(feature = "jde-preview") || operation.standalone.is_some() {
+                    self.write_settings_file(path, initial).map_err(|error| self.fs_error(editable, &error))?;
+                }
                 initial.to_owned()
             }
             Err(error) => return Err(self.read_error(path, &error)),
@@ -714,6 +770,10 @@ impl Settings {
         if !whole_file && !errors.is_empty() {
             return Err(self.invalid_configuration_error(editable, operation));
         }
+        #[cfg(feature = "jde-preview")]
+        if operation.standalone.is_none() {
+            self.validate_document(&content, self.is_workspace_file(Some(path)))?;
+        }
         let options = formatting_options(&content, &self.configuration, path);
         let new_content = match whole_file {
             true => stringify(value.unwrap_or(&Value::Null), &options),
@@ -723,6 +783,10 @@ impl Settings {
             },
         };
         if new_content != content {
+            #[cfg(feature = "jde-preview")]
+            if operation.standalone.is_none() {
+                self.validate_document(&new_content, self.is_workspace_file(Some(path)))?;
+            }
             self.write_settings_file(path, &new_content).map_err(|error| self.fs_error(editable, &error))?;
         }
         Ok(())
@@ -867,6 +931,7 @@ fn string_list(value: Option<Value>) -> Vec<String> {
     values.filter_map(|value| value.as_str().map(str::to_owned)).collect()
 }
 
+#[cfg(not(feature = "jde-preview"))]
 fn read_or_empty(path: &Path) -> String {
     std::fs::read_to_string(path).ok().filter(|content| !content.is_empty()).unwrap_or_else(|| "{}".into())
 }
@@ -1208,6 +1273,154 @@ mod tests {
         write_file(&fixture.user("settings.json"), "{\n    // keep me\n    \"a.b\": 1\n}\n");
         fixture.write("configurationEditing.service.testSetting", Some(json!("value")), Target::User).unwrap();
         assert_eq!(std::fs::read_to_string(fixture.user("settings.json")).unwrap(), "{\n    // keep me\n    \"a.b\": 1,\n    \"configurationEditing.service.testSetting\": \"value\"\n}\n");
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn preview_jsonc_invalid_documents_are_neither_patched_nor_partially_applied() {
+        let mut fixture = Fixture::new("preview-jsonc", true);
+        fixture.settings.set_russian_messages(true);
+        let path = fixture.user("settings.json");
+        for value in [0, 101] {
+            for languages in [vec![], vec!["rust".into()], vec!["go".into(), "rust".into()]] {
+                let error = fixture.settings.update_value("editor.tabSize", Some(&json!(value)), Target::User, None, &languages).unwrap_err();
+                assert!(error.contains("Значение"), "{error}");
+                assert!(!path.exists());
+            }
+        }
+        let original = "{\n    // keep me\n    \"editor.fontSize\": 17,\n    \"sample.untouched\": 42,\n    \"[go][rust]\": { \"editor.tabSize\": 3, },\n}\n";
+        write_file(&path, original);
+        fixture.settings.reload_changed_files();
+        fixture.write("editor.fontSize", Some(json!(18)), Target::User).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original.replace("17", "18"));
+        for invalid in [
+            r#"{"editor.fontSize": 23, "editor.tabSize": 0}"#,
+            r#"{"editor.fontSize": 23, "[rust]": {"editor.tabSize": 101}}"#,
+            r#"{"editor.fontSize": 23, "[go][rust]": {"editor.tabSize": 101}}"#,
+            r#"{"editor.fontSize": 23, "files.dialog.defaultPath": "relative"}"#,
+            r#"{"editor.fontSize": 23, "editor.tabSize":2, "editor.\u0074abSize":3}"#,
+            r#"{"editor.fontSize": 23, "other": {"a": 1, "a": 2}}"#,
+            r#"{"editor.fontSize": 23, "editor.tabSize":"#,
+        ] {
+            write_file(&path, invalid);
+            fixture.settings.reload_changed_files();
+            assert_eq!(fixture.settings.get_value(Some("editor.fontSize"), &Overrides::default()), Some(json!(18)), "{invalid}");
+            assert_eq!(fixture.settings.take_document_errors().len(), 1, "{invalid}");
+            fixture.settings.reload_changed_files();
+            assert!(fixture.settings.take_document_errors().is_empty());
+            assert!(fixture.write("editor.fontSize", Some(json!(20)), Target::User).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+        }
+        write_file(&path, r#"{"editor.fontSize":19,"files.dialog.defaultPath":"/tmp"}"#);
+        fixture.settings.reload_changed_files();
+        assert_eq!(fixture.settings.get_value(Some("editor.fontSize"), &Overrides::default()), Some(json!(19)));
+        assert!(fixture.settings.take_document_errors().is_empty());
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn preview_legacy_booleans_survive_writes_and_extension_registration() {
+        let mut fixture = Fixture::new("preview-legacy", true);
+        let path = fixture.user("settings.json");
+        let key = "terminal.integrated.enableMultiLinePasteWarning";
+        write_file(&path, r#"{
+            "editor.wordWrap": true,
+            "[markdown]": { "editor.lineNumbers": false },
+            "workbench.editor.showTabs": false,
+            "debug.autoExpandLazyVariables": true,
+            "uninstalled.option": { "unknown": 42 },
+            "editor.defaultFormatter": "publisher.unlisted",
+            "sample.mode": false,
+            "terminal.integrated.enableMultiLinePasteWarning": "always"
+        }"#);
+        fixture.settings.reload_changed_files();
+        assert!(fixture.settings.take_document_errors().is_empty());
+        assert_eq!(fixture.settings.get_value(Some(key), &Overrides::default()), Some(json!("always")));
+        for value in [false, true] {
+            fixture.settings.update_value_derived(key, Some(&json!(value))).unwrap();
+            assert_eq!(fixture.settings.get_value(Some(key), &Overrides::default()), Some(json!(value)));
+            assert_eq!(parsed(&path)[key], value);
+        }
+        let mut registry = fixture.settings.registry.clone();
+        registry.register_configuration("publisher.sample", &json!({"contributes":{"configuration":{"properties":{
+            "sample.mode":{"type":["string","boolean"], "default":"auto"}
+        }}}}));
+        registry.finish();
+        fixture.settings.set_registry(registry);
+        fixture.write("sample.mode", Some(json!("auto")), Target::User).unwrap();
+        let written = parsed(&path);
+        assert_eq!(written["sample.mode"], "auto");
+        assert_eq!(written["uninstalled.option"]["unknown"], 42);
+        assert_eq!(written["editor.defaultFormatter"], "publisher.unlisted");
+        assert_eq!(written["[markdown]"]["editor.lineNumbers"], false);
+        assert!(fixture.write("editor.tabSize", Some(json!(false)), Target::User).is_err());
+        assert!(fixture.write("files.dialog.defaultPath", Some(json!(false)), Target::User).is_err());
+        assert_eq!(parsed(&path), written);
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn preview_sources_follow_language_folder_and_profile_changes() {
+        use crate::configuration::ValueSource;
+        let mut fixture = Fixture::with_workspace("preview-sources", |root| {
+            let file = root.join("multi.code-workspace");
+            write_file(&file, r#"{"folders":[{"path":"folder"},{"path":"folder2"}],"settings":{"editor.tabSize":3}}"#);
+            Some(Workspace::from_file(file))
+        });
+        let folder = fixture.root.join("folder2");
+        let other = fixture.root.join("folder");
+        let key = "editor.tabSize";
+        let resolve = |fixture: &Fixture, resource: &Path, language: Option<&str>| {
+            let overrides = Overrides { resource: Some(resource), override_identifier: language };
+            let result = fixture.settings.configuration.effective_setting(key, &overrides);
+            assert_eq!(result.0, fixture.settings.get_value(Some(key), &overrides));
+            result
+        };
+        fixture.settings.update_value(key, Some(&json!(3)), Target::WorkspaceFolder, Some(&folder), &[]).unwrap();
+        assert_eq!(resolve(&fixture, &other, None), (Some(json!(3)), ValueSource::Workspace, false));
+        assert_eq!(resolve(&fixture, &folder, None), (Some(json!(3)), ValueSource::Folder, false));
+        fixture.settings.update_value(key, Some(&json!(6)), Target::User, None, &["rust".into()]).unwrap();
+        fixture.settings.update_value(key, Some(&json!(8)), Target::WorkspaceFolder, Some(&folder), &["go".into(), "rust".into()]).unwrap();
+        assert_eq!(resolve(&fixture, &folder, Some("rust")), (Some(json!(6)), ValueSource::User, true));
+        assert_eq!(resolve(&fixture, &folder, Some("go")), (Some(json!(8)), ValueSource::Folder, true));
+        let original = fixture.settings.user_files().clone();
+        fixture.settings.set_profile(UserFiles {
+            default_settings: Some(original.settings.clone()),
+            ..UserFiles::default_profile(&fixture.user("profiles/second"))
+        });
+        assert_eq!(resolve(&fixture, &folder, Some("rust")), (Some(json!(8)), ValueSource::Folder, true));
+        fixture.settings.set_profile(original);
+        assert_eq!(resolve(&fixture, &folder, Some("rust")), (Some(json!(6)), ValueSource::User, true));
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[test]
+    fn preview_registry_changes_recompute_trust_and_policy_sources() {
+        use crate::configuration::ValueSource;
+        let mut fixture = Fixture::new("preview-registry", true);
+        let original = fixture.settings.registry.clone();
+        let restricted = "configurationEditing.service.restrictedSetting";
+        let policy = "configurationEditing.service.policySetting";
+        write_file(&fixture.folder("settings.json"), r#"{"configurationEditing.service.restrictedSetting":"workspace","new.key":42}"#);
+        fixture.settings.reload_changed_files();
+        fixture.write(restricted, Some(json!("user")), Target::User).unwrap();
+        let read = |fixture: &Fixture, key: &str| fixture.settings.configuration.effective_setting(key, &Overrides::default());
+        assert_eq!(read(&fixture, restricted), (Some(json!("workspace")), ValueSource::Workspace, false));
+        fixture.settings.update_workspace_trust(false);
+        assert_eq!(read(&fixture, restricted), (Some(json!("user")), ValueSource::User, false));
+        assert!(read(&fixture, "new.key").0.is_none());
+        let mut registry = original.clone();
+        registry.register_configuration("sample.new", &json!({"contributes":{"configuration":{"properties":{"new.key":{"scope":"resource","type":"number","default":12}}}}}));
+        registry.finish();
+        fixture.settings.set_registry(registry);
+        assert_eq!(read(&fixture, "new.key"), (Some(json!(42)), ValueSource::Workspace, false));
+        fixture.settings.set_registry(original);
+        assert!(read(&fixture, "new.key").0.is_none());
+        fixture.settings.set_policy_values([(policy.to_owned(), json!("managed"))].into_iter().collect());
+        assert_eq!(read(&fixture, policy), (Some(json!("managed")), ValueSource::Policy, false));
+        assert!(fixture.write(policy, Some(json!("override")), Target::User).is_err());
+        fixture.settings.set_policy_values(PolicyValues::new());
+        assert_eq!(read(&fixture, policy), (Some(json!("isSet")), ValueSource::Default, false));
     }
 
     #[test]

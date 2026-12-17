@@ -12,6 +12,7 @@ use gpui::{
 use serde_json::Value;
 
 use super::Workbench;
+use super::peek_view::UI_FONT;
 use super::content_hover::{MouseTarget, Part, PartContent, PartStop, ProviderHover, Shown};
 use super::hover::HoverOptions;
 use super::editor_message::horizontal_in_page;
@@ -21,9 +22,8 @@ use crate::editor::{OpenEditor, Position};
 use crate::markdown::{MarkdownString, parse, plain_text};
 use crate::markers::{ERROR, HINT, INFO, Marker, WARNING};
 
-const UI_FONT: &str = ".SystemUIFont";
 /// cornerRadius-large.
-pub(super) const RADIUS: f32 = 8.;
+pub(super) const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
 /// sash.ts `size`, centered on the widget's edges.
 const SASH_SIZE: f32 = 4.;
 /// contentHoverWidget.ts `minimumSize`'s width.
@@ -150,8 +150,9 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
-            .when(high_contrast, |widget| widget.bg(self.color("editorHoverWidget.background")))
-            .when(!high_contrast, |widget| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("editorHoverWidget.background")))
+            .when(!high_contrast, |widget| super::floating::surface(widget, self, RADIUS))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
                 // --vscode-shadow-lg under frostedGlass.css's `.monaco-resizable-hover`.
                 widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![BoxShadow {
                     color: rgba(0x00000024).into(),

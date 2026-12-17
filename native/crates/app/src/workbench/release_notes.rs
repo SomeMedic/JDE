@@ -17,6 +17,11 @@ use super::webview_panels::{WEBVIEW_PANEL_SCHEME, WebviewPanel};
 use crate::commands::Outcome;
 use crate::editor::TextDocument;
 
+#[cfg(feature = "jde-preview")]
+mod preview;
+#[cfg(feature = "jde-preview")]
+pub(super) use preview::{PREVIEW_PATH, preview_title};
+
 /// The `openWebview` view type of the release notes editor.
 const RELEASE_NOTES_VIEW_TYPE: &str = "releaseNotes";
 const HANDLE: &str = "release-notes";
@@ -29,6 +34,13 @@ impl Workbench {
     pub(super) fn register_release_notes_commands(&mut self) {
         self.commands.register("update.showCurrentReleaseNotes", |workbench, args, window, cx| {
             let product_version = crate::product::display_version();
+            // JDE previews ship their own offline highlights. An explicit historical version and
+            // the developer's Markdown preview still use the original release-notes editor.
+            #[cfg(feature = "jde-preview")]
+            if args.first().and_then(Value::as_str).is_none_or(|version| version == product_version) {
+                workbench.open_preview_updates(window, cx);
+                return Outcome::done();
+            }
             let version = args.first().and_then(Value::as_str).map_or(product_version, str::to_owned);
             let shown = workbench.show_release_notes(release_notes_url(), version, window, cx);
             // `ShowReleaseNotesAction.run`: the notes that cannot be shown open in the browser.

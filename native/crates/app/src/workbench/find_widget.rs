@@ -977,7 +977,7 @@ impl Workbench {
                 .overflow_hidden()
                 .occlude()
                 .cursor_default()
-                .font_family(".SystemUIFont")
+                .font_family(super::peek_view::UI_FONT)
                 .text_size(px(13.))
                 .line_height(px(19.))
                 .text_color(foreground)
@@ -985,7 +985,8 @@ impl Workbench {
                 .border_1()
                 .border_color(self.color("widget.border"))
                 .rounded(px(8.))
-                .shadow(vec![BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(SHADOW_BLUR), spread_radius: px(0.), inset: false }])
+                .when(!cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast(), |widget| widget.shadow(vec![BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(SHADOW_BLUR), spread_radius: px(0.), inset: false }]))
+                .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
                 // A mouse down no focusable child took (no default prevented) leaves the focus on the document body;
                 // wordHighlighter.ts `onDidBlurEditorWidget` stops the highlights without a focused code editor.
                 .on_mouse_down(
@@ -1051,7 +1052,7 @@ impl Workbench {
             .bg(self.color("input.background"))
             .border_1()
             .border_color(border)
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
             .child(div().flex_1().h_full().ml(px(6.)).mr(px(controls_width)).flex().child(self.input_text(id, InputLook { password: false, placeholder: Some(placeholder), focused }, cx)))
     }
 
@@ -1064,7 +1065,7 @@ impl Workbench {
         self.icon(icon, 20., 16., color)
             .id(icon)
             .ml(px(2.))
-            .rounded(px(3.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 6. } else { 3. }))
             .border_1()
             .border_color(if checked { self.color("inputOption.activeBorder") } else { gpui::transparent_black().into() })
             .cursor_pointer()
@@ -1099,7 +1100,7 @@ impl Workbench {
         self.icon("list-selection", 22., 16., color)
             .id("find-selection")
             .ml(px(2.))
-            .rounded(px(5.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 5. }))
             .border_1()
             .border_color(if checked { self.color("inputOption.activeBorder") } else { gpui::transparent_black().into() })
             .when(checked, |toggle| toggle.bg(self.color("inputOption.activeBackground")))
@@ -1131,7 +1132,7 @@ impl Workbench {
             .icon(icon, 22., 16., if enabled { foreground } else { disabled })
             .id(id)
             .ml(px(3.))
-            .rounded(px(5.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 5. }))
             .border_1()
             .border_color(gpui::transparent_black())
             .when(enabled, |button| button.cursor_pointer().hover(|button| button.bg(self.color("toolbar.hoverBackground"))));
@@ -1174,7 +1175,7 @@ impl Workbench {
             .left(px(5.))
             .top(px(4.))
             .h(px(height - 10.))
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()

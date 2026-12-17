@@ -110,12 +110,21 @@ fn submenus_open_on_hover_and_keys_and_run_their_items(cx: &mut TestAppContext) 
         let root = &workbench.context_menu.as_ref().unwrap().levels[0];
         (root.origin, root.width)
     });
-    let row = |index: f32| origin + point(px(20.), px(1. + 4. + 24. * index + 12.));
+    #[cfg(feature = "jde-preview")]
+    {
+        let panel = cx.debug_bounds("context-menu-0").expect("root menu");
+        assert_eq!(panel.origin, origin);
+        assert_eq!(panel.size.height, px(62.), "two 24px targets, 6px gutters and a 1px edge on each side");
+        assert!((f32::from(panel.size.width) - width).abs() <= 1., "the next menu anchors to the painted edge");
+    }
+    let row = |index: f32| origin + point(px(20.), px(1. + super::BAR_PADDING + 24. * index + 12.));
 
     cx.simulate_mouse_move(row(1.), None, gpui::Modifiers::none());
     cx.executor().advance_clock(Duration::from_millis(249));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(1)]), "the submenu waits 250ms");
+    #[cfg(feature = "jde-preview")]
+    assert!(cx.debug_bounds("context-menu-highlight-0").unwrap().contains(&row(1.)));
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(1), None]), "the hovered submenu opens without a focused item");
@@ -126,6 +135,8 @@ fn submenus_open_on_hover_and_keys_and_run_their_items(cx: &mut TestAppContext) 
     cx.executor().advance_clock(Duration::from_millis(749));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(0), None]));
+    #[cfg(feature = "jde-preview")]
+    assert!(cx.debug_bounds("context-menu-highlight-0").unwrap().contains(&row(0.)));
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(levels(cx), Some(vec![Some(0)]), "another item closes the submenu after 750ms");

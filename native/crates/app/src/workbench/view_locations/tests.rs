@@ -17,6 +17,9 @@ fn open(profile: Arc<Mutex<Storage>>, cx: &mut TestAppContext) -> (gpui::Entity<
     let theme = load_theme(&[scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
     let (workbench, cx) = cx.add_window_view(|_, cx| {
         let mut workbench = Workbench::new(theme, app_root, None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx);
+        // These drag tests use the fully revealed tab or title as a fixed drop target.
+        // Keep its geometry fixed between measuring it and delivering the drag events.
+        workbench.part_grid.motion.seek_ms(Some(215));
         workbench.restore_profile_state(profile.clone(), profile);
         workbench.restore_workspace_state(Arc::new(Mutex::new(Storage::in_memory())));
         // An empty window starts without the side bar, where the Explorer's panes are laid out.
@@ -138,6 +141,31 @@ fn panel_views_move_to_the_secondary_side_bar_and_back(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert_eq!(panel_tabs(&workbench, Part::Panel, cx), in_panel);
     assert_eq!(stored(&profile)["viewContainerLocations"], json!({}));
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn moving_a_panel_keeps_manual_order_and_unpinned_tabs(cx: &mut TestAppContext) {
+    let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
+    let terminal = crate::workbench::terminal_view::TERMINAL_VIEW_ID;
+    let output = crate::workbench::output_view::OUTPUT_VIEW_ID;
+    let ids = |workbench: &Workbench, part| workbench.part_composites(part).into_iter().map(|tab| tab.id).collect::<Vec<_>>();
+    workbench.update_in(cx, |workbench, window, cx| {
+        assert_eq!(ids(workbench, Part::Panel)[0], terminal);
+        workbench.show_view_container(MARKERS_CONTAINER_ID, cx);
+        workbench.place_bar_item(Part::Panel, MARKERS_CONTAINER_ID, terminal, true, cx);
+        drop(workbench.execute_command("show.toggleCompositePinned", vec![json!(output)], window, cx));
+        let expected = ids(workbench, Part::Panel);
+        assert_eq!(&expected[..2], &[MARKERS_CONTAINER_ID, terminal]);
+        assert!(expected.contains(&output));
+        for (command, destination) in [("workbench.action.movePanelToSecondarySideBar", Part::AuxiliaryBar), ("workbench.action.moveSecondarySideBarToPanel", Part::Panel)] {
+            drop(workbench.execute_command(command, Vec::new(), window, cx));
+            assert_eq!(ids(workbench, destination), expected);
+            assert!(!workbench.part_tabs(destination).iter().any(|tab| tab.id == output));
+            assert_eq!(workbench.active_container_in(destination), Some(MARKERS_CONTAINER_ID));
+        }
+        workbench.hide_panel(cx);
+    });
 }
 
 #[gpui::test]
@@ -888,4 +916,36 @@ fn a_drop_past_the_items_goes_after_an_unpinned_last_item(cx: &mut TestAppContex
     cx.simulate_mouse_up(gap, gpui::MouseButton::Left, gpui::Modifiers::none());
     cx.run_until_parked();
     assert_eq!(workbench.read_with(cx, |workbench, _| ids(workbench)).last(), Some(&EXPLORER_CONTAINER));
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_drag_search_to_the_secondary_side_bar_keeps_explorer_on_the_left(cx: &mut TestAppContext) {
+    let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
+    workbench.update(cx, |w, cx| w.set_part_hidden(Part::AuxiliaryBar, false, cx));
+    cx.update(|window, cx| drop(window.draw(cx)));
+    let item = cx.debug_bounds(SEARCH_CONTAINER).unwrap().center();
+    let target = cx.debug_bounds("pane-composite-title").unwrap().center() + gpui::point(gpui::px(0.), gpui::px(150.));
+    drag(item, target, cx);
+    workbench.read_with(cx, |w, _| {
+        assert_eq!(w.active_container_in(Part::AuxiliaryBar), Some(SEARCH_CONTAINER));
+        assert_eq!(w.side_bar_view, SideBarView::Explorer);
+    });
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_drag_outline_header_to_the_secondary_side_bar_keeps_explorer_on_the_left(cx: &mut TestAppContext) {
+    let (workbench, cx) = open(Arc::new(Mutex::new(Storage::in_memory())), cx);
+    workbench.update(cx, |w, cx| w.set_part_hidden(Part::AuxiliaryBar, false, cx));
+    cx.update(|window, cx| drop(window.draw(cx)));
+    let item = cx.debug_bounds("pane-header-outline").unwrap().center();
+    let target = cx.debug_bounds("pane-composite-title").unwrap().center() + gpui::point(gpui::px(0.), gpui::px(150.));
+    drag(item, target, cx);
+    workbench.read_with(cx, |w, _| {
+        let container = w.view_container(&w.movable_view(OUTLINE_VIEW).unwrap());
+        assert_eq!(w.active_container_in(Part::AuxiliaryBar), Some(container));
+        assert_eq!(w.side_bar_view, SideBarView::Explorer);
+    });
+    assert!(!explorer_panes(&workbench, cx).contains(&OUTLINE_VIEW));
 }

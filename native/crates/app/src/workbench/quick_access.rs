@@ -341,6 +341,17 @@ impl Workbench {
             }
             Provider::GotoLine | Provider::GotoOffset => Some((Vec::new(), self.goto_line_picks(id, &value, cx), false)),
         };
+        #[cfg(feature = "jde-preview")]
+        {
+            use super::quick_input_view::motion::Cue;
+            let cue = match (&picks, provider) {
+                (_, Provider::GotoLine | Provider::GotoOffset | Provider::Help) => None,
+                (None | Some((_, _, true)), _) => Some(Cue::Waiting(super::art::Wait::Scanner)),
+                (Some((_, accepts, false)), _) if !filter.is_empty() && matches!(accepts.as_slice(), [Accept::Nothing]) => Some(Cue::Empty),
+                _ => None,
+            };
+            self.palette_cue(id, &value, cue, cx);
+        }
         let input = self.quick_inputs.get_mut(id).expect("checked above");
         input.placeholder = provider.placeholder();
         input.can_accept_in_background = provider != Provider::Commands;
@@ -427,6 +438,7 @@ impl Workbench {
             entries.push(Entry::Item(Item {
                 handle: accepts.len() as i64,
                 label: pick.label.clone(),
+                icon: cfg!(feature = "jde-preview").then(|| command_icon(&pick.id).to_owned()),
                 description: pick.description,
                 buttons,
                 keybinding: keybinding.map(|item| item.keybinding.iter().map(|chord| chord.key_caps()).collect()).unwrap_or_default(),
@@ -645,6 +657,32 @@ pub(super) mod goto_symbol;
 pub(super) mod start_debug;
 mod views;
 mod workspace_symbols;
+
+#[cfg(feature = "jde-preview")]
+pub(super) fn picker_prefix(value: &str) -> &'static str {
+    Provider::for_value(value).prefix()
+}
+
+/// Family icons use command identifiers, never the translated display name.
+fn command_icon(id: &str) -> &'static str {
+    if id.contains("terminal") {
+        if id.contains("split") { "split-horizontal" } else if id.contains("kill") { "trash" } else { "terminal" }
+    } else if id.contains("search") || id.contains("find") {
+        "search"
+    } else if id.contains("git.") || id.contains("scm") {
+        "source-control"
+    } else if id.contains("debug") {
+        "debug-alt"
+    } else if id.contains("settings") || id.contains("preferences") {
+        "gear"
+    } else if id.contains("files") {
+        "file"
+    } else if id.starts_with("editor.") {
+        "edit"
+    } else {
+        "symbol-method"
+    }
+}
 
 #[cfg(test)]
 mod tests;

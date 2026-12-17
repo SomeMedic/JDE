@@ -144,6 +144,16 @@ pub struct PartSizes {
 }
 
 impl PartSizes {
+    pub(super) fn preview(width: f32, height: f32, position: Position) -> Self {
+        let mut sizes = Self::defaults(width, height, position);
+        let narrow = is_narrow(width);
+        sizes.side_bar = if narrow { 224. } else { 246. };
+        if position.is_horizontal() {
+            sizes.panel = (if narrow { 185_f32 } else { 209. }).min((height * 0.36).round());
+        }
+        sizes
+    }
+
     /// `LayoutStateModel.load`: the side bars take a quarter of the window up to 300, the panel a third of its height
     /// at the top or bottom and a quarter of its width on a side.
     pub fn defaults(window_width: f32, window_height: f32, panel: Position) -> Self {
@@ -180,6 +190,12 @@ pub struct Grid {
     dragged: Option<usize>,
     /// `window.density.layout: compact` (layoutService.ts `isModernUICompact`): the cards meet without gaps.
     compact: bool,
+    /// The JDE rail and its adjacent parts share an edge. A regular Code OSS grid keeps its card gutters.
+    preview_rail: Option<f32>,
+}
+
+pub(super) fn is_narrow(width: f32) -> bool {
+    width <= 1200.
 }
 
 impl Grid {
@@ -253,7 +269,7 @@ impl Grid {
         }
         let (children, views) = row.into_iter().unzip();
         let root = Branch { split: SplitView::with_priorities(width, views), children };
-        let mut grid = Grid { root, arrangement, width, height, surroundings: Surroundings::default(), dragged: None, compact: false };
+        let mut grid = Grid { root, arrangement, width, height, surroundings: Surroundings::default(), dragged: None, compact: false, preview_rail: None };
         grid.refresh();
         grid
     }
@@ -264,6 +280,15 @@ impl Grid {
 
     pub fn arrangement(&self) -> Arrangement {
         self.arrangement
+    }
+
+    pub(super) fn set_preview_rail(&mut self, narrow: bool, compact: bool) {
+        let width = if compact { COMPACT_ACTIVITY_BAR_WIDTH } else if narrow { 56. } else { 62. };
+        if self.preview_rail != Some(width) {
+            self.preview_rail = Some(width);
+            self.compact = true;
+            self.refresh();
+        }
     }
 
     pub fn is_compact(&self) -> bool {
@@ -393,6 +418,7 @@ impl Grid {
 
     /// activitybarPart.ts `floatingHorizontalGutter`: a right rail with no side bar before it adds the gap it needs.
     fn activity_bar_width(&self) -> f32 {
+        if let Some(width) = self.preview_rail { return width; }
         if self.compact {
             return COMPACT_ACTIVITY_BAR_WIDTH;
         }

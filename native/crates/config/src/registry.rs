@@ -10,6 +10,45 @@ use serde_json::{Map, Value, json};
 
 use crate::model::{ConfigurationModel, is_override_key};
 
+/// Stable settings IDs and design asset names, in the order shown throughout JDE.
+#[cfg(feature = "jde-preview")]
+pub const JDE_THEMES: [(&str, &str); 5] = [
+    ("JDE Moon Dust", "D1"),
+    ("JDE Eclipse", "A1"),
+    ("JDE Sea Foam", "I1"),
+    ("JDE Frost", "J1"),
+    ("JDE Evergreen", "E1"),
+];
+
+#[cfg(feature = "jde-preview")]
+pub const JDE_THEME_KEYS: [&str; 5] = [
+    "workbench.colorTheme",
+    "workbench.preferredDarkColorTheme",
+    "workbench.preferredLightColorTheme",
+    "workbench.preferredHighContrastColorTheme",
+    "workbench.preferredHighContrastLightColorTheme",
+];
+
+/// themeConfiguration.ts `updateColorThemeConfigurationSchemas`. The core snapshot
+/// contains the upstream theme enum (also in JSON completions for per-theme colors).
+/// Replace it once before caching the registry, leaving the snapshot itself intact.
+#[cfg(feature = "jde-preview")]
+fn preview_theme_schemas(settings: &mut Map<String, Value>) {
+    let ids = JDE_THEMES.map(|(id, _)| id);
+    for key in JDE_THEME_KEYS {
+        let Some(schema) = settings.get_mut(key) else { continue };
+        schema["enum"] = json!(ids);
+        schema["enumItemLabels"] = json!(ids.map(|id| id.trim_start_matches("JDE ")));
+        schema["enumDescriptions"] = json!(ids.map(|_| ""));
+    }
+    for key in ["workbench.colorCustomizations", "editor.tokenColorCustomizations", "editor.semanticTokenColorCustomizations"] {
+        let Some(schema) = settings.get_mut(key) else { continue };
+        let Some(properties) = schema["allOf"][1]["properties"].as_object_mut() else { continue };
+        let Some(template) = properties.values().next().cloned() else { continue };
+        *properties = ids.iter().map(|id| (format!("[{id}]"), template.clone())).collect();
+    }
+}
+
 /// `ConfigurationScope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
@@ -159,6 +198,8 @@ impl Registry {
         if !cfg!(target_os = "macos") {
             settings.extend(windows_and_linux_settings());
         }
+        #[cfg(feature = "jde-preview")]
+        preview_theme_schemas(&mut settings);
         for (key, schema) in settings {
             if schema["included"] == false {
                 registry.excluded.insert(key, Arc::new(schema));
@@ -428,6 +469,10 @@ impl Registry {
         const ALLOWED: [Scope; 4] = [Scope::MachineOverridable, Scope::Window, Scope::Resource, Scope::LanguageOverridable];
         let mut allowed = Map::new();
         for (key, value) in overrides {
+            #[cfg(feature = "jde-preview")]
+            if JDE_THEME_KEYS.contains(&key.as_str()) && !JDE_THEMES.iter().any(|(id, _)| value == id) {
+                continue;
+            }
             let property = self.properties.get(key);
             if property.is_some_and(|p| p.schema["disallowConfigurationDefault"] == true) {
                 self.messages.push((extension_id.to_owned(), CollectorMessage::Warning(format!("Cannot register configuration defaults for '{key}'. This setting does not allow contributing configuration defaults."))));

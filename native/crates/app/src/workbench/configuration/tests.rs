@@ -12,6 +12,51 @@ use crate::languages::Languages;
 use crate::theme::{color_themes, load_theme};
 use crate::workbench::Workbench;
 
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_interface_font_applies_live_and_resets_without_changing_code_or_terminal(cx: &mut TestAppContext) {
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let package = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../port/preview/package.json"))).unwrap();
+    let registry = Registry::with_extensions(&[("jde.jde-design", &package)]);
+    let dir = std::env::temp_dir().join(format!("jde-ui-font-{}", std::process::id()));
+    let path = dir.join("User/settings.json");
+    std::fs::create_dir_all(dir.join("User")).unwrap();
+    let initial = serde_json::json!({"editor.fontSize": 17, "terminal.integrated.fontSize": 11});
+    std::fs::write(&path, initial.to_string()).unwrap();
+    let settings = Arc::new(Mutex::new(Settings::load(registry, dir.join("User"), None)));
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        Workbench::new(theme, app_root, None, Languages::new(&[]), settings, HostSync::new(std::sync::mpsc::channel().0), cx)
+    });
+    for (font, size) in [("", 14), (".SystemUIFont", 18), ("", 12), ("", 14)] {
+        let mut values = initial.clone();
+        if !font.is_empty() {
+            values["jde.ui.fontFamily"] = font.into();
+        }
+        if size != 14 {
+            values["jde.ui.fontSize"] = size.into();
+        }
+        std::fs::write(&path, values.to_string()).unwrap();
+        workbench.update(cx, |w, cx| w.reload_changed_settings_files(cx));
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            for source in ["JDE Halo Sans", "JDE Halo Display", "JDE Halo Mono"] {
+                let chrome = source != "JDE Halo Mono";
+                let (family, adjusted) = window.adjusted_text_font(source, gpui::px(14.));
+                assert_eq!(family.as_ref(), if chrome && !font.is_empty() { font } else { source });
+                assert_eq!(adjusted, gpui::px(if chrome { size as f32 } else { 14. }));
+            }
+        });
+        workbench.read_with(cx, |w, _| {
+            assert_eq!(w.setting("editor.fontSize"), 17);
+            assert_eq!(w.setting("terminal.integrated.fontSize"), 11);
+        });
+    }
+    cx.update(|window, _| window.remove_window());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[gpui::test]
 fn an_edit_of_settings_json_on_disk_reaches_the_host_the_theme_and_the_models(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -124,6 +169,13 @@ fn the_app_icon_setting_swaps_the_dock_icon_and_follows_the_appearance(cx: &mut 
 
     std::fs::write(&user_settings, r#"{ "window.appIcon": "default" }"#).unwrap();
     workbench.update(cx, |workbench, cx| workbench.reload_changed_settings_files(cx));
+    // Preview has one approved Fusion icon for both appearances. Explicit alternatives still change.
+    #[cfg(feature = "jde-preview")]
+    {
+        assert_eq!(default_light, include_bytes!("../../../../../../port/preview/brand/Fusion.png").as_slice());
+        assert_eq!(icon(cx), Some(default_light));
+    }
+    #[cfg(not(feature = "jde-preview"))]
     assert!(icon(cx).is_some_and(|image| image != default_light && image != crate::app_icon::BARS_DARK), "the dark default");
     assert_eq!(crate::app_icon::image("default", true, true), None, "the bundle's own icon in RSCode.app");
     assert_eq!(Some(logo(cx).as_slice()), icon(cx), "the update tooltip shows the default icon, not VS Code's code-icon.svg");

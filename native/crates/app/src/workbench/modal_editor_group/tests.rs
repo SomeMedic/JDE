@@ -9,6 +9,48 @@ use crate::languages::Languages;
 use crate::theme::load_theme;
 use crate::workbench::Workbench;
 
+const SETTINGS_SURFACE: &str = if cfg!(feature = "jde-preview") { "jde-settings-basic" } else { "settings-sash" };
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_settings_remain_modal_over_the_current_file_and_return_focus(cx: &mut TestAppContext) {
+    let (workbench, cx, dir) = preferences_window(cx, "settings-focus");
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "fn main() {}").unwrap();
+    workbench.update_in(cx, |w, window, cx| {
+        w.update_setting("workbench.editor.useModal", serde_json::json!("off"));
+        w.open_file(file.clone(), true, window, cx);
+        window.focus(&w.editor_focus.clone(), cx);
+    });
+    for command in ["workbench.action.openSettings", "workbench.action.openSettings2", "workbench.action.openGlobalSettings"] {
+        run(&workbench, command, cx);
+        assert!(cx.debug_bounds(SETTINGS_SURFACE).is_some());
+        assert!(cx.debug_bounds("workbench.action.moveModalEditorToMain").is_none());
+        workbench.update_in(cx, |w, window, _| {
+            assert!(w.modal_shows(super::SETTINGS_EDITOR_PATH));
+            assert!(w.settings_editor.search_focus.is_focused(window));
+            assert_eq!(w.editors.group_tabs(0).0.len(), 1);
+        });
+        cx.simulate_input("fontSize");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        workbench.read_with(cx, |w, _| assert!(w.settings_editor.open && w.settings_editor.search.value.is_empty()));
+        // A tab stop inside the form may own a GPUI-generated focus handle.
+        // The modal still owns Escape and must restore the previous file's focus.
+        let toggle = cx.debug_bounds("setting-checkbox-editor.wordWrap").unwrap();
+        cx.simulate_click(toggle.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        workbench.update_in(cx, |w, window, _| {
+            assert!(!w.modal_group_open() && !w.settings_editor.open);
+            assert!(w.editor_focus.is_focused(window));
+            assert_eq!(w.editors.active().unwrap().document().path, file);
+            assert_eq!(w.editors.active().unwrap().document().lines.join("\n"), "fn main() {}");
+        });
+    }
+}
+
 #[gpui::test]
 fn keybindings_json_opens_in_the_modal_group_and_escape_closes_it(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -72,11 +114,19 @@ fn use_modal_off_opens_keybindings_json_in_the_active_group(cx: &mut TestAppCont
     for command in ["workbench.action.openSettings2", "workbench.action.openGlobalKeybindings", "workbench.profiles.actions.manageProfiles", "workbench.trust.manage"] {
         workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command(command, vec![], window, cx)));
         cx.run_until_parked();
+        if cfg!(feature = "jde-preview") && command == "workbench.action.openSettings2" {
+            workbench.read_with(cx, |w, _| assert!(w.modal_shows(super::SETTINGS_EDITOR_PATH)));
+            run(&workbench, "workbench.action.closeModalEditor", cx);
+        }
     }
     workbench.read_with(cx, |workbench, _| {
         assert!(!workbench.modal_group_open());
         let paths: Vec<_> = workbench.editors.group_tabs(0).0.iter().map(|editor| editor.document().path.to_string_lossy().into_owned()).collect();
-        assert_eq!(paths, [keybindings.to_string_lossy().as_ref(), "/settingseditor", "/keybindingseditor", "/profileseditor", "/workspacetrusteditor"]);
+        let mut expected = vec![keybindings.to_string_lossy().into_owned(), "/keybindingseditor".into(), "/profileseditor".into(), "/workspacetrusteditor".into()];
+        if !cfg!(feature = "jde-preview") {
+            expected.insert(1, "/settingseditor".into());
+        }
+        assert_eq!(paths, expected);
     });
 }
 
@@ -203,18 +253,18 @@ fn run(workbench: &gpui::Entity<Workbench>, command: &str, cx: &mut gpui::Visual
 fn settings_json_joins_the_settings_editor_in_the_modal_group(cx: &mut TestAppContext) {
     let (workbench, cx, dir) = preferences_window(cx, "settings");
     run(&workbench, "workbench.action.openSettings2", cx);
-    assert!(cx.debug_bounds("settings-sash").is_some());
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_some());
     run(&workbench, "workbench.action.openSettingsJson", cx);
     workbench.read_with(cx, |workbench, _| assert_eq!(workbench.editors.active().unwrap().document().path, dir.join("settings.json")));
-    assert!(cx.debug_bounds("settings-sash").is_none());
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_none());
 
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-w"));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("settings-sash").is_some(), "the Settings editor shows again");
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_some(), "the Settings editor shows again");
     workbench.update_in(cx, |workbench, window, _| assert!(workbench.settings_editor.search_focus.is_focused(window)));
 
     run(&workbench, "workbench.action.closeModalEditor", cx);
-    assert!(cx.debug_bounds("settings-sash").is_none());
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_none());
     workbench.read_with(cx, |workbench, _| assert!(!workbench.modal_group_open() && !workbench.settings_editor.open));
 }
 
@@ -274,8 +324,16 @@ fn a_wheel_over_the_settings_modal_scrolls_the_settings_list(cx: &mut TestAppCon
     std::fs::write(&file, (0..400).map(|line| format!("line {line}\n")).collect::<String>()).unwrap();
     workbench.update_in(cx, |workbench, window, cx| workbench.open_file(file, true, window, cx));
     run(&workbench, "workbench.action.openSettings2", cx);
-    let sash = cx.debug_bounds("settings-sash").expect("the Settings editor is drawn");
-    let over_list = sash.center() + gpui::point(gpui::px(100.), gpui::px(0.));
+    // The short font list can fit without scrolling. Exercise the full catalog and
+    // target its actual viewport, which also moves in the stacked layout.
+    #[cfg(feature = "jde-preview")]
+    let over_list = {
+        workbench.update_in(cx, |w, window, cx| w.open_advanced_settings(window, cx));
+        cx.run_until_parked();
+        cx.debug_bounds("jde-setting-rows").expect("the advanced list is drawn").center()
+    };
+    #[cfg(not(feature = "jde-preview"))]
+    let over_list = cx.debug_bounds("settings-sash").expect("the Settings editor is drawn").center() + gpui::point(gpui::px(100.), gpui::px(0.));
     cx.simulate_event(gpui::ScrollEvent { position: over_list, delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-60.))), ..Default::default() });
     cx.run_until_parked();
     workbench.update(cx, |workbench, _| {
@@ -301,17 +359,25 @@ fn open_modal_editor_in_main_window_moves_its_editors_to_the_main_part(cx: &mut 
         assert_eq!(workbench.editors.id, 0);
         let (editors, active) = workbench.editors.group_tabs(0);
         let paths: Vec<_> = editors.iter().map(|editor| editor.document().path.clone()).collect();
-        assert_eq!(paths, [Path::new("/settingseditor").to_path_buf(), dir.join("settings.json")]);
-        assert_eq!(active, Some(1));
+        if cfg!(feature = "jde-preview") {
+            assert_eq!(paths, [dir.join("settings.json")]);
+            assert_eq!(active, Some(0));
+        } else {
+            assert_eq!(paths, [Path::new("/settingseditor").to_path_buf(), dir.join("settings.json")]);
+            assert_eq!(active, Some(1));
+        }
         assert!(workbench.editor_focus.is_focused(window));
     });
     assert!(cx.debug_bounds("modal-editor").is_none());
 
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-w"));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("settings-sash").is_some(), "the Settings editor draws in the main part");
+    assert_eq!(cx.debug_bounds(SETTINGS_SURFACE).is_some(), !cfg!(feature = "jde-preview"));
     assert!(cx.debug_bounds("modal-editor").is_none());
-    workbench.read_with(cx, |workbench, _| assert!(workbench.settings_editor.open && !workbench.modal_group_open()));
+    workbench.read_with(cx, |workbench, _| {
+        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-preview"));
+        assert!(!workbench.modal_group_open());
+    });
 }
 
 /// workspaceTrustEditorInput.ts is `RequiresModal` and has no `canMoveToEditorArea: false`: it joins the modal group,
@@ -328,8 +394,13 @@ fn the_workspace_trust_editor_moves_to_the_main_part(cx: &mut TestAppContext) {
         assert!(!workbench.modal_group_open());
         let (editors, active) = workbench.editors.group_tabs(0);
         let paths: Vec<_> = editors.iter().map(|editor| editor.document().path.clone()).collect();
-        assert_eq!(paths, [Path::new("/settingseditor").to_path_buf(), Path::new("/workspacetrusteditor").to_path_buf()]);
-        assert_eq!(active, Some(1));
+        if cfg!(feature = "jde-preview") {
+            assert_eq!(paths, [Path::new("/workspacetrusteditor").to_path_buf()]);
+            assert_eq!(active, Some(0));
+        } else {
+            assert_eq!(paths, [Path::new("/settingseditor").to_path_buf(), Path::new("/workspacetrusteditor").to_path_buf()]);
+            assert_eq!(active, Some(1));
+        }
         assert!(workbench.workspace_trust_editor_focused(window));
     });
     assert!(cx.debug_bounds("modal-editor").is_none());
@@ -337,7 +408,10 @@ fn the_workspace_trust_editor_moves_to_the_main_part(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-w"));
     cx.run_until_parked();
-    workbench.read_with(cx, |workbench, _| assert!(!workbench.trust_editor.open && workbench.settings_editor.open));
+    workbench.read_with(cx, |workbench, _| {
+        assert!(!workbench.trust_editor.open);
+        assert_eq!(workbench.settings_editor.open, !cfg!(feature = "jde-preview"));
+    });
 }
 
 /// The Keyboard Shortcuts and Settings editors share the modal group: opening one keeps the other behind it.
@@ -346,10 +420,10 @@ fn the_settings_editor_joins_the_keyboard_shortcuts_editor(cx: &mut TestAppConte
     let (workbench, cx, _dir) = preferences_window(cx, "keybindings");
     run(&workbench, "workbench.action.openGlobalKeybindings", cx);
     run(&workbench, "workbench.action.openSettings2", cx);
-    assert!(cx.debug_bounds("settings-sash").is_some());
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_some());
     cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-w"));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("settings-sash").is_none());
+    assert!(cx.debug_bounds(SETTINGS_SURFACE).is_none());
     workbench.update_in(cx, |workbench, window, _| {
         assert!(workbench.keybindings_editor.open && !workbench.settings_editor.open);
         assert!(workbench.keybindings_editor.search_focus.is_focused(window));

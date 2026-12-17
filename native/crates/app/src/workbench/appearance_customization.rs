@@ -69,7 +69,7 @@ const ICON_GRID_HEIGHT: f32 = (CHOICE + GAP) * 6.;
 const ICON_SECTION_CHROME: f32 = PADDING + 35. + 10.;
 /// cornerRadius.medium and cornerRadius.small under Modern UI.
 const RADIUS: f32 = 6.;
-const CHOICE_RADIUS: f32 = 4.;
+const CHOICE_RADIUS: f32 = if cfg!(feature = "jde-preview") { 8. } else { 4. };
 const SWATCH: f32 = 14.;
 
 /// A row of the panel: Color has the eight swatches and Reset Color to Default; Icon the eight preset icons, Reset Icon
@@ -409,7 +409,8 @@ impl Workbench {
         let row = || div().flex().items_center().gap(px(GAP)).mx(px(PADDING));
         let section = appearance.expanded.then(|| {
             let picker = self.icon_select.picker.as_ref().filter(|picker| matches!(picker.target, IconTarget::Appearance(_)));
-            let divider = div().my(px(GAP)).h(px(1.)).bg(self.color("menu.separatorBackground"));
+            let divider = div().my(px(GAP)).h(px(1.)).bg(self.color("menu.separatorBackground"))
+                .when(cfg!(feature = "jde-preview") && !high_contrast, |line| line.mx(px(14.)).opacity(0.65));
             let icons = picker.map(|picker| {
                 let viewport_height = f32::from(window.viewport_size().height);
                 // IconSelectBox's `margin: 10px 15px`, pulled 6px up and 11px out to the panel's padding.
@@ -431,8 +432,9 @@ impl Workbench {
             .border_color(border.unwrap_or_default())
             .text_color(self.foreground_or("menu.foreground"))
             .occlude()
-            .when(high_contrast, |panel| panel.bg(self.color("menu.background")))
-            .when(!high_contrast, |panel| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(self.color("menu.background")))
+            .map(|panel| super::floating::surface(panel, self, 14.))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
                 // --vscode-shadow-lg, as the menu's.
                 panel.child(self.frosted_glass("menu.background", RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
@@ -474,6 +476,7 @@ impl Workbench {
                 // `:focus-visible`: the fill, and the outline just outside the target.
                 choice.bg(self.color("list.inactiveSelectionBackground")).child(div().absolute().top(px(-1.)).left(px(-1.)).size(px(CHOICE + 2.)).rounded(px(CHOICE_RADIUS + 1.)).border_1().border_color(focus_border))
             })
+            .map(|choice| super::floating::row(choice, self, focused || checked))
             .when(checked, |choice| choice.child(current_marker(self.color("inputOption.activeBorder"))))
             .on_click(cx.listener(move |workbench, _: &gpui::ClickEvent, window, cx| workbench.activate_appearance_choice(row, index, true, window, cx)))
             .into_any_element()

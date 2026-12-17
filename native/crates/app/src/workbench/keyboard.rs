@@ -229,6 +229,15 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        #[cfg(feature = "jde-preview")]
+        if self.settings_modal_key(keystroke, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        #[cfg(feature = "jde-preview")]
+        if self.station_key(keystroke, window, cx) {
+            return;
+        }
         self.find_input_key_down(keystroke, window, cx);
         if self.find_input_keeps_arrow(keystroke, window) {
             return;
@@ -254,7 +263,7 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
-        if self.modal_blocks_command(&resolution, window) {
+        if self.modal_blocks_command(&resolution, window, cx) {
             cx.stop_propagation();
             return;
         }

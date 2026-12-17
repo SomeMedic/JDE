@@ -148,9 +148,8 @@ fn open_workbench<'a>(name: &str, cx: &'a mut TestAppContext) -> (gpui::Entity<W
     (workbench, cx)
 }
 
-/// On Windows the title bar ends at the window controls, three 46px buttons.
-fn title_bar_end(width: Pixels) -> Pixels {
-    width - px(if cfg!(windows) { 138. } else { 0. })
+fn panel_button(cx: &mut gpui::VisualTestContext) -> gpui::Point<Pixels> {
+    cx.debug_bounds("workbench.action.togglePanel").expect("the panel control is visible").center()
 }
 
 const TOGGLE_PANEL: &str = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { "Toggle Panel (⌘J)" } else { "Toggle Panel (Ctrl+J)" };
@@ -175,7 +174,7 @@ fn shown(workbench: &gpui::Entity<Workbench>, cx: &mut gpui::VisualTestContext) 
 fn clicks_cancel_pending_hovers_and_alt_locks_a_shown_one(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-lock", cx);
     let width = cx.update(|window, _| window.viewport_size().width);
-    let panel = point(title_bar_end(width) - px(49.), px(18.5));
+    let panel = panel_button(cx);
     let outside = point(width / 2., px(300.));
 
     cx.simulate_mouse_move(panel, None, Modifiers::none());
@@ -208,12 +207,18 @@ fn clicks_cancel_pending_hovers_and_alt_locks_a_shown_one(cx: &mut TestAppContex
 }
 
 /// The remote indicator (remoteIndicator.ts, `status.host`) is not in the status bar: workbench/contrib/remote is
-/// removed by decision (port/notes.md). Problems is the first visible item, its label at the 12px inset without margin.
+/// removed by decision (port/notes.md). Preview puts Ready before Problems.
 #[gpui::test]
 fn the_status_bar_has_no_remote_indicator(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-remote", cx);
-    let height = cx.update(|window, _| window.viewport_size().height);
-    cx.simulate_mouse_move(point(px(13.), height - px(11.)), None, Modifiers::none());
+    assert!(cx.debug_bounds("status-bar-entry-status.host").is_none());
+    let problems = cx.debug_bounds("status-bar-entry-status.problems").unwrap();
+    if cfg!(feature = "jde-preview") {
+        assert!(cx.debug_bounds("status-bar-entry-status.ready").unwrap().right() <= problems.left());
+    } else {
+        assert!(problems.left() <= px(13.));
+    }
+    cx.simulate_mouse_move(problems.center(), None, Modifiers::none());
     wait(cx, 1500);
     assert_eq!(shown(&workbench, cx).as_deref(), Some("No Problems"));
 }
@@ -304,9 +309,8 @@ fn a_hovered_extension_entry_s_icons_follow_its_label_color(cx: &mut TestAppCont
 fn a_hover_shows_after_the_delay_and_hides_when_the_pointer_leaves(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover", cx);
     let width = cx.update(|window, _| window.viewport_size().width);
-    // Title bar right: 12px inset, 22px items 4px apart; Toggle Secondary Side Bar is last, Toggle Panel before it.
-    let secondary = point(title_bar_end(width) - px(23.), px(18.5));
-    let panel = point(title_bar_end(width) - px(49.), px(18.5));
+    let secondary = cx.debug_bounds("workbench.action.toggleAuxiliaryBar").unwrap().center();
+    let panel = panel_button(cx);
     let outside = point(width / 2., px(300.));
     let shown = |cx: &mut gpui::VisualTestContext| shown(&workbench, cx);
 
@@ -356,7 +360,7 @@ fn a_hover_shows_after_the_delay_and_hides_when_the_pointer_leaves(cx: &mut Test
 fn a_sticky_hover_stays_until_a_press_outside_it(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-sticky", cx);
     let width = cx.update(|window, _| window.viewport_size().width);
-    let panel = point(title_bar_end(width) - px(49.), px(18.5));
+    let panel = panel_button(cx);
     let outside = point(width / 2., px(300.));
     workbench.update_in(cx, |workbench, window, cx| {
         window.focus(&workbench.status_bar_focus, cx);
@@ -383,8 +387,7 @@ fn a_sticky_hover_stays_until_a_press_outside_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_target_under_a_closing_context_menu_gets_its_hover(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-menu", cx);
-    let width = cx.update(|window, _| window.viewport_size().width);
-    let panel = point(title_bar_end(width) - px(49.), px(18.5));
+    let panel = panel_button(cx);
     workbench.update_in(cx, |workbench, window, cx| {
         let actions = vec![crate::menus::MenuAction::Command { id: "workbench.action.closeAllEditors".into(), title: "Close All".into(), enabled: true, checked: false, alt: None }];
         workbench.show_context_menu_actions(actions, &Default::default(), Bounds::new(point(px(400.), px(300.)), size(px(0.), px(0.))), Vec::new(), window, cx);
@@ -409,8 +412,7 @@ fn a_target_under_a_closing_context_menu_gets_its_hover(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_right_clicked_target_gets_its_hover_after_the_menu_closes(cx: &mut TestAppContext) {
     let (workbench, cx) = open_workbench("hover-right-click", cx);
-    let width = cx.update(|window, _| window.viewport_size().width);
-    let panel = point(title_bar_end(width) - px(49.), px(18.5));
+    let panel = panel_button(cx);
     cx.simulate_mouse_move(panel, None, Modifiers::none());
     wait(cx, 500);
     cx.simulate_mouse_down(panel, MouseButton::Right, Modifiers::none());
@@ -451,7 +453,8 @@ fn a_markdown_hover_wraps_at_the_max_width_and_is_placed_by_its_measured_size(cx
     let message = "Some of your breakpoints could not be set. If you're having an issue, you can [troubleshoot your launch configuration](command:extension.js-debug.createDiagnostics).";
     let target = Bounds { origin: point(px(300.), px(400.)), size: size(px(16.), px(22.)) };
     let hover = show_markdown_hover(&workbench, serde_json::json!({ "value": message, "isTrusted": true }), target, cx);
-    assert_eq!(hover.size, size(px(500. + 2. * 8. + 2.), px(2. * 19. + 2. * 2. + 2.)), "two lines of 500px contents in the 8px by 2px padding and the border");
+    let (padding_x, padding_y) = if cfg!(feature = "jde-preview") { (11., 5.) } else { (8., 2.) };
+    assert_eq!(hover.size, size(px(500. + 2. * padding_x + 2.), px(2. * 19. + 2. * padding_y + 2.)), "two lines of 500px contents plus the padding and border");
     let viewport = cx.update(|window, _| window.viewport_size().map(f32::from));
     let placed = layout_hover(viewport, target.map(f32::from), hover.size.map(f32::from), &HoverOptions::element(), None);
     assert_eq!(hover.origin.map(f32::from), placed.origin, "placed by the measured size");
@@ -540,11 +543,13 @@ fn the_status_bar_keys_move_an_entry_focus_with_its_hover(cx: &mut TestAppContex
     cx.simulate_keystrokes("left");
     assert_eq!(state(cx), (last, true), "before the first the last");
 
-    cx.simulate_keystrokes("home");
+    cx.simulate_keystrokes(if cfg!(feature = "jde-preview") { "home right" } else { "home" });
+    let problems = (Some("status.problems".to_owned()), true);
+    assert_eq!(state(cx), problems);
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showHover", Vec::new(), window, cx)));
     assert_eq!(shown(&workbench, cx).as_deref(), Some("No Problems"));
     cx.simulate_keystrokes("escape");
-    assert_eq!(state(cx), (first, true), "the hover hides and gives the entry its focus back");
+    assert_eq!(state(cx), problems, "the hover hides and gives the entry its focus back");
 
     cx.simulate_keystrokes("escape");
     assert_eq!(state(cx), (None, true));
@@ -578,7 +583,11 @@ fn the_activity_bar_items_take_the_keyboard_focus_with_their_hover(cx: &mut Test
     cx.simulate_keystrokes("end home");
     assert_eq!(focused(cx).as_deref(), Some("activity:workbench.view.explorer"));
     cx.simulate_keystrokes("down tab");
-    assert_eq!(focused(cx).as_deref(), Some("global-activity:manage"), "Tab reaches the global bar");
+    if cfg!(feature = "jde-preview") {
+        assert_eq!(focused(cx).as_deref(), Some("global-activity:profiles"));
+        cx.simulate_keystrokes("down");
+    }
+    assert_eq!(focused(cx).as_deref(), Some("global-activity:manage"));
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(focused(cx).as_deref(), Some("activity:workbench.view.search"), "Shift+Tab gives the bar its last item back");
     cx.simulate_keystrokes("home");
@@ -621,6 +630,10 @@ fn the_panel_title_bars_take_the_keyboard_focus_with_their_hover(cx: &mut TestAp
     let view_action = focused(cx);
     assert!(view_action.as_deref().is_some_and(|item| item.starts_with("workbench.panel.markers.view:")), "the view's actions: {view_action:?}");
     cx.simulate_keystrokes("shift-tab");
+    if cfg!(feature = "jde-preview") {
+        assert_eq!(focused(cx).as_deref(), Some("panel-composite-bar:terminal"));
+        cx.simulate_keystrokes("right");
+    }
     assert_eq!(focused(cx).as_deref(), Some("panel-composite-bar:workbench.panel.markers"));
     cx.simulate_keystrokes("right");
     assert_eq!(focused(cx).as_deref(), Some("panel-composite-bar:workbench.panel.output"));
@@ -646,6 +659,9 @@ fn a_panel_tab_hover_appends_the_badge_description(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     workbench.update_in(cx, |workbench, window, cx| assert!(workbench.focus_action_bar("panel-composite-bar", window, cx)));
+    if cfg!(feature = "jde-preview") {
+        cx.simulate_keystrokes("right");
+    }
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showHover", Vec::new(), window, cx)));
     let text = shown(&workbench, cx).expect("the Problems tab's hover");
     assert!(text.starts_with("Problems (") && text.ends_with(") - Total 2 Problems"), "{text}");
@@ -886,8 +902,10 @@ fn the_title_bar_toolbars_are_tab_stops_in_the_dom_order(cx: &mut TestAppContext
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(bar(cx), Some("title-actions"), "Shift+Tab from the activity bar reaches the action toolbar");
     let layout = workbench.update_in(cx, |workbench, _, cx| workbench.action_bar_focus("title-actions", "workbench.action.toggleSidebarVisibility", cx));
-    cx.simulate_keystrokes("right");
-    assert!(workbench.update_in(cx, |_, window, _| layout.is_focused(window)), "Right moves to Toggle Primary Side Bar");
+    if !cfg!(feature = "jde-preview") {
+        cx.simulate_keystrokes("right");
+    }
+    assert!(workbench.update_in(cx, |_, window, _| layout.is_focused(window)), "Toggle Primary Side Bar receives focus");
     let visible = side_bar(cx);
     cx.simulate_keystrokes("enter");
     cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
@@ -907,7 +925,8 @@ fn the_title_bar_toolbars_are_tab_stops_in_the_dom_order(cx: &mut TestAppContext
     }
     let layout = "title-actions:workbench.action.toggleSidebarVisibility";
     // The command center's center is a nested toolbar: a tab stop after the navigation buttons', without the update entry.
-    assert_eq!(stops, ["title-command-center:center", "title-command-center:back", "title-command-center:center", layout, "activity:workbench.view.explorer"]);
+    let leading = if cfg!(all(feature = "jde-preview", target_os = "macos")) { "title-command-center:project" } else { "title-command-center:back" };
+    assert_eq!(stops, ["title-command-center:center", leading, "title-command-center:center", layout, "activity:workbench.view.explorer"]);
     // workbench.css outlines the focused item itself, not the slot after its icon.
     let outline = workbench.update_in(cx, |workbench, _, cx| workbench.drawn_action_bar_item_bounds("activity", "workbench.view.explorer", cx));
     assert_eq!(Some(outline), cx.debug_bounds("workbench.view.explorer"));
@@ -931,11 +950,21 @@ fn a_keyboard_focused_action_shows_its_hover(cx: &mut TestAppContext) {
     workbench.update_in(cx, |workbench, window, cx| assert!(workbench.focus_action_bar("activity", window, cx)));
     assert_eq!(after_delay(cx), (None, None));
     cx.simulate_keystrokes("shift-tab");
-    assert_eq!(after_delay(cx), (None, Some("Customize Layout...".to_string())));
+    if cfg!(feature = "jde-preview") {
+        let (before, after) = after_delay(cx);
+        assert_eq!(before, None);
+        assert!(after.is_some_and(|text| text.starts_with("Toggle Primary Side Bar")));
+    } else {
+        assert_eq!(after_delay(cx), (None, Some("Customize Layout...".to_string())));
+    }
     cx.simulate_keystrokes("right");
     let (before, after) = after_delay(cx);
     assert_eq!(before, None);
-    assert!(after.is_some_and(|text| text.starts_with("Toggle Primary Side Bar")));
+    if cfg!(feature = "jde-preview") {
+        assert_eq!(after.as_deref(), Some(TOGGLE_PANEL));
+    } else {
+        assert!(after.is_some_and(|text| text.starts_with("Toggle Primary Side Bar")));
+    }
 }
 
 /// scmHistory.ts `toHistoryItemHoverContent` renders each section by itself: a command link runs only where its own

@@ -180,14 +180,21 @@ fn settings_scroll_frame_time() {
     let mut fixture = fixture("settings", "{}");
     fixture.run("workbench.action.openSettings2", Vec::new());
     fixture.window
-        .update(&mut fixture.cx, |workbench, _, cx| {
-            // The whole tree, as after a cleared search, not Commonly Used alone.
-            workbench.settings_editor.category = None;
-            workbench.render_settings(cx);
+        .update(&mut fixture.cx, |workbench, _window, cx| {
+            // Exercise the full catalog, including settings outside the everyday list.
+            #[cfg(feature = "jde-preview")]
+            workbench.open_advanced_settings(_window, cx);
+            #[cfg(not(feature = "jde-preview"))]
+            {
+                workbench.settings_editor.category = None;
+                workbench.render_settings(cx);
+            }
         })
         .unwrap();
     fixture.cx.run_until_parked();
-    fixture.measure("Settings, whole tree", point(px(900.), px(500.)), 100., |workbench| workbench.settings_editor.tree.logical_scroll_top().item_ix as f32);
+    // Hit the virtualized list itself, which is now between the navigation and the inspector.
+    let x = if cfg!(feature = "jde-preview") { 675. } else { 900. };
+    fixture.measure("Settings, whole tree", point(px(x), px(500.)), 100., |workbench| workbench.settings_editor.tree.logical_scroll_top().item_ix as f32);
 }
 
 /// Five repositories of 150 changes each, registered as the git extension registers them.

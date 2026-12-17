@@ -313,3 +313,48 @@ fn save_as_waits_for_formatting_and_never_commits_a_canceled_or_stale_copy(cx: &
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[gpui::test]
+fn explicit_save_only_writes_the_formatted_revision_even_after_switching_tabs(cx: &mut TestAppContext) {
+    for case in ["success", "failure", "cancel", "edit", "external"] {
+        let (dir, wb, cx, receiver) = open(&format!("save-revision-{case}"), "a=1", r#"{ "editor.formatOnSave": true }"#, cx);
+        register(&wb, DOCUMENT, vec![json!(1), json!("*"), json!({ "value": "a.b" }), json!("B")], cx);
+        let source = dir.join("a.txt");
+        let other = dir.join("b.txt");
+        std::fs::write(&other, "b=2").unwrap();
+        run(&wb, "type", vec![json!({"text":"x"})], cx);
+        let mut saved = wb.update(cx, |w, cx| w.save_editor(0, cx));
+        cx.run_until_parked();
+        let reply = receiver.try_iter().find(|msg| msg.method == "$provideDocumentFormattingEdits").unwrap().reply.unwrap();
+        if case == "edit" {
+            run(&wb, "type", vec![json!({"text":"y"})], cx);
+        }
+        wb.update_in(cx, |w, window, cx| w.open_file(other.clone(), true, window, cx));
+        run(&wb, "type", vec![json!({"text":"z"})], cx);
+        if case == "external" {
+            std::fs::write(&source, "a=3").unwrap();
+        }
+        match case {
+            "failure" => { let _ = reply.send(Err(json!({"message":"formatter failed"}))); }
+            "cancel" => drop(reply),
+            _ => { let _ = reply.send(Ok(json!([edit(1, 1, 5, "xa = 1")]))); }
+        }
+        cx.run_until_parked();
+        assert_eq!(saved.try_recv().unwrap(), Some(case == "success"), "{case}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), match case { "success" => "xa = 1", "external" => "a=3", _ => "a=1" });
+        assert_eq!(std::fs::read(&other).unwrap(), b"b=2");
+        wb.read_with(cx, |w, _| {
+            let a = w.editors.model("file", &source).unwrap();
+            let b = w.editors.active().unwrap();
+            assert_eq!(b.document().path, other);
+            assert!(b.is_dirty());
+            assert_eq!(b.document().lines[0], "zb=2");
+            assert_eq!(a.is_dirty(), case != "success");
+            assert_eq!(a.document().lines[0], match case { "success" | "external" => "xa = 1", "edit" => "xya=1", _ => "xa=1" });
+            if case == "external" {
+                assert!(w.notifications.model.items.iter().any(|n| n.primary.iter().any(|a| a.label == "Compare")));
+            }
+        });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

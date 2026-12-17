@@ -1,8 +1,24 @@
-# RSCode
+# JDE
 
 The words the port gave its own parts and its own way of working. A VS Code word (part, view, contribution, extension host, context key) means what it means upstream and is not repeated here.
 
 ## Language
+
+### Product and engines
+
+**JDE** (Just Development Environment) is the name of the IDE.
+
+**Vesper** is JDE's native Rust engine. It runs the editor and workbench.
+
+**Halo** (Halo Engine) is JDE's graphics engine, based on GPUI. It covers interface rendering and the planned animation work.
+
+**JDE Halo** is the typeface family. Use the full names JDE Halo Sans, JDE Halo Mono and JDE Halo Display for its three designs.
+
+### Mascot
+
+**Vesper** (**Веспер** in Russian) is JDE's astronaut mascot. His gestures in the interface establish the personality of JDE's future AI agent. He shares his name with the Vesper engine.
+
+Vesper is curious, quick-witted and friendly, with a gentle sense of humor. He respects the developer's concentration and takes genuine delight in their successes.
 
 ### The port and its measure
 

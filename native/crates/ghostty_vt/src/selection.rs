@@ -310,8 +310,14 @@ impl Term {
         if end >= self.last_column() && (length.0 == 0 || !row[length - 1].flags.contains(Flags::WRAPLINE)) {
             text.push('\n');
         }
-        if length.0 == self.columns() && length.0 >= 2 && row[length - 1].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) && include_wrapped_wide {
-            text.push(self.cell(Point::new(line - 1, Column(0))).c);
+        // A wide glyph that did not fit starts on the next line. Only fetch it
+        // here if this selection ends at the padding cell before the wrap.
+        if include_wrapped_wide && length.0 == self.columns() && line < self.bottommost_line() && row[length - 1].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+            let next = self.cell(Point::new(line + 1, Column(0)));
+            if next.flags.contains(Flags::WIDE_CHAR) {
+                text.push(next.c);
+                text.extend(&next.zerowidth);
+            }
         }
         text
     }

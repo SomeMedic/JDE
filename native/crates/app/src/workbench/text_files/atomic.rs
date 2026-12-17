@@ -11,13 +11,25 @@ use sha2::{Digest, Sha256};
 use super::{SaveError, write_error};
 
 /// An absent baseline (old backups, new files) never authorizes replacing an existing file.
-pub(super) fn check_version(path: &Path, expected: Option<[u8; 32]>) -> Result<(), SaveError> {
+pub(in crate::workbench) fn check_version(path: &Path, expected: Option<[u8; 32]>) -> Result<(), SaveError> {
+    if current_version(path)? != expected {
+        return Err(SaveError::ModifiedSince);
+    }
+    Ok(())
+}
+
+pub(in crate::workbench) fn current_version(path: &Path) -> Result<Option<[u8; 32]>, SaveError> {
+    match fs::metadata(path) {
+        Ok(meta) if !meta.is_file() => return Err(SaveError::Other(crate::nls::tr("The destination is not a regular file.").into())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(write_error(path, error, false)),
+        _ => {}
+    }
     let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(write_error(path, error, false)),
     };
-    let Some(expected) = expected else { return Err(SaveError::ModifiedSince) };
     let mut digest = Sha256::new();
     let mut buffer = [0; 32 * 1024];
     loop {
@@ -27,13 +39,10 @@ pub(super) fn check_version(path: &Path, expected: Option<[u8; 32]>) -> Result<(
         }
         digest.update(&buffer[..read]);
     }
-    if digest.finalize().as_slice() != expected {
-        return Err(SaveError::ModifiedSince);
-    }
-    Ok(())
+    Ok(Some(digest.finalize().into()))
 }
 
-pub(super) fn write(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> Result<(), SaveError>, unlock: bool) -> Result<(), SaveError> {
+pub(in crate::workbench) fn write(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> Result<(), SaveError>, unlock: bool) -> Result<(), SaveError> {
     replace(path, |file| file.write_all(bytes), check, unlock)
 }
 

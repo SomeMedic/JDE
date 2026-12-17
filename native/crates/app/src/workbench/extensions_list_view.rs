@@ -518,7 +518,10 @@ impl Workbench {
     /// actionbar.css `.action-label` 11px text; extensionActions.css `.extension-action.label` 5px padding, 14px line
     /// (16px in list rows, extension.css), extensionButton colors; a dropdown half after a separator.
     pub(super) fn extension_button(&self, button: ButtonSpec, line_height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let page = cfg!(feature = "jde-preview") && line_height >= 34.;
         let (background, foreground, hover) = match button.prominent {
+            _ if page && button.command == "extensions.uninstall" => (self.theme.color("button.secondaryBackground"), self.foreground_or("button.secondaryForeground"), self.theme.color("button.secondaryHoverBackground")),
+            _ if page => (self.theme.color("button.background"), self.foreground_or("button.foreground"), self.theme.color("button.hoverBackground")),
             true => (self.theme.color("extensionButton.prominentBackground"), self.foreground_or("extensionButton.prominentForeground"), self.theme.color("extensionButton.prominentHoverBackground")),
             false => (self.theme.color("extensionButton.background"), self.foreground_or("extensionButton.foreground"), self.theme.color("extensionButton.hoverBackground")),
         };
@@ -534,6 +537,7 @@ impl Workbench {
             .line_height(px(line_height))
             .whitespace_nowrap()
             .max_w(px(150.))
+            .when(page, |label| label.text_size(px(14.)).px(px(13.)).max_w(px(250.)))
             .overflow_hidden()
             .text_ellipsis()
             .when(enabled, |label| label.cursor_pointer().when_some(hover, |label, hover| label.hover(move |label| label.bg(hover))))
@@ -548,19 +552,20 @@ impl Workbench {
             .id(gpui::SharedString::from(format!("extension-action-{}-{}", button.label, button.args.first().and_then(Value::as_str).unwrap_or_default())))
             .flex()
             .items_center()
-            .rounded(px(4.))
+            .rounded(px(if page { 10. } else { 4. }))
             .overflow_hidden()
             .text_color(foreground)
             .when_some(background, |button, background| button.bg(background))
             .border_1()
             .border_color(border.unwrap_or(gpui::transparent_black().into()))
+            .when(page, |button| button.border_color(gpui::transparent_black()))
             .child(label);
         if has_dropdown {
             let separator = self.theme.color("extensionButton.separator").unwrap_or(foreground);
             let dropdown = button.dropdown;
             let args = button.args;
             container = container.child(div().w(px(1.)).h(px(10.)).bg(separator)).child(
-                self.icon("chevron-down", 18., 16., foreground).id("extension-dropdown").cursor_pointer().when_some(hover, |icon, hover| icon.hover(move |icon| icon.bg(hover))).on_mouse_down(
+                self.icon("chevron-down", if page { 30. } else { 18. }, 16., foreground).id("extension-dropdown").cursor_pointer().when_some(hover, |icon, hover| icon.hover(move |icon| icon.bg(hover))).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();

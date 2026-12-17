@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1131" height="324" viewBox="0 274 1131 324">
+<defs>
+<radialGradient id="dawn"><stop stop-color="#ffc995"/><stop offset=".19" stop-color="#fdaca2" stop-opacity=".92"/><stop offset=".45" stop-color="#cf93dc" stop-opacity=".66"/><stop offset="1" stop-color="#9e8bed" stop-opacity="0"/></radialGradient>
+<linearGradient id="mount" x2="0" y2="1"><stop stop-color="#8277bd"/><stop offset="1" stop-color="#444779"/></linearGradient>
+<linearGradient id="front" x2=".18" y2="1"><stop stop-color="#404b77"/><stop offset="1" stop-color="#2a324f"/></linearGradient>
+<linearGradient id="rim6"><stop stop-color="#a2c3ff"/><stop offset=".45" stop-color="#ffe7bc"/><stop offset=".74" stop-color="#ffb5ce"/><stop offset="1" stop-color="#abb4fa"/></linearGradient>
+</defs>
+<g opacity=".78">
+ <ellipse cx="565" cy="537" rx="558" ry="243" fill="url(#dawn)"/>
+ </g>
+ <g opacity=".56" transform="translate(31 0)"><circle cx="534" cy="513" r="57" fill="#ffebb5" opacity=".19"/><circle cx="534" cy="513" r="42" fill="#ffe5be"/></g>
+ <path d="M-10 572Q565 412 1145 565V606H-10Z" fill="#b59adc" stroke="url(#rim6)" stroke-width="4" stroke-opacity=".55"/>
+ <path fill="url(#mount)" d="M0 515L67 485L122 484L167 452L203 465L220 465L305 507L357 508L399 522L456 525L484 539L567 515L603 514L641 505L682 508L763 475L803 478L838 462L864 468L922 453L1031 507L1131 477V598H0Z"/>
+ <path fill="#b59cd6" d="M167 452L176 474L226 478L262 507L305 507L220 465L203 465Z M763 475L682 508L725 501L752 491Z M922 453L864 468L838 462L805 478L856 483Z"/>
+ <path fill="#596095" d="M0 501L74 511L126 506L173 513L270 497L380 536L446 536L529 549L643 529L715 530L786 508L905 514L975 478L995 477L1131 445V598H0Z"/>
+ <path fill="#827cb9" d="M270 497L283 510L380 536Z M975 478L955 504L905 514Z"/>
+ <path fill="url(#front)" d="M0 456L45 483L94 493L141 525L226 533L282 548L358 552L480 574L575 573L650 564L752 562L836 540L950 530L1024 509L1077 482L1131 468V598H0Z"/>
+ <path fill="#333d62" d="M0 495L69 504L153 561L268 580L298 598H0Z M860 598L946 549L1014 546L1131 497V598Z"/>
+ <path fill="#282f4c" d="M0 557L107 545L189 556L294 585L485 598H0Z M636 598L747 580L816 581L915 555L1059 550L1131 524V598Z"/>
+ <g transform="translate(918 537)" fill="#303955">
+ <rect x="-30" y="-19" width="46" height="21" rx="5"/><path d="M-20 -19Q-20 -43 -3 -43T14 -19Z"/>
+ <path d="M-2 -41V-65M29 0V-36M-49 4V-33" fill="none" stroke="#303955" stroke-width="3"/>
+ <path d="M-16 -23Q-10 -40 6 -33L10 -23ZM-25 -14H-16V-8H-25ZM-12 -14H-3V-8H-12Z" fill="#ffcd91"/>
+ <path d="M19 -42L41 -34Q33 -23 19 -42ZM-68 -32L-34 -38L-30 -26L-64 -20Z"/>
+ <path d="M-66 -31L-34 -37" stroke="#7cf2de" stroke-width="2.3"/>
+ </g>
+</svg>

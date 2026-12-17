@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
-use crate::model::{Change, ConfigurationModel, compare, merge_changes};
+use crate::model::{Change, ConfigurationModel, compare, get_configuration_value, merge_changes};
 
 #[derive(Clone, Debug, Default)]
 pub struct Configuration {
@@ -63,7 +63,59 @@ pub struct Layer {
     pub override_value: Option<Value>,
 }
 
+/// Last contributing scope for an effective setting, after trust and scope filtering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueSource {
+    Default,
+    Application,
+    User,
+    Workspace,
+    Folder,
+    Policy,
+}
+
 impl Configuration {
+    /// Keep the provenance attached to the same resolved value used by the editor.
+    /// Equal explicit values still count as overrides, so comparing values cannot
+    /// identify the source. Merged object settings report their highest contributor.
+    pub fn effective_setting(&self, key: &str, overrides: &Overrides) -> (Option<Value>, ValueSource, bool) {
+        let value = self.get_value(Some(key), overrides);
+        if get_configuration_value(&self.policy.contents, key).is_some() {
+            return (value, ValueSource::Policy, false);
+        }
+        let layers = [
+            (ValueSource::Folder, self.folder_model_for(overrides.resource)),
+            (ValueSource::Workspace, self.has_workspace.then_some(&self.workspace)),
+            (ValueSource::User, Some(&self.local_user)),
+            (ValueSource::Application, Some(&self.application)),
+            (ValueSource::Default, Some(&self.defaults)),
+        ];
+        if let Some(language) = overrides.override_identifier {
+            // `merge` keeps the first insertion order of language groups across
+            // layers. A single-language block always beats a composite group.
+            let cache = self.consolidated.borrow();
+            let id = (self.folder_for(overrides.resource).map(Path::to_path_buf), Some(language.to_owned()));
+            if let Some(model) = cache.get(&id) {
+                let mut candidates = model.overrides.iter().rev().filter(|block| {
+                    block.identifiers.iter().any(|id| id == language) && get_configuration_value(&block.contents, key).is_some()
+                });
+                if let Some(winner) = candidates.clone().find(|block| block.identifiers.len() == 1).or_else(|| candidates.next()) {
+                    for (scope, layer) in layers {
+                        if layer.is_some_and(|layer| layer.overrides.iter().any(|block| block.identifiers == winner.identifiers && get_configuration_value(&block.contents, key).is_some())) {
+                            return (value, scope, true);
+                        }
+                    }
+                }
+            }
+        }
+        for (scope, layer) in layers {
+            if layer.is_some_and(|layer| get_configuration_value(&layer.contents, key).is_some()) {
+                return (value, scope, false);
+            }
+        }
+        (value, ValueSource::Default, false)
+    }
+
     /// `getValue(section, overrides)`.
     pub fn get_value(&self, section: Option<&str>, overrides: &Overrides) -> Option<Value> {
         let folder = self.folder_for(overrides.resource);
@@ -169,7 +221,7 @@ impl Configuration {
     }
 
     /// `getFolderConfigurationModelForResource`: the model of the folder closest to the resource.
-    fn folder_model_for(&self, resource: Option<&Path>) -> Option<&ConfigurationModel> {
+    pub fn folder_model_for(&self, resource: Option<&Path>) -> Option<&ConfigurationModel> {
         let folder = self.folder_for(resource)?;
         self.folders.iter().find(|(path, _)| path == folder).map(|(_, model)| model)
     }

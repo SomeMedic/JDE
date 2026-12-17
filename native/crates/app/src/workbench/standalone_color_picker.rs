@@ -146,6 +146,7 @@ impl Workbench {
             .border_1()
             .border_color(self.color("editorHoverWidget.border"))
             .bg(self.color("editorHoverWidget.background"))
+            .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
             .text_color(self.foreground_or("editorHoverWidget.foreground"))
             .cursor_default()
             .occlude()

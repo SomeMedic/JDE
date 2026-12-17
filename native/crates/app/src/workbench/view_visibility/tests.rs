@@ -97,6 +97,15 @@ fn the_debug_container_more_actions_list_its_view_container_title_items(cx: &mut
     workbench.update(cx, |workbench, _| workbench.menus.extend(crate::menus::extension_menus(&[extension])));
     workbench.update(cx, |workbench, cx| workbench.show_debug_view(cx));
     cx.run_until_parked();
+    // Click at the resting location, after the sidebar has finished opening.
+    #[cfg(feature = "jde-preview")]
+    {
+        workbench.update(cx, |workbench, cx| {
+            workbench.part_grid.motion.seek_ms(Some(400));
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
     let more = cx.debug_bounds("debug-more").expect("the title shows its \"...\"");
     cx.simulate_click(more.center(), gpui::Modifiers::none());
     // sidebarPart.ts `getTitleAreaDropDownAnchorAlignment`: below the button, left aligned in a left side bar.
@@ -149,7 +158,11 @@ fn the_launch_picker_shrinks_before_the_run_and_debug_title(cx: &mut TestAppCont
     let actions = cx.debug_bounds("debug-title-actions").expect("the title shows the launch picker");
     let picker = cx.debug_bounds("start-debug-action-item").unwrap();
     // The label's 8px padding-left sits outside its share.
-    assert_eq!((f32::from(label.size.width) - 8.) * 2., f32::from(actions.size.width), "label {label:?}, actions {actions:?}");
+    // The preview sidebar has a fractional 1:2 split at 2x. Its grid snaps each
+    // edge to the nearest physical pixel, so the two shares may differ by one.
+    let rounding = if cfg!(feature = "jde-preview") { 0.5 } else { 0. };
+    let difference = (f32::from(label.size.width) - 8.) * 2. - f32::from(actions.size.width);
+    assert!(difference.abs() <= rounding, "label {label:?}, actions {actions:?}");
     assert!(picker.right() <= actions.right(), "picker {picker:?} overflows actions {actions:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }

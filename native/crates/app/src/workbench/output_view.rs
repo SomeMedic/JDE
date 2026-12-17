@@ -381,7 +381,7 @@ impl Workbench {
             .pl(px(8.))
             .pr(px(23.))
             .border_1()
-            .rounded(px(4.))
+            .rounded(px(crate::workbench::floating::control_radius(4.)))
             .cursor_pointer()
             .text_size(px(11.))
             .whitespace_nowrap()

@@ -14,6 +14,8 @@ use search::search_paths::{self, WorkspaceFolder};
 use serde_json::{Value, json};
 
 use super::Workbench;
+#[cfg(feature = "jde-preview")]
+use super::{art::Wait, quick_input_view::motion::{Cue, Story}};
 use super::auto_save::SaveReason;
 use super::explorer_actions::confirm;
 use super::find_widget::HISTORY_LIMIT;
@@ -36,7 +38,10 @@ mod tests;
 /// `SearchHistoryService.SEARCH_HISTORY_KEY`, workspace storage.
 const SEARCH_HISTORY_KEY: &str = "workbench.search.history";
 /// `SearchUIState` turns slow after this long (`doSearch`'s slowTimer).
+#[cfg(not(feature = "jde-preview"))]
 const SLOW_SEARCH: Duration = Duration::from_secs(2);
+#[cfg(feature = "jde-preview")]
+const SLOW_SEARCH: Duration = super::quick_input_view::motion::LONG;
 /// `searchMaxResultsWarning`.
 const LIMIT_HIT_WARNING: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
 /// replaceService.ts `toReplaceResource`: the file's path with the `private` scheme and its scheme in the query.
@@ -51,7 +56,7 @@ const MATCHINESS_TEXT: &str = "\n\t\t\t\t\t\t\t\t~!@#$%^&*()_+\n\t\t\t\t\t\t\t\t
 impl Workbench {
     pub(super) fn register_search_actions(&mut self) {
         self.commands.register("workbench.view.search", |workbench, _, window, cx| {
-            workbench.open_search_view(cx);
+            workbench.open_search_view(window, cx);
             workbench.focus_search_input(SearchField::Query, true, window, cx);
             Outcome::done()
         });
@@ -70,7 +75,7 @@ impl Workbench {
             Outcome::done()
         });
         self.commands.register("workbench.action.replaceInFiles", |workbench, _, window, cx| {
-            workbench.open_search_view(cx);
+            workbench.open_search_view(window, cx);
             workbench.toggle_replace(Some(true), window, cx);
             let updated = workbench.update_text_from_selection(false, window, cx);
             workbench.focus_search_widget(true, updated, window, cx);
@@ -88,8 +93,8 @@ impl Workbench {
             workbench.clear_search_results(true, cx);
             Outcome::done()
         });
-        self.commands.register("search.action.collapseSearchResults", |workbench, _, _, cx| {
-            workbench.collapse_deepest_expanded_level(cx);
+        self.commands.register("search.action.collapseSearchResults", |workbench, _, window, cx| {
+            workbench.collapse_deepest_expanded_level(window, cx);
             Outcome::done()
         });
         self.commands.register("search.action.expandSearchResults", |workbench, _, _, cx| {
@@ -353,7 +358,7 @@ impl Workbench {
             super::keyboard::report_failure(outcome, cx);
             return;
         }
-        self.open_search_view(cx);
+        self.open_search_view(window, cx);
         if folder_paths.is_empty() || folder_paths.iter().any(|path| path == ".") {
             self.search.input_mut(SearchField::Include).value.set_value(String::new());
             self.focus_search_widget(true, false, window, cx);
@@ -503,7 +508,14 @@ impl Workbench {
         self.workspace().iter().flat_map(|workspace| &workspace.folders).filter_map(|folder| folder.local_path()).map(Path::to_path_buf).collect()
     }
 
-    fn open_search_view(&mut self, cx: &mut Context<Self>) {
+    fn open_search_view(&mut self, _window: &Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-preview")]
+        if let Some(target) = _window.focused(cx)
+            && target != self.search.focus && target != self.search.toggle_replace_focus
+            && !self.search.inputs.iter().any(|input| input.focus == target)
+        {
+            self.search.previous_focus = Some(target);
+        }
         if self.open_moved_view(super::view_locations::SEARCH_VIEW, cx) {
             return;
         }
@@ -535,7 +547,7 @@ impl Workbench {
 
     /// `findInFilesCommand` with `search.mode` "view".
     fn find_in_files(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_search_view(cx);
+        self.open_search_view(window, cx);
         self.toggle_replace(Some(args["replace"].is_string()), window, cx);
         let updated = match args["query"].is_string() {
             true => false,
@@ -633,6 +645,8 @@ impl Workbench {
                 self.search.validation = Self::validate_search_input(&self.search);
                 if let Some(delay) = self.search_on_type_delay(&self.search) {
                     self.trigger_search(true, Some(delay), window, cx);
+                } else {
+                    self.invalidate_search();
                 }
             }
             SearchField::Replace => {
@@ -688,7 +702,9 @@ impl Workbench {
                 self.edit_input_box(InputId::Search(field), window, cx, |input| input.insert(None, "\n"));
             }
             "enter" if plain => self.trigger_search(true, None, window, cx),
-            "escape" if plain && matches!(field, SearchField::Include | SearchField::Exclude) => self.cancel_search(false, window, cx),
+            "escape" if plain && matches!(field, SearchField::Include | SearchField::Exclude) => self.cancel_search(cfg!(feature = "jde-preview"), window, cx),
+            #[cfg(feature = "jde-preview")]
+            "escape" if plain && field == SearchField::Replace => self.cancel_search(true, window, cx),
             "escape" if plain && field == SearchField::Query => self.cancel_search(true, window, cx),
             "tab" if !modifiers.control && !modifiers.platform && !modifiers.alt => self.focus_next_search_input(!modifiers.shift, window, cx),
             _ => return false,
@@ -803,8 +819,13 @@ impl Workbench {
 
     /// `triggerQueryChange`: a search typed into an input waits for `delay` and runs only with `search.searchOnType`.
     pub(super) fn trigger_search(&mut self, preserve_focus: bool, delay: Option<Duration>, window: &mut Window, cx: &mut Context<Self>) {
+        // Supersede the old request at the keystroke, before the next debounce expires.
+        self.invalidate_search();
+        #[cfg(feature = "jde-preview")]
+        {
+            self.search.typed_at = Some(cx.background_executor().now());
+        }
         let Some(delay) = delay else {
-            self.search.delayed = None;
             self.run_search(preserve_focus, window, cx);
             return;
         };
@@ -840,11 +861,13 @@ impl Workbench {
         if !preserve_focus {
             self.focus_search_widget(false, false, window, cx);
         }
-        if let Some(cancellation) = self.search.cancellation.take() {
-            cancellation.cancel();
-        }
+        self.search.delayed = None;
         self.search.validation = None;
         self.search.state = SearchUiState::Searching;
+        #[cfg(feature = "jde-preview")]
+        {
+            self.search.story = Some(Story::new(Cue::Waiting(Wait::Scanner), cx.background_executor().now(), 132., self.color("focusBorder").into(), cx));
+        }
         self.search.focus_and_select(None);
         self.search.collapsed.clear();
         self.search.warnings.clear();
@@ -856,9 +879,13 @@ impl Workbench {
         cx.notify();
         let (cancellation, mut receiver, search) = self.spawn_text_search(query, local, cx);
         self.search.cancellation = Some(cancellation.clone());
+        let slow_request = cancellation.clone();
         let slow = cx.spawn_in(window, async move |workbench, cx| {
             cx.background_executor().timer(SLOW_SEARCH).await;
             let _ = workbench.update(cx, |workbench, cx| {
+                if !workbench.search.owns(&slow_request) || slow_request.is_cancelled() {
+                    return;
+                }
                 workbench.search.state = SearchUiState::SlowSearch;
                 cx.notify();
             });
@@ -871,6 +898,9 @@ impl Workbench {
                     batch.push(next);
                 }
                 let updated = workbench.update(cx, |workbench, cx| {
+                    if !workbench.search.owns(&cancellation) || cancellation.is_cancelled() {
+                        return;
+                    }
                     let folders = workbench.search_folders();
                     for (path, results) in batch {
                         let folder = folders.iter().position(|folder| path.starts_with(folder)).unwrap_or(folders.len());
@@ -978,8 +1008,15 @@ impl Workbench {
 
     /// `onSearchComplete` and `onSearchError`.
     fn search_complete(&mut self, finished: Result<search::text_search::Complete, String>, cancellation: &Cancellation, include: &str, exclude: &str, cx: &mut Context<Self>) {
+        if !self.search.owns(cancellation) {
+            return;
+        }
         self.search.state = SearchUiState::Idle;
         self.search.cancellation = None;
+        #[cfg(feature = "jde-preview")]
+        {
+            self.search.story = None;
+        }
         let complete = match finished {
             Ok(complete) => complete,
             Err(error) if !cancellation.is_cancelled() => return self.show_search_error(error, cx),
@@ -988,6 +1025,11 @@ impl Workbench {
         let completed = !cancellation.is_cancelled();
         self.update_replace_previews(cx);
         if self.search.result.is_empty() {
+            #[cfg(feature = "jde-preview")]
+            if completed {
+                let since = self.search.typed_at.unwrap_or_else(|| cx.background_executor().now());
+                self.search.story = Some(Story::new(Cue::Empty, since, 140., self.color("focusBorder").into(), cx));
+            }
             let (message, link) = no_results_message(completed, self.search.only_open_editors, include, exclude);
             self.search.message = Some(vec![MessagePart::Text(message), MessagePart::Link(link)]);
             if self.folder.is_none() {
@@ -1007,7 +1049,7 @@ impl Workbench {
 
     /// `onQueryValidationError`: the search input shows the error, the results go.
     fn show_search_error(&mut self, error: String, cx: &mut Context<Self>) {
-        self.search.state = SearchUiState::Idle;
+        self.invalidate_search();
         self.search.validation = Some(error);
         self.search.result = Default::default();
         cx.notify();
@@ -1032,6 +1074,27 @@ impl Workbench {
 
     /// `cancelSearch`: a running search stops; its results stay.
     fn cancel_search(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-preview")]
+        {
+            self.search.story = None;
+            self.search.delayed = None;
+            if focus && let Some(previous) = self.search.previous_focus.take() {
+                if let Some(cancellation) = &self.search.cancellation {
+                    cancellation.cancel();
+                }
+                if previous == self.explorer.focus {
+                    self.show_view_container(super::view_locations::EXPLORER_CONTAINER, cx);
+                }
+                let previous = self.visible_return_focus(previous);
+                if previous == self.editor_focus {
+                    self.editor_text_focus_returned(cx);
+                }
+                window.focus(&previous, cx);
+                cx.notify();
+                return;
+            }
+            cx.notify();
+        }
         let Some(cancellation) = self.search.cancellation.as_ref() else { return };
         cancellation.cancel();
         if focus {
@@ -1042,6 +1105,9 @@ impl Workbench {
     /// `clearSearchResults`: with `clear_input` the inputs empty too, the include and exclude ones once the others are.
     pub(super) fn clear_search_results(&mut self, clear_input: bool, cx: &mut Context<Self>) {
         self.search.result = Default::default();
+        self.search.pattern = None;
+        self.search.collapsed.clear();
+        self.search.hovered = None;
         self.search.focus_and_select(None);
         self.search.message = None;
         self.search.warnings.clear();
@@ -1054,12 +1120,74 @@ impl Workbench {
             self.search.input_mut(SearchField::Query).value.set_value(String::new());
             self.search.input_mut(SearchField::Replace).value.set_value(String::new());
         }
+        self.invalidate_search();
+        cx.notify();
+    }
+
+    fn invalidate_search(&mut self) {
         self.search.delayed = None;
         if let Some(cancellation) = self.search.cancellation.take() {
             cancellation.cancel();
         }
         self.search.run = None;
         self.search.state = SearchUiState::Idle;
+        #[cfg(feature = "jde-preview")]
+        {
+            self.search.story = None;
+            self.search.typed_at = None;
+        }
+    }
+
+    #[cfg(all(test, feature = "jde-preview", feature = "screenshot"))]
+    pub(super) fn capture_search_stage(&mut self, scenario: &str, phase: f32, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_inputs.capture_wait = None;
+        self.clear_search_results(true, cx);
+        let now = cx.background_executor().now();
+        let accent = self.color("focusBorder").into();
+        if matches!(scenario, "stars" | "orbit" | "off") {
+            self.show_view_container(super::view_locations::EXPLORER_CONTAINER, cx);
+            window.focus(&self.editor_focus, cx);
+            if scenario != "off" {
+                let kind = if scenario == "stars" { Wait::Constellation } else { Wait::Orbit };
+                let mut story = Story::new(Cue::Waiting(kind), now, 90., accent, cx);
+                story.frozen = Some(phase);
+                self.quick_inputs.capture_wait = Some(story);
+            }
+            cx.notify();
+            return;
+        }
+        self.open_search_view(window, cx);
+        self.toggle_replace(Some(scenario == "replace"), window, cx);
+        if scenario == "start" {
+            self.focus_search_widget(false, false, window, cx);
+            return;
+        }
+        let term = if scenario == "empty" { "FlightPlannn" } else { "FlightPlan" };
+        self.search.input_mut(SearchField::Query).value.set_value(term.into());
+        if scenario == "replace" {
+            self.search.input_mut(SearchField::Replace).value.set_value("OrbitPlan".into());
+        }
+        if matches!(scenario, "empty" | "scan") {
+            let cue = if scenario == "scan" {
+                self.search.state = SearchUiState::SlowSearch;
+                Cue::Waiting(Wait::Scanner)
+            } else {
+                let (message, link) = no_results_message(true, false, "", "");
+                self.search.message = Some(vec![MessagePart::Text(message), MessagePart::Link(link)]);
+                Cue::Empty
+            };
+            let mut story = Story::new(cue, now, if cue == Cue::Empty { 140. } else { 132. }, accent, cx);
+            story.frozen = Some(phase);
+            self.search.story = Some(story);
+        } else {
+            let query = self.text_query(&self.search.configuration()).unwrap();
+            let mut result = SearchResult::default();
+            self.add_open_editor_matches(&query, false, &mut result);
+            self.search.result = result;
+            self.search.pattern = query.content_pattern;
+            self.update_result_count_message();
+        }
+        self.focus_search_widget(false, false, window, cx);
         cx.notify();
     }
 
@@ -1389,13 +1517,32 @@ impl Workbench {
         Outcome::done()
     }
 
-    /// `collapseDeepestExpandedLevel`: the expanded rows at the deepest level that has any collapse.
-    fn collapse_deepest_expanded_level(&mut self, cx: &mut Context<Self>) {
-        let rows = self.search.rows(&self.search_folders(), Some(&self.collapse_results()));
-        let expanded: Vec<_> = rows.iter().filter(|row| matches!(row.kind, RowKind::Folder { collapsed: false, .. } | RowKind::File { collapsed: false, .. })).collect();
-        let Some(deepest) = expanded.iter().map(|row| row.depth).max() else { return };
-        for row in expanded.into_iter().filter(|row| row.depth == deepest) {
-            self.search.collapsed.insert(row.key.clone(), true);
+    /// searchActionsTopBar.ts `collapseDeepestExpandedLevel`: files, then folders, then workspace roots.
+    fn collapse_deepest_expanded_level(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let folders = self.search_folders();
+        let rows = self.search.rows(&folders, Some(&self.collapse_results()));
+        let files = rows.iter().any(|row| matches!(row.kind, RowKind::File { collapsed: false, .. }));
+        let keep_roots = folders.len() > 1 && rows.iter().any(|row| row.depth > 1 && matches!(row.kind, RowKind::Folder { collapsed: false, .. }));
+        let mut hidden_below = None;
+        for row in &rows {
+            if hidden_below.is_some_and(|depth| row.depth > depth) {
+                if self.search.focused.as_ref() == Some(&row.key) {
+                    self.search.focus_and_select(Some(rows[0].key.clone()));
+                    self.search.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+                    window.focus(&self.search.focus, cx);
+                }
+            } else {
+                hidden_below = None;
+            }
+            let collapse = match row.kind {
+                RowKind::File { collapsed: false, .. } => true,
+                RowKind::Folder { collapsed: false, .. } => !files && (!keep_roots || row.depth > 1),
+                _ => false,
+            };
+            if collapse {
+                self.search.collapsed.insert(row.key.clone(), true);
+                hidden_below.get_or_insert(row.depth);
+            }
         }
         cx.notify();
     }

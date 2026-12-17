@@ -195,7 +195,7 @@ impl Workbench {
     /// of a container no bar has, as an extension's before the host registers it, keeps its entry after the item it
     /// followed. The window's own pinned view containers stay in the workspace (`setStoredPinnedViewContainersValue`);
     /// otherwise the other windows on the same profile storage follow the change (`onDidChangeValue`).
-    fn save_bar_items(&mut self, part: Part, ids: &[&str], unpinned: &[String], cx: &mut App) {
+    pub(super) fn save_bar_items(&mut self, part: Part, ids: &[&str], unpinned: &[String], cx: &mut App) {
         let in_other_bars: Vec<&str> = [Part::SideBar, Part::Panel, Part::AuxiliaryBar].into_iter().filter(|other| *other != part).flat_map(|other| self.bar_items(other)).map(|(id, _)| id).collect();
         let mut kept: Vec<(Option<String>, Value)> = Vec::new();
         let mut previous = None;
@@ -837,7 +837,12 @@ mod tests {
         let separator = ("---".to_owned(), false, false, None);
         let rest = [separator.clone(), item("Accounts", false, None), separator, item("Activity Bar Position >", false, None), item("Activity Bar Size >", false, None), item("Move Primary Side Bar Right", false, None)];
         let keys = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { ["⇧⌘E", "⇧⌘F", "⌃⇧G", "⇧⌘D", "⇧⌘X"] } else { ["Ctrl+Shift+E", "Ctrl+Shift+F", "Ctrl+Shift+G", "Ctrl+Shift+D", "Ctrl+Shift+X"] };
-        let containers = [item("Explorer", true, Some(keys[0])), item("Search", true, Some(keys[1])), item("Source Control", true, Some(keys[2])), item("Run and Debug", true, Some(keys[3])), item("Extensions", true, Some(keys[4]))];
+        let mut containers = vec![item("Explorer", true, Some(keys[0])), item("Search", true, Some(keys[1])), item("Source Control", true, Some(keys[2])), item("Run and Debug", true, Some(keys[3])), item("Extensions", true, Some(keys[4]))];
+        let mut unpin = vec!["workbench.view.scm", "workbench.view.debug", "workbench.view.extensions"];
+        if cfg!(feature = "jde-preview") {
+            containers.push(item("Testing", true, None));
+            unpin.push("workbench.view.testing");
+        }
         assert_eq!(right_click_activity_bar(&workbench, cx), [containers.as_slice(), rest.as_slice()].concat());
 
         workbench.update_in(cx, |workbench, window, cx| {
@@ -847,7 +852,7 @@ mod tests {
         assert!(cx.debug_bounds("workbench.view.search").is_none(), "an unpinned container leaves the bar");
         assert_eq!(right_click_activity_bar(&workbench, cx)[1], item("Search", false, Some(keys[1])));
 
-        for id in ["workbench.view.scm", "workbench.view.debug", "workbench.view.extensions"] {
+        for id in unpin {
             workbench.update_in(cx, |workbench, window, cx| {
                 let _ = workbench.execute_command(&format!("workbench.action.activityBar.togglePinned.{id}"), Vec::new(), window, cx);
             });

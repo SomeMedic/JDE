@@ -88,7 +88,10 @@ impl Workbench {
                 self.prepare_moved_view_panes(window, cx);
                 self.side_bar(window, cx)
             }
-            CachedPart::Grid(Part::Editor) => self.in_part(super::editor_groups::MAIN_PART, |workbench| workbench.editor_groups_part(window, cx)),
+            CachedPart::Grid(Part::Editor) => self.in_part(super::editor_groups::MAIN_PART, |workbench| {
+                let editor = workbench.editor_groups_part(window, cx);
+                workbench.scm_preview_editor(editor, window, cx)
+            }),
             CachedPart::Grid(Part::Panel) => self.panel_part(window, cx),
             CachedPart::Grid(Part::ActivityBar) => self.activity_bar(window, cx),
             CachedPart::Grid(Part::AuxiliaryBar) => self.auxiliary_bar_part(window, cx),

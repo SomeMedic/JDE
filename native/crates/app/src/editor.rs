@@ -820,7 +820,7 @@ pub struct OpenEditor {
     /// The ranges of the last Expand or Shrink Selection and the selections it made: kept while they are unchanged.
     smart_select: Option<(Vec<smart_select::SelectionRanges>, Vec<Selection>)>,
     cursor_states: cursor_undo::CursorStates,
-    /// Occurrences of the word at the cursor, by line and char range.
+    /// Occurrences of the word at the cursor, sorted by line. Same-line ties preserve provider order.
     pub highlights: Vec<(usize, Range<usize>)>,
     /// inPlaceReplace.ts `valueSetReplacement`: the replaced value's line and char range, under the version that made it.
     pub value_set_replacement: Option<(u32, usize, Range<usize>)>,
@@ -849,7 +849,7 @@ pub struct OpenEditor {
     max_line_width: f32,
     pub view_zones: Vec<view_zones::ViewZone>,
     /// The extension decorations `$trySetDecorations` set on the editor showing this model.
-    pub text_decorations: Vec<decoration_types::TextDecoration>,
+    pub text_decorations: decoration_types::TextDecorations,
     /// The model version this editor's cursors and folding regions were last placed in (`sync_with_model`).
     seen_version: u32,
     /// The snippet session of snippetController2.ts, its placeholders tracked through edits.
@@ -895,6 +895,15 @@ impl TextModel {
 }
 
 impl OpenEditor {
+    /// Only the occurrences in an inclusive viewport. The projection from model
+    /// lines to display rows must be monotone, but folding and sampling can map
+    /// several lines to the same row.
+    pub fn highlights_in(&self, first: usize, last: usize, row: impl Fn(usize) -> usize) -> &[(usize, Range<usize>)] {
+        let from = self.highlights.partition_point(|(line, _)| row(*line) < first);
+        let tail = &self.highlights[from..];
+        &tail[..tail.partition_point(|(line, _)| row(*line) <= last)]
+    }
+
     fn new(document: TextDocument, preview: bool, model_id: u32, undo_redo: edit_stack::UndoService) -> Self {
         let indentation = document.indentation;
         let guides = indent_guides(&document.lines, indentation.tab_size, indentation.indent_size(), document.off_side);
@@ -908,7 +917,7 @@ impl OpenEditor {
             let model = model.borrow();
             (model.version_id, word_wrap::WordWrap::new(&model.document.lines, model.document.too_large_for_tokenization))
         };
-        let mut editor = OpenEditor { seen_version, model, preview, sticky: false, model_id, selections: vec![Selection::default()], cursor_changed: false, last_added: 0, leftovers: Vec::new(), past_injections: None, column_select: None, selection_start: None, smart_select: None, cursor_states: Default::default(), highlights: Vec::new(), value_set_replacement: None, selection_anchor: None, folding: FoldingModel::default(), syntax_folding: false, folded_imports: false, folding_stale: false, sticky_model: Default::default(), folding_limit: folding::MAX_FOLDING_REGIONS_FOR_INDENT, folding_limited: None, sticky_outline: None, scroll: Scroll::default(), max_line_width: 0., view_zones: Vec::new(), snippet_session: None, auto_closed: Vec::new(), word_wrap, text_decorations: Vec::new(), injected_text: Vec::new(), cursor_style_override: None, line_numbers_override: None, peek_preview: None };
+        let mut editor = OpenEditor { seen_version, model, preview, sticky: false, model_id, selections: vec![Selection::default()], cursor_changed: false, last_added: 0, leftovers: Vec::new(), past_injections: None, column_select: None, selection_start: None, smart_select: None, cursor_states: Default::default(), highlights: Vec::new(), value_set_replacement: None, selection_anchor: None, folding: FoldingModel::default(), syntax_folding: false, folded_imports: false, folding_stale: false, sticky_model: Default::default(), folding_limit: folding::MAX_FOLDING_REGIONS_FOR_INDENT, folding_limited: None, sticky_outline: None, scroll: Scroll::default(), max_line_width: 0., view_zones: Vec::new(), snippet_session: None, auto_closed: Vec::new(), word_wrap, text_decorations: Default::default(), injected_text: Vec::new(), cursor_style_override: None, line_numbers_override: None, peek_preview: None };
         editor.refresh_highlights();
         editor.refresh_folding_ranges();
         editor

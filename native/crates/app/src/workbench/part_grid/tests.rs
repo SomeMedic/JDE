@@ -102,6 +102,9 @@ fn the_panel_sash_drags_back_a_snapped_editor_and_a_hidden_panel(cx: &mut TestAp
     let stores = stores();
     stores.workspace.lock().unwrap().set("workbench.panelpart.activepanelid", super::super::output_view::OUTPUT_VIEW_ID.to_string());
     let (workbench, window_cx) = open(None, &stores, cx);
+    // This test uses final grid coordinates, including the snapped, hidden-panel edge.
+    // Motion tests separately drag the seam while the panel is still opening.
+    workbench.read_with(window_cx, |w, _| w.part_grid.motion.seek_ms(Some(215)));
     window_cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-j"));
     let grid = |cx: &mut VisualTestContext| {
         workbench.read_with(cx, |workbench, _| {
@@ -117,17 +120,18 @@ fn the_panel_sash_drags_back_a_snapped_editor_and_a_hidden_panel(cx: &mut TestAp
     };
     let (Some([x, _, width, height]), _) = grid(window_cx) else { panic!("the editor shows") };
     let x = x + width / 2.;
-    // The sash fills the 4px gap after the editor, below the 35px title bar; up to the title bar snaps the editor.
-    drag(point(px(x), px(35. + height + 2.)), point(px(x), px(40.)), window_cx);
+    let top = workbench.read_with(window_cx, |workbench, _| workbench.title_bar_height(false));
+    let offset = if cfg!(feature = "jde-preview") { 0. } else { 2. };
+    drag(point(px(x), px(top + height + offset)), point(px(x), px(top + 5.)), window_cx);
     assert!(workbench.read_with(window_cx, |workbench, _| workbench.is_panel_maximized()));
-    drag(point(px(x), px(35. + 2.)), point(px(x), px(335.)), window_cx);
+    drag(point(px(x), px(top + 2.)), point(px(x), px(top + 300.)), window_cx);
     assert!(workbench.read_with(window_cx, |workbench, _| workbench.is_part_visible(Part::Editor) && !workbench.is_panel_maximized()));
 
     window_cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-j"));
     assert!(!workbench.read_with(window_cx, |workbench, _| workbench.is_part_visible(Part::Panel)));
     let (_, section) = grid(window_cx);
     // In the editor card's outer gap, 4px above the status bar.
-    drag(point(px(x), px(35. + section - 2.)), point(px(x), px(35. + section - 202.)), window_cx);
+    drag(point(px(x), px(top + section - 2.)), point(px(x), px(top + section - 202.)), window_cx);
     assert!(workbench.read_with(window_cx, |workbench, _| workbench.is_part_visible(Part::Panel)));
     assert!(!workbench.update_in(window_cx, |workbench, window, _| workbench.status_bar_focus.is_focused(window)));
 }
@@ -140,8 +144,9 @@ fn dragging_the_side_bar_sash_resizes_it_stores_the_size_and_past_half_its_minim
     let (workbench, window_cx) = open(Some(dir.clone()), &stores, cx);
     let side_bar_width = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.part_grid.grid.as_ref().unwrap().part_bounds(Part::SideBar).map_or(0., |bounds| bounds[2]));
     let width = side_bar_width(window_cx);
-    // The sash fills the 4px gap after the side bar, below the 35px title bar.
-    let sash = point(px(48. + width + 2.), px(300.));
+    let start = workbench.read_with(window_cx, |w, _| w.part_grid.grid.as_ref().unwrap().part_bounds(Part::SideBar).unwrap()[0]);
+    let offset = if cfg!(feature = "jde-preview") { 0. } else { 2. };
+    let sash = point(px(start + width + offset), px(300.));
     window_cx.simulate_mouse_move(sash, None, Modifiers::none());
     window_cx.simulate_mouse_down(sash, MouseButton::Left, Modifiers::none());
     window_cx.simulate_mouse_move(sash + point(px(40.), px(0.)), MouseButton::Left, Modifiers::none());
@@ -216,7 +221,8 @@ fn the_panel_moves_and_aligns_and_comes_back_where_it_was(cx: &mut TestAppContex
     assert_eq!(stores.workspace.lock().unwrap().get("workbench.panel.position"), Some("2"));
     assert_eq!(stores.profile.lock().unwrap().get("workbench.panel.alignment"), Some("justify"));
     // Under the empty window's hidden side bar, from the activity bar to the window's edge.
-    assert_eq!(bounds(Part::Panel, window_cx).unwrap()[0], 48.);
+    let rail = bounds(Part::ActivityBar, window_cx).unwrap()[2];
+    assert_eq!(bounds(Part::Panel, window_cx).unwrap()[0], rail);
     run("workbench.action.toggleMaximizedPanel", window_cx);
     assert!(workbench.read_with(window_cx, |workbench, _| !workbench.is_panel_maximized() && workbench.is_part_visible(Part::Editor)));
 
@@ -226,7 +232,7 @@ fn the_panel_moves_and_aligns_and_comes_back_where_it_was(cx: &mut TestAppContex
     window_cx.run_until_parked();
     run("workbench.action.alignPanelJustify", window_cx);
     window_cx.run_until_parked();
-    assert_eq!(bounds(Part::Panel, window_cx).unwrap()[..2], [48., 0.]);
+    assert_eq!(bounds(Part::Panel, window_cx).unwrap()[..2], [rail, 0.]);
     run("workbench.action.positionPanelLeft", window_cx);
     window_cx.run_until_parked();
     run("workbench.action.toggleMaximizedPanel", window_cx);
@@ -591,4 +597,159 @@ fn toggling_the_activity_bar_restores_its_location(cx: &mut TestAppContext) {
     }
     assert_eq!(locations, ["top", "hidden", "top"]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_rail_keeps_search_second_and_opens_actual_views(cx: &mut TestAppContext) {
+    use crate::workbench::search_view::SideBarView;
+    let (workbench, cx) = open(None, &stores(), cx);
+    let mut previous = None;
+    for (selector, view) in [
+        ("workbench.view.explorer", SideBarView::Explorer),
+        ("workbench.view.search", SideBarView::Search),
+        ("workbench.view.scm", SideBarView::Scm),
+        ("workbench.view.debug", SideBarView::Debug),
+        ("workbench.view.extensions", SideBarView::Extensions),
+        ("workbench.view.testing", SideBarView::Testing),
+    ] {
+        cx.run_until_parked();
+        let center = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}")).center();
+        if let Some(y) = previous {
+            assert!(center.y > y, "rail order at {selector}");
+        }
+        previous = Some(center.y);
+        cx.simulate_click(center, Modifiers::none());
+        assert!(workbench.read_with(cx, |w, _| w.side_bar_visible() && w.side_bar_view == view), "{selector}");
+    }
+    cx.simulate_keystrokes(&crate::keybindings::primary_keys("secondary-shift-f"));
+    assert!(workbench.read_with(cx, |w, _| w.side_bar_view == SideBarView::Search));
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_rail_opens_profiles_and_settings_and_preserves_manage_menu(cx: &mut TestAppContext) {
+    for selector in ["profiles", "manage"] {
+        let (workbench, cx) = open(None, &stores(), cx);
+        let button = cx.debug_bounds(selector).unwrap().center();
+        if selector == "manage" {
+            cx.simulate_mouse_down(button, MouseButton::Right, Modifiers::none());
+            cx.simulate_mouse_up(button, MouseButton::Right, Modifiers::none());
+            assert!(workbench.read_with(cx, |w, _| w.context_menu.is_some()));
+            cx.simulate_keystrokes("escape");
+        }
+        cx.simulate_click(button, Modifiers::none());
+        cx.run_until_parked();
+        assert!(workbench.update_in(cx, |w, window, _| if selector == "manage" {
+            w.settings_editor_focused(window)
+        } else {
+            w.profiles_editor_focused(window)
+        }), "{selector}");
+        cx.update(|window, _| window.remove_window());
+    }
+}
+
+#[cfg(feature = "jde-preview")]
+fn activate_rail_button(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext, bar: &'static str, key: &'static str, keyboard: bool) {
+    cx.run_until_parked();
+    let bounds = workbench.read_with(cx, |w, cx| w.drawn_action_bar_item_bounds(bar, key, cx));
+    if keyboard {
+        workbench.update_in(cx, |w, window, cx| window.focus(&w.action_bar_focus(bar, key, cx), cx));
+        cx.run_until_parked();
+        assert!(workbench.update_in(cx, |w, window, cx| w.action_bar_focus(bar, key, cx).is_focused(window)), "{key}");
+        cx.simulate_keystrokes("enter");
+        // GPUI only activates a focused button on key-up with the same focus generation.
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    } else {
+        cx.simulate_click(bounds.center(), Modifiers::none());
+    }
+    cx.run_until_parked();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_rail_routes_all_eight_buttons_by_click_and_enter_in_both_languages(app: &mut TestAppContext) {
+    use crate::workbench::search_view::SideBarView;
+    for russian in [false, true] {
+        // Reset the thread-local override even on panic. Never change the system language or argv.
+        let _language = crate::nls::test_pack::russian();
+        crate::nls::set_ui_russian(russian);
+        for keyboard in [false, true] {
+            let (workbench, cx) = open(None, &stores(), app);
+            workbench.read_with(cx, |w, _| {
+                let order = w.activity_bar_containers();
+                assert_eq!(order[1], ("workbench.view.search", crate::nls::tr("Search")));
+                assert_eq!(order[1].1 != "Search", russian);
+            });
+            for (key, expected) in [
+                ("workbench.view.explorer", SideBarView::Explorer),
+                ("workbench.view.search", SideBarView::Search),
+                ("workbench.view.scm", SideBarView::Scm),
+                ("workbench.view.debug", SideBarView::Debug),
+                ("workbench.view.extensions", SideBarView::Extensions),
+                ("workbench.view.testing", SideBarView::Testing),
+            ] {
+                activate_rail_button(&workbench, cx, "activity", key, keyboard);
+                assert!(workbench.read_with(cx, |w, _| w.side_bar_visible() && w.side_bar_view == expected), "{key} ru={russian} keyboard={keyboard}");
+            }
+            for key in ["profiles", "manage"] {
+                activate_rail_button(&workbench, cx, "global-activity", key, keyboard);
+                let focused = workbench.update_in(cx, |w, window, _| if key == "manage" { w.settings_editor_focused(window) } else { w.profiles_editor_focused(window) });
+                assert!(focused, "{key} ru={russian} keyboard={keyboard}");
+                // Profiles owns a modal group. The next click must not hit its backdrop.
+                if key == "profiles" {
+                    workbench.update_in(cx, |w, window, cx| w.close_modal_group(window, cx));
+                    cx.run_until_parked();
+                    assert!(workbench.read_with(cx, |w, _| !w.modal_group_open()));
+                }
+            }
+            cx.update(|window, _| window.remove_window());
+        }
+    }
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_rail_respects_profile_order_hidden_views_and_extension_registered_after_startup(app: &mut TestAppContext) {
+    use crate::workbench::search_view::SideBarView;
+    const EXTENSION: &str = "workbench.view.extension.todo-tree-container";
+    const SEARCH: &str = "workbench.view.search";
+    const DEBUG: &str = "workbench.view.debug";
+    const SCM: &str = "workbench.view.scm";
+    let stores = stores();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../port/fixtures/extensions/activity-bar-containers/todo-tree");
+    let extension = scan_extension(&fixtures, false).unwrap();
+    for reopened in [false, true] {
+        let _language = crate::nls::test_pack::russian();
+        crate::nls::set_ui_russian(reopened);
+        let (workbench, cx) = open(None, &stores, app);
+        workbench.update(cx, |w, cx| {
+            assert!(!w.activity_bar_containers().iter().any(|(id, _)| *id == EXTENSION));
+            w.set_tree_views(std::slice::from_ref(&extension), cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        if !reopened {
+            workbench.update_in(cx, |w, window, cx| {
+                w.drop_composite(SCM, Part::SideBar, Some(("workbench.view.explorer", true)), window, cx);
+                w.drop_composite(EXTENSION, Part::SideBar, Some((SEARCH, true)), window, cx);
+                // The per-container command only exists after a context menu has been built.
+                let _ = w.execute_command("show.toggleCompositePinned", vec![serde_json::json!(DEBUG)], window, cx);
+            });
+            cx.run_until_parked();
+        }
+        cx.update(|window, cx| drop(window.draw(cx)));
+        workbench.read_with(cx, |w, cx| {
+            let keys = w.activity_bar_containers().into_iter().map(|(key, _)| key).collect::<Vec<_>>();
+            assert_eq!(keys[..4], [SCM, "workbench.view.explorer", EXTENSION, SEARCH]);
+            assert!(w.unpinned_containers(Part::SideBar).iter().any(|id| id == DEBUG));
+            let y = |key| w.drawn_action_bar_item_bounds("activity", key, cx).center().y;
+            assert!(y(SCM) < y(EXTENSION) && y(EXTENSION) < y(SEARCH));
+        });
+        assert!(cx.debug_bounds(DEBUG).is_none());
+        activate_rail_button(&workbench, cx, "activity", SEARCH, reopened);
+        activate_rail_button(&workbench, cx, "activity", EXTENSION, reopened);
+        assert!(workbench.read_with(cx, |w, _| w.side_bar_visible() && w.side_bar_view == SideBarView::Contributed(EXTENSION)));
+        cx.update(|window, _| window.remove_window());
+    }
 }

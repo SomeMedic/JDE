@@ -11,6 +11,7 @@ use crate::menus::MenuAction;
 use crate::theme::load_theme;
 use crate::uri::Uri;
 use crate::workbench::Workbench;
+use super::EXPLORER_ROW_HEIGHT as ROW_HEIGHT;
 use crate::workbench::view_panes::{FILE_VIEW, PaneContainer};
 
 #[test]
@@ -41,6 +42,13 @@ fn explorer<'a>(name: &str, cx: &'a mut TestAppContext) -> (PathBuf, gpui::Entit
     });
     cx.run_until_parked();
     (dir, workbench, cx)
+}
+
+/// Positions in the rendered tree, in row units from its top. A fractional
+/// part of 0.5 hits the center, while root drops target either half of a row.
+fn explorer_positions(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext) -> impl Fn(f32) -> gpui::Point<gpui::Pixels> + use<> {
+    let bounds = workbench.read_with(cx, |workbench, _| workbench.explorer.scroll.bounds());
+    move |rows| point(bounds.center().x, bounds.origin.y + px(rows * ROW_HEIGHT))
 }
 
 fn select(workbench: &gpui::Entity<Workbench>, path: &Path, cx: &mut VisualTestContext) {
@@ -114,12 +122,12 @@ fn explorer_new_file_placeholder_never_outlives_its_edit(cx: &mut TestAppContext
 
 #[gpui::test]
 fn dragging_a_file_onto_a_folder_moves_it_and_alt_copies(cx: &mut TestAppContext) {
-    let (dir, _workbench, cx) = explorer("explorer-dnd", cx);
-    // Rows are 22px from y 96 under the section header: sub, then a.txt.
-    let (sub_row, file_row) = (point(px(120.), px(107.)), point(px(120.), px(129.)));
+    let (dir, workbench, cx) = explorer("explorer-dnd", cx);
+    let at = explorer_positions(&workbench, cx);
+    let (sub_row, file_row) = (at(0.5), at(1.5));
     let drag = |from, to, modifiers: Modifiers, cx: &mut VisualTestContext| {
         cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
-        cx.simulate_mouse_move(point(px(120.), px(118.)), MouseButton::Left, modifiers);
+        cx.simulate_mouse_move(at(1.), MouseButton::Left, modifiers);
         cx.simulate_mouse_move(to, MouseButton::Left, modifiers);
         cx.simulate_mouse_up(to, MouseButton::Left, modifiers);
         cx.run_until_parked();
@@ -130,7 +138,7 @@ fn dragging_a_file_onto_a_folder_moves_it_and_alt_copies(cx: &mut TestAppContext
     assert_eq!(names(&dir.join("sub")), ["a.txt"], "alt copies");
 
     // The copy opened sub/a.txt and revealing it expanded sub, so a.txt is the third row now.
-    drag(point(px(120.), px(151.)), sub_row, Modifiers::none(), cx);
+    drag(at(2.5), sub_row, Modifiers::none(), cx);
     assert_eq!(names(&dir), ["sub"]);
     assert_eq!(names(&dir.join("sub")), ["a.txt"], "the moved file replaces the copy");
     std::fs::remove_dir_all(&dir).unwrap();
@@ -154,10 +162,10 @@ fn dragging_in_a_provider_folder_moves_the_provider_resources(cx: &mut TestAppCo
         workbench
     });
     cx.run_until_parked();
-    // Rows are 22px from y 96 under the section header: sub, then a.txt.
-    let (sub_row, file_row) = (point(px(120.), px(107.)), point(px(120.), px(129.)));
+    let at = explorer_positions(&workbench, cx);
+    let (sub_row, file_row) = (at(0.5), at(1.5));
     cx.simulate_mouse_down(file_row, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(point(px(120.), px(118.)), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(1.), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(sub_row, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_up(sub_row, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
@@ -179,8 +187,8 @@ fn files_dropped_from_finder_copy_into_the_folder_under_the_pointer(cx: &mut Tes
         cx.simulate_event(gpui::FileDropEvent::Submit { position: at });
         cx.run_until_parked();
     };
-    // Rows are 22px from y 96 under the section header: sub, then a.txt; the empty area follows.
-    let (sub_row, third_row) = (point(px(120.), px(107.)), point(px(120.), px(151.)));
+    let at = explorer_positions(&workbench, cx);
+    let (sub_row, third_row) = (at(0.5), at(2.5));
 
     drop(&["dropped.txt"], sub_row, cx);
     assert_eq!(names(&dir.join("sub")), ["dropped.txt"]);
@@ -228,14 +236,14 @@ fn merge_folders_moves_into_the_existing_folder_and_deletes_the_emptied_sources(
 /// merges into it (the skipped dialog picks Merge, its first button).
 #[gpui::test]
 fn a_dropped_folder_merges_into_the_existing_one(cx: &mut TestAppContext) {
-    let (dir, _workbench, cx) = explorer("explorer-import-merge", cx);
+    let (dir, workbench, cx) = explorer("explorer-import-merge", cx);
     std::fs::create_dir_all(dir.join("sub/inner")).unwrap();
     std::fs::write(dir.join("sub/inner/kept.txt"), "kept").unwrap();
     let finder = dir.with_extension("finder");
     std::fs::create_dir_all(finder.join("inner")).unwrap();
     std::fs::write(finder.join("inner/added.txt"), "added").unwrap();
     // sub's row; a drop on a root would ask to add the folder to the workspace first.
-    let at = point(px(120.), px(107.));
+    let at = explorer_positions(&workbench, cx)(0.5);
     let paths = gpui::ExternalPaths(vec![finder.join("inner")].into());
     cx.simulate_event(gpui::FileDropEvent::Entered { position: at, paths });
     cx.simulate_event(gpui::FileDropEvent::Pending { position: at });
@@ -337,7 +345,8 @@ fn menu_titles(workbench: &gpui::Entity<Workbench>, cx: &mut VisualTestContext) 
 #[gpui::test]
 fn the_context_menu_selects_the_row_and_runs_its_items_with_keys_and_clicks(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("explorer-context-menu", cx);
-    let file_row = point(px(120.), px(129.));
+    let at = explorer_positions(&workbench, cx);
+    let file_row = at(1.5);
     cx.simulate_mouse_down(file_row, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(file_row, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
@@ -346,11 +355,13 @@ fn the_context_menu_selects_the_row_and_runs_its_items_with_keys_and_clicks(cx: 
 
     // The pointer focuses the item under it; Down goes on from there and skips the separator; Enter runs it.
     let focused = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.context_menu.as_ref().unwrap().levels[0].focused);
-    cx.simulate_mouse_move(point(px(150.), px(148.)), None, Modifiers::none());
+    let origin = workbench.read_with(cx, |workbench, _| workbench.context_menu.as_ref().unwrap().levels[0].origin);
+    let first_item = origin + point(px(30.), px(5. + 12.));
+    cx.simulate_mouse_move(first_item, None, Modifiers::none());
     assert_eq!(focused(cx), Some(0));
-    cx.simulate_mouse_move(point(px(150.), px(700.)), None, Modifiers::none());
+    cx.simulate_mouse_move(at(0.5), None, Modifiers::none());
     assert_eq!(focused(cx), None);
-    cx.simulate_mouse_move(point(px(150.), px(148.)), None, Modifiers::none());
+    cx.simulate_mouse_move(first_item, None, Modifiers::none());
     cx.simulate_keystrokes("pagedown");
     assert_eq!(focused(cx), Some(16));
     cx.simulate_keystrokes("pageup down down down down down down down down down down");
@@ -361,7 +372,7 @@ fn the_context_menu_selects_the_row_and_runs_its_items_with_keys_and_clicks(cx: 
     cx.simulate_keystrokes("escape");
 
     // Below the rows: the folder's items; Escape hides the menu and gives the tree its focus back.
-    let empty = point(px(120.), px(300.));
+    let empty = at(6.5);
     cx.simulate_mouse_move(empty, None, Modifiers::none());
     cx.simulate_mouse_down(empty, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
@@ -379,8 +390,8 @@ fn the_context_menu_selects_the_row_and_runs_its_items_with_keys_and_clicks(cx: 
     // A click runs the item only 100ms after the menu showed; with Alt, Delete is Delete Permanently.
     // Items are 24px from the border and the 4px padding, the separators 11px.
     cx.simulate_mouse_down(file_row, MouseButton::Right, Modifiers::none());
-    let top = workbench.read_with(cx, |workbench, _| f32::from(workbench.context_menu.as_ref().unwrap().levels[0].origin.y));
-    let delete = point(px(150.), px(top + 5. + 24. * 11. + 11. * 5. + 12.));
+    let origin = workbench.read_with(cx, |workbench, _| workbench.context_menu.as_ref().unwrap().levels[0].origin);
+    let delete = origin + point(px(30.), px(5. + 24. * 11. + 11. * 5. + 12.));
     cx.simulate_mouse_down(delete, MouseButton::Left, Modifiers::alt());
     cx.simulate_mouse_up(delete, MouseButton::Left, Modifiers::alt());
     assert!(workbench.read_with(cx, |workbench, _| workbench.context_menu.is_some()), "too early");
@@ -397,7 +408,8 @@ fn the_context_menu_selects_the_row_and_runs_its_items_with_keys_and_clicks(cx: 
 #[gpui::test]
 fn alt_enter_runs_the_alt_command_of_the_focused_item(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("explorer-context-menu-alt-enter", cx);
-    let file_row = point(px(120.), px(129.));
+    let at = explorer_positions(&workbench, cx);
+    let file_row = at(1.5);
     cx.simulate_mouse_down(file_row, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(file_row, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
@@ -584,7 +596,7 @@ fn a_folder_dropped_on_the_root_is_added_to_the_workspace(cx: &mut TestAppContex
         workbench
     });
     cx.run_until_parked();
-    let below_rows = point(px(120.), px(400.));
+    let below_rows = explorer_positions(&workbench, cx)(6.5);
     let paths = gpui::ExternalPaths(vec![dir.join("dropped")].into());
     cx.simulate_event(gpui::FileDropEvent::Entered { position: below_rows, paths });
     cx.simulate_event(gpui::FileDropEvent::Pending { position: below_rows });
@@ -620,10 +632,10 @@ fn dragging_a_root_reorders_the_workspace_folders(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let folders = |cx: &mut VisualTestContext| workbench.read_with(cx, |workbench, _| workbench.workspace().unwrap().folders.iter().map(|folder| folder.name.clone()).collect::<Vec<_>>());
-    // Root rows are 22px from y 96: one, two, three.
+    let at = explorer_positions(&workbench, cx);
     let drag = |from, to, cx: &mut VisualTestContext| {
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(point(px(120.), px(140.)), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(at(2.), MouseButton::Left, Modifiers::none());
         cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
         let root_drop = workbench.read_with(cx, |workbench, _| workbench.explorer.root_drop.clone().map(|drop| (drop.target.map(|target| super::file_name(&target)), drop.after)));
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
@@ -633,18 +645,18 @@ fn dragging_a_root_reorders_the_workspace_folders(cx: &mut TestAppContext) {
     // A folder change restarts the file watcher, whose thread reports to the test scheduler.
     cx.executor().allow_parking();
     // The first folder stays: changing it restarts the extension host.
-    assert_eq!(drag(point(px(120.), px(151.)), point(px(120.), px(121.)), cx), Some((Some("two".into()), false)));
+    assert_eq!(drag(at(2.5), at(1.2), cx), Some((Some("two".into()), false)));
     assert_eq!(folders(cx), ["one", "Third", "two"]);
-    assert_eq!(drag(point(px(120.), px(129.)), point(px(120.), px(400.)), cx), Some((None, true)));
+    assert_eq!(drag(at(1.5), at(6.5), cx), Some((None, true)));
     assert_eq!(folders(cx), ["one", "two", "Third"]);
-    assert_eq!(drag(point(px(120.), px(129.)), point(px(120.), px(158.)), cx), Some((Some("three".into()), true)));
+    assert_eq!(drag(at(1.5), at(2.8), cx), Some((Some("three".into()), true)));
     assert_eq!(folders(cx), ["one", "Third", "two"]);
     // `confirmDragAndDrop` names the dragged root by its workspace folder.
     workbench.update(cx, |workbench, _| {
         workbench.skip_dialogs = false;
         workbench.settings.lock().unwrap().update_value("window.dialogStyle", Some(&serde_json::json!("custom")), config::service::Target::User, None, &[]).unwrap();
     });
-    drag(point(px(120.), px(129.)), point(px(120.), px(400.)), cx);
+    drag(at(1.5), at(6.5), cx);
     let message = workbench.read_with(cx, |workbench, _| workbench.dialogs.first().map(|shown| shown.dialog.message.clone()));
     assert_eq!(message.as_deref(), Some("Are you sure you want to change the order of root folder 'Third' in your workspace?"));
     // Cancel.
@@ -680,7 +692,8 @@ fn extension_items_follow_the_right_clicked_rows_resource(cx: &mut TestAppContex
         } }).into(),
     };
     workbench.update(cx, |workbench, _| workbench.menus.extend(crate::menus::extension_menus(&[extension])));
-    let file_row = point(px(120.), px(129.));
+    let at = explorer_positions(&workbench, cx);
+    let file_row = at(1.5);
     cx.simulate_mouse_down(file_row, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(menu_titles(&workbench, cx), ["Open Text Preview", "Open to the Side", "Open With...", "Reveal in Finder", "Open in Integrated Terminal", "---", "Select for Compare", "---", "Open Timeline", "---", "Cut", "Copy", "---", "Copy Path", "Copy Relative Path", "---", "Rename...", "Delete"]);
@@ -688,7 +701,7 @@ fn extension_items_follow_the_right_clicked_rows_resource(cx: &mut TestAppContex
     let resource = workbench.read_with(cx, |workbench, _| workbench.context_menu.as_ref().unwrap().args[0].clone());
     assert_eq!(resource["$mid"], 1);
     cx.simulate_keystrokes("escape");
-    let folder_row = point(px(120.), px(107.));
+    let folder_row = at(0.5);
     cx.simulate_mouse_down(folder_row, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
     assert!(!menu_titles(&workbench, cx).contains(&"Open Text Preview".to_string()));
@@ -805,7 +818,7 @@ fn auto_reveal_centers_a_deep_file_below_the_sticky_rows(cx: &mut TestAppContext
     cx.run_until_parked();
     workbench.update(cx, |workbench, _| {
         let index = workbench.folder.as_ref().unwrap().rows().iter().position(|row| row.path == deep.join("f100.txt")).unwrap();
-        workbench.explorer.scroll.set_offset(gpui::point(px(0.), px(22. - index as f32 * 22.)));
+        workbench.explorer.scroll.set_offset(gpui::point(px(0.), px(ROW_HEIGHT - index as f32 * ROW_HEIGHT)));
     });
     cx.run_until_parked();
     let covered = workbench.read_with(cx, |workbench, _| workbench.tree_sticky_rows(ListId::Explorer, &workbench.tree_depths(ListId::Explorer)).len());
@@ -818,10 +831,10 @@ fn auto_reveal_centers_a_deep_file_below_the_sticky_rows(cx: &mut TestAppContext
         let index = tree.rows().iter().position(|row| tree.focused.as_ref() == Some(&row.path)).unwrap();
         let sticky = workbench.tree_sticky_rows(ListId::Explorer, &workbench.tree_depths(ListId::Explorer));
         let scroll_top = -f32::from(workbench.explorer.scroll.offset().y);
-        (index as f32 * 22. - scroll_top, sticky.last().unwrap().position + 22., f32::from(workbench.explorer.scroll.bounds().size.height))
+        (index as f32 * ROW_HEIGHT - scroll_top, sticky.last().unwrap().position + ROW_HEIGHT, f32::from(workbench.explorer.scroll.bounds().size.height))
     });
-    assert!(row_top >= sticky_bottom && row_top + 22. <= viewport, "row at {row_top}, sticky rows to {sticky_bottom}, view {viewport}");
-    assert_eq!(row_top, 132. + (viewport - 132. - 22.) / 2., "centered below the six sticky rows of sub/ and d1/ to d5/");
+    assert!(row_top >= sticky_bottom && row_top + ROW_HEIGHT <= viewport, "row at {row_top}, sticky rows to {sticky_bottom}, view {viewport}");
+    assert_eq!(row_top, 6. * ROW_HEIGHT + (viewport - 6. * ROW_HEIGHT - ROW_HEIGHT) / 2., "centered below the six sticky rows of sub/ and d1/ to d5/");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -846,8 +859,8 @@ fn a_file_opened_before_the_first_layout_reveals_once_the_tree_has_its_height(cx
     cx.run_until_parked();
     workbench.read_with(cx, |workbench, _| {
         let viewport = f32::from(workbench.explorer.scroll.bounds().size.height);
-        let row_top = 101. * 22. + f32::from(workbench.explorer.scroll.offset().y);
-        assert_eq!(row_top, 22. + (viewport - 22. - 22.) / 2., "view {viewport}");
+        let row_top = 101. * ROW_HEIGHT + f32::from(workbench.explorer.scroll.offset().y);
+        assert_eq!(row_top, ROW_HEIGHT + (viewport - ROW_HEIGHT - ROW_HEIGHT) / 2., "view {viewport}");
     });
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -963,7 +976,7 @@ fn page_keys_move_the_focus_by_the_rows_in_view(cx: &mut TestAppContext) {
     }
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    let page = workbench.read_with(cx, |workbench, _| (f32::from(workbench.explorer.scroll.bounds().size.height) / 22.).floor() as usize);
+    let page = workbench.read_with(cx, |workbench, _| (f32::from(workbench.explorer.scroll.bounds().size.height) / ROW_HEIGHT).floor() as usize);
     let focused_index = |cx: &mut VisualTestContext| {
         let path = focused(&workbench, cx).unwrap();
         workbench.read_with(cx, |workbench, _| workbench.folder.as_ref().unwrap().rows().iter().position(|row| row.path == path).unwrap())
@@ -1103,7 +1116,8 @@ fn list_click_settings_change_what_clicks_do(cx: &mut TestAppContext) {
     workbench.update(cx, |workbench, _| {
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), user.clone(), None)));
     });
-    let (sub_row, file_row) = (point(px(120.), px(107.)), point(px(120.), px(129.)));
+    let at = explorer_positions(&workbench, cx);
+    let (sub_row, file_row) = (at(0.5), at(1.5));
     let state = |cx: &mut VisualTestContext| {
         workbench.read_with(cx, |workbench, _| {
             let tree = workbench.folder.as_ref().unwrap();
@@ -1214,21 +1228,22 @@ fn the_context_menu_hands_a_root_its_uri(cx: &mut TestAppContext) {
     let vfs_folder = WorkspaceFolder::new(Uri::new("vscode-vfs", "github", &vfs_path, "", "").unwrap(), "vfs".into());
     let revived = json!({ "$mid": 1, "scheme": "vscode-vfs", "authority": "github", "path": vfs_path, "query": "", "fragment": "" });
     let local = |path: &Path| exthost::scan::file_uri(path);
-    // Rows are 22px from y 96: a single folder that does not resolve shows its root as the one row.
-    let (below, first_row) = (point(px(120.), px(500.)), point(px(120.), px(107.)));
+    // A single folder that does not resolve shows its root as the one row.
 
     let (workbench, host, window_cx) = command_explorer(Workspace { file: None, folders: vec![vfs_folder.clone()], transient: false }, cx);
     let enopro = format!("ENOPRO: No file system provider found for resource '{}'", vfs_folder.uri().to_string(false));
     workbench.update(window_cx, |workbench, _| workbench.folder.as_ref().unwrap().set_provider_children(dir.clone(), Err(files::provider_error("Unavailable", enopro))));
     window_cx.run_until_parked();
-    assert_eq!(root_command_args(&workbench, &host, below, window_cx), [json!("root.cmd"), revived.clone(), json!([])], "empty space");
-    assert_eq!(root_command_args(&workbench, &host, first_row, window_cx), [json!("root.cmd"), revived.clone(), json!([revived])], "the root row, selected");
+    let at = explorer_positions(&workbench, window_cx);
+    assert_eq!(root_command_args(&workbench, &host, at(6.5), window_cx), [json!("root.cmd"), revived.clone(), json!([])], "empty space");
+    assert_eq!(root_command_args(&workbench, &host, at(0.5), window_cx), [json!("root.cmd"), revived.clone(), json!([revived])], "the root row, selected");
 
     // A workspace shows its folders as rows: the vfs root first, then a `file` root, both selected with a click and a
     // Cmd-click. The `file` root's entry is the same bytes either way; it pins the order of the selection.
     let roots = vec![vfs_folder, WorkspaceFolder::file(dir.join("local"), "local".into())];
     let (workbench, host, window_cx) = command_explorer(Workspace { file: Some(dir.join("w.code-workspace")), folders: roots, transient: false }, cx);
-    let second_row = point(px(120.), px(129.));
+    let at = explorer_positions(&workbench, window_cx);
+    let (first_row, second_row) = (at(0.5), at(1.5));
     for (row, modifiers) in [(first_row, Modifiers::none()), (second_row, Modifiers::command())] {
         window_cx.simulate_mouse_down(row, MouseButton::Left, modifiers);
         window_cx.simulate_mouse_up(row, MouseButton::Left, modifiers);
@@ -1237,7 +1252,8 @@ fn the_context_menu_hands_a_root_its_uri(cx: &mut TestAppContext) {
     assert_eq!(root_command_args(&workbench, &host, first_row, window_cx), [json!("root.cmd"), revived.clone(), json!([revived, local(&dir.join("local"))])], "a selection of roots");
 
     let (workbench, host, window_cx) = command_explorer(Workspace::folder(dir.clone()), cx);
-    assert_eq!(root_command_args(&workbench, &host, below, window_cx), [json!("root.cmd"), local(&dir), json!([])], "a file root is as before");
+    let at = explorer_positions(&workbench, window_cx);
+    assert_eq!(root_command_args(&workbench, &host, at(6.5), window_cx), [json!("root.cmd"), local(&dir), json!([])], "a file root is as before");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

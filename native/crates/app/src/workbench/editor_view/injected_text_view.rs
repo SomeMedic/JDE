@@ -3,15 +3,49 @@
 
 use std::ops::Range;
 
-use gpui::{AnyElement, Context, Div, HighlightStyle, StyledText, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, HighlightStyle, Rgba, StyledText, div, prelude::*, px};
 
 use super::{EditorMetrics, Workbench};
 use crate::editor::injected_text::{InjectionOwner, LineLayout};
-use crate::editor::{OpenEditor, push_drawn_char};
+use crate::editor::{OpenEditor, expand_tabs, push_drawn_char};
+
+pub(super) type SelectionInk<'a> = Option<(&'a [Range<usize>], Rgba)>;
+
+/// Selection columns are model characters. Use the same byte map as the drawn text, including
+/// adjusted tab stops, and give selection ink precedence over token colors even on plain text.
+fn selection_runs(runs: Vec<(Range<usize>, HighlightStyle)>, bytes: &[usize], selection: SelectionInk<'_>) -> Vec<(Range<usize>, HighlightStyle)> {
+    let Some((ranges, color)) = selection else { return runs };
+    let style = HighlightStyle { color: Some(color.into()), ..Default::default() };
+    let byte = |column: usize| bytes[column.min(bytes.len() - 1)];
+    let selected: Vec<_> = ranges.iter().map(|range| (byte(range.start)..byte(range.end), style)).filter(|(range, _)| !range.is_empty()).collect();
+    super::text_decorations::overlay_text_decoration_styles(runs, &selected)
+}
+
+/// Overflow lines only draw a prefix, without the injected text layout. Never build a map for
+/// the hidden tail or for unselected lines.
+pub(super) fn overflow_text(text: &str, tab_size: usize, runs: impl Iterator<Item = (Range<usize>, HighlightStyle)>, selection: SelectionInk<'_>) -> StyledText {
+    let mut bytes = Vec::new();
+    let rendered = if selection.is_some() {
+        let mut rendered = String::with_capacity(text.len());
+        let mut visible = 0;
+        bytes.push(0);
+        for c in text.chars() {
+            visible += push_drawn_char(&mut rendered, c, visible, tab_size);
+            bytes.push(rendered.len());
+        }
+        rendered
+    } else {
+        expand_tabs(text, tab_size)
+    };
+    let len = rendered.len();
+    let runs = runs.filter(|(range, _)| range.start < len).map(|(range, style)| (range.start..range.end.min(len), style)).collect();
+    StyledText::new(rendered).with_highlights(selection_runs(runs, &bytes, selection))
+}
 
 /// The drawn line of `text` cut at the injected texts' columns; `runs` are by bytes of `expand_tabs(text)`.
-pub(super) fn line_text_pieces(runs: Vec<(Range<usize>, HighlightStyle)>, text: &str, layout: &LineLayout, tab_size: usize, char_width: f32) -> Vec<Div> {
+pub(super) fn line_text_pieces(runs: Vec<(Range<usize>, HighlightStyle)>, text: &str, layout: &LineLayout, tab_size: usize, char_width: f32, selection: SelectionInk<'_>) -> Vec<Div> {
     let (rendered, bytes, runs) = drawn_line(runs, text, layout, tab_size);
+    let runs = selection_runs(runs, &bytes, selection);
     let mut cuts: Vec<usize> = layout.injection_x().map(|(index, _)| layout.injection_column(index)).filter(|column| *column > 0).collect();
     cuts.dedup();
     let byte = |column: usize| bytes[column.min(bytes.len() - 1)];
@@ -87,6 +121,26 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halo_selection_preserves_style_and_maps_injected_tabs_and_utf8() {
+        let layout = LineLayout::new("a\tяb", 4, [(1, 2., "xy")]);
+        let token = HighlightStyle { color: Some(gpui::rgb(0x113355).into()), font_style: Some(gpui::FontStyle::Italic), ..Default::default() };
+        let (rendered, bytes, runs) = drawn_line(vec![(0..7, token)], "a\tяb", &layout, 4);
+        assert_eq!(rendered, "a яb");
+        assert_eq!(selection_runs(runs.clone(), &bytes, None), runs);
+        let color = gpui::rgb(0xffffff);
+        let selected = HighlightStyle { color: Some(color.into()), ..token };
+        let selection = 1..3;
+        assert_eq!(selection_runs(runs, &bytes, Some((std::slice::from_ref(&selection), color))), vec![(0..1, token), (1..4, selected), (4..5, token)]);
+    }
+
+    #[test]
+    fn halo_selection_colors_plain_text_and_clips_to_visible_prefix() {
+        let color = gpui::rgb(0xffffff);
+        let selected = HighlightStyle { color: Some(color.into()), ..Default::default() };
+        assert_eq!(selection_runs(vec![], &[0, 1, 2, 4, 5], Some((&[3..8, 0..1, 6..9], color))), vec![(0..1, selected), (4..5, selected)]);
+    }
 
     #[test]
     fn a_tab_after_injected_chars_draws_to_their_tab_stop() {

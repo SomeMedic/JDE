@@ -273,8 +273,10 @@ impl Tokenization {
         if !self.has_grammar() {
             return default_run;
         }
-        self.tokenize_for_view(lines, index);
-        let tokenized = self.lines.borrow();
+        // The minimap can sample the end of the document on the first frame.
+        // Consume available tokens only. Background tokenization fills the rest
+        // and render_lines checks the color runs again on the next draw.
+        let tokenized = self.synced(lines);
         let tokens = &tokenized.tokens[index];
         if tokens.is_empty() {
             return default_run;
@@ -561,7 +563,15 @@ impl Tokenization {
     /// token in `language` (`nullTokenize`).
     fn document_brackets(&self, theme: &textmate::Theme, languages: &Languages, lines: &[String], language: &str, plain: bool) -> DocumentBrackets {
         match &self.backend {
-            Backend::TextMate(_) => self.tokenize_for(lines, Duration::MAX, BRACKET_TOKENIZE_LINES),
+            Backend::TextMate(_) => {
+                // Edits clear the viewport. Keep the usual repair budget for
+                // those and for explicit pair matching, independent of paint.
+                // Painting a fresh viewport already tokenized its visible lines.
+                // Leave offscreen work to the scheduled background tokenizer.
+                if plain || self.lines.borrow().viewport.is_none() {
+                    self.tokenize_for(lines, Duration::MAX, BRACKET_TOKENIZE_LINES);
+                }
+            }
             Backend::TreeSitter(backend) => {
                 let viewport = backend.borrow().viewport();
                 let mut store = self.synced(lines);
@@ -619,7 +629,7 @@ impl Tokenization {
     /// guessed start state, and the background tokenizes them again (`requestTokens`); true then.
     fn tokenize_heuristically(&self, lines: &[String], first: usize, last: usize) -> bool {
         let first_invalid = self.synced(lines).invalid.min().unwrap_or(usize::MAX);
-        if last <= first_invalid {
+        if last < first_invalid {
             return false;
         }
         if first <= first_invalid {
@@ -1071,6 +1081,39 @@ mod tests {
         assert_eq!(tokens.highlights(&theme, &languages, &lines, last, 4), colored);
     }
 
+    #[test]
+    fn scrolling_leaves_offscreen_brackets_to_the_background_tokenizer() {
+        let extensions = exthost::scan::scan_builtin_extensions(&Path::new(env!("VSCODE_SRC")).join("extensions")).unwrap();
+        let languages = Languages::new(&extensions);
+        let theme = load_theme(&extensions, "Dark Modern").unwrap();
+        let lines = vec!["f(1);".to_string(); 512];
+        let tokens = Tokenization::new(languages.grammars.grammar("typescript"));
+        tokens.tokenize_viewport(&lines, 0, 40);
+        let first = tokens.highlights(&theme, &languages, &lines, 0, 4);
+        for last in 41..100 {
+            tokens.tokenize_viewport(&lines, last - 40, last);
+            assert_eq!(tokens.highlights(&theme, &languages, &lines, last, 4), first);
+            let next = tokens.first_untrusted_line(&lines).unwrap();
+            assert_eq!(next, last + 1);
+        }
+    }
+
+    #[test]
+    fn minimap_scroll_does_not_force_tokenization_to_a_distant_line() {
+        let extensions = exthost::scan::scan_builtin_extensions(&Path::new(env!("VSCODE_SRC")).join("extensions")).unwrap();
+        let languages = Languages::new(&extensions);
+        let theme = load_theme(&extensions, "Dark Modern").unwrap();
+        let lines = vec!["const x = 1;".to_owned(); 2000];
+        let last = lines.len() - 1;
+        let mut tokens = Tokenization::new(languages.grammars.grammar("typescript"));
+        let colors = Tokenization::minimap_colors(&theme);
+        let untrusted = tokens.first_untrusted_line(&lines);
+        assert_eq!(tokens.minimap_runs(&theme, &colors, &lines, last), [(lines[last].len(), colors[1])]);
+        assert_eq!(tokens.first_untrusted_line(&lines), untrusted);
+        while tokens.tokenize_in_background(&lines, Duration::from_millis(10)) {}
+        assert!(tokens.minimap_runs(&theme, &colors, &lines, last).len() > 1);
+    }
+
     /// Typing latency on a 52k-line TypeScript file (textModel.ts repeated): the median per edit of one typed char
     /// then the tokens of 60 visible lines, the bracket match, the section headers and the unicode highlights, at lines
     /// 100, 25000 and 49000; the gate is a p95 under 16 ms per edit. Also the gates of port/notes.md "Scheduling differences".
@@ -1166,7 +1209,7 @@ mod tests {
         // An extension decoration with its `before` content on every line, as the IntelliJ-style blame gutter sets
         // them: each edit moves them all.
         let lines = editor.document().lines.len();
-        editor.text_decorations = (0..lines).map(|line| crate::editor::decoration_types::TextDecoration::new("blame", crate::editor::Position::new(line, 0), crate::editor::Position::new(line, 0))).collect();
+        editor.text_decorations.update(|entries| *entries = (0..lines).map(|line| crate::editor::decoration_types::TextDecoration::new("blame", crate::editor::Position::new(line, 0), crate::editor::Position::new(line, 0))).collect());
         let gutter = |line: usize| crate::editor::injected_text::InjectedText {
             position: crate::editor::Position::new(line, 0),
             columns: 30.,

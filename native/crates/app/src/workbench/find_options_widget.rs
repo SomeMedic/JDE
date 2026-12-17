@@ -74,6 +74,7 @@ impl Workbench {
         let state = &self.find.controller.state;
         let widget = div()
             .id("find-options-widget")
+            .when(cfg!(feature = "jde-preview"), |widget| widget.p(px(3.)))
             .absolute()
             .top(px(10.))
             .right(px(self.editors.viewport.vertical_scrollbar_width + minimap_width))
@@ -82,7 +83,8 @@ impl Workbench {
             .text_color(self.foreground_or("editorWidget.foreground"))
             .when_some(self.theme.color("contrastBorder"), |widget, border| widget.border_2().border_color(border))
             // --vscode-shadow-lg.
-            .shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }])
+            .when(!cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast(), |widget| widget.shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }]))
+            .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 10.))
             .occlude()
             .on_hover(cx.listener(|workbench, hovered: &bool, _, cx| match hovered {
                 true => workbench.find.options_widget.hide = None,

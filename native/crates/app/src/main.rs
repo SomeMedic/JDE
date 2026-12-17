@@ -92,6 +92,8 @@ mod power;
 // The process explorer (milestone 19 handoff) is its first caller; until then only its tests build it.
 mod ps;
 mod product;
+#[cfg(feature = "jde-preview")]
+mod preview;
 mod update;
 mod profile_template;
 mod timer;
@@ -191,6 +193,11 @@ fn main() -> anyhow::Result<()> {
         cli::route_stdio_to_console();
     }
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "jde-preview")]
+    if args.get(1).is_some_and(|arg| arg == "--jde-preview-id") {
+        println!("{}", preview::PROFILE);
+        return Ok(());
+    }
     if args.get(1).is_some_and(|arg| arg == update::install::APPLY_UPDATE) {
         return update::install::apply_update(&args[2..]);
     }
@@ -273,6 +280,8 @@ fn main() -> anyhow::Result<()> {
     // Built-ins need NLS, but neither user extensions nor the desktop event loop.
     // Overlap their manifest reads with storage and native application setup.
     let scan_root = app_root.clone();
+    #[cfg(feature = "jde-preview")]
+    let fonts = preview::load_fonts(&app_root)?;
     let scan = std::thread::Builder::new().name("builtin-extensions".into()).spawn(move || {
         let result = scan_system_extensions(&scan_root);
         perf::mark("code/didScanExtensions");
@@ -310,6 +319,8 @@ fn main() -> anyhow::Result<()> {
     let no_cli_paths = positional.is_empty() && parsed.strings("folder-uri").is_empty();
     application.run(move |cx: &mut App| {
         perf::mark("code/mainAppReady");
+        #[cfg(feature = "jde-preview")]
+        preview::register_fonts(fonts, cx);
         workbench::accessibility::watch_assistive_apps(cx);
         #[cfg(target_os = "linux")]
         webview::pump_gtk(cx);
@@ -329,6 +340,13 @@ fn main() -> anyhow::Result<()> {
         let opens_startup = !opens_documents && (!no_cli_paths || restored.is_empty());
         // Only startup may claim an orphaned hot-exit backup. File > New Window must get its own id.
         let mut startup = startup;
+        #[cfg(feature = "jde-preview")]
+        if startup.development.is_none() && startup.screenshot.is_none() && startup.export_default_keybindings.is_none() {
+            let first = preview::first_run(&mut app.shared_storage.lock().unwrap());
+            if first && no_cli_paths && launch_urls.is_empty() && restored.is_empty() && startup.open_url.is_none() {
+                startup.entrance = preview::Entrance::First;
+            }
+        }
         if opens_startup && restores && no_cli_paths && startup.workspace.is_none() {
             startup.backup_folder = backups::empty_window_backups(&app.user_data).into_iter().next().map(|id| app.user_data.join("Backups").join(id));
         }
@@ -392,6 +410,8 @@ impl gpui::Global for AppState {}
 /// development, URL, capture and export flags.
 #[derive(Default)]
 pub(crate) struct WindowRequest {
+    #[cfg(feature = "jde-preview")]
+    entrance: preview::Entrance,
     pub workspace: Option<Workspace>,
     pub files: workbench::command_line::FilesToOpen,
     pub development: Option<ExtensionDevelopment>,
@@ -447,7 +467,11 @@ pub(crate) fn open_window_or_log(request: WindowRequest, cx: &mut App) {
 /// windowsMainService.ts `openInBrowserWindow`: a window with its own settings, storage, trust, extension host and
 /// workbench, as each reference window has.
 pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Result<gpui::WindowHandle<Workbench>> {
-    let WindowRequest { workspace, files, development, host_debug, open_url, screenshot, screenshot_keys, screenshot_input, export_default_keybindings, backup_folder, ui, profile: cli_profile, no_recent_entry } = request;
+    #[cfg(feature = "jde-preview")]
+    let entrance = request.entrance;
+    let WindowRequest { workspace, files, development, host_debug, open_url, screenshot, screenshot_keys, screenshot_input, export_default_keybindings, backup_folder, ui, profile: cli_profile, no_recent_entry, .. } = request;
+    #[cfg(feature = "jde-preview")]
+    let landing = workspace.is_none() && files.is_empty() && open_url.is_none() && development.is_none() && screenshot.is_none() && export_default_keybindings.is_none();
     let app = cx.global::<AppState>();
     let (args, runtime, user_data, app_root, builtins, shared_storage) = (app.args.clone(), app.runtime, app.user_data.clone(), app.app_root.clone(), app.builtins.clone(), app.shared_storage.clone());
     let flag_value = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|i| args.get(i + 1)).cloned();
@@ -563,7 +587,14 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     let keybindings_file = profile.current.keybindings_resource.clone();
 
     // Same size as the reference capture in port/tools/ref-screenshot, so pixel diffs line up.
-    let mut bounds = Bounds::centered(None, size(px(1024.), px(768.)), cx);
+    let dimensions = if cfg!(feature = "jde-preview") && screenshot.is_none() { size(px(1440.), px(900.)) } else { size(px(1024.), px(768.)) };
+    #[cfg(feature = "screenshot")]
+    let dimensions = match (screenshot.is_some(), std::env::var("JDE_CAPTURE_SIZE").as_deref()) {
+        (true, Ok("1440x900")) => size(px(1440.), px(900.)),
+        (true, Ok("1152x720")) => size(px(1152.), px(720.)),
+        _ => dimensions,
+    };
+    let mut bounds = Bounds::centered(None, dimensions, cx);
     // A half-point origin (an odd display height, e.g. 1650 px over screen sharing) makes the drawable 1 point taller.
     bounds.origin = point(bounds.origin.x.round(), bounds.origin.y.round());
     let open_windows: Vec<Bounds<gpui::Pixels>> = cx.windows().into_iter().filter_map(|handle| handle.downcast::<Workbench>()).filter_map(|handle| handle.update(cx, |_, window, _| window.bounds()).ok()).collect();
@@ -584,8 +615,14 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
     };
     // The workbench draws its own title bar, as the reference does with window.titleBarStyle custom (on Linux the
     // desktop draws it under `native`).
-    let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(point(px(10.), px(10.))) };
     let (display_id, window_bounds) = ui.and_then(|ui| windows_state::window_bounds(ui, cx)).map_or((None, default_bounds), |(display, bounds)| (Some(display), bounds));
+    let traffic_lights = if cfg!(feature = "jde-preview") {
+        let (WindowBounds::Windowed(frame) | WindowBounds::Maximized(frame) | WindowBounds::Fullscreen(frame)) = window_bounds;
+        point(px(if frame.size.width <= px(1200.) { 16. } else { 22. }), px((workbench::PREVIEW_TITLE_HEIGHT - 14.) * 0.5))
+    } else {
+        point(px(10.), px(10.))
+    };
+    let titlebar = TitlebarOptions { title: None, appears_transparent: true, traffic_light_position: Some(traffic_lights) };
     // window.ts `WindowMinimumSize`.
     let window_min_size = Some(size(px(400.), px(270.)));
     let options = WindowOptions { window_bounds: Some(window_bounds), display_id, titlebar: Some(titlebar), app_owns_titlebar_drag: true, window_min_size, app_id: crate::product::linux_desktop_name(), focus: !minimized, window_decorations, ..Default::default() };
@@ -658,6 +695,7 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 workbench.start_extensions_watcher(cx);
                 workbench.set_user_data_profiles(profile, cx);
                 workbench.install_template_extensions(window, cx);
+                #[cfg(not(feature = "jde-preview"))]
                 workbench.offer_settings_import(window, cx);
                 workbench.start_terminal_host();
                 workbench.watch_editor_focus(window, cx);
@@ -693,7 +731,21 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 } else {
                     workbench.revive_terminals(window, cx);
                 }
-                workbench.run_startup_page(args.iter().any(|arg| arg == "--skip-welcome"), window, cx);
+                let skip_welcome = args.iter().any(|arg| arg == "--skip-welcome");
+                #[cfg(feature = "jde-preview")]
+                if landing && !skip_welcome && workbench.editors.active().is_none() {
+                    workbench.prepare_station(entrance, window, cx);
+                }
+                workbench.run_startup_page(skip_welcome, window, cx);
+                #[cfg(feature = "jde-preview")]
+                {
+                    if !workbench.on_station() {
+                        workbench.offer_settings_import(window, cx);
+                    }
+                    if entrance == preview::Entrance::Restore && workspace.is_some() && restores_parts {
+                        workbench.begin_returning();
+                    }
+                }
                 workbench.show_release_notes_after_update(args.iter().any(|arg| arg == "--skip-release-notes"), window, cx);
                 perf::set_startup_editors(workbench.visible_editor_ids());
                 perf::mark("code/didRestoreEditors");
@@ -720,7 +772,15 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                         }
                         for step in screenshot_input.split(';').filter(|step| !step.trim().is_empty()) {
                             let input = screenshot_step(step).with_context(|| format!("--screenshot-input step {step:?}"));
-                            let dispatched = input.and_then(|input| cx.update(|window, cx| window.dispatch_event(input, cx)));
+                            let dispatched = input.and_then(|input| cx.update(|window, cx| {
+                                // A hidden window has no display link to refresh hitboxes between inputs.
+                                #[cfg(feature = "screenshot")]
+                                {
+                                    window.refresh();
+                                    window.draw(cx).clear(cx);
+                                }
+                                window.dispatch_event(input, cx)
+                            }));
                             if let Err(error) = dispatched {
                                 eprintln!("{error:#}");
                                 std::process::exit(1);
@@ -732,9 +792,22 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                         cx.background_executor().timer(Duration::from_millis(1500)).await;
                         // The capture reads the last frame: draw one now without the input carets.
                         workbench.update(cx, |workbench, _| workbench.input_carets_hidden = true).ok();
-                        cx.update(|window, _| window.refresh()).ok();
-                        cx.background_executor().timer(Duration::from_millis(100)).await;
-                        let saved = cx.update(|window, _| save_screenshot(window, &path)).and_then(|result| result);
+                        // Hidden macOS windows may never receive a display link. Draw explicitly
+                        // for the capture, including one pass to request newly visible SVGs.
+                        #[cfg(feature = "screenshot")]
+                        cx.update(|window, cx| {
+                            if std::env::var("JDE_CAPTURE_SCALE").as_deref() == Ok("1") {
+                                window.set_scale_factor(1.);
+                            }
+                            window.refresh();
+                            window.draw(cx).clear(cx);
+                        }).ok();
+                        cx.background_executor().timer(Duration::from_millis(150)).await;
+                        let saved = cx.update(|window, cx| {
+                            window.refresh();
+                            window.draw(cx).clear(cx);
+                            save_screenshot(window, &path)
+                        }).and_then(|result| result);
                         if let Err(error) = saved {
                             eprintln!("screenshot failed: {error:#}");
                             std::process::exit(1);
@@ -780,14 +853,16 @@ fn parse_keystroke(source: &str) -> Result<Keystroke, gpui::InvalidKeystrokeErro
     Keystroke::parse_with_os(source, host_os())
 }
 
-/// A step of `--screenshot-input`: `right X Y` (a right click), `move X Y` or `key KEYSTROKE`, in window points.
+/// A step of `--screenshot-input`: right, down, drag, up or move with X Y in window points, or `key KEYSTROKE`.
 fn screenshot_step(step: &str) -> anyhow::Result<gpui::PlatformInput> {
     let parts: Vec<&str> = step.split_whitespace().collect();
     let position = || -> anyhow::Result<gpui::Point<gpui::Pixels>> { Ok(point(px(parts.get(1).context("no x")?.parse()?), px(parts.get(2).context("no y")?.parse()?))) };
     let modifiers = gpui::Modifiers::default();
     Ok(match parts[0] {
         "right" => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Right, position: position()?, modifiers, click_count: 1, first_mouse: false }),
-        "move" => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: position()?, pressed_button: None, modifiers }),
+        "down" => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: position()?, modifiers, click_count: 1, first_mouse: false }),
+        "up" => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: position()?, modifiers, click_count: 1 }),
+        "move" | "drag" => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: position()?, pressed_button: (parts[0] == "drag").then_some(gpui::MouseButton::Left), modifiers }),
         "key" => gpui::PlatformInput::KeyDown(gpui::KeyDownEvent { keystroke: parse_keystroke(parts.get(1).context("no key")?)?, is_held: false, prefer_character_input: false }),
         other => anyhow::bail!("unknown step {other}"),
     })
@@ -796,7 +871,16 @@ fn screenshot_step(step: &str) -> anyhow::Result<gpui::PlatformInput> {
 /// Reads the last rendered frame back from Metal, so capture needs no Screen Recording permission.
 #[cfg(feature = "screenshot")]
 fn save_screenshot(window: &Window, path: &std::path::Path) -> anyhow::Result<()> {
-    window.render_to_image()?.save(path)?;
+    let frame = window.render_to_image()?;
+    if std::env::var("JDE_CAPTURE_SCALE").as_deref() == Ok("1") {
+        // Metal still allocates a Retina drawable. Keep the 1x viewport without resampling the text.
+        let viewport = window.viewport_size();
+        let width = (f32::from(viewport.width).round() as u32).min(frame.width());
+        let height = (f32::from(viewport.height).round() as u32).min(frame.height());
+        image::imageops::crop_imm(&frame, 0, 0, width, height).to_image().save(path)?;
+    } else {
+        frame.save(path)?;
+    }
     Ok(())
 }
 
@@ -884,7 +968,11 @@ fn last_session_windows(user_data: &Path, cli_paths: bool, opens_documents: bool
 /// (`resolveOpenable`), with its empty window backup folder and its state.
 fn restored_request(window: windows_state::WindowState) -> WindowRequest {
     let workspace = window.workspace.map(Workspace::open).or_else(|| window.folder.map(Workspace::open_uri));
-    WindowRequest { workspace, backup_folder: window.backup_path, ui: window.ui, ..WindowRequest::default() }
+    WindowRequest {
+        #[cfg(feature = "jde-preview")]
+        entrance: preview::Entrance::Restore,
+        workspace, backup_folder: window.backup_path, ui: window.ui, ..WindowRequest::default()
+    }
 }
 
 #[test]
@@ -984,7 +1072,12 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 /// JDE never migrates or moves data from another editor on startup.
 fn default_user_data() -> anyhow::Result<PathBuf> {
     let home = home_dir().context("HOME or USERPROFILE is not set")?;
-    Ok(home.join(product::get("dataFolderName").as_str().context("missing product dataFolderName")?))
+    // This is read before product::load. Even an unbundled preview must use a separate socket and profile.
+    #[cfg(feature = "jde-preview")]
+    let folder = preview::PROFILE;
+    #[cfg(not(feature = "jde-preview"))]
+    let folder = product::get("dataFolderName").as_str().context("missing product dataFolderName")?;
+    Ok(home.join(folder))
 }
 
 #[test]

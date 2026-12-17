@@ -9,7 +9,9 @@ pub mod renderers;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -24,6 +26,8 @@ pub const NOTEBOOK_EDITOR_SCHEME: &str = "vscode-notebook-editor";
 #[derive(Default)]
 pub struct Notebooks {
     pub models: Vec<NotebookModel>,
+    /// URI keys reserved during a physical write, including both ends of Save As.
+    pub(crate) writing: HashSet<String>,
     pub serializers: Vec<Serializer>,
     pub kernels: kernels::Kernels,
     /// One per notebook editor tab, by the tab's model id.
@@ -326,6 +330,12 @@ pub struct NotebookModel {
     pub metadata: Value,
     pub cells: Vec<Cell>,
     pub version_id: u64,
+    /// Reopening the same URI starts at version zero again.
+    pub(crate) instance_id: u64,
+    /// Only the current save or revert holds a live token. An edit also invalidates it.
+    pub(crate) io_token: Option<Arc<()>>,
+    /// SHA-256 of the bytes we read from disk, never of the deserialized notebook.
+    pub(crate) disk_version: Option<[u8; 32]>,
     next_handle: u64,
     pub dirty: bool,
     /// notebookEditorModelResolverServiceImpl.ts `isScratchpad`: changes never make it dirty (an interactive window
@@ -342,7 +352,23 @@ pub struct NotebookModel {
 impl NotebookModel {
     /// `NotebookTextModel` from `NotebookData` (a `NotebookDataDto`); the new cells' texts are returned with it.
     pub fn new(uri: Value, view_type: &str, data: &Value, transient: Value) -> (Self, Vec<NewCellText>) {
-        let mut model = NotebookModel { uri, view_type: view_type.to_owned(), metadata: object_or_empty(&data["metadata"]), cells: Vec::new(), version_id: 0, next_handle: 0, dirty: false, scratchpad: false, repl_working_copy: false, modified: false, transient };
+        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
+        let mut model = NotebookModel {
+            instance_id: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+            io_token: None,
+            disk_version: None,
+            uri,
+            view_type: view_type.to_owned(),
+            metadata: object_or_empty(&data["metadata"]),
+            cells: Vec::new(),
+            version_id: 0,
+            next_handle: 0,
+            dirty: false,
+            scratchpad: false,
+            repl_working_copy: false,
+            modified: false,
+            transient,
+        };
         let cells = data["cells"].as_array().cloned().unwrap_or_default();
         let (cells, texts) = model.create_cells(&cells);
         model.cells = cells;
@@ -458,6 +484,7 @@ impl NotebookModel {
         if events.is_empty() && !applied.document_metadata_changed {
             return Ok(applied);
         }
+        self.io_token = None;
         self.version_id += 1;
         self.dirty |= dirtying && !self.scratchpad;
         self.modified |= dirtying;
@@ -579,6 +606,7 @@ impl NotebookModel {
 
     /// `_bindCellContentHandler` for a text change of the cell at `index`: the next version, dirty.
     pub fn cell_content_changed(&mut self, index: usize) -> Value {
+        self.io_token = None;
         self.version_id += 1;
         self.dirty |= !self.scratchpad;
         self.modified = true;

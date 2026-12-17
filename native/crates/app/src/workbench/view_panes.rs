@@ -24,6 +24,8 @@ use crate::split_view::{SashState, SplitView, View};
 
 /// `--vscode-workbench-paneHeaderHeight` of the modern layout.
 pub const HEADER_SIZE: f32 = 28.;
+/// Files combines the composite and first pane headings when the tree is at the top.
+const FILES_HEADER_HEIGHT: f32 = 45.;
 /// paneview.ts: a vertical pane's default `minimumBodySize`.
 pub(super) const MINIMUM_BODY_SIZE: f32 = 120.;
 /// viewPaneContainer.ts `layout`: the modern layout's gap below the last pane of a panel, `FLOATING_PANEL_MARGIN`
@@ -39,6 +41,10 @@ pub(super) const OPEN_EDITORS_VIEW: &str = "workbench.explorer.openEditorsView";
 pub(super) const SCM_REPOSITORIES_VIEW: &str = "workbench.scm.repositories";
 pub(super) const SCM_CHANGES_VIEW: &str = "workbench.scm";
 pub(super) const SCM_HISTORY_VIEW: &str = "workbench.scm.history";
+
+fn files_heading() -> &'static str {
+    if crate::nls::is_russian() { "Файлы" } else { "Files" }
+}
 
 /// A view container drawn as a `ViewPaneContainer`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,7 +415,7 @@ impl Workbench {
         }
         self.layout_extensions_panes(height, cx);
         // testing.contribution.ts: the Test Explorer's `when` is `testing.providerCount > 0`.
-        let mut testing = if self.testing.controllers.is_empty() { Vec::new() } else { vec![(TESTING_VIEW, false)] };
+        let mut testing = if self.testing_explorer_available() { vec![(TESTING_VIEW, false)] } else { Vec::new() };
         // The Test Coverage view's `when` is `testing.isTestCoverageOpen`, ordered after the Test Explorer.
         if self.selected_coverage().is_some() {
             testing.push((super::testing_coverage_view::TEST_COVERAGE_VIEW, false));
@@ -589,6 +595,15 @@ impl Workbench {
         dragged != container && container != EXTENSIONS_CONTAINER && dragged != TESTING_CONTAINER && !self.views_in(dragged).is_empty()
     }
 
+    /// Keep a distinct container title after the user reorders the views, moves
+    /// the tree to a panel, or places Open Editors above it.
+    fn combined_files_header(&self, container: PaneContainer, first: Option<&str>) -> bool {
+        cfg!(feature = "jde-preview")
+            && container == PaneContainer::Explorer
+            && first == Some(FILE_VIEW)
+            && self.container_location(container.container_id()) == super::layout::Part::SideBar
+    }
+
     /// A `ViewPaneContainer` in the side bar, laid out by `layout_view_panes`: the composite title, then the panes
     /// in their stored order; `panes` are the container's own views, a contributed one is a tree view. A single view
     /// merges into the container: no header, its title in the composite title (`getTitle`) beside its actions. The
@@ -597,10 +612,12 @@ impl Workbench {
         let ids = self.panes(container).view.as_ref().expect("panes are laid out before they draw").ids().to_vec();
         let mut ordered = self.ordered_panes(&ids, panes, window, cx);
         let frame = self.side_bar_frame().text_color(self.foreground_or("sideBar.foreground"));
+        let files = self.combined_files_header(container, ids.first().copied());
         if let [id] = ids[..] {
             let pane = ordered.remove(0);
             let container_title = crate::nls::localize_in(container.container_id(), title);
             let title = match crate::nls::localize_in(id, &pane.title) {
+                _ if files => files_heading().into(),
                 _ if id == SCM_CHANGES_VIEW => crate::nls::localize_in(id, "Source Control").into_owned(),
                 _ if id == SCM_HISTORY_VIEW => crate::nls::localize_in(id, "Source Control Graph").into_owned(),
                 _ if id == SCM_REPOSITORIES_VIEW => crate::nls::localize_in(id, "Source Control Repositories").into_owned(),
@@ -616,6 +633,9 @@ impl Workbench {
             let title = self.side_bar_title_shared(self.view_header_text(&title, id == FILE_VIEW), false).children(self.scoped_progress_bar(id).map(|bar| bar.bottom_0())).when(id == FILE_VIEW, |title| title.child(self.explorer_title_actions(window, cx))).children(pane.actions.map(|actions| self.action_bar(id, false, div().flex().flex_none().child(actions), cx))).children(more);
             let body = div().id(id).relative().flex_1().min_h_0().flex().flex_col().child(pane.body);
             return frame.child(title).child(self.with_pane_drop(body, container, id, false, cx));
+        }
+        if files {
+            return frame.child(self.pane_view_element(container, ordered, window, cx));
         }
         let bar = container.key();
         let title = self.side_bar_title_text(crate::nls::localize_in(container.container_id(), title).into_owned()).child(self.container_title_more(container, bar, cx));
@@ -646,7 +666,13 @@ impl Workbench {
     /// The panes with their headers and the sashes between them.
     pub(super) fn pane_view_element(&self, container: PaneContainer, ordered: Vec<ViewPane>, window: &Window, cx: &mut Context<Self>) -> Div {
         let view = self.panes(container).view.as_ref().expect("panes are laid out before they draw");
-        let (ids, sizes, sash_states) = (view.ids().to_vec(), view.sizes(), view.sash_states());
+        let (ids, mut sizes, sash_states) = (view.ids().to_vec(), view.sizes(), view.sash_states());
+        if self.combined_files_header(container, ids.first().copied()) {
+            // Reserve the header extension from the freed 32px composite title.
+            // Increase the rendered pane and its sash offsets together so saved
+            // split sizes and pointer deltas continue to use PaneView coordinates.
+            sizes[0] += FILES_HEADER_HEIGHT - HEADER_SIZE;
+        }
         let expanded: Vec<bool> = (0..ids.len()).map(|index| view.is_expanded(index)).collect();
         let dragging_sash = view.dragged_sash().is_some();
         let horizontal = view.is_horizontal();
@@ -801,7 +827,17 @@ impl Workbench {
     /// `.pane-header`: a click, Enter or Space toggles, Left collapses, Right expands, Up and Down move to the
     /// neighbouring header; dragged onto another pane it moves this one.
     fn pane_header(&self, container: PaneContainer, index: usize, id: &'static str, title: &str, description: Option<String>, actions: Option<AnyElement>, show_actions: bool, expanded: bool, count: usize, window: &Window, cx: &mut Context<Self>) -> Div {
-        let title = self.moved_view_title(id, crate::nls::localize_in(id, title).into_owned());
+        let files = index == 0 && self.combined_files_header(container, Some(id));
+        let explorer_section = cfg!(feature = "jde-preview") && container == PaneContainer::Explorer
+            && self.container_location(container.container_id()) == super::layout::Part::SideBar;
+        let footer = explorer_section && matches!(id, OUTLINE_VIEW | TIMELINE_VIEW);
+        let title = if files {
+            files_heading().to_owned()
+        } else if footer && id == TIMELINE_VIEW && crate::nls::is_russian() {
+            "Хронология".to_owned()
+        } else {
+            self.moved_view_title(id, crate::nls::localize_in(id, title).into_owned())
+        };
         let focus = &self.panes(container).focus[id];
         let focused = focus.is_focused(window);
         // paneview.css: the actions show on `.pane:focus-within` and with `workbench.view.alwaysShowHeaderActions`.
@@ -815,11 +851,12 @@ impl Workbench {
         // paneview.css: the actions are `display: none` until shown, so they take no room from the title.
         let actions = actions.filter(|_| expanded && (show_actions || self.pane_hovered(container, id, window)));
         let has_actions = actions.is_some();
-        let foreground = self.foreground_or("sideBarSectionHeader.foreground");
+        let foreground = self.foreground_or(if footer { "panelTitle.inactiveForeground" } else { "sideBarSectionHeader.foreground" });
         // modernUI paneHeaders.css: in the panel the header takes the panel's background and separator colors.
         let in_panel = self.container_location(container.container_id()) == super::layout::Part::Panel;
         // paneHeaders.css: a side bar's headers keep the theme's sideBar.background under a modernSideBar.background.
         let background = self.theme.color(if in_panel { "panel.background" } else { "sideBar.background" }).unwrap_or(gpui::transparent_black().into());
+        let background = if explorer_section { self.color("sideBar.background") } else { background };
         let horizontal = self.panes(container).view.as_ref().is_some_and(PaneView::is_horizontal);
         // paneview.ts `style`: side by side the border is the pane's left one, not the header's top one.
         let border = match in_panel {
@@ -846,26 +883,35 @@ impl Workbench {
                 .debug_selector(move || format!("pane-header-{id}"))
                 .track_focus(focus)
                 .relative()
-                .h(px(HEADER_SIZE))
+                .h(px(if files { FILES_HEADER_HEIGHT } else { HEADER_SIZE }))
                 .when(column, |header| header.h_full().w(px(HEADER_SIZE)).min_w_0().flex_col().pt(px(2.)))
                 // paneview.css: .pane-header is cursor: pointer.
                 .cursor_pointer()
                 .mx(px(4.))
-                .pl(px(4.))
+                .pl(px(if files { 9. } else { 4. }))
+                .when(files, |header| header.pr(px(8.)))
                 .flex()
                 .items_center()
-                .rounded(px(4.))
+                .rounded(px(if explorer_section { 12. } else { 4. }))
                 .bg(background)
-                .hover(|header| header.bg(self.color("list.hoverBackground")))
+                // In the combined Files header the buttons need independent feedback.
+                // Row and toolbar hover colors otherwise paint the same background.
+                .when(!files, |header| header.hover(|header| header.bg(self.color("list.hoverBackground"))))
                 .text_color(foreground)
                 .when_some(border, |header, border| header.child(div().absolute().top_0().left(px(4.)).right(px(4.)).h(px(1.)).bg(border)))
                 // paneviewlet.css: the view's progress bar 20px into its pane, over the header's bottom.
                 .children(self.scoped_progress_bar(id).map(|bar| bar.bottom_0()))
-                .child(self.icon(chevron, 16., 16., foreground).mx(px(2.)).when(column, |chevron| chevron.flex_none().mb(px(2.))))
+                .when(!files || !expanded, |header| header.child(self.icon(chevron, 16., 16., foreground).mx(px(2.)).when(column, |chevron| chevron.flex_none().mb(px(2.)))))
                 // paneviewlet.css `.pane.horizontal:not(.expanded)`: the view's `containerIcon` under the chevron, no title.
                 .when(column, |header| header.child(self.icon(self.view_container_icon(id), 16., 16., foreground).flex_none().mt(px(4.)).debug_selector(move || format!("pane-icon-{id}"))))
                 // paneviewlet.css: the title ellipsizes to make room for the actions ("Gr..." beside Graph's).
-                .when(!column, |header| header.child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(self.view_header_text(&title, id == FILE_VIEW))))
+                .when(!column, |header| header.child(
+                    div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap()
+                        .text_size(px(12.)).font_weight(FontWeight::SEMIBOLD)
+                        .when(files, |label| label.debug_selector(|| "side-bar-title-label".into()).font_family("JDE Halo Display").text_size(px(if self.jde_compact_layout { 16. } else { 20. })))
+                        .when(footer, |label| label.font_family("JDE Halo Display").text_size(px(16.)).font_weight(FontWeight::MEDIUM))
+                        .child(self.view_header_text(&title, id == FILE_VIEW))
+                ))
                 // paneviewlet.css `.pane-header .description`: 10px after the title, normal weight, only while expanded.
                 .when(id == OPEN_EDITORS_VIEW, |header| header.children(self.open_editors_dirty_badge(cx)))
                 .when(id == BREAKPOINTS_VIEW, |header| header.children(self.breakpoints_hint()))
@@ -880,6 +926,9 @@ impl Workbench {
                 // extensionsViews.ts `renderHeader`: the count badge after the actions, at the right end.
                 .when(container == PaneContainer::Extensions, |header| header.children(self.extensions_view_badge(id).map(|badge| badge.when(!has_actions, |badge| badge.ml_auto()))))
                 .when(id == FILE_VIEW, |header| header.child(self.explorer_title_actions(window, cx)))
+                .when(files, |header| header
+                    .child(self.container_title_more(container, container.key(), cx))
+                    .children(self.scoped_progress_bar(container.container_id()).map(|bar| bar.bottom_0())))
                 .when(focused && self.panes(container).pointer_focused != Some(id), |header| header.child(div().absolute().inset(px(1.)).rounded(px(3.)).border_1().border_color(self.color("focusBorder"))))
                 .on_click(cx.listener(move |workbench, event: &gpui::ClickEvent, window, cx| {
                     let panes = workbench.panes_mut(container);

@@ -23,19 +23,23 @@ const ITEM_HEIGHT: f32 = 24.;
 const SEPARATOR_HEIGHT: f32 = 11.;
 /// The label's and the keybinding's `padding: 0 2em`.
 const LABEL_PADDING: f32 = 26.;
-const ITEM_MARGIN: f32 = 4.;
+const ITEM_MARGIN: f32 = if cfg!(feature = "jde-preview") { 6. } else { 4. };
 /// review.css `.comment-reaction-picker-menu` labels: `padding: 0 var(--vscode-spacing-size80)`.
 const REACTION_LABEL_PADDING: f32 = 8.;
-/// The action bar's 4px top and bottom padding.
-const BAR_PADDING: f32 = 4.;
+/// Keep the inset equal on all four sides, including the submenu anchor.
+const BAR_PADDING: f32 = ITEM_MARGIN;
 const MIN_WIDTH: f32 = 160.;
 /// cornerRadius.large and cornerRadius.medium under Modern UI (roundedCorners.css).
 const RADIUS: f32 = 8.;
-const ITEM_RADIUS: f32 = 6.;
+const ITEM_RADIUS: f32 = if cfg!(feature = "jde-preview") { 8. } else { 6. };
+const KEY_PADDING: f32 = 6.;
+const KEY_INSET: f32 = 10.;
+const PREVIEW_FONT: &str = "JDE Halo Sans";
 
 /// The submenu indicator: a 16px chevron in `padding: 0 1.8em` of its 16px font, pulled 20px right. The pull does not
 /// shrink its max-content width: the reference's indicator is 73.6px wide.
-const SUBMENU_INDICATOR_WIDTH: f32 = 2. * 1.8 * 16. + 16.;
+/// JDE reserves the chevron and its inset without an extra empty shortcut.
+const SUBMENU_TRAILING_WIDTH: f32 = if cfg!(feature = "jde-preview") { 34. } else { 2. * LABEL_PADDING + 2. * 1.8 * 16. + 16. };
 /// `SubmenuMenuActionViewItem`'s `showScheduler` and `hideScheduler`.
 const SUBMENU_SHOW_DELAY: Duration = Duration::from_millis(250);
 const SUBMENU_HIDE_DELAY: Duration = Duration::from_millis(750);
@@ -49,9 +53,13 @@ pub(super) struct MenuLevel {
     pub(super) parent: Option<usize>,
     /// The level is the appearance panel (`MenuContentAction` content), not a menu of `actions`.
     pub(super) content: bool,
+    /// Only allocated when an in-window menu is taller than the available viewport.
+    pub(super) scroll: std::cell::OnceCell<gpui::ScrollHandle>,
 }
 
 pub struct ContextMenu {
+    #[cfg(feature = "jde-preview")]
+    paint: super::floating::MenuPaint,
     /// The root menu and its open submenus; keys go to the last.
     pub(super) levels: Vec<MenuLevel>,
     /// Each command's keybinding label, looked up when the menu showed.
@@ -154,7 +162,9 @@ impl Workbench {
         self.editor_groups.title_menu_group = None;
         self.keybindings_editor.more_menu_open = false;
         self.context_menu = Some(ContextMenu {
-            levels: vec![MenuLevel { actions, origin, width, focused: None, parent: None, content: false }],
+            #[cfg(feature = "jde-preview")]
+            paint: super::floating::MenuPaint::new(cx),
+            levels: vec![MenuLevel { actions, origin, width, focused: None, parent: None, content: false, scroll: Default::default() }],
             keybindings,
             submenu_timer: None,
             keyboard_navigation: false,
@@ -261,7 +271,8 @@ impl Workbench {
             action if appearance_customization::is_item(action) => (Vec::new(), Size { width: appearance_customization::PANEL_WIDTH, height: appearance_customization::COLLAPSED_HEIGHT }, true),
             _ => return,
         };
-        let item_top: f32 = parent.actions[..index].iter().map(row_height).sum();
+        let item_top = parent.actions[..index].iter().map(row_height).sum::<f32>()
+            + parent.scroll.get().map_or(0., |scroll| f32::from(scroll.offset().y));
         // The entry box: the item's row across the menu, grown by the bar's padding above and below.
         let entry = Bounds {
             origin: point(f32::from(parent.origin.x) + 1., f32::from(parent.origin.y) + 1. + item_top),
@@ -272,7 +283,7 @@ impl Workbench {
         let origin = submenu_layout(viewport, size, entry);
         let focused = if select_first && !content { focus_next(&actions, actions.len() - 1) } else { None };
         menu.levels.truncate(level + 1);
-        menu.levels.push(MenuLevel { actions, origin, width: size.width, focused, parent: Some(index), content });
+        menu.levels.push(MenuLevel { actions, origin, width: size.width, focused, parent: Some(index), content, scroll: Default::default() });
         if content {
             self.open_appearance_flyout(select_first);
         }
@@ -291,6 +302,9 @@ impl Workbench {
             }
         }
         menu.levels[level].focused = index;
+        #[cfg(feature = "jde-preview")]
+        menu.paint.redraw(cx);
+        #[cfg(not(feature = "jde-preview"))]
         cx.notify();
         let opens = index.filter(|index| opens_beside(&menu.levels[level].actions[*index]));
         let delay = match (opens, menu.levels.len() > level + 1) {
@@ -336,7 +350,7 @@ impl Workbench {
         let viewport = Size { width: f32::from(viewport.width), height: f32::from(viewport.height) };
         let size = Size { width: appearance_customization::PANEL_WIDTH, height: appearance_customization::COLLAPSED_HEIGHT };
         let origin = layout2d(viewport, size, anchor_rect(anchor), LayoutAnchorPosition::Before, LayoutAnchorPosition::Before);
-        menu.levels[0] = MenuLevel { actions: Vec::new(), origin, width: size.width, focused: None, parent: None, content: true };
+        menu.levels[0] = MenuLevel { actions: Vec::new(), origin, width: size.width, focused: None, parent: None, content: true, scroll: Default::default() };
     }
 
     /// `hideContextView`: focus goes back to where it was if the menu still has it.
@@ -438,6 +452,11 @@ impl Workbench {
             "tab" => {}
             _ => return false,
         }
+        if let Some(level) = self.context_menu.as_ref().and_then(|menu| menu.levels.last())
+            && let (Some(scroll), Some(index)) = (level.scroll.get(), level.focused)
+        {
+            scroll.scroll_to_item(index);
+        }
         true
     }
 
@@ -472,10 +491,12 @@ impl Workbench {
     /// The menu over a block that takes every mouse down outside it and hides the menu (`blockMouse`).
     pub(super) fn context_menu_widget(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.context_menu.as_ref()?;
+        #[cfg(feature = "jde-preview")]
+        menu.paint.track(cx);
         let panels: Vec<_> = (0..menu.levels.len())
             .map(|level| match menu.levels[level].content {
                 true => self.appearance_panel(menu, level, window, cx),
-                false => self.context_menu_panel(menu, level, cx),
+                false => self.context_menu_panel(menu, level, window, cx),
             })
             .collect();
         let block = div()
@@ -508,18 +529,29 @@ impl Workbench {
         Some(div().absolute().inset_0().track_focus(&menu.focus).child(block).children(panels).into_any_element())
     }
 
-    fn context_menu_panel(&self, menu: &ContextMenu, level: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn context_menu_panel(&self, menu: &ContextMenu, level: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let open = &menu.levels[level];
         let high_contrast = self.theme.kind.is_high_contrast();
         let border = self.theme.color("menu.border").or(self.theme.color("editorWidget.border"));
         let rows: Vec<_> = open.actions.iter().enumerate().map(|(index, action)| self.context_menu_item(menu, level, index, action, cx)).collect();
         let panel = div()
             .id(("context-menu", level))
+            .debug_selector(move || format!("context-menu-{level}"))
             .absolute()
             .left(open.origin.x)
             .top(open.origin.y)
             // `min-width: 160px` holds for the content box, inside the 1px border.
             .when(!menu.reaction_picker, |panel| panel.min_w(px(MIN_WIDTH + 2.)))
+            .when(cfg!(feature = "jde-preview"), |panel| {
+                let available = (window.viewport_size().width - open.origin.x).max(px(0.));
+                panel.min_w(px(open.width).min(available)).max_w(available)
+            })
+            .when(cfg!(feature = "jde-preview") && menu.menubar, |panel| {
+                let height = (window.viewport_size().height - open.origin.y).max(px(0.));
+                panel.when(px(menu_height(&open.actions)) > height, |panel| {
+                    panel.max_h(height).overflow_y_scroll().track_scroll(open.scroll.get_or_init(gpui::ScrollHandle::new))
+                })
+            })
             .py(px(BAR_PADDING))
             .rounded(px(RADIUS))
             .when_some(border, |panel, border| panel.border_1().border_color(border))
@@ -527,8 +559,9 @@ impl Workbench {
             .text_color(self.foreground_or("menu.foreground"))
             .occlude()
             // Modern UI frosted glass outside high contrast; high contrast menus have no shadow.
-            .when(high_contrast, |panel| panel.bg(self.color("menu.background")))
-            .when(!high_contrast, |panel| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(self.color("menu.background")))
+            .when(cfg!(feature = "jde-preview"), |panel| super::floating::surface(panel.font_family(PREVIEW_FONT), self, 14.))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
                 // --vscode-shadow-lg blurs 12px; GPUI's blur_radius is the sigma, half the CSS blur.
                 panel.child(self.frosted_glass("menu.background", RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
@@ -558,7 +591,9 @@ impl Workbench {
             MenuAction::Separator => {
                 // `.action-label.separator`: the bar's full width, 5px margins and a 1px bottom border. A filled box:
                 // GPUI drew a lone 1px border one device pixel thick at 2x.
-                return div().my(px(5.)).h(px(1.)).bg(self.color("menu.separatorBackground")).into_any_element();
+                return div().my(px(5.)).h(px(1.)).bg(self.color("menu.separatorBackground"))
+                    .when(cfg!(feature = "jde-preview") && !self.theme.kind.is_high_contrast(), |line| line.mx(px(14.)).opacity(0.65))
+                    .into_any_element();
             }
         };
         let selected = enabled && menu.levels[level].focused == Some(index);
@@ -587,15 +622,27 @@ impl Workbench {
             // A submenu item keeps the empty `.keybinding` span and its 2em padding (`BaseMenuActionViewItem.render`), then
             // `.submenu-indicator`: the `menu-submenu` chevron at 0.7 opacity, 8.8px from the item's right edge.
             true => div()
-                .flex_1()
+                // In preview the label already grows. A second flex_1 would give the
+                // chevron half the row, truncating even short submenu names.
+                .when(cfg!(feature = "jde-preview"), |arrow| arrow.flex_none().w(px(SUBMENU_TRAILING_WIDTH)))
+                .when(!cfg!(feature = "jde-preview"), |arrow| arrow.flex_1())
                 .flex()
                 .justify_end()
-                .min_w(px(2. * LABEL_PADDING + SUBMENU_INDICATOR_WIDTH))
+                .min_w(px(SUBMENU_TRAILING_WIDTH))
                 .pr(px(1.8 * 16. - 20.))
                 .opacity(0.7)
                 .child(self.icon("chevron-right", 16., 16., foreground))
                 .into_any_element(),
             false if menu.reaction_picker => div().into_any_element(),
+            // Reuse the measured 2 × LABEL_PADDING for the keycap and its insets.
+            false if cfg!(feature = "jde-preview") && !high_contrast => div()
+                .pl(px(2. * LABEL_PADDING - 2. * KEY_PADDING - KEY_INSET))
+                .pr(px(KEY_INSET))
+                .opacity(keybinding_opacity)
+                .child(div().px(px(KEY_PADDING)).rounded(px(5.)).line_height(px(18.)).when_some(id.and_then(|id| menu.keybindings.get(id)), |key, binding| {
+                    key.bg(self.color("keybindingLabel.background")).text_color(self.foreground_or("keybindingLabel.foreground")).child(binding.clone())
+                }))
+                .into_any_element(),
             false => div().px(px(LABEL_PADDING)).line_height(px(FONT_SIZE)).opacity(keybinding_opacity).child(id.and_then(|id| menu.keybindings.get(id).cloned()).unwrap_or_default()).into_any_element(),
         };
         let label_padding = if menu.reaction_picker { REACTION_LABEL_PADDING } else { LABEL_PADDING };
@@ -612,6 +659,7 @@ impl Workbench {
             .id(index)
             // menu.ts: `role="menuitem"` labeled by its title; a screen reader's press runs it as a click does.
             .role(gpui::Role::MenuItem)
+            .when(selected, |item| item.debug_selector(move || format!("context-menu-highlight-{level}")))
             .aria_label(mnemonic_menu_label(title))
             .when(enabled, |item| {
                 item.on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
@@ -627,6 +675,7 @@ impl Workbench {
             .when(enabled, |item| item.cursor_pointer())
             // High contrast focused items have no background, only the outline.
             .when(selected && !high_contrast, |item| item.bg(self.color("list.hoverBackground")).when_some(self.theme.color("list.hoverForeground"), |item, color| item.text_color(color)))
+            .map(|item| super::floating::row(item, self, selected))
             .children(outline)
             // `.menu-item-check`: the `menu-selection` codicon centered in the label's left 2em padding.
             .when(checked, |item| item.child(self.icon("check", LABEL_PADDING, FONT_SIZE, foreground).absolute().left_0().top_0().h_full()))
@@ -634,6 +683,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .px(px(label_padding))
+                    .when(cfg!(feature = "jde-preview"), |label| label.min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis())
                     .when(menu.reaction_picker, |label| label.text_center())
                     .line_height(px(FONT_SIZE))
                     .when(!enabled, |label| label.text_color(self.color("disabledForeground")))
@@ -662,19 +712,20 @@ fn menu_width(actions: &[MenuAction], keybindings: &HashMap<String, String>, win
     for action in actions {
         let trailing = match action {
             MenuAction::Separator => continue,
-            action if opens_beside(action) => 2. * LABEL_PADDING + SUBMENU_INDICATOR_WIDTH,
+            action if opens_beside(action) => SUBMENU_TRAILING_WIDTH,
             MenuAction::Command { id, .. } => keybindings.get(id).map_or(0., |label| text_width(label, window)) + 2. * LABEL_PADDING,
             MenuAction::Submenu { .. } => unreachable!("a submenu opens beside its item"),
         };
         let (MenuAction::Command { title, .. } | MenuAction::Submenu { title, .. }) = action else { continue };
         content = content.max(text_width(&mnemonic_menu_label(title), window) + 2. * LABEL_PADDING + trailing + 2. * ITEM_MARGIN);
     }
-    content + 2.
+    if cfg!(feature = "jde-preview") { content.ceil() + 3. } else { content + 2. }
 }
 
 fn text_width(text: &str, window: &Window) -> f32 {
-    let run = TextRun { len: text.len(), font: window.text_style().font(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(FONT_SIZE), &[run], None).width)
+    let (font, size) = super::floating::label_font(window, FONT_SIZE);
+    let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().shape_line(text.to_string().into(), size, &[run], None).width)
 }
 
 /// The border, the bar's padding, the items and the separators.

@@ -38,6 +38,30 @@ fn a_cursor_moved_without_text_focus_highlights_nothing(cx: &mut TestAppContext)
     assert_eq!(highlights(&workbench, cx), [(0, 0..3), (2, 0..3)]);
 }
 
+/// Providers can send hits out of order. Both hits on the same row must keep
+/// their original order and color, including after a jump over many empty rows.
+#[gpui::test]
+fn scroll_highlights_index_disordered_providers_and_folded_rows(cx: &mut TestAppContext) {
+    let (workbench, cx, receiver, _) = open(cx, "highlight-scroll", "foo\nbar foo\nfoo foo\nbar");
+    workbench.update(cx, |w, _| w.language_features.register(REGISTER, vec![json!(9), json!("*")]));
+    run(&workbench, cx, "cursorDown");
+    answer(&receiver, "$provideDocumentHighlights", json!([
+        { "range": range(3, 5, 8), "kind": 2 },
+        { "range": range(1, 1, 4), "kind": 1 },
+        { "range": range(3, 1, 4), "kind": 0 }
+    ]), cx);
+    workbench.read_with(cx, |w, _| {
+        let editor = w.editors.active().unwrap();
+        assert_eq!(editor.highlights_in(2, 2, |line| line), &[(2, 4..7), (2, 0..3)]);
+        assert!(editor.highlights_in(1, 1, |line| line).is_empty());
+        assert!(editor.highlights_in(3, 50, |line| line).is_empty());
+        assert_eq!(editor.highlights_in(0, 0, |line| line / 3).len(), 3);
+        assert_eq!(w.word_highlight_kind(2, &(4..7)), WRITE);
+        assert_eq!(w.word_highlight_kind(2, &(0..3)), TEXT);
+        assert_eq!(w.word_highlight_kind(0, &(0..3)), 1);
+    });
+}
+
 /// wordHighlighter.ts with a provider: its occurrences replace the textual ones, Write drawn strong.
 #[gpui::test]
 fn a_document_highlight_provider_replaces_the_textual_highlights(cx: &mut TestAppContext) {

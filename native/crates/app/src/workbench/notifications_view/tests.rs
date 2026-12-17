@@ -197,3 +197,15 @@ fn window_progress_moves_into_the_open_center_and_back(cx: &mut TestAppContext) 
     cx.run_until_parked();
     assert!(entry(cx).is_some());
 }
+
+#[test]
+fn notification_width_reserves_borders_and_gutters_in_narrow_preview_windows() {
+    assert_eq!(super::notification_width(1280.), 450.);
+    if cfg!(feature = "jde-preview") {
+        assert_eq!(super::notification_width(468.), 450.);
+        assert_eq!(super::notification_width(360.), 342.);
+        assert_eq!(super::notification_width(0.), 0.);
+    } else {
+        assert_eq!(super::notification_width(360.), 450.);
+    }
+}

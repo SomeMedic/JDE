@@ -15,6 +15,22 @@ use crate::theme::load_theme;
 use crate::workbench::Workbench;
 
 #[test]
+fn jde_checkout_ref_keeps_the_real_branch_and_skips_sync_status() {
+    for (title, icon, name) in [
+        ("$(git-branch) feature/аппарат", "git-branch", "feature/аппарат"),
+        ("$(git-branch-changes) main", "git-branch-changes", "main"),
+        ("$(git-commit) 3c45bf", "git-commit", "3c45bf"),
+        ("$(tag) v1", "tag", "v1"),
+        ("$(loading~spin) next", "loading", "next"),
+    ] {
+        assert_eq!(super::checkout_ref(&json!({"title":title})), Some((icon, name)));
+    }
+    for title in ["$(sync) 4↑", "$(git-branch) ", "Unknown state"] {
+        assert!(super::checkout_ref(&json!({"title":title})).is_none());
+    }
+}
+
+#[test]
 fn the_title_menu_reveals_each_folder_of_the_file_from_the_file_up() {
     let items = reveal_path_items(Path::new("/Users/me/ws/notes.txt"));
     let expected = [("/Users", "/"), ("/Users/me", "Users"), ("/Users/me/ws", "me"), ("/Users/me/ws/notes.txt", "ws"), ("/Users/me/ws/notes.txt", "notes.txt")];
@@ -62,15 +78,17 @@ fn the_title_bar_menus_toggle_the_command_center_and_the_layout_controls(cx: &mu
     cx.run_until_parked();
     let full_width = workbench.update_in(cx, |_, window, _| f32::from(window.viewport_size().width));
     let width = full_width - controls;
-    // Between the title and the layout controls, which take the last 112px.
-    let bar = point(px(width - 150.), px(15.));
-    let title = point(px(full_width / 2.), px(17.));
+    // Keep the press on the draggable space outside the four layout buttons.
+    let mid_y = if cfg!(feature = "jde-preview") { 28. } else { 17. };
+    let bar = point(px(width - if cfg!(feature = "jde-preview") { 184. } else { 150. }), px(15.));
+    let title = point(px(full_width / 2.), px(mid_y));
     let user_settings = || serde_json::from_str::<Value>(&std::fs::read_to_string(dir.join("User/settings.json")).unwrap()).unwrap();
 
     right_click(bar, cx);
     assert_eq!(menu_titles(&workbench, cx), ["Command Center [x]", "Navigation Controls [x]", "Layout Controls [x]"]);
     cx.simulate_keystrokes("escape");
-    cx.simulate_click(point(px(width - 20.), px(17.)), Modifiers::default());
+    let auxiliary = cx.debug_bounds("workbench.action.toggleAuxiliaryBar").unwrap().center();
+    cx.simulate_click(auxiliary, Modifiers::default());
     assert!(workbench.update_in(cx, |workbench, window, _| workbench.editor_focus.is_focused(window)), "focus goes back to the editor");
 
     // A click on the command center shows Quick Open with the help picks above the history.
@@ -164,7 +182,7 @@ fn title_bar_drag_region<'a>(dir: &str, frameless: bool, cx: &'a mut TestAppCont
     let controls = if frameless { frameless_on_linux(cx) } else { 0. };
     cx.run_until_parked();
     let width = workbench.update_in(cx, |_, window, _| f32::from(window.viewport_size().width));
-    (point(px(width - controls - 150.), px(15.)), cx)
+    (point(px(width - controls - if cfg!(feature = "jde-preview") { 184. } else { 150. }), px(15.)), cx)
 }
 
 fn press(position: Point<Pixels>, click_count: usize, cx: &mut VisualTestContext) {
@@ -301,10 +319,16 @@ fn the_title_bar_menu_shows_contributed_global_actions(cx: &mut TestAppContext) 
     cx.run_until_parked();
     let left = |selector: &'static str, cx: &mut VisualTestContext| cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn")).left();
     let lead = left("title-bar-action-port.lead", cx);
-    let customize = left("workbench.action.customizeLayout", cx);
+    let layout = left(if cfg!(feature = "jde-preview") { "workbench.action.toggleFullScreen" } else { "workbench.action.customizeLayout" }, cx);
     let nav = left("title-bar-action-port.nav", cx);
     let bell = left("title-bar-action-notifications.toggleList", cx);
-    assert!(lead < customize && customize < nav && nav < bell, "{lead:?} {customize:?} {nav:?} {bell:?}");
+    assert!(lead < layout && layout < nav && nav < bell, "{lead:?} {layout:?} {nav:?} {bell:?}");
+    if cfg!(feature = "jde-preview") {
+        let control = cx.debug_bounds("workbench.action.toggleFullScreen").expect("the full screen control");
+        right_click(control.center(), cx);
+        assert_eq!(menu_titles(&workbench, cx)[0], "Customize Layout...");
+        cx.simulate_keystrokes("escape");
+    }
     let submenu = cx.debug_bounds("title-bar-action-Test").expect("the submenu's dropdown");
     assert!(nav < submenu.left() && submenu.left() < bell, "the submenu sorts after port.nav: {submenu:?}");
     cx.simulate_click(submenu.center(), Modifiers::default());

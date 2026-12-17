@@ -97,6 +97,11 @@ impl Chord {
 
     /// `isModifierKey`: such a chord cannot be dispatched in the keydown phase.
     pub fn is_modifier_key(&self) -> bool {
+        // A Cyrillic character such as ё can have no US key code, but its physical
+        // Backquote is still dispatchable. Keep rejecting events with no usable code.
+        if cfg!(feature = "jde-preview") && self.key == 0 && self.scan_code.is_some_and(|code| SCAN_CODE_INFO[code].1 == -1) {
+            return false;
+        }
         matches!(KEY_CODES[self.key].0, "unknown" | "Ctrl" | "Meta" | "Alt" | "Shift")
     }
 
@@ -824,9 +829,18 @@ fn resolve_windows_item(mapper: &WindowsKeyboardMapper, rule: Item) -> Item {
 
 /// One rule per scan code keybinding of `rule`'s keys on the mapper's layout; the chords keep their key code for
 /// the code paths without a mapper.
-fn resolve_item(mapper: &KeyboardMapper, rule: Item) -> Vec<Item> {
+fn resolve_item(mapper: &KeyboardMapper, mut rule: Item) -> Vec<Item> {
     if rule.keybinding.is_empty() {
         return vec![rule];
+    }
+    // The JDE terminal shortcuts use the physical Backquote key, including on layouts
+    // where it types ё or ]. Resolve removals the same way so rebinding still works.
+    if cfg!(feature = "jde-preview")
+        && let [chord] = rule.keybinding.as_mut_slice()
+        && chord.ctrl && !chord.alt && !chord.meta && chord.scan_code.is_none() && KEY_CODES[chord.key].0 == "`"
+        && matches!(rule.command.strip_prefix('-').unwrap_or(&rule.command), "workbench.action.terminal.toggleTerminal" | "workbench.action.terminal.new")
+    {
+        chord.scan_code = Some(keyboard_mapper::scan_code("Backquote"));
     }
     let resolved = mapper.resolve_keybinding(&rule.keybinding);
     if resolved.is_empty() {

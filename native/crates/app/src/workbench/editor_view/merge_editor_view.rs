@@ -1150,7 +1150,7 @@ impl Workbench {
             .min_h_0()
             .relative()
             .overflow_hidden()
-            .font_family(metrics.font_family)
+            .fixed_font_family(metrics.font_family)
             .font_weight(metrics.font_weight)
             .text_size(px(metrics.font_size))
             .line_height(px(line_height))

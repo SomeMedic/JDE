@@ -303,7 +303,40 @@ impl Workbench {
         if !shown {
             return None;
         }
-        let selection = self.color("menubar.selectionBackground");
+        Some(self.menubar_buttons(visibility == "compact", None, foreground, window, cx))
+    }
+
+    /// Show the leading titles of MenubarMainMenu beside the traffic lights. The remaining
+    /// menus stay accessible through one overflow button, including at the minimum window width.
+    pub(super) fn preview_menubar(&self, budget: f32, foreground: Rgba, window: &Window, cx: &mut Context<Self>) -> (Option<Div>, f32) {
+        let visibility = self.setting("window.menuBarVisibility");
+        if menubar_visibility(&visibility) == "hidden" {
+            return (None, 0.);
+        }
+        // Reserve stable slots for both locales without rebuilding the command tree on each frame.
+        const TITLES: [(&str, f32); 5] = [("File", 56.), ("Edit", 68.), ("Selection", 96.), ("View", 48.), ("Go", 80.)];
+        let mut used = 36.;
+        let mut titles = Vec::new();
+        if menubar_visibility(&visibility) != "compact" {
+            for (name, width) in TITLES {
+                if used + width > budget { break; }
+                titles.push((top_level_label(name), Some(width)));
+                used += width;
+            }
+        }
+        self.menubar_focus.set_overflow(titles.len());
+        titles.push(("…".into(), Some(36.)));
+        let bar = self.menubar_buttons(false, Some(titles), foreground, window, cx);
+        (Some(bar), used + 8.)
+    }
+
+    fn menubar_buttons(&self, compact: bool, inline: Option<Vec<(String, Option<f32>)>>, foreground: Rgba, window: &Window, cx: &mut Context<Self>) -> Div {
+        let selection = if cfg!(feature = "jde-preview") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
+            self.color("quickInputList.focusBackground")
+        } else {
+            self.color("menubar.selectionBackground")
+        };
+        let radius = if cfg!(feature = "jde-preview") { 8. } else { 5. };
         let selection_foreground = self.theme.color("menubar.selectionForeground");
         let focus_border = self.color("focusBorder");
         let button = |id: SharedString, bounds: Rc<Cell<Bounds<Pixels>>>| {
@@ -320,7 +353,7 @@ impl Workbench {
                 .child(output_view::bounds_tracker(bounds))
         };
         let menubar = div().h_full().flex().text_size(px(13.)).text_color(foreground);
-        if visibility == "compact" {
+        if compact {
             let bounds = Rc::new(Cell::new(Bounds::default()));
             let menu = button("menubar-compact".into(), bounds.clone())
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
@@ -330,34 +363,46 @@ impl Workbench {
                 }))
                 .w(px(35.))
                 .justify_center()
+                .when(cfg!(feature = "jde-preview"), |menu| menu.rounded(px(radius)))
                 .hover(|menu| menu.bg(selection))
                 .child(self.icon("menu", 16., 16., foreground));
-            return Some(menubar.child(menu));
+            return menubar.child(menu);
         }
         let focused_bar = self.menubar_focus.state == MenubarState::Focused;
-        let context = self.key_context(window);
+        let labels = inline.unwrap_or_else(|| self.menubar_titles(window).into_iter().map(|title| (title, None)).collect());
         let mut titles = Vec::new();
-        let mut index = 0;
-        for action in menu_actions(&self.menus, MenuId::MenubarMainMenu, &context) {
-            let MenuAction::Submenu { title, .. } = action else { continue };
+        for (index, (title, width)) in labels.into_iter().enumerate() {
             let group: SharedString = format!("menubar-{index}").into();
             let highlighted = self.menubar_focus.highlighted(index);
-            let label = match self.menubar_focus.show_mnemonics {
-                true => underlined_mnemonic(&title).into_any_element(),
-                false => mnemonic_menu_label(&title).into_any_element(),
+            let overflow = self.menubar_focus.overflow.get() == Some(index);
+            let label = if overflow {
+                self.icon("ellipsis", 18., 16., foreground).into_any_element()
+            } else if self.menubar_focus.show_mnemonics {
+                underlined_mnemonic(&title).into_any_element()
+            } else {
+                mnemonic_menu_label(&title).into_any_element()
             };
             // menubarControl.css: `.open` and `:focus` titles take the selection colors, `:focus` with the focus
             // border; the pointer's hover only while the focus is not in the bar.
             let label = div()
-                .px(px(8.))
-                .rounded(px(5.))
-                .line_height(px(22.))
+                .px(px(if width.is_some() { 6. } else { 8. }))
+                .rounded(px(radius))
+                .line_height(px(if width.is_some() { 28. } else { 22. }))
                 .when(!focused_bar, |label| label.group_hover(group.clone(), move |label| label.bg(selection)))
                 .when(highlighted, |label| label.bg(selection).when_some(selection_foreground, |label, color| label.text_color(color)))
-                .when(highlighted && focused_bar, |label| label.relative().child(div().absolute().inset_0().rounded(px(5.)).border_1().border_color(focus_border)))
+                .when(highlighted && focused_bar, |label| label.relative().child(div().absolute().inset_0().rounded(px(radius)).border_1().border_color(focus_border)))
                 .child(label);
             let title_button = button(group.clone(), self.menubar_focus.title_bounds(index))
                 .group(group)
+                .when_some(width, |button, width| {
+                    let name = if overflow { crate::nls::tr("More Actions...").to_owned() } else { title };
+                    let workbench = cx.entity().downgrade();
+                    button.flex_none().w(px(width)).justify_center().cursor_pointer()
+                        .role(gpui::Role::MenuItem).aria_label(name)
+                        .on_a11y_action(gpui::accesskit::Action::Click, move |_, window, cx| {
+                            let _ = workbench.update(cx, |w, cx| w.menubar_title_mouse_down(index, window, cx));
+                        })
+                })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
                     cx.stop_propagation();
                     workbench.menubar_title_mouse_down(index, window, cx)
@@ -369,9 +414,8 @@ impl Workbench {
                 }))
                 .child(label);
             titles.push(title_button);
-            index += 1;
         }
-        Some(menubar.children(titles).when_some(self.menubar_focus.handle().filter(|_| focused_bar), |menubar, handle| menubar.track_focus(handle)))
+        menubar.children(titles).when_some(self.menubar_focus.handle().filter(|_| focused_bar), |menubar, handle| menubar.track_focus(handle))
     }
 
     /// Opens the menu bar's menu `index` below `anchor`, or under `compact` (`None`) a menu of the menus.
@@ -440,6 +484,14 @@ pub fn custom_menu_actions(menubar: &Menubar, actions: &[MenuAction]) -> Vec<Men
     let mut items = Vec::new();
     for action in actions {
         match action {
+            MenuAction::Command { id, .. } if cfg!(all(feature = "jde-preview", target_os = "macos")) && id == "workbench.action.files.openFileFolder" => {
+                let mut open = action.clone();
+                if let MenuAction::Command { title, .. } = &mut open {
+                    *title = format!("{}…", crate::nls::tr("Open File or Folder"));
+                }
+                items.push(open);
+                continue;
+            }
             MenuAction::Command { id, .. } if id == "workbench.action.openRecent" => {
                 for (index, (label, _)) in menubar.recent.iter().enumerate() {
                     if index == menubar.recent_workspaces && index > 0 {
@@ -596,6 +648,7 @@ fn native_label(title: &str) -> String {
 /// The label electron-main/menubar.ts gives a top-level menu, by the menu's English title.
 fn top_level_label(title: &str) -> String {
     let key = match title {
+        "Preferences" => return native_label(&main_label("miPreferences", "&&Preferences")),
         "File" => "mFile",
         "Edit" => "mEdit",
         "Selection" => "mSelection",

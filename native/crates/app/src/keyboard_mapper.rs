@@ -179,6 +179,10 @@ pub fn event_chord(keystroke: &gpui::Keystroke) -> Chord {
     }
     let Some(mapper) = current() else { return fallback };
     let Some(event) = crate::keyboard_layout::current_key_event() else { return fallback };
+    mapped_event_chord(&mapper, event, fallback)
+}
+
+pub(crate) fn mapped_event_chord(mapper: &KeyboardMapper, event: KeyEvent, fallback: Chord) -> Chord {
     let chord = mapper.resolve_keyboard_event(event, Some(fallback.key), false);
     let key = mapper.key_code_of(&chord).unwrap_or(fallback.key);
     Chord { ctrl: chord.ctrl, shift: chord.shift, alt: chord.alt, meta: chord.meta, key, scan_code: Some(chord.scan_code) }

@@ -229,10 +229,16 @@ fn a_row_dragged_onto_another_sends_handle_drag_then_handle_drop(cx: &mut TestAp
     let tree_mime = format!("application/vnd.code.tree.{VIEW}");
     let options = json!({ "hasHandleDrag": true, "hasHandleDrop": true, "dropMimeTypes": [tree_mime], "dragMimeTypes": ["text/x-test"] });
     let (_workbench, cx, receiver) = shown_tree("drag", options, &roots, false, cx);
+    // Settle the sidebar transition before recording hit targets for this gesture.
+    #[cfg(feature = "jde-preview")]
+    {
+        cx.executor().advance_clock(std::time::Duration::from_millis(300));
+        draw(cx);
+    }
     let (a, b) = (cx.debug_bounds("tree-row-a").unwrap().center(), cx.debug_bounds("tree-row-b").unwrap().center());
 
     cx.simulate_mouse_down(a, gpui::MouseButton::Left, gpui::Modifiers::none());
-    cx.simulate_mouse_move(a + gpui::point(gpui::px(0.), gpui::px(5.)), gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_move(a + gpui::point(gpui::px(10.), gpui::px(0.)), gpui::MouseButton::Left, gpui::Modifiers::none());
     let transfer = json!({ "items": [["text/x-test", { "id": "1", "asString": "payload" }]] });
     let dragged = sent_with(&receiver, cx, |method, _| if method == "$handleDrag" { transfer.clone() } else { Value::Null });
     let [("$handleDrag", args)] = dragged.as_slice() else { panic!("{dragged:?}") };

@@ -411,3 +411,87 @@ fn space_checks_the_focused_item_once_an_arrow_key_moved_into_the_list(cx: &mut 
     assert_eq!(state(cx), (" ".to_string(), vec![false, false, false]), "the pick shown again");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_palette_resets_pause_and_reverses_close_without_losing_focus(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx));
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| {
+        window.focus(&w.editor_focus, cx);
+        w.show_quick_access(">zzzzzzz", false, false, window, cx);
+        assert!(w.quick_inputs.focus.is_focused(window));
+    });
+    let visible = |cx: &mut gpui::VisualTestContext| workbench.read_with(cx, |w, cx| {
+        w.quick_inputs.story.as_ref().is_some_and(|s| s.visible(cx.background_executor().now()))
+    });
+    cx.executor().advance_clock(Duration::from_millis(419));
+    cx.run_until_parked();
+    assert!(!visible(cx));
+    workbench.update_in(cx, |w, window, cx| w.show_quick_access(">zzzzzzzz", false, false, window, cx));
+    cx.executor().advance_clock(Duration::from_millis(419));
+    cx.run_until_parked();
+    assert!(!visible(cx), "the previous query must not display its scene");
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(visible(cx));
+    workbench.update_in(cx, |w, window, cx| {
+        w.hide_quick_input(true, window, cx);
+        w.flush_quick_input_events(window, cx);
+        assert!(w.editor_focus.is_focused(window));
+        assert!(w.quick_inputs.current().is_none());
+    });
+    cx.executor().advance_clock(Duration::from_millis(65));
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| w.show_quick_access(">another-no-match", false, false, window, cx));
+    cx.executor().advance_clock(Duration::from_millis(120));
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, _| {
+        assert!(w.quick_inputs.focus.is_focused(window));
+        assert_eq!(w.quick_inputs.current().unwrap().input_box.value, ">another-no-match");
+        assert!(w.quick_inputs.closing.is_none());
+    });
+    assert!(!visible(cx));
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_long_waits_start_at_1200ms_and_stop_on_completion(cx: &mut TestAppContext) {
+    use crate::workbench::art::Wait;
+    use super::motion::Cue;
+    use serde_json::json;
+    use std::time::Duration;
+
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx));
+    workbench.update_in(cx, |w, window, cx| {
+        let _ = w.start_progress(&[json!(3), json!({"title": "Индексация проекта", "location": 10})], window, cx);
+        let _ = w.start_progress(&[json!(4), json!({"title": "Compiling", "location": 10})], window, cx);
+        let _ = w.end_progress(&[json!(4)], window, cx);
+    });
+    let cue = |handle: u64, cx: &mut gpui::VisualTestContext| workbench.read_with(cx, |w, _| {
+        w.notifications.progress.get(&handle).and_then(|task| task.story.as_ref()).map(|story| story.cue)
+    });
+    cx.executor().advance_clock(Duration::from_millis(1199));
+    cx.run_until_parked();
+    assert_eq!(cue(3, cx), None);
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(cue(3, cx), Some(Cue::Waiting(Wait::Scanner)));
+    assert_eq!(cue(4, cx), None);
+    workbench.update_in(cx, |w, window, cx| {
+        let _ = w.end_progress(&[json!(3)], window, cx);
+        for index in 1..=10 {
+            let story = w.new_progress_story(cx.background_executor().now(), "Resolving dependencies", cx);
+            let kind = if index == 10 { Wait::Orbit } else { Wait::Constellation };
+            assert_eq!(story.cue, Cue::Waiting(kind));
+        }
+    });
+    assert_eq!(cue(3, cx), None);
+}

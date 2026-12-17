@@ -537,6 +537,8 @@ impl Workbench {
     fn scm_history_item_picker(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let foreground = self.color("icon.foreground");
         let (label, tooltip) = refs_filter_label(&self.scm_graph.filter, &self.scm_graph.filter_refs, &self.scm_graph.refs);
+        let compact = self.scm_main_sidebar();
+        let tooltip = if compact && label != tooltip { format!("{label} · {tooltip}") } else { tooltip };
         div()
             .id("scm-graph-history-item-picker")
             .h(px(22.))
@@ -551,7 +553,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|picker| picker.bg(self.color("toolbar.hoverBackground")))
             .child(self.icon("git-branch", 16., 16., foreground))
-            .child(div().max_w(px(100.)).pr(px(2.)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+            .when(!compact, |item| item.child(div().max_w(px(100.)).pr(px(2.)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label)))
             .child(self.hover_target("scm-graph-history-item-picker-hover", HoverContent::Text(tooltip), HoverOptions::mouse()))
             // actionViewItems.ts stops the mouse down: the header keeps its focus state.
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -632,9 +634,14 @@ impl Workbench {
 
     /// `SCMHistoryViewPane.revealCurrentHistoryItem`: selects the current ref's item and scrolls to it.
     fn reveal_current_scm_history_item(&mut self) {
+        let review = self.scm_main_sidebar();
         let graph = &mut self.scm_graph;
         let Some(revision) = graph.refs[0].as_ref().and_then(|current| current.revision.clone()) else { return };
         let Some(index) = graph.view_models.iter().position(|view_model| view_model.history_item.id == revision) else { return };
+        if review {
+            graph.select_review(index);
+            return;
+        }
         let rows_before: usize = graph.view_models[..index].iter().map(|view_model| 1 + graph.changes.get(&view_model.history_item.id).and_then(Option::as_ref).map_or(0, Vec::len)).sum();
         graph.selected = Some(revision);
         graph.scroll.scroll_to_item(rows_before);

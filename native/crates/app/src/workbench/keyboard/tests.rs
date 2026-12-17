@@ -69,6 +69,74 @@ fn waiting() -> String {
     format!("({}) was pressed. Waiting for second key of chord...", key_label("cmd+k"))
 }
 
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn terminal_shortcuts_update_actions_and_hints_after_rebinding(cx: &mut TestAppContext) {
+    use crate::keybindings::{default_keybindings, primary_keys};
+    use gpui::{Modifiers, point, px, size};
+    const TOGGLE: &str = "workbench.action.terminal.toggleTerminal";
+    const NEW: &str = "workbench.action.terminal.new";
+    let (workbench, cx, calls) = workbench_with(Vec::new(), cx);
+    workbench.update(cx, |w, _| {
+        w.set_default_keybindings(default_keybindings(&[]));
+        w.set_user_keybindings(Vec::new());
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    let check = |key: &str, visible: bool, groups: usize, cx: &mut VisualTestContext| {
+        press(&workbench, key, cx, &calls);
+        workbench.read_with(cx, |w, _| {
+            assert_eq!(w.terminal_view_visible(), visible, "{key}");
+            assert_eq!(w.terminal_view.group_instances().len(), groups, "{key}");
+        });
+    };
+    let hints = |toggle: &str, new: &str, cx: &mut VisualTestContext| {
+        workbench.update_in(cx, |w, window, _| {
+            let context = w.key_context(window);
+            assert_eq!(w.menubar(window).keybindings.get(TOGGLE), Some(&parse_keybinding(toggle)));
+            for (command, key) in [
+                (TOGGLE, toggle.to_owned()),
+                (NEW, new.to_owned()),
+                ("workbench.action.togglePanel", primary_keys("secondary-j")),
+                ("workbench.action.showCommands", primary_keys("secondary-shift-p")),
+                ("workbench.action.quickOpen", primary_keys("secondary-p")),
+            ] {
+                let binding = w.keybindings.resolver.lookup_primary_keybinding(command, &context).unwrap();
+                assert_eq!(binding.keybinding, parse_keybinding(&key), "{command}");
+            }
+        });
+        let button = cx.debug_bounds("terminal-new").unwrap().center();
+        cx.simulate_mouse_move(button, None, Modifiers::none());
+        cx.executor().advance_clock(std::time::Duration::from_millis(1500));
+        cx.run_until_parked();
+        let hint = format!("{} ({})", crate::nls::tr("Create New Terminal"), key_label(new));
+        workbench.read_with(cx, |w, _| assert_eq!(w.hovers.shown_text(), Some(hint.as_str())));
+        cx.simulate_mouse_move(point(px(300.), px(300.)), None, Modifiers::none());
+        cx.run_until_parked();
+    };
+    check("ctrl-`", true, 1, cx);
+    hints("ctrl+`", "ctrl+shift+`", cx);
+    check("ctrl-shift-`", true, 2, cx);
+    workbench.update_in(cx, |w, window, cx| window.focus(&w.editor_focus, cx));
+    check("ctrl-`", false, 2, cx);
+    check(&primary_keys("secondary-j"), true, 2, cx);
+    workbench.update(cx, |w, _| {
+        let user = |key, command: &str| Item::new(parse_keybinding(key), command, None, None, false);
+        w.set_user_keybindings(vec![
+            user("ctrl+`", &format!("-{TOGGLE}")),
+            user("ctrl+shift+`", &format!("-{NEW}")),
+            user("ctrl+u", TOGGLE),
+            user("ctrl+shift+u", NEW),
+        ]);
+    });
+    check("ctrl-`", true, 2, cx);
+    check("ctrl-shift-`", true, 2, cx);
+    hints("ctrl+u", "ctrl+shift+u", cx);
+    check("ctrl-u", false, 2, cx);
+    check("ctrl-u", true, 2, cx);
+    check("ctrl-shift-u", true, 3, cx);
+    check("ctrl-u", false, 3, cx);
+}
+
 #[gpui::test]
 fn a_single_chord_keybinding_is_dispatched(cx: &mut TestAppContext) {
     let (workbench, cx, calls) = workbench_with(vec![kb_item("cmd+k", "myCommand", None)], cx);

@@ -109,7 +109,7 @@ fn title_bars(part: Part) -> [&'static str; 2] {
 type GlobalAction = (&'static str, &'static str, &'static str, bool);
 
 /// The title width, the tabs, the active view and whether it has a filter box.
-type TabLayoutKey = (Pixels, Vec<&'static str>, Option<&'static str>, bool);
+type TabLayoutKey = (Pixels, Vec<&'static str>, Option<&'static str>, bool, bool);
 
 /// A composite bar item being dragged (`CompositeDragAndDropData` of type `composite`), drawn as the browser's drag
 /// image of its element: an activity item's icon, a tab's label.
@@ -314,6 +314,17 @@ impl Workbench {
         }
         let active = self.is_part_visible(source).then(|| self.active_container_in(source)).flatten();
         let destination_was_empty = self.part_containers(destination).is_empty();
+        // A whole panel moves in its displayed order. Keep the receiving bar's items where they
+        // are and transfer pinning too, including tabs that are absent from the visible strip.
+        let transfer = cfg!(feature = "jde-preview").then(|| {
+            let mut ids: Vec<_> = self.bar_items(destination).into_iter().map(|(id, _)| id).collect();
+            let mut unpinned = self.unpinned_containers(destination);
+            unpinned.retain(|id| ids.contains(&id.as_str()));
+            let moved = self.in_bar_order(source, moving.iter().map(|tab| tab.id).collect(), |id| *id);
+            unpinned.extend(self.unpinned_containers(source).into_iter().filter(|id| moved.contains(&id.as_str())));
+            ids.extend(moved);
+            (ids, unpinned)
+        });
         let mut customizations = self.view_customizations();
         let locations = customizations["viewContainerLocations"].as_object_mut().expect("normalized");
         for tab in moving {
@@ -324,6 +335,9 @@ impl Workbench {
             }
         }
         self.save_view_customizations(&customizations);
+        if let Some((ids, unpinned)) = transfer {
+            self.save_bar_items(destination, &ids, &unpinned, cx);
+        }
         // paneCompositePart.ts: a part left without containers hides.
         self.set_part_hidden(source, true, cx);
         self.set_part_hidden(destination, false, cx);
@@ -360,6 +374,12 @@ impl Workbench {
             if self.container_location(view.id) == part && self.moved_panel_view(view.id).is_none() {
                 tabs.push(CompositeTab { id: view.id, title: crate::nls::tr(view.title), view: view.view_id });
             }
+        }
+        // Establish only the initial order. in_bar_order still applies the user's saved arrangement.
+        if cfg!(feature = "jde-preview") && part == Part::Panel
+            && let Some(index) = tabs.iter().position(|tab| tab.id == super::terminal_view::TERMINAL_VIEW_ID)
+        {
+            tabs[..=index].rotate_right(1);
         }
         // viewsExtensionPoint.ts: an extension's panel containers order after the built-in ones and `hideIfEmpty`.
         for id in self.tree_views.containers.iter().map(|container| container.id).collect::<Vec<_>>() {
@@ -422,6 +442,11 @@ impl Workbench {
             false => ("screen-full", crate::nls::tr("Maximize Panel Size")),
         };
         let arrangement = self.arrangement();
+        let maximize_icon = if cfg!(feature = "jde-preview") && arrangement.panel == Position::Bottom {
+            if self.is_panel_maximized() { "chevron-down" } else { "chevron-up" }
+        } else {
+            maximize_icon
+        };
         // panelActions.ts `panelMaximizationSupportedWhen`.
         let maximizes = arrangement.alignment == Alignment::Center || !arrangement.panel.is_horizontal();
         let mut actions = vec![(maximize_icon, maximize_title, "workbench.action.toggleMaximizedPanel", false), ("close", crate::nls::tr("Hide Panel"), "workbench.action.closePanel", false)];
@@ -457,14 +482,21 @@ impl Workbench {
         let mut overflowing = Vec::new();
         let mut previous_inactive = false;
         let icon_bar = self.icon_composite_bar(part);
+        // Keep a draggable target for the active view when a vertical panel cannot fit a text label.
+        let compact_active = cfg!(feature = "jde-preview") && shown.is_empty() && icon_bar.is_none() && {
+            let bar = self.composite_bar(part);
+            let room = bar.title_bounds.get().size.width - bar.actions_bounds.get().size.width - bar.global_actions_bounds.get().size.width;
+            f32::from(room) >= panel_insets(window) + ICON_TAB_WIDTH + overflow_action_size(part)
+        };
         for tab in self.part_tabs(part) {
-            match shown.contains(&tab.id) {
+            match shown.contains(&tab.id) || (compact_active && Some(tab.id) == active) {
                 true => {
                     let checked = Some(tab.id) == active;
                     let divider = previous_inactive && !checked;
                     previous_inactive = !checked;
                     let tab_element = match icon_bar {
                         Some(footer) => self.icon_composite_tab(&tab, checked, tabs.is_empty(), footer, window, cx),
+                        None if compact_active => self.icon_composite_tab(&tab, true, true, false, window, cx),
                         None => self.panel_tab(&tab, checked, tabs.is_empty(), divider, part, window, cx),
                     };
                     let item = self.action_bar_item(tabs_bar, tab.id, tab_element, cx);
@@ -481,7 +513,7 @@ impl Workbench {
         let drop_feedback = active.is_none() && self.panel.drop_target == Some(part) && cx.has_active_drag();
         let (content, view_actions) = match active {
             Some(container) => self.panel_container_content(container, window, cx),
-            None => (self.empty_pane_message(drop_feedback).into_any_element(), None),
+            None => (self.empty_pane_message(part, drop_feedback).into_any_element(), None),
         };
         let content_bounds = self.composite_bar(part).content_bounds.clone();
         // part.css: the composite progress bar at the title's bottom 2px; a merged view's own bar sits there too.
@@ -492,6 +524,7 @@ impl Workbench {
         let progress_bars = active.into_iter().chain(merged_view).filter_map(|scope| self.scoped_progress_bar(scope)).map(|bar| bar.top(px(-2.)));
         let view_actions = merged_view.or(active).zip(view_actions);
         let content = div().relative().flex_1().min_h_0().flex().flex_col().child(size_tracker(content_bounds)).child(content).children(progress_bars);
+        let content = if part == Part::Panel { self.panel_glide(active, content, window) } else { content };
         let card = self.pane_composite_card(part, background)
             .on_drag_move(cx.listener(move |workbench, event: &DragMoveEvent<DraggedComposite>, _, cx| {
                 workbench.track_part_drop_target(part, event.bounds.contains(&event.event.position), cx);
@@ -514,7 +547,7 @@ impl Workbench {
             return card.child(self.icon_bar_title(part, label, view_actions, actions, drop_feedback, cx)).child(content);
         }
         let Some(footer) = icon_bar else {
-            return card.child(self.pane_composite_title(part, tabs, view_actions, actions, drop_feedback, cx)).child(content);
+            return card.child(self.pane_composite_title(part, tabs, view_actions, actions, drop_feedback, compact_title(window), cx)).child(content);
         };
         let strip = self.with_bar_end_drop(title_bars(part)[0], self.icon_composite_strip(part, tabs, footer, cx), part, cx);
         let title = self.icon_bar_title(part, label, view_actions, actions, drop_feedback, cx);
@@ -603,6 +636,12 @@ impl Workbench {
             .child(global_actions)
     }
 
+    /// A vertical panel may be too narrow for both a session name and the panel controls.
+    pub(super) fn narrow_panel_title(&self, id: &str) -> bool {
+        let width = self.composite_bar(self.container_location(id)).title_bounds.get().size.width;
+        width > px(0.) && width < px(450.)
+    }
+
     /// The container's content and title actions: a single view merged into it (its body, its actions in the
     /// composite title), several as panes with the container's "..." (`MenuId.ViewContainerTitle`).
     fn panel_container_content(&mut self, container: &'static str, window: &mut Window, cx: &mut Context<Self>) -> (AnyElement, Option<AnyElement>) {
@@ -612,8 +651,8 @@ impl Workbench {
             return (self.extensions_view(window, cx).into_any_element(), Some(self.extensions_title_actions(cx).into_any_element()));
         }
         let mut views: Vec<&'static str> = self.views_in(container).into_iter().filter(|view| self.movable_view_shown(view)).map(|view| view.id).collect();
-        // testing.contribution.ts: the Test Explorer comes first while `testing.providerCount > 0`.
-        if container == super::view_locations::TESTING_CONTAINER && !self.testing.controllers.is_empty() {
+        // Preview keeps the Test Explorer available for provider setup too.
+        if container == super::view_locations::TESTING_CONTAINER && self.testing_explorer_available() {
             views.insert(0, super::testing_view::TESTING_VIEW);
         }
         if container == super::view_locations::TESTING_CONTAINER && self.selected_coverage().is_some() {
@@ -654,7 +693,11 @@ impl Workbench {
     }
 
     fn pane_composite_card(&self, part: Part, background: &str) -> Div {
-        let card = div().flex_1().min_w_0().flex().flex_col().overflow_hidden().border_1().bg(self.color(background));
+        let card = div().flex_1().min_w_0().flex().flex_col().overflow_hidden().bg(self.color(background));
+        if cfg!(feature = "jde-preview") {
+            return card;
+        }
+        let card = card.border_1();
         if !self.compact_density() {
             return card.rounded(px(8.)).border_color(self.color(if part == Part::Panel { "surface.border" } else { self.theme.side_bar_card_border() }));
         }
@@ -664,11 +707,18 @@ impl Workbench {
 
     /// `.composite.title`: the tab strip's background with its bottom line, tabs on the left, then the active view's
     /// title actions, a separator (actionbar.css `.separator`) and the global actions on the right: three tab stops.
-    fn pane_composite_title(&self, part: Part, tabs: Vec<AnyElement>, view_actions: Option<(&'static str, AnyElement)>, actions: Vec<GlobalAction>, drop_feedback: bool, cx: &mut Context<Self>) -> Div {
+    fn pane_composite_title(&self, part: Part, tabs: Vec<AnyElement>, view_actions: Option<(&'static str, AnyElement)>, actions: Vec<GlobalAction>, drop_feedback: bool, compact: bool, cx: &mut Context<Self>) -> Div {
         let tabs_bar = title_bars(part)[0];
         let bottom_line = div().absolute().bottom_0().left_0().right_0().h(px(1.)).bg(self.connected_pane_tab_border(part));
         let bar = self.composite_bar(part);
-        let background = if drop_feedback { self.color("editorGroup.dropBackground") } else { self.tab_strip_background() };
+        let preview = cfg!(feature = "jde-preview");
+        let background = if drop_feedback {
+            self.color("editorGroup.dropBackground")
+        } else if preview {
+            self.color(if part == Part::Panel { "panel.background" } else { "sideBar.background" })
+        } else {
+            self.tab_strip_background()
+        };
         // auxiliaryBarPart.css: `.composite-bar-container` and `.title-actions` share the room beside the global
         // actions; the panel's hugs its tabs.
         let grows = part == Part::AuxiliaryBar;
@@ -677,19 +727,21 @@ impl Workbench {
         let tab_bar = self.action_bar(tabs_bar, false, div().h_full().flex().when(grows, |bar| bar.flex_1()).children(tabs), cx);
         div()
             .relative()
-            .h(px(TITLE_HEIGHT))
+            .h(px(if preview { if compact { 36. } else { 39. } } else { TITLE_HEIGHT }))
             .flex_none()
             .flex()
-            .pr(px(4.))
+            .pr(px(if preview { if compact { 8. } else { 14. } } else { 4. }))
+            .when(preview, |title| title.pl(px(if compact { 12. } else { 14. })))
             .bg(background)
             .debug_selector(|| "pane-composite-title".into())
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.show_bar_context_menu(part, event.position, window, cx)))
             // connectedPaneTabs.css: the title inherits the part's 8px radius inside its 1px border, which leaves a
             // dark sliver between the two arcs; the card clips at its border box (overflow-clip-margin), not tighter.
-            .when(!self.compact_density(), |title| title.rounded_t(px(8.)))
-            .child(bottom_line)
+            .when(!preview && !self.compact_density(), |title| title.rounded_t(px(8.)))
+            .when(!preview, |title| title.child(bottom_line))
             .child(size_tracker(bar.title_bounds.clone()))
             .child(self.with_bar_end_drop(tabs_bar, tab_bar, part, cx))
+            .when(preview && part == Part::Panel && self.active_panel_id() == Some(super::terminal_view::TERMINAL_VIEW_ID), |title| title.children(self.reaction_terminal_title()))
             .child(view_actions)
             .child(global_actions)
     }
@@ -702,11 +754,11 @@ impl Workbench {
         let bar = self.composite_bar(part);
         // The actions keep their width: the tab layout measures them, so they must not shrink for tabs that overflow.
         // paneCompositePart.css `.no-global-actions`: the separator ends the view's actions only while the part has its own.
-        let separator = !actions.is_empty();
+        let separator = !cfg!(feature = "jde-preview") && !actions.is_empty();
         let view_actions = div().relative().flex_none().h_full().flex().items_center().gap(px(4.)).child(size_tracker(bar.actions_bounds.clone())).when_some(view_actions, |bar, (view, view_actions)| {
             bar.child(self.action_bar(view, false, div().flex().items_center().child(view_actions), cx)).when(separator, |bar| bar.child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(self.color("disabledForeground"))))
         });
-        let global_actions = div().relative().flex_none().h_full().flex().items_center().child(size_tracker(bar.global_actions_bounds.clone())).child(self.action_bar(global_bar, false, div().flex().items_center().gap(px(4.)).children(actions.into_iter().map(|(icon, title, command, toggled)| {
+        let global_actions = div().relative().flex_none().h_full().flex().items_center().when(cfg!(feature = "jde-preview"), |bar| bar.ml(px(5.))).child(size_tracker(bar.global_actions_bounds.clone())).child(self.action_bar(global_bar, false, div().flex().items_center().gap(px(4.)).children(actions.into_iter().map(|(icon, title, command, toggled)| {
                 let toggled_background = self.theme.color("actionBar.toggledBackground").unwrap_or(self.color("inputOption.activeBackground"));
                 let action = self.icon(icon, 22., 16., foreground).id(command).debug_selector(move || command.to_owned()).rounded(px(4.)).cursor_pointer().when(toggled, |action| action.bg(toggled_background)).child(self.action_hover(title, command, HoverOptions::managed())).on_click(cx.listener(
                     move |workbench, _, window, cx| {
@@ -728,6 +780,8 @@ impl Workbench {
         let hover_group = SharedString::from(format!("panel-tab-{id}"));
         // tabs.css `text-transform: none !important` on panel tabs; only the uppercase setting changes them.
         let label = self.view_header_text(view.title, true);
+        let preview = cfg!(feature = "jde-preview");
+        let (width, label_width) = panel_tab_width(view, &label, active, self, window);
         let dragged = DraggedComposite { id, label: view.title.into(), icon: None, foreground, background: self.color(background) };
         let status_badge = self.tab_status_badge(view).and_then(|content| {
             let foreground = self.foreground_or("activityBarBadge.foreground");
@@ -766,19 +820,28 @@ impl Workbench {
             .relative()
             .h_full()
             .flex_none()
-            .w(px(panel_tab_width(view, self, window)))
-            .pl(px(16.))
+            .w(px(width))
+            .pl(px(tab_padding(window)))
             .flex()
             .items_center()
             .cursor_pointer()
             .text_color(foreground)
-            .when(active, |tab| tab.child(self.connected_pane_tab_fill(first, false, part)))
-            .when(!active, |tab| tab.hover(|tab| tab.text_color(self.foreground_or("modernTab.hoverForeground"))).child(self.inactive_pane_tab_hover(&hover_group, false)).group(hover_group.clone()))
+            .when(active && !preview, |tab| tab.child(self.connected_pane_tab_fill(first, false, part)))
+            .when(active && preview, |tab| {
+                tab.debug_selector(|| "active-composite-tab".into())
+                    .child(div().flex_none().size(px(7.)).rounded(px(3.5)).mr(px(9.)).bg(foreground))
+                    .font_family("JDE Halo Display").font_weight(gpui::FontWeight::MEDIUM).text_size(px(active_label_size(window)))
+            })
+            .when(!active, |tab| {
+                let hover = self.inactive_pane_tab_hover(&hover_group, false)
+                    .when(preview, |hover| hover.top(px(if compact_title(window) { 6. } else { 7.5 })).rounded(px(9.)));
+                tab.hover(|tab| tab.text_color(self.foreground_or("modernTab.hoverForeground"))).child(hover).group(hover_group.clone())
+            })
             // connectedPaneTabs.css `.tab-divider`: 1x16px between two inactive tabs, transparent without `tab.divider`.
-            .when_some(self.theme.tab_divider().filter(|_| divider), |tab, color| {
+            .when_some(self.theme.tab_divider().filter(|_| divider && !preview), |tab, color| {
                 tab.child(div().debug_selector(|| "panel-tab-divider".into()).absolute().left_0().top(px((TITLE_HEIGHT - 16.) / 2.)).w(px(1.)).h(px(16.)).bg(color))
             })
-            .child(div().flex_none().w(px(text_width(&label, 13., window))).whitespace_nowrap().line_height(px(24.)).child(label))
+            .child(div().flex_none().w(px(label_width)).whitespace_nowrap().line_height(px(24.)).when(preview, |label| label.truncate()).child(label))
             .children(status_badge)
             .children(badge)
             .child(self.panel_tab_hover(view, window))
@@ -870,7 +933,15 @@ impl Workbench {
     /// bringing Terminal back).
     fn tabs_that_fit(&self, part: Part, active: Option<&'static str>, window: &Window) -> Vec<&'static str> {
         let icon_bar = self.icon_composite_bar(part).is_some();
-        let tabs: Vec<(&'static str, f32)> = self.part_tabs(part).into_iter().map(|view| (view.id, if icon_bar { ICON_TAB_WIDTH } else { panel_tab_width(&view, self, window) })).collect();
+        let tabs: Vec<(&'static str, f32)> = self.part_tabs(part).into_iter().map(|view| {
+            let width = if icon_bar {
+                ICON_TAB_WIDTH
+            } else {
+                let label = self.view_header_text(view.title, true);
+                panel_tab_width(&view, &label, Some(view.id) == active, self, window).0
+            };
+            (view.id, width)
+        }).collect();
         let bar = self.composite_bar(part);
         let title = bar.title_bounds.get().size.width;
         if title <= px(0.) {
@@ -886,12 +957,12 @@ impl Workbench {
         let filter = f32::from(bar.filter_bounds.replace(Bounds::default()).size.width);
         let filter_basis = if filter > 0. { FILTER_MAX_WIDTH } else { 0. };
         let other_actions = f32::from(bar.actions_bounds.get().size.width + bar.global_actions_bounds.get().size.width) - filter;
-        let key = (title, tabs.iter().map(|(id, _)| *id).collect(), active, filter > 0.);
+        let key = (title, tabs.iter().map(|(id, _)| *id).collect(), active, filter > 0., compact_title(window));
         let cached = bar.tab_layout.borrow().as_ref().filter(|(cached, actions, _)| *cached == key && other_actions <= *actions + 0.5).map(|(_, _, shown)| shown.clone());
         let shown = match cached {
             Some(shown) => shown,
             None => {
-                let limit = f32::from(title) - 16. - (other_actions + filter_basis) - 8.;
+                let limit = f32::from(title) - panel_insets(window) - (other_actions + filter_basis);
                 let shown = fitting_tabs(&tabs, active, limit.max(MIN_COMPOSITE_BAR_WIDTH), overflow_action_size(part));
                 // The first frames paint the actions before they are measured, and a newly active view's actions a frame later.
                 if other_actions > 0. && bar.actions_view.get() == active {
@@ -982,7 +1053,15 @@ impl Workbench {
     }
 
     /// paneCompositePart.ts `.empty-pane-message-area`, in `editorGroup.dropBackground` while a tab is dragged over the part.
-    fn empty_pane_message(&self, drop_feedback: bool) -> Div {
+    fn empty_pane_message(&self, part: Part, drop_feedback: bool) -> Div {
+        let secondary = cfg!(feature = "jde-preview") && part == Part::AuxiliaryBar;
+        let hint = if !secondary {
+            crate::nls::tr("Drag a view here to display.")
+        } else if crate::nls::is_russian() {
+            "Перетащите сюда значок поиска с боковой панели или заголовок «Структура» из проводника."
+        } else {
+            "Drag the Search icon from the Activity Bar or the Outline heading from Explorer here."
+        };
         div()
             .flex_1()
             .flex()
@@ -990,7 +1069,12 @@ impl Workbench {
             .justify_center()
             .text_color(self.foreground_or("foreground"))
             .when(drop_feedback, |message| message.bg(self.color("editorGroup.dropBackground")))
-            .child(crate::nls::tr("Drag a view here to display."))
+            .map(|area| if secondary {
+                area.px(px(18.)).text_center().line_height(px(20.)).overflow_hidden()
+                    .child(div().min_w_0().max_w(px(280.)).child(hint))
+            } else {
+                area.child(hint)
+            })
     }
 }
 
@@ -1042,13 +1126,41 @@ fn panel_tab_label(view: &CompositeTab, workbench: &Workbench) -> String {
     }
 }
 
-/// The width `panel_tab` paints: 16px padding each side, the title, and the badge 2px after it.
-fn panel_tab_width(view: &CompositeTab, workbench: &Workbench, window: &Window) -> f32 {
+fn compact_title(window: &Window) -> bool {
+    cfg!(feature = "jde-preview") && window.viewport_size().width <= px(1200.)
+}
+
+fn panel_insets(window: &Window) -> f32 {
+    if !cfg!(feature = "jde-preview") { 24. } else if compact_title(window) { 25. } else { 33. }
+}
+
+fn tab_padding(window: &Window) -> f32 {
+    if !cfg!(feature = "jde-preview") { 16. } else if compact_title(window) { 7. } else { 13. }
+}
+
+fn active_label_size(window: &Window) -> f32 {
+    if compact_title(window) { 17. } else { 19. }
+}
+
+/// Return both the complete tab width for overflow and the exact label width used by the renderer.
+fn panel_tab_width(view: &CompositeTab, label: &str, active: bool, workbench: &Workbench, window: &Window) -> (f32, f32) {
     let badge = match workbench.tab_status_badge(view) {
         Some(_) => 18.,
         None => workbench.painted_tab_badge(view).map_or(0., |badge| 2. + badge_width(text_width(&badge.number.to_string(), 10., window))),
     };
-    32. + text_width(&workbench.view_header_text(view.title, true), 13., window) + badge
+    let highlighted = cfg!(feature = "jde-preview") && active;
+    let label_width = if highlighted {
+        let (family, size) = window.adjusted_text_font("JDE Halo Display", px(active_label_size(window)));
+        let mut font = gpui::font(family);
+        font.weight = gpui::FontWeight::MEDIUM;
+        let run = TextRun { len: label.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+        f32::from(window.text_system().shape_line(label.to_string().into(), size, &[run], None).width)
+    } else {
+        text_width(label, 13., window)
+    };
+    let label_width = if cfg!(feature = "jde-preview") { label_width.ceil().min(220.) } else { label_width };
+    let dot = if highlighted { 16. } else { 0. };
+    (2. * tab_padding(window) + label_width + dot + badge, label_width)
 }
 
 /// `.badge-content`: `min-width: 16px` around the text and its 5px side padding.
@@ -1065,8 +1177,9 @@ fn overflow_action_size(part: Part) -> f32 {
 }
 
 pub(super) fn text_width(text: &str, size: f32, window: &Window) -> f32 {
-    let run = TextRun { len: text.len(), font: window.text_style().font(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(size), &[run], None).width)
+    let (font, size) = super::floating::label_font(window, size);
+    let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().shape_line(text.to_string().into(), size, &[run], None).width)
 }
 
 /// compositeBar.ts `updateCompositeSwitcher` on `(id, width)` tabs in order.
@@ -1195,9 +1308,10 @@ mod tests {
         let (workbench, cx, ..) = crate::workbench::goto_symbol::tests::open(cx, "panel-title-corners", "");
         workbench.update(cx, |workbench, cx| {
             for part in [Part::Panel, Part::AuxiliaryBar] {
-                let mut title = workbench.pane_composite_title(part, Vec::new(), None, Vec::new(), false, cx);
+                let mut title = workbench.pane_composite_title(part, Vec::new(), None, Vec::new(), false, false, cx);
                 let radii = &title.style().corner_radii;
-                assert_eq!((radii.top_left, radii.top_right), (Some(px(8.).into()), Some(px(8.).into())));
+                let corner = (!cfg!(feature = "jde-preview")).then_some(px(8.).into());
+                assert_eq!((radii.top_left, radii.top_right), (corner, corner));
             }
         });
     }

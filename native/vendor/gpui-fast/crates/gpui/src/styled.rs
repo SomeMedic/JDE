@@ -710,6 +710,14 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Use the exact family and size for this declaration, even if the
+    /// window customizes the same family elsewhere (e.g. fixed-grid text).
+    fn fixed_font_family(mut self, family_name: impl Into<SharedString>) -> Self {
+        self.text_style().font_family = Some(family_name.into());
+        self.text_style().fixed_font = Some(true);
+        self
+    }
+
     /// Sets the font features of this element and its children.
     fn font_features(mut self, features: FontFeatures) -> Self {
         self.text_style().font_features = Some(features);

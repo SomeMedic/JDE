@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Workbench;
 use super::auto_save::SaveReason;
 use super::host_requests::range as model_range;
-use super::text_files::SaveOptions;
+use super::text_files::{SaveOptions, SaveOutcome};
 use super::text_input::SavePhase;
 use super::model_events::Cursor;
 use crate::editor::Reveal;
@@ -21,6 +21,9 @@ use crate::editor::{ContentChanged, EditReason, OpenEditor, Position, utf16_colu
 use crate::language_features::Candidate;
 use crate::notifications::{Action, Notification, Priority, Run, Severity};
 use crate::quick_input::{Entry, Item, Kind, QuickInput};
+
+/// The revision after applying edits, captured in the same foreground update.
+type Formatted = Option<(u32, u32)>;
 
 const DOCUMENT: &str = "$registerDocumentFormattingSupport";
 const RANGE: &str = "$registerRangeFormattingSupport";
@@ -277,7 +280,7 @@ impl Workbench {
         let pick = self.show_formatter_pick(&key, formatters.clone(), window, cx);
         let task = cx.spawn(async move |workbench, cx| {
             let Some(index) = pick.await else { return };
-            let Ok(format) = workbench.update(cx, |workbench, cx| workbench.format_ranges_with_provider(formatters[index].clone(), key, vec![range], cx)) else { return };
+            let Ok(format) = workbench.update(cx, |workbench, cx| workbench.format_ranges_with_provider(formatters[index].clone(), key, vec![range], Mode::Explicit, cx)) else { return };
             format.await;
         });
         pending(cx, task)
@@ -309,25 +312,33 @@ impl Workbench {
     }
 
     /// `formatDocumentWithSelectedProvider`.
-    pub(super) fn format_document_with_selected_provider(&mut self, key: ModelKey, mode: Mode, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<bool> {
-        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(false) };
+    pub(super) fn format_document_with_selected_provider(&mut self, key: ModelKey, mode: Mode, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<Formatted> {
+        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(None) };
         let formatters = self.document_formatters(editor);
+        let revision = (editor.model_id, editor.text_model().version_id);
         let select = self.select_formatter(formatters, &key, mode, FormattingKind::File, window, cx);
         cx.spawn(async move |workbench, cx| {
-            let Some(formatter) = select.await else { return true };
-            let Ok(format) = workbench.update(cx, |workbench, cx| workbench.format_document_with_provider(formatter, key, mode, cx)) else { return false };
+            let Some(formatter) = select.await else { return Some(revision) };
+            let format = workbench.update(cx, |workbench, cx| {
+                (workbench.save_revision(&key.scheme, &key.path) == Some(revision))
+                    .then(|| workbench.format_document_with_provider(formatter, key, mode, cx))
+            }).ok()??;
             format.await
         })
     }
 
     /// `formatDocumentRangesWithSelectedProvider`.
-    pub(super) fn format_ranges_with_selected_provider(&mut self, key: ModelKey, ranges: Vec<(Position, Position)>, mode: Mode, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<bool> {
-        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(false) };
+    pub(super) fn format_ranges_with_selected_provider(&mut self, key: ModelKey, ranges: Vec<(Position, Position)>, mode: Mode, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<Formatted> {
+        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(None) };
         let formatters = self.range_formatters(editor);
+        let revision = (editor.model_id, editor.text_model().version_id);
         let select = self.select_formatter(formatters, &key, mode, FormattingKind::Selection, window, cx);
         cx.spawn(async move |workbench, cx| {
-            let Some(formatter) = select.await else { return true };
-            let Ok(format) = workbench.update(cx, |workbench, cx| workbench.format_ranges_with_provider(formatter, key, ranges, cx)) else { return false };
+            let Some(formatter) = select.await else { return Some(revision) };
+            let format = workbench.update(cx, |workbench, cx| {
+                (workbench.save_revision(&key.scheme, &key.path) == Some(revision))
+                    .then(|| workbench.format_ranges_with_provider(formatter, key, ranges, mode, cx))
+            }).ok()??;
             format.await
         })
     }
@@ -437,8 +448,8 @@ impl Workbench {
 
     /// `formatDocumentWithProvider`: the provider's edits, made minimal, applied unless the model or (in its editor)
     /// the cursor changed meanwhile.
-    pub(super) fn format_document_with_provider(&mut self, formatter: Formatter, key: ModelKey, mode: Mode, cx: &mut Context<Self>) -> Task<bool> {
-        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(false) };
+    pub(super) fn format_document_with_provider(&mut self, formatter: Formatter, key: ModelKey, mode: Mode, cx: &mut Context<Self>) -> Task<Formatted> {
+        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(None) };
         let uri = editor.document().uri();
         let options = formatting_options(editor);
         let call = match formatter.whole_document {
@@ -451,29 +462,32 @@ impl Workbench {
         };
         let state = self.edit_state(&key);
         // format.ts: `EditorStateCancellationTokenSource` with the editor, `TextModelCancellationTokenSource` without.
-        let operation = if state.1.is_some() { self.start_cancellable_operation() } else { None };
+        let operation = if mode == Mode::Explicit && state.1.is_some() { self.start_cancellable_operation() } else { None };
         cx.spawn(async move |workbench, cx| {
             let edits = call.await;
             workbench
                 .update(cx, |workbench, cx| {
-                    let Ok(Ok(edits)) = edits else { return false };
-                    !super::editor_state::is_cancelled(&operation) && workbench.apply_formatting_edits(&key, state, vec![edits], mode, cx)
+                    let Ok(Ok(edits)) = edits else { return None };
+                    if super::editor_state::is_cancelled(&operation) || !workbench.apply_formatting_edits(&key, state, vec![edits], mode, cx) {
+                        return None;
+                    }
+                    workbench.save_revision(&key.scheme, &key.path)
                 })
-                .unwrap_or(false)
+                .ok().flatten()
         })
     }
 
     /// `formatDocumentRangesWithProvider`: the ranges merged where they touch; a provider without
     /// `provideDocumentRangesFormattingEdits` is asked per range, and again for the union of two ranges whose edits
     /// intersect.
-    pub(super) fn format_ranges_with_provider(&mut self, formatter: Formatter, key: ModelKey, ranges: Vec<(Position, Position)>, cx: &mut Context<Self>) -> Task<bool> {
-        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(false) };
+    pub(super) fn format_ranges_with_provider(&mut self, formatter: Formatter, key: ModelKey, ranges: Vec<(Position, Position)>, mode: Mode, cx: &mut Context<Self>) -> Task<Formatted> {
+        let Some(editor) = self.editors.model(&key.scheme, &key.path) else { return Task::ready(None) };
         let lines = editor.document().lines.clone();
         let uri = editor.document().uri();
         let options = formatting_options(editor);
         let ranges = merge_touching(ranges);
         let state = self.edit_state(&key);
-        let operation = if state.1.is_some() { self.start_cancellable_operation() } else { None };
+        let operation = if mode == Mode::Explicit && state.1.is_some() { self.start_cancellable_operation() } else { None };
         let call = self.host.caller();
         cx.spawn(async move |workbench, cx| {
             let raw_edits = async {
@@ -516,29 +530,36 @@ impl Workbench {
             .await;
             workbench
                 .update(cx, |workbench, cx| {
-                    let Some(raw_edits) = raw_edits else { return false };
-                    !super::editor_state::is_cancelled(&operation) && workbench.apply_formatting_edits(&key, state, raw_edits, Mode::Explicit, cx)
+                    let Some(raw_edits) = raw_edits else { return None };
+                    if super::editor_state::is_cancelled(&operation) || !workbench.apply_formatting_edits(&key, state, raw_edits, mode, cx) {
+                        return None;
+                    }
+                    workbench.save_revision(&key.scheme, &key.path)
                 })
-                .unwrap_or(false)
+                .ok().flatten()
         })
     }
 
     /// The model's version and, in the active editor, its cursor: what `EditorStateCancellationTokenSource(Value |
     /// Position)` and `TextModelCancellationTokenSource` watch.
-    fn edit_state(&self, key: &ModelKey) -> (u32, Option<Position>) {
+    fn edit_state(&self, key: &ModelKey) -> ((u32, u32), Option<Position>) {
         let editor = self.editors.model(&key.scheme, &key.path).expect("a formatted model");
         let shown = self.editors.active().is_some_and(|active| active.document().is(&key.scheme, &key.path));
-        (editor.text_model().version_id, shown.then(|| editor.selection().head))
+        ((editor.model_id, editor.text_model().version_id), shown.then(|| editor.selection().head))
     }
 
     /// `computeMoreMinimalEdits` of each list, then `FormattingEdit.execute` between undo stops (explicit) with the
     /// cursor's relative position kept, and the cursor revealed when outside the viewport.
-    fn apply_formatting_edits(&mut self, key: &ModelKey, state: (u32, Option<Position>), lists: Vec<Value>, mode: Mode, cx: &mut Context<Self>) -> bool {
-        if self.editors.model(&key.scheme, &key.path).is_none() || self.edit_state(key) != state {
+    fn apply_formatting_edits(&mut self, key: &ModelKey, state: ((u32, u32), Option<Position>), lists: Vec<Value>, mode: Mode, cx: &mut Context<Self>) -> bool {
+        if self.save_revision(&key.scheme, &key.path) != Some(state.0) {
+            return false;
+        }
+        let current = self.edit_state(key);
+        if mode == Mode::Explicit && current.1 != state.1 {
             return false;
         }
         let viewport = self.editors.viewport;
-        let shown = state.1.is_some();
+        let shown = current.1.is_some();
         let editor = self.editors.model_mut(&key.scheme, &key.path).expect("a formatted model");
         let mut edits = Vec::new();
         let mut eol = None;
@@ -727,7 +748,7 @@ impl Workbench {
     /// `FormatOnSaveParticipant.participate`: with `editor.formatOnSave` (not on auto save) the participants before it
     /// run, then the selected formatter formats the file, or its modified lines by `editor.formatOnSaveMode`; `None`
     /// when it does not run.
-    pub(super) fn format_on_save(&mut self, scheme: &str, path: &std::path::Path, reason: SaveReason, cx: &mut Context<Self>) -> Option<Task<bool>> {
+    pub(super) fn format_on_save(&mut self, scheme: &str, path: &std::path::Path, reason: SaveReason, cx: &mut Context<Self>) -> Option<Task<Formatted>> {
         // A save on window change runs while no window is active; the port has one window per process.
         let window = cx.active_window().or_else(|| cx.windows().first().copied())?;
         let editor = self.editors.model(scheme, path)?;
@@ -749,48 +770,44 @@ impl Workbench {
     }
 }
 
-/// The rest of `doSave` once the formatter ran: the participants after it, then the write.
+/// Resume only on the exact revision the participant returned. This also covers
+/// a keystroke or a close/reopen between the reply and the save continuation.
 impl Workbench {
-    pub(super) fn save_after_format(&mut self, scheme: String, path: PathBuf, reason: SaveReason, options: SaveOptions, format: Task<bool>, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+    pub(super) fn save_after_participant(&mut self, scheme: String, path: PathBuf, reason: SaveReason, options: SaveOptions, task: Task<Formatted>, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
+        let initial = self.save_revision(&scheme, &path).expect("participant has an open model");
         cx.spawn(async move |workbench, cx| {
-            if !format.await && options.save_as_target.is_some() {
-                let _ = workbench.update(cx, |workbench, _| workbench.notify_error(crate::nls::tr("Save As stopped because formatting failed or was canceled. The source remains open.")));
-                let _ = sender.send(false);
-                return;
-            }
+            let result = task.await;
             let saved = workbench.update(cx, |workbench, cx| {
-                if workbench.editors.model(&scheme, &path).is_some() {
+                let current = workbench.save_revision(&scheme, &path);
+                if result.is_none() || current != result {
+                    let outcome = if current != Some(initial) || result.is_some() {
+                        SaveOutcome::Superseded
+                    } else {
+                        if options.skip_participants {
+                            let message = if options.save_as_target.is_some() {
+                                "Save As stopped because formatting failed or was canceled. The source remains open."
+                            } else {
+                                "Save cancelled because formatting did not finish."
+                            };
+                            workbench.notify_error(crate::nls::tr(message));
+                        }
+                        SaveOutcome::Cancelled
+                    };
+                    workbench.text_save_outcome(initial, reason, false, outcome);
+                    return None;
+                }
+                if options.skip_participants {
                     workbench.run_save_participants(&scheme, &path, reason, SavePhase::AfterFormat, cx);
                 }
-                workbench.save_model_with(scheme, path, reason, SaveOptions { skip_participants: true, ..options }, cx)
+                Some(workbench.save_model_with(scheme, path, reason, options, cx))
             });
             let saved = match saved {
-                Ok(saved) => saved.await.unwrap_or(false),
-                Err(_) => false,
+                Ok(Some(saved)) => saved.await.unwrap_or(false),
+                _ => false,
             };
             let _ = sender.send(saved);
-        })
-        .detach();
-        receiver
-    }
-}
-
-impl Workbench {
-    /// The rest of `doSave` once the code actions on save applied: formatting and the other participants, then the
-    /// write.
-    pub(super) fn save_after_code_actions(&mut self, scheme: String, path: PathBuf, reason: SaveReason, options: SaveOptions, actions: Task<()>, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
-        let (sender, receiver) = oneshot::channel();
-        cx.spawn(async move |workbench, cx| {
-            actions.await;
-            let saved = workbench.update(cx, |workbench, cx| workbench.save_model_with(scheme, path, reason, SaveOptions { skip_code_actions: true, ..options }, cx));
-            let saved = match saved {
-                Ok(saved) => saved.await.unwrap_or(false),
-                Err(_) => false,
-            };
-            let _ = sender.send(saved);
-        })
-        .detach();
+        }).detach();
         receiver
     }
 }

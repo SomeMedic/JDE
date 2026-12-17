@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use crate::host_sync::{HostMessage, HostSync};
 use crate::workbench::Workbench;
 
+#[cfg(feature = "jde-preview")]
+mod review;
+
 fn workbench_in<'a>(name: &str, cx: &'a mut TestAppContext) -> (gpui::Entity<Workbench>, Receiver<HostMessage>, &'a mut VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
@@ -174,6 +177,36 @@ fn the_repositories_view_shows_on_focus_with_nested_repositories(cx: &mut TestAp
         assert!(workbench.scm.repositories.focus.is_focused(window));
         assert_eq!(tree_rows(workbench), ["0 repo0 +", "1 repo2", "0 repo1"]);
     });
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn the_scm_action_row_tracks_wrapped_titles_and_shrinks_again(app: &mut TestAppContext) {
+    use gpui::px;
+
+    let (workbench, _receiver, cx) = workbench_in("scm-action-wrap", app);
+    cx.simulate_resize(gpui::size(px(1024.), px(768.)));
+    workbench.update_in(cx, |workbench, window, cx| {
+        drop(workbench.handle_scm_request("$registerSourceControl", &register(0, "/w/repo"), window, cx));
+        drop(workbench.execute_command("workbench.view.scm", vec![], window, cx));
+        workbench.set_part_hidden(crate::workbench::layout::Part::SideBar, false, cx);
+    });
+    for title in ["$(check) Создать коммит и отправить все изменения в удалённый репозиторий", "$(check) Commit"] {
+        workbench.update_in(cx, |workbench, window, cx| {
+            let button = json!({"command":{"id":"git.commit","title":title},"enabled":true,"secondaryCommands":[[{"id":"git.push","title":"Push"}]]});
+            drop(workbench.handle_scm_request("$updateSourceControl", &[json!(0), json!({"actionButton":button})], window, cx));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let height = cx.debug_bounds("scm-action-button-0").unwrap().size.height;
+        if title.ends_with("Commit") {
+            assert_eq!(height, px(32.));
+        } else {
+            assert!(height > px(32.), "{height:?}");
+        }
+        let row_height = workbench.read_with(cx, |workbench, _| workbench.scm.action_heights[&0].get());
+        assert_eq!(px(row_height), height + px(4.));
+    }
 }
 
 /// abstractTree.ts and modernUI padding.css: the Repositories rows sit 4px in from the pane, a selected nested

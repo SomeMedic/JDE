@@ -190,7 +190,7 @@ impl Workbench {
         let console = &self.debug_console;
         let suggest = console.suggest.as_ref().filter(|_| console.input_focus.is_focused(window))?;
         let left = text_left + console.input_view.x_of_char(&console.input.value, console.input.selection.1);
-        let row_height = (12_f32 * 1.4).round();
+        let row_height = if cfg!(feature = "jde-preview") { 23. } else { (12_f32 * 1.4).round() };
         let rows = suggest.items.iter().enumerate().skip(suggest.top).take(MAX_VISIBLE).map(|(index, item)| {
             let selected = index == suggest.selected;
             let (foreground, highlight) = match selected {
@@ -215,6 +215,7 @@ impl Workbench {
                 .cursor_pointer()
                 .text_color(foreground)
                 .when(selected, |row| row.bg(self.color("editorSuggestWidget.selectedBackground")))
+                .when(cfg!(feature = "jde-preview"), |row| super::super::floating::row(row, self, selected))
                 .child(div().flex_none().mr(px(4.)).child(self.icon(codicon, 16., 16., icon_color)))
                 .child(highlighted(&item.label.replace(['\r', '\n'], ""), &item.matches, highlight).flex_none())
                 .children(item.description.as_ref().map(|description| div().ml_auto().pl(px(8.)).opacity(0.7).overflow_hidden().text_ellipsis().child(description.clone())))
@@ -236,6 +237,7 @@ impl Workbench {
                 .when_some(self.theme.color("editorSuggestWidget.border"), |widget, border| widget.border_1().border_color(border))
                 .bg(self.color("editorSuggestWidget.background"))
                 .shadow(vec![gpui::BoxShadow { color: self.color("widget.shadow").into(), offset: gpui::point(px(0.), px(2.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])
+                .when(cfg!(feature = "jde-preview"), |widget| super::super::floating::surface(widget.p(px(5.)), self, 13.))
                 .on_scroll(cx.listener(move |workbench, event: &ScrollEvent, window, cx| {
                     let Some(suggest) = &mut workbench.debug_console.suggest else { return };
                     let delta = f32::from(event.delta.pixel_delta(window.line_height()).y);

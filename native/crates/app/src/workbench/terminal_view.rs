@@ -2,6 +2,9 @@
 //! side by side when split, with the tabs list at their right once there are two terminals.
 
 pub(super) mod grid;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "terminal_continuity.rs"]
+mod terminal_continuity;
 #[cfg(test)]
 mod tests;
 
@@ -59,6 +62,8 @@ const SCROLL_WHEEL_SENSITIVITY: f32 = 50.;
 pub struct TerminalView {
     pub(super) focus: FocusHandle,
     pub(super) instances: Vec<TerminalInstance>,
+    #[cfg(all(test, target_os = "macos"))]
+    test_pty_events: Option<HashMap<u32, Receiver<PtyEvent>>>,
     /// terminalService.ts `createDetachedTerminal`: read-only terminals without a process, in no group or list.
     pub(super) detached: Vec<TerminalInstance>,
     /// terminalGroupService.ts groups: each holds instance ids, laid out side by side.
@@ -205,6 +210,8 @@ impl TerminalView {
         TerminalView {
             focus: cx.focus_handle().tab_stop(true),
             instances: Vec::new(),
+            #[cfg(all(test, target_os = "macos"))]
+            test_pty_events: None,
             detached: Vec::new(),
             groups: Vec::new(),
             active_group: 0,
@@ -351,8 +358,15 @@ impl TerminalView {
 impl Workbench {
     pub(super) fn register_terminal_actions(&mut self) {
         self.commands.register("workbench.action.terminal.toggleTerminal", |workbench, _, window, cx| {
-            if workbench.terminal_view_visible() && workbench.terminal_view.focus.is_focused(window) {
+            let focused = workbench.terminal_view.focus.is_focused(window);
+            if workbench.terminal_view_visible() && (focused || cfg!(feature = "jde-preview")) {
+                let return_to_editor = cfg!(feature = "jde-preview")
+                    && workbench.terminal_view.active_editor.is_none()
+                    && (focused || workbench.terminal_view.find.focus.is_focused(window));
                 workbench.close_terminal_view(cx);
+                if return_to_editor {
+                    window.focus(&workbench.editor_focus, cx);
+                }
             } else {
                 workbench.open_terminal_view(window, cx);
             }
@@ -577,8 +591,9 @@ impl Workbench {
             title: crate::nls::tr("Terminal"),
             open: |workbench, window, cx| drop(workbench.execute_command("workbench.action.terminal.focus", Vec::new(), window, cx)),
             render: |workbench, window, cx| {
-                // terminalView.ts `_initializeTerminal`: the view made visible without terminals creates one.
-                if workbench.terminal_view.groups.is_empty() {
+                // terminalView.ts `_initializeTerminal`: only a visible view starts a new terminal.
+                // During exit the panel can still paint after its last PTY moved into an editor.
+                if workbench.terminal_view.groups.is_empty() && workbench.terminal_view_visible() {
                     workbench.create_terminal(None, false, window, cx);
                 }
                 workbench.terminal_body(window, cx).into_any_element()
@@ -725,6 +740,7 @@ impl Workbench {
     pub(super) fn add_terminal_with_id(&mut self, id: u32, mut launch: ShellLaunchConfig, (cols, rows): (u16, u16), location: TerminalLocation, window: &mut Window, cx: &mut Context<Self>) {
         self.prepare_terminal_launch(&mut launch);
         let hidden = launch.hide_from_user;
+        let task = launch.is_feature_terminal;
         let (mut instance, receiver) = TerminalInstance::new(id, launch, cols, rows, self.terminal_config());
         if let Some(message) = instance.spawn_error.clone() {
             let colors = TerminalColors::new(&self.theme);
@@ -748,7 +764,11 @@ impl Workbench {
                 }
                 None => {
                     view.groups.push(Group { instances: vec![id], active: 0 });
-                    view.active_group = view.groups.len() - 1;
+                    // terminalTaskSystem.ts _executeInTerminal selects the task only when its
+                    // presentation calls for it. A silent build must not take over a live split.
+                    if !task {
+                        view.active_group = view.groups.len() - 1;
+                    }
                 }
             }
         }
@@ -919,6 +939,10 @@ impl Workbench {
     fn pump_terminal_events(&mut self, id: u32, mut receiver: Receiver<PtyEvent>, window: &mut Window, cx: &mut Context<Self>) {
         // The pty-read thread would wake this task off the test scheduler's thread, which aborts `cargo test`.
         if cfg!(test) {
+            #[cfg(all(test, target_os = "macos"))]
+            if let Some(receivers) = &mut self.terminal_view.test_pty_events {
+                receivers.insert(id, receiver);
+            }
             return;
         }
         cx.spawn_in(window, async move |workbench, cx| {
@@ -1058,6 +1082,9 @@ impl Workbench {
             }
         } else if self.terminal_view.groups.is_empty() {
             self.hide_terminal_view_on_last_closed(cx);
+            if cfg!(feature = "jde-preview") && had_focus && self.editors.active().is_some() {
+                window.focus(&self.editor_focus, cx);
+            }
         } else if had_focus {
             window.focus(&self.terminal_view.focus, cx);
         }
@@ -1420,6 +1447,8 @@ impl Workbench {
         let show_active_terminal = tabs_enabled && shown_for("terminal.integrated.tabs.showActiveTerminal");
         let show_inline_actions = self.setting("terminal.integrated.tabs.hideCondition") != "never" && (!tabs_enabled || shown_for("terminal.integrated.tabs.showActions"));
         let active = self.terminal_view.group_active_instance_id().and_then(|id| self.terminal_view.instance(id));
+        let preview = cfg!(feature = "jde-preview");
+        let narrow = preview && self.narrow_panel_title(TERMINAL_VIEW_ID);
         let foreground = self.foreground_or("icon.foreground");
         // `getSingleTabLabel`: `$(icon) title`, then the primary status's icon; the label takes its severity's color. The
         // leading icon keeps `icon.foreground` (style.css `.monaco-workbench .codicon`), the status icon inherits.
@@ -1430,16 +1459,34 @@ impl Workbench {
             div()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(if preview { 7. } else { 4. }))
                 .text_color(text_color)
                 .child(self.terminal_instance_icon(instance, foreground))
-                .child(self.single_tab_title(instance))
+                .when(!narrow, |title| {
+                    let label = self.single_tab_title(instance);
+                    if preview { title.child(div().max_w(px(130.)).truncate().child(label)) } else { title.child(label) }
+                })
                 .children(status.and_then(|status| status.icon).map(|icon| self.terminal_status_icon(instance.id, icon, color.unwrap_or(foreground))))
         });
+        let with_shortcut = |button: gpui::Stateful<Div>, title, command| {
+            button.when(preview, |button| button.child(self.action_hover(crate::nls::tr(title), command, super::hover::HoverOptions::instant())))
+        };
+        let profile = self.terminal_profile_chevron(foreground, Vec::new(), cx).debug_selector(|| "terminal-new-profile".into());
+        let profile = self.action_bar_item(TERMINAL_VIEW_ID, "new-profile", with_shortcut(profile, "Create New Terminal With Profile...", "workbench.action.terminal.newWithProfile"), cx);
+        let new_terminal = self.search_action("add", "workbench.action.terminal.new", true, cx).debug_selector(|| "terminal-new".into());
+        let new_terminal = self.action_bar_item(TERMINAL_VIEW_ID, "new", with_shortcut(new_terminal, "Create New Terminal", "workbench.action.terminal.new"), cx);
+        // Keep the command hit targets and action-bar traversal in the same order as the session controls.
+        let launch = div().flex_none().flex().items_center();
+        let launch = if preview {
+            launch.gap(px(if narrow { 0. } else { 7. })).child(profile.ml(px(0.))).child(new_terminal)
+        } else {
+            // dropdown.css: taffy needs the width set for the chevron's negative margin (22 + 16 - 3).
+            launch.w(px(35.)).child(new_terminal).child(profile)
+        };
         div()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(if narrow { 0. } else if preview { 7. } else { 4. }))
             .when_some(active_title.filter(|_| show_active_terminal), |actions, title| {
                 actions.child(self.action_bar_item(
                     TERMINAL_VIEW_ID,
@@ -1453,7 +1500,7 @@ impl Workbench {
                         .items_center()
                         .gap(px(4.))
                         .rounded(px(4.))
-                        .text_size(px(11.))
+                        .text_size(px(if preview { 12. } else { 11. }))
                         .cursor_pointer()
                         .text_color(self.foreground_or("foreground"))
                         .hover(|tab| tab.bg(self.color("toolbar.hoverBackground")))
@@ -1466,12 +1513,13 @@ impl Workbench {
                     cx,
                 ))
             })
-            // dropdown.css `.monaco-dropdown-with-primary`: New Terminal and its 12px profile chevron side by side. The width is
-            // fixed (22 + 16 - 3): taffy sizes a row with a negative-margin child to 0.
-            .child(div().w(px(35.)).flex_none().flex().items_center().child(self.action_bar_item(TERMINAL_VIEW_ID, "new", self.search_action("add", "workbench.action.terminal.new", true, cx).debug_selector(|| "terminal-new".into()), cx)).child(self.action_bar_item(TERMINAL_VIEW_ID, "new-profile", self.terminal_profile_chevron(foreground, Vec::new(), cx).debug_selector(|| "terminal-new-profile".into()), cx)))
+            .child(launch)
             .when(show_inline_actions, |actions| {
                 let split = self.turned_action("split-horizontal", self.panel_title_icon_turns(), "workbench.action.terminal.split", true, cx).debug_selector(|| "terminal-split".into());
-                actions.child(self.action_bar_item(TERMINAL_VIEW_ID, "split", split, cx)).child(self.action_bar_item(TERMINAL_VIEW_ID, "kill", self.search_action("trash", "workbench.action.terminal.kill", true, cx), cx))
+                let kill = self.search_action("trash", "workbench.action.terminal.kill", true, cx);
+                actions
+                    .child(self.action_bar_item(TERMINAL_VIEW_ID, "split", with_shortcut(split, "Split Terminal", "workbench.action.terminal.split"), cx))
+                    .child(self.action_bar_item(TERMINAL_VIEW_ID, "kill", with_shortcut(kill, "Kill Terminal", "workbench.action.terminal.kill"), cx))
             })
             .child(self.action_bar_item(TERMINAL_VIEW_ID, "more", self.terminal_more_actions(foreground, cx).debug_selector(|| "terminal-more".into()), cx))
     }
@@ -1720,10 +1768,26 @@ impl Workbench {
         let view = &self.terminal_view;
         let background = self.theme.color("terminal.background").unwrap_or(self.color("panel.background"));
         let border = self.color("terminal.border");
-        let mut panes = div().relative().flex_1().min_w_0().h_full().flex();
+        // Inset the container, leaving the grid, hit testing and overlay origin in the same coordinate system.
+        let mut panes = div().relative().flex_1().min_w_0().h_full().flex()
+            .when(cfg!(feature = "jde-preview"), |panes| panes.overflow_hidden())
+            .when(cfg!(feature = "jde-preview") && window.viewport_size().width > px(1200.), |panes| panes.pl(px(8.)));
         if let Some(group) = view.groups.get(view.active_group) {
+            // terminalGroup.ts reorients a split when its container moves. Keep both
+            // TerminalInstances and let the existing canvas send the new PTY sizes.
+            let stacked = cfg!(feature = "jde-preview") && group.instances.len() > 1 && {
+                let container = self.movable_view(TERMINAL_VIEW_ID).map_or(TERMINAL_VIEW_ID, |view| self.view_container(&view));
+                self.container_location(container) != super::layout::Part::Panel || !self.arrangement().panel.is_horizontal()
+            };
+            if stacked {
+                panes = panes.flex_col().min_h_0();
+            }
+            let glide = self.pane_glide(group.instances.first().copied(), group.instances.len(), view.groups.len(), window);
             for (index, &id) in group.instances.iter().enumerate() {
-                panes = panes.child(self.terminal_pane(id, index > 0, border, cx));
+                let pane = self.terminal_pane(id, !stacked && index > 0, border, cx)
+                    .when(stacked, |pane| pane.w_full().h_auto().min_h_0())
+                    .when(stacked && index > 0, |pane| pane.border_t_1().border_color(border));
+                panes = panes.child(glide.pane(pane, index + 1 == group.instances.len(), stacked));
             }
         }
         if view.active_editor.is_none() {
@@ -1742,7 +1806,7 @@ impl Workbench {
             .when(self.terminal_tabs_shown(), |body| body.child(self.terminal_tabs_list(tabs_left, window.current_view(), cx)))
     }
 
-    pub(super) fn terminal_pane(&self, id: u32, border_left: bool, border: gpui::Rgba, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn terminal_pane(&self, id: u32, border_left: bool, border: gpui::Rgba, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let entity = cx.entity();
         div()
             .id(("terminal-pane", id as usize))
@@ -1799,6 +1863,14 @@ impl Workbench {
         let look = Look {
             colors: &colors,
             metrics: &metrics,
+            custom_glyphs: cfg!(feature = "jde-preview") && self.setting("terminal.integrated.customGlyphs") != false && self.setting("terminal.integrated.gpuAcceleration") != "off",
+            font_features: if cfg!(feature = "jde-preview") {
+                let enabled = self.setting("terminal.integrated.fontLigatures.enabled") == true;
+                let features = enabled.then(|| self.setting("terminal.integrated.fontLigatures.featureSettings"));
+                grid::font_features(&metrics.family, enabled, features.as_ref().and_then(Value::as_str).unwrap_or_default())
+            } else {
+                gpui::FontFeatures::default()
+            },
             focused,
             cursor_initialized,
             cursor_blink_off: self.terminal_view.cursor_blinking && self.terminal_view.cursor_blink_off,

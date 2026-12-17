@@ -1,8 +1,88 @@
 //! The window's text style stack, which remembers the styles it resolves.
 
-use crate::{TextAlign, TextStyle, TextStyleRefinement, Window};
+use crate::{
+    AbsoluteLength, Pixels, SharedString, TextAlign, TextStyle, TextStyleRefinement, Window,
+};
 use refineable::Refineable;
 use std::{cell::RefCell, rc::Rc};
+
+#[derive(PartialEq)]
+pub(crate) struct TextFontOverride {
+    sources: &'static [&'static str],
+    family: Option<SharedString>,
+    scale: f32,
+}
+
+impl TextFontOverride {
+    fn apply(&self, style: &mut TextStyle, stack: &[TextStyleRefinement]) {
+        // A resolved parent may already use the replacement and scaled size.
+        // Always start from the nearest *declared* values, even when crossing
+        // back from a different family, e.g. a code sample inside a dialog.
+        let Some((family, fixed)) = stack.iter().rev().find_map(|s| {
+            s.font_family
+                .as_ref()
+                .map(|name| (name, s.fixed_font == Some(true)))
+        }) else {
+            return;
+        };
+        let selected = !fixed && self.sources.contains(&family.as_ref());
+        if selected && let Some(replacement) = &self.family {
+            style.font_family = replacement.clone();
+        }
+        if self.scale != 1.0
+            && let Some(size) = stack.iter().rev().find_map(|s| s.font_size)
+        {
+            style.font_size = match size {
+                AbsoluteLength::Pixels(px) if selected => (px * self.scale).into(),
+                AbsoluteLength::Rems(rem) if selected => crate::rems(rem.0 * self.scale).into(),
+                size => size,
+            };
+        }
+    }
+}
+
+impl Window {
+    /// Replace or scale specific families in this window. Call before laying
+    /// out the root. A scale of one with no replacement restores normal styles.
+    pub fn set_text_font_override(
+        &mut self,
+        sources: &'static [&'static str],
+        family: Option<SharedString>,
+        scale: f32,
+    ) {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let next = (!sources.is_empty() && (family.is_some() || scale != 1.0)).then_some(
+            TextFontOverride {
+                sources,
+                family,
+                scale,
+            },
+        );
+        if self.text_font_override != next {
+            self.text_font_override = next;
+            self.text_style_stack.resolved.get_mut().fill(None);
+            self.refresh();
+        }
+    }
+
+    /// Use the same family and size for explicit text measurements as for
+    /// styled elements. Pass the original, unscaled values.
+    pub fn adjusted_text_font(&self, family: &'static str, size: Pixels) -> (SharedString, Pixels) {
+        if let Some(rule) = &self.text_font_override
+            && rule.sources.contains(&family)
+        {
+            return (
+                rule.family.clone().unwrap_or_else(|| family.into()),
+                size * rule.scale,
+            );
+        }
+        (family.into(), size)
+    }
+}
 
 /// The text style refinements pushed while drawing, as `Window` keeps them,
 /// and the text styles they resolve to.
@@ -67,7 +147,12 @@ impl TextStyleStack {
 
     /// The default text style refined by every refinement on the stack, as
     /// [`Window::text_style`] returns it.
+    #[cfg(test)]
     pub(crate) fn resolve(&self) -> Rc<TextStyle> {
+        self.resolve_with_override(None)
+    }
+
+    fn resolve_with_override(&self, font_override: Option<&TextFontOverride>) -> Rc<TextStyle> {
         let mut resolved = self.resolved.borrow_mut();
         let depth = self.refinements.len();
         if let Some(style) = &resolved[depth] {
@@ -83,6 +168,9 @@ impl TextStyleStack {
         let refined = Rc::make_mut(&mut style);
         for refinement in &self.refinements[from..] {
             refined.refine(refinement);
+        }
+        if let Some(rule) = font_override {
+            rule.apply(refined, &self.refinements);
         }
         resolved[depth] = Some(style.clone());
         style
@@ -110,7 +198,9 @@ impl TextStyleStack {
 /// copying it.
 #[inline]
 pub(crate) fn text_style(window: &Window) -> Rc<TextStyle> {
-    window.text_style_stack.resolve()
+    window
+        .text_style_stack
+        .resolve_with_override(window.text_font_override.as_ref())
 }
 
 /// What painting a text element reads of the text style in effect.
@@ -125,5 +215,64 @@ pub(crate) struct TextPaintStyle {
 pub(crate) fn text_paint_style(window: &Window) -> TextPaintStyle {
     TextPaintStyle {
         text_align: window.text_style_stack.text_align(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::px;
+
+    #[test]
+    fn nested_styles_scale_once_and_respect_other_families() {
+        let rule = TextFontOverride {
+            sources: &["UI", "Heading"],
+            family: Some("Other".into()),
+            scale: 1.25,
+        };
+        let mut stack = TextStyleStack::default();
+        stack.push(TextStyleRefinement {
+            font_family: Some("UI".into()),
+            font_size: Some(px(12.).into()),
+            ..Default::default()
+        });
+        assert_eq!(
+            stack.resolve_with_override(Some(&rule)).font_size,
+            px(15.).into()
+        );
+        stack.push(TextStyleRefinement::default());
+        assert_eq!(
+            stack.resolve_with_override(Some(&rule)).font_size,
+            px(15.).into()
+        );
+        stack.push(TextStyleRefinement {
+            font_family: Some("UI".into()),
+            fixed_font: Some(true),
+            ..Default::default()
+        });
+        let exact = stack.resolve_with_override(Some(&rule));
+        assert_eq!(exact.font_size, px(12.).into());
+        assert_eq!(exact.font_family.as_ref(), "UI");
+        stack.pop();
+        stack.push(TextStyleRefinement {
+            font_family: Some("Mono".into()),
+            ..Default::default()
+        });
+        let code = stack.resolve_with_override(Some(&rule));
+        assert_eq!(code.font_size, px(12.).into());
+        assert_eq!(code.font_family.as_ref(), "Mono");
+        stack.push(TextStyleRefinement {
+            font_family: Some("Heading".into()),
+            font_size: Some(px(16.).into()),
+            ..Default::default()
+        });
+        let heading = stack.resolve_with_override(Some(&rule));
+        assert_eq!(heading.font_size, px(20.).into());
+        assert_eq!(heading.font_family.as_ref(), "Other");
+        stack.pop();
+        assert_eq!(
+            stack.resolve_with_override(Some(&rule)).font_size,
+            px(12.).into()
+        );
     }
 }

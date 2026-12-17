@@ -1,6 +1,9 @@
 //! processExplorer.contribution.ts, processExplorerControl.ts and media/processExplorer.css: Developer: Open Process
 //! Explorer shows the tree of the app's processes in its own always-on-top window, refreshed every second.
 
+#[cfg(feature = "jde-preview")]
+mod preview;
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,7 +28,10 @@ const STATE_KEY: &str = "workbench.processExplorerWindowState";
 const DEFAULT_WIDTH: f32 = 800.;
 const DEFAULT_HEIGHT: f32 = 500.;
 /// `ProcessListDelegate.getHeight`.
+#[cfg(not(feature = "jde-preview"))]
 const ROW_HEIGHT: f32 = 22.;
+#[cfg(feature = "jde-preview")]
+const ROW_HEIGHT: f32 = 43.;
 /// The control's `Delayer(1000)` between one update and the next.
 const REFRESH_DELAY: Duration = Duration::from_millis(1000);
 /// `ByteSize.MB`.
@@ -96,6 +102,13 @@ impl Workbench {
     }
 }
 
+/// Headless captures use the same live collector and native view as the floating panel.
+#[cfg(all(test, feature = "jde-preview", feature = "screenshot"))]
+pub(super) fn preview_process_window(workbench: gpui::Entity<Workbench>, window: &mut Window, cx: &mut App) -> gpui::Entity<ProcessExplorer> {
+    let storage = workbench.read(cx).profile_storage.clone();
+    cx.new(|cx| ProcessExplorer::new(workbench.downgrade(), storage, window, cx))
+}
+
 /// `OpenProcessExplorer.run`: `revealIfOpened`, else a new floating window at the stored bounds.
 fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<Storage>>, cx: &mut App) {
     if let Some(open) = cx.windows().into_iter().find_map(|window| window.downcast::<ProcessExplorer>()) {
@@ -104,6 +117,8 @@ fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<St
     }
     let state = storage.lock().unwrap().get(STATE_KEY).map(str::to_owned);
     let (origin, width, height) = stored_window_bounds(state.as_deref());
+    #[cfg(feature = "jde-preview")]
+    let (width, height) = if state.is_none() { (820., 570.) } else { (width.max(460.), height.max(290.)) };
     let window_size = size(px(width), px(height));
     let bounds = match origin {
         Some((x, y)) => Bounds { origin: point(px(x), px(y)), size: window_size },
@@ -111,6 +126,8 @@ fn open_process_explorer(workbench: WeakEntity<Workbench>, storage: Arc<Mutex<St
     };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        #[cfg(feature = "jde-preview")]
+        window_min_size: Some(size(px(460.), px(290.))),
         titlebar: Some(TitlebarOptions { title: Some(crate::nls::tr("Process Explorer").into()), appears_transparent: false, traffic_light_position: None }),
         // `alwaysOnTop`: an NSPanel at the floating window level.
         kind: WindowKind::Floating,
@@ -165,6 +182,8 @@ struct Row {
     aria_label: Option<String>,
     /// Name, CPU, memory and PID, as the row's cells show them.
     cells: [String; 4],
+    #[cfg(feature = "jde-preview")]
+    load: f64,
     cmd: String,
 }
 
@@ -172,7 +191,10 @@ struct Row {
 fn visible_rows(root: Option<&ProcessItem>, application_name: &str, collapsed: &HashSet<RowId>) -> Vec<Row> {
     let expanded = !collapsed.contains(&RowId::Header);
     let cells = [crate::nls::tr("Process Name"), crate::nls::tr("CPU (%)"), crate::nls::tr("Memory (MB)"), "PID"].map(String::from);
-    let mut rows = vec![Row { id: RowId::Header, ancestors: Vec::new(), depth: 1, has_children: true, expanded, aria_label: None, cells, cmd: String::new() }];
+    let mut rows = vec![Row { id: RowId::Header, ancestors: Vec::new(), depth: 1, has_children: true, expanded, aria_label: None, cells, cmd: String::new(),
+        #[cfg(feature = "jde-preview")]
+        load: 0.,
+    }];
     if let (true, Some(root)) = (expanded, root) {
         // `ProcessExplorerModel.update` names the local root after the product.
         push_process(&mut rows, root, application_name, application_name.into(), vec![RowId::Header], collapsed);
@@ -187,7 +209,10 @@ fn push_process(rows: &mut Vec<Row>, item: &ProcessItem, name: &str, shown_name:
     let is_root = ancestors.len() == 1;
     let mut child_ancestors = ancestors.clone();
     child_ancestors.push(id);
-    rows.push(Row { id, depth: ancestors.len() + 1, ancestors, has_children: !item.children.is_empty(), expanded, aria_label: Some(name.into()), cells, cmd: item.cmd.clone() });
+    rows.push(Row { id, depth: ancestors.len() + 1, ancestors, has_children: !item.children.is_empty(), expanded, aria_label: Some(name.into()), cells, cmd: item.cmd.clone(),
+        #[cfg(feature = "jde-preview")]
+        load: item.load,
+    });
     if !expanded {
         return;
     }
@@ -285,6 +310,8 @@ pub struct ProcessExplorer {
     storage: Arc<Mutex<Storage>>,
     application_name: String,
     root: Option<ProcessItem>,
+    #[cfg(feature = "jde-preview")]
+    history: preview::History,
     collapsed: HashSet<RowId>,
     selection: Vec<RowId>,
     focused: Option<RowId>,
@@ -326,6 +353,8 @@ impl ProcessExplorer {
             storage,
             application_name: crate::product::get("applicationName").as_str().unwrap_or_default().to_owned(),
             root: None,
+            #[cfg(feature = "jde-preview")]
+            history: preview::History::default(),
             collapsed: HashSet::new(),
             selection: Vec::new(),
             focused: None,
@@ -341,6 +370,8 @@ impl ProcessExplorer {
     /// `updateChildren`: nodes keep their state by pid; gone processes leave the selection.
     fn set_processes(&mut self, listed: Result<ProcessItem, String>, cx: &mut Context<Self>) {
         self.root = listed.map_err(|error| eprintln!("Listing processes failed: {error}")).ok();
+        #[cfg(feature = "jde-preview")]
+        self.history.record(self.root.as_ref());
         let present = |id: &RowId| match (id, self.root.as_ref()) {
             (RowId::Header, _) => true,
             (RowId::Process(pid), Some(root)) => contains_pid(root, *pid),
@@ -460,6 +491,11 @@ impl ProcessExplorer {
                 let Some(index) = focused else { return };
                 self.focus_row(&rows, index, false);
             }
+            #[cfg(feature = "jde-preview")]
+            "escape" if plain && self.selection.is_empty() => {
+                save_window_state(&self.storage, window);
+                window.remove_window();
+            }
             "escape" if plain => self.selection.clear(),
             _ => return,
         }
@@ -555,12 +591,13 @@ impl ProcessExplorer {
         cx.notify();
     }
 
-    fn render_row(&self, index: usize, row: &Row, workbench: &Workbench, tree_focused: bool, active_guides: &HashSet<RowId>, cx: &Context<Self>) -> AnyElement {
+    fn render_row(&self, index: usize, row: &Row, workbench: &Workbench, window: &Window, active_guides: &HashSet<RowId>, cx: &Context<Self>) -> AnyElement {
         let id = row.id;
         let is_header = id == RowId::Header;
         let selected = self.selection.contains(&id);
         let focused = self.focused == Some(id);
         let theme = &workbench.theme;
+        let tree_focused = self.focus.is_focused(window);
         let (selection, selection_foreground) = match tree_focused {
             true => (workbench.color("list.activeSelectionBackground"), theme.color("list.activeSelectionForeground")),
             false => (workbench.color("list.inactiveSelectionBackground"), theme.color("list.inactiveSelectionForeground")),
@@ -591,22 +628,27 @@ impl ProcessExplorer {
                 .into_any_element(),
             false => div().into_any_element(),
         };
-        let cell = |text: &str| div().h_full().flex().items_center().overflow_hidden().whitespace_nowrap().text_ellipsis().border_r_1().border_color(column_border).child(text.to_owned());
-        let tooltip = workbench.title_tooltip(row.cmd.clone());
-        let name = cell(&row.cells[0]).id(("process-name", index)).flex_1().min_w_0().pr(px(10.)).when(!is_header, |name| {
-            name.tooltip(tooltip)
-        });
-        let cells = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .when(is_header, |cells| cells.font_weight(FontWeight::SEMIBOLD).border_b_1().border_color(column_border))
-            .child(name)
-            // The CSS widths are content boxes: 60, 90 and 50px inside their padding and border.
-            .child(cell(&row.cells[1]).flex_none().w(px(81.)).px(px(10.)))
-            .child(cell(&row.cells[2]).flex_none().w(px(111.)).px(px(10.)))
-            .child(cell(&row.cells[3]).flex_none().w(px(61.)).pl(px(10.)));
+        #[cfg(feature = "jde-preview")]
+        let cells = preview::cells(index, row, workbench, selected, window.viewport_size().width);
+        #[cfg(not(feature = "jde-preview"))]
+        let cells = {
+            let cell = |text: &str| div().h_full().flex().items_center().overflow_hidden().whitespace_nowrap().text_ellipsis().border_r_1().border_color(column_border).child(text.to_owned());
+            let tooltip = workbench.title_tooltip(row.cmd.clone());
+            let name = cell(&row.cells[0]).id(("process-name", index)).flex_1().min_w_0().pr(px(10.)).when(!is_header, |name| {
+                name.tooltip(tooltip)
+            });
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .when(is_header, |cells| cells.font_weight(FontWeight::SEMIBOLD).border_b_1().border_color(column_border))
+                .child(name)
+                // The CSS widths are content boxes: 60, 90 and 50px inside their padding and border.
+                .child(cell(&row.cells[1]).flex_none().w(px(81.)).px(px(10.)))
+                .child(cell(&row.cells[2]).flex_none().w(px(111.)).px(px(10.)))
+                .child(cell(&row.cells[3]).flex_none().w(px(61.)).pl(px(10.)))
+        };
         let outline = theme.color("list.focusOutline").or(theme.color("focusBorder")).filter(|_| focused && (tree_focused || self.menu.is_some()));
         let selection_outline = theme.color("contrastActiveBorder").filter(|_| selected);
         div()
@@ -629,7 +671,8 @@ impl ProcessExplorer {
             .pl(px(indent))
             .text_color(foreground)
             // `.monaco-list-row:first-of-type` has the same bottom border as the header's cells.
-            .when(is_header, |element| element.border_b_1().border_color(column_border))
+            .when(is_header && !cfg!(feature = "jde-preview"), |element| element.border_b_1().border_color(column_border))
+            .when(cfg!(feature = "jde-preview"), |element| element.rounded(px(10.)))
             .when(selected, |element| element.bg(selection))
             .when(!selected && !focused, |element| {
                 let hover = workbench.color("list.hoverBackground");
@@ -677,8 +720,9 @@ impl ProcessExplorer {
             .text_size(px(MENU_FONT_SIZE))
             .text_color(workbench.foreground_or("menu.foreground"))
             .occlude()
-            .when(high_contrast, |panel| panel.bg(workbench.color("menu.background")))
-            .when(!high_contrast, |panel| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(workbench.color("menu.background")))
+            .when(cfg!(feature = "jde-preview"), |panel| super::floating::surface(panel.font_family(super::peek_view::UI_FONT), workbench, 14.))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
                 panel.child(workbench.frosted_glass("menu.background", MENU_RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
             .children(items);
@@ -712,7 +756,8 @@ impl ProcessExplorer {
             .rounded(px(MENU_ITEM_RADIUS))
             .cursor_pointer()
             .when(selected && !high_contrast, |item| item.bg(workbench.color("list.hoverBackground")).when_some(theme.color("list.hoverForeground"), |item, color| item.text_color(color)))
-            .when_some(outline, |item, color| item.child(div().absolute().inset_0().rounded(px(MENU_ITEM_RADIUS)).border_1().when(high_contrast && !menu.keyboard_navigation, |outline| outline.border_dashed()).border_color(color)))
+            .when(cfg!(feature = "jde-preview"), |item| super::floating::row(item, workbench, selected))
+            .when_some(outline, |item, color| item.child(div().absolute().inset_0().rounded(px(super::floating::control_radius(MENU_ITEM_RADIUS))).border_1().when(high_contrast && !menu.keyboard_navigation, |outline| outline.border_dashed()).border_color(color)))
             .child(div().flex_1().px(px(MENU_LABEL_PADDING)).line_height(px(MENU_FONT_SIZE)).child(title))
             // The empty keybinding label keeps its 2em padding.
             .child(div().px(px(MENU_LABEL_PADDING)))
@@ -734,14 +779,17 @@ impl Render for ProcessExplorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(workbench_entity) = self.workbench.upgrade() else { return div() };
         let workbench = workbench_entity.read(cx);
+        #[cfg(feature = "jde-preview")]
+        workbench.ui_font.apply(window);
         let rows = self.rows();
-        let tree_focused = self.focus.is_focused(window);
         let mut active = self.selection.clone();
         active.extend(self.focused);
         let active_guides = active_guide_nodes(&rows, &active);
-        let elements: Vec<AnyElement> = rows.iter().enumerate().map(|(index, row)| self.render_row(index, row, workbench, tree_focused, &active_guides, cx)).collect();
+        let elements: Vec<AnyElement> = rows.iter().enumerate().map(|(index, row)| self.render_row(index, row, workbench, window, &active_guides, cx)).collect();
         let (background, foreground) = (workbench.color("editor.background"), workbench.color("foreground"));
         let menu = self.render_menu(workbench, cx);
+        #[cfg(feature = "jde-preview")]
+        let summary = self.history.summary(workbench, window.viewport_size());
         let tree = div()
             .id("process-explorer")
             .role(Role::Tree)
@@ -757,16 +805,24 @@ impl Render for ProcessExplorer {
             .children(elements);
         // processExplorerControl.ts: a WorkbenchDataTree, which scrolls in a list's ScrollableElement.
         let tree = workbench_entity.update(cx, |workbench, cx| workbench.scrollable("process-explorer", Some(&self.scroll), tree, cx));
+        #[cfg(feature = "jde-preview")]
+        {
+            let padding = if window.viewport_size().width < px(650.) { 12. } else { 28. };
+            div().size_full().relative().bg(background).text_color(foreground).font_family("JDE Halo Sans").text_size(px(14.))
+                .child(div().size_full().flex().flex_col().px(px(padding)).py(px(18.)).child(summary).child(tree.flex_1().min_h_0()))
+                .children(menu)
+        }
+        #[cfg(not(feature = "jde-preview"))]
         div().size_full().relative().bg(background).text_color(foreground).text_size(px(13.)).child(tree.size_full()).children(menu)
     }
 }
 
 /// context_menu.rs `menu_width` for these items: the widest label, its padding, the empty keybinding's and the border.
 fn menu_width(items: &[MenuItem], window: &Window) -> f32 {
-    let font = window.text_style().font();
+    let (font, size) = super::floating::label_font(window, MENU_FONT_SIZE);
     let widest = items.iter().flatten().map(|(_, title)| {
         let run = TextRun { len: title.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-        f32::from(window.text_system().shape_line((*title).into(), px(MENU_FONT_SIZE), &[run], None).width)
+        f32::from(window.text_system().shape_line((*title).into(), size, &[run], None).width)
     });
     let content = widest.fold(0., f32::max) + 4. * MENU_LABEL_PADDING + 2. * MENU_ITEM_MARGIN;
     content.max(MENU_MIN_WIDTH) + 2.

@@ -46,7 +46,7 @@ impl Workbench {
     /// between two adjacent drawn entries with backgrounds.
     pub(super) fn status_bar_side(&self, items: Vec<(bool, AnyElement)>) -> Div {
         let gap = if self.compact_density() { 2. } else { 4. };
-        let mut side = div().h_full().flex();
+        let mut side = div().h_full().flex().when(cfg!(feature = "jde-preview"), |side| side.gap(px(3.)));
         let mut previous_background = false;
         for (background, item) in items {
             if background && previous_background {
@@ -419,7 +419,14 @@ mod tests {
         cx.run_until_parked();
         let item = |id: &str, title: &str, checked: bool| (id.to_owned(), title.to_owned(), checked);
         let separator = item("", "---", false);
-        let toggles = |shown: bool| vec![item("workbench.statusBar.toggleEntry.status.problems", "Problems", true), item("workbench.statusBar.toggleEntry.pub.ext.entry", "My Entry", shown), item("workbench.statusBar.toggleEntry.status.notifications", "Notifications", true)];
+        let toggles = |shown: bool| {
+            let mut items = Vec::new();
+            if cfg!(feature = "jde-preview") {
+                items.push(item("workbench.statusBar.toggleEntry.status.ready", "Ready", true));
+            }
+            items.extend([item("workbench.statusBar.toggleEntry.status.problems", "Problems", true), item("workbench.statusBar.toggleEntry.pub.ext.entry", "My Entry", shown), item("workbench.statusBar.toggleEntry.status.notifications", "Notifications", true)]);
+            items
+        };
         let menu = right_click(&workbench, "status-bar-entry-pub.ext.entry", cx);
         let on_entry = [item("workbench.action.toggleStatusbarVisibility", "Hide Status Bar", false), separator.clone()].into_iter().chain(toggles(true)).chain([separator.clone(), item("statusbar.manage.extension.pub.ext", "Manage Extension", false), item("workbench.statusBar.hideEntry.pub.ext.entry", "Hide 'My Entry'", false)]);
         assert_eq!(menu, on_entry.collect::<Vec<_>>());

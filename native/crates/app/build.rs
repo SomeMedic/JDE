@@ -50,7 +50,8 @@ fn main() {
 fn embed_windows_resources(vscode: &Path) {
     let port = manifest_dir().join("../../../port");
     let upstream_package = vscode.join("package.json");
-    for file in [port.join("AppIcon.ico"), port.join("product.json"), upstream_package.clone()] {
+    let icon = port.join(if cfg!(feature = "jde-preview") { "preview/brand/Fusion.ico" } else { "AppIcon.ico" });
+    for file in [icon.clone(), port.join("product.json"), upstream_package.clone()] {
         println!("cargo::rerun-if-changed={}", file.display());
     }
     let product: serde_json::Value = serde_json::from_slice(&std::fs::read(port.join("product.json")).unwrap()).unwrap();
@@ -58,7 +59,7 @@ fn embed_windows_resources(vscode: &Path) {
     let version = format!("{}.{}", package["version"].as_str().unwrap(), product["release"]);
     let name = product["nameLong"].as_str().unwrap();
     let executable = product["applicationName"].as_str().unwrap();
-    let icon = port.join("AppIcon.ico").display().to_string().replace('\\', "/");
+    let icon = icon.display().to_string().replace('\\', "/");
     let numbers = version.replace('.', ",");
     let rc = format!(
         "1 ICON \"{icon}\"\n1 VERSIONINFO\nFILEVERSION {numbers}\nPRODUCTVERSION {numbers}\nBEGIN\n  BLOCK \"StringFileInfo\"\n  BEGIN\n    BLOCK \"040904B0\"\n    BEGIN\n      VALUE \"CompanyName\", \"{name}\"\n      VALUE \"FileDescription\", \"{name}\"\n      VALUE \"FileVersion\", \"{version}\"\n      VALUE \"InternalName\", \"{executable}\"\n      VALUE \"OriginalFilename\", \"{executable}.exe\"\n      VALUE \"ProductName\", \"{name}\"\n      VALUE \"ProductVersion\", \"{version}\"\n    END\n  END\n  BLOCK \"VarFileInfo\"\n  BEGIN\n    VALUE \"Translation\", 0x409, 1200\n  END\nEND\n"
@@ -96,6 +97,12 @@ fn render_app_icons() {
         println!("cargo::rerun-if-changed={}", icon.display());
         for rendition in ["Default", "Dark"] {
             let png = Path::new(&out).join(format!("{name}-{rendition}.png"));
+            if cfg!(feature = "jde-preview") && name == "AppIcon" {
+                let fusion = manifest_dir().join("../../../port/preview/brand/Fusion.png");
+                println!("cargo::rerun-if-changed={}", fusion.display());
+                std::fs::copy(fusion, png).expect("Fusion A for JDE Preview");
+                continue;
+            }
             let rendered = std::process::Command::new(&ictool)
                 .arg(&icon)
                 .args(["--export-image", "--platform", "macOS", "--rendition", rendition, "--width", "412", "--height", "412", "--scale", "1", "--output-file"])

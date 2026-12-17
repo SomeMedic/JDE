@@ -21,6 +21,11 @@ use crate::editor::{OpenEditor, Position, Selection, char_column, utf16_column, 
 use crate::language_features::Candidate;
 use crate::markers::{Marker, ReadOptions};
 
+enum ApplyMode {
+    Manual { retrigger: bool, preview: bool },
+    Save(Rc<on_save::SaveGuard>),
+}
+
 const REGISTER: &str = "$registerCodeActionSupport";
 /// `CodeActionTriggerType`.
 const INVOKE: u64 = 1;
@@ -457,6 +462,14 @@ impl Workbench {
     /// Preview with `preview` or an edit that needs confirmation), then its command runs unless the edit was not
     /// applied; a failed command is an error notification. With `retrigger` an automatic request follows.
     pub(super) fn apply_code_action(&mut self, item: CodeActionItem, set: Rc<CodeActionSet>, retrigger: bool, preview: bool, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<()> {
+        self.apply_guarded_action(item, set, ApplyMode::Manual { retrigger, preview }, window, cx)
+    }
+
+    fn apply_guarded_action(&mut self, item: CodeActionItem, set: Rc<CodeActionSet>, mode: ApplyMode, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<()> {
+        let (retrigger, preview, guard) = match mode {
+            ApplyMode::Manual { retrigger, preview } => (retrigger, preview, None),
+            ApplyMode::Save(guard) => (false, false, Some(guard)),
+        };
         let supports_resolve = self.language_features.registration(item.handle).is_some_and(|registration| registration.supports_resolve);
         let resolve = match supports_resolve && item.action["edit"].is_null() && item.action["cacheId"].is_array() {
             true => Some(self.host.call("ExtHostLanguageFeatures", "$resolveCodeAction", vec![json!(item.handle), item.action["cacheId"].clone()])),
@@ -474,14 +487,20 @@ impl Workbench {
                     action["command"] = resolved["command"].clone();
                 }
             }
+            if let Some(guard) = &guard && !workbench.update(cx, |w, _| guard.current(w)).unwrap_or(false) {
+                return;
+            }
             let applied = match action["edit"]["edits"].as_array().is_some_and(|edits| !edits.is_empty()) {
-                true => apply_code_action_edit(&workbench, action["edit"].clone(), action["title"].as_str().unwrap_or_default(), preview, window, cx).await,
+                true => apply_code_action_edit(&workbench, action["edit"].clone(), action["title"].as_str().unwrap_or_default(), preview, guard.as_deref(), window, cx).await,
                 false => true,
             };
             let command = window.update(cx, |_, window, cx| {
                 workbench.update(cx, |workbench, cx| {
                     if !applied {
                         return None;
+                    }
+                    if let Some(guard) = &guard {
+                        guard.after_edit(workbench);
                     }
                     let command = action["command"]["id"].as_str()?;
                     let args = action["command"]["arguments"].as_array().cloned().unwrap_or_default();
@@ -1087,7 +1106,7 @@ fn documentation_from_provider(documentation: &Value, actions: &[Value], only: O
 
 /// bulkEditService.ts `apply` for a code action's edit: the Refactor Preview first with `preview` or an edit that
 /// needs confirmation; whether any edit applied (`isApplied`). The undo element is the action's title.
-async fn apply_code_action_edit(workbench: &gpui::WeakEntity<Workbench>, edit: Value, title: &str, preview: bool, window: AnyWindowHandle, cx: &mut gpui::AsyncApp) -> bool {
+async fn apply_code_action_edit(workbench: &gpui::WeakEntity<Workbench>, edit: Value, title: &str, preview: bool, guard: Option<&on_save::SaveGuard>, window: AnyWindowHandle, cx: &mut gpui::AsyncApp) -> bool {
     let needs_confirmation = edit["edits"].as_array().into_iter().flatten().any(|edit| edit["metadata"]["needsConfirmation"] == true);
     let edit = match preview || needs_confirmation {
         false => edit,
@@ -1100,6 +1119,9 @@ async fn apply_code_action_edit(workbench: &gpui::WeakEntity<Workbench>, edit: V
             _ => return false,
         },
     };
+    if let Some(guard) = guard && !workbench.update(cx, |w, _| guard.current(w)).unwrap_or(false) {
+        return false;
+    }
     if edit["edits"].as_array().is_none_or(Vec::is_empty) {
         return false;
     }

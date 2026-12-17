@@ -35,8 +35,11 @@ fn monospace_takes_the_first_installed_family_else_menlo() {
 
 /// textEditor.ts `updateEditorConfiguration`: the code editor measures and draws with the user's `editor.fontSize`,
 /// `editor.fontFamily`, `editor.fontWeight` and `editor.lineHeight`, its language's block over them.
-#[gpui::test]
-fn the_code_editor_draws_with_the_configured_font(cx: &mut gpui::TestAppContext) {
+#[test]
+fn the_code_editor_draws_with_the_configured_font() {
+    // NoopTextSystem returns FontId(1) even for a missing family. Exercise real platform fallback.
+    let mut context = gpui::TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, gpui_platform::current_text_system());
+    let cx = &mut context;
     let app_root = std::path::Path::new(env!("VSCODE_SRC")).to_path_buf();
     let themes = exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
     let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
@@ -64,5 +67,49 @@ fn the_code_editor_draws_with_the_configured_font(cx: &mut gpui::TestAppContext)
         assert_eq!(workbench.global_editor_font(window), EditorFont { family: metrics.font_family, weight: gpui::FontWeight::BOLD, size: 13.5, line_height: golden });
         assert_eq!(workbench.global_editor_font_info().line_height, golden);
     });
+    context.quit();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[test]
+#[ignore = "requires JDE_TEST_APP_ROOT pointing at a packaged Preview's Resources/app"]
+fn halo_packaged_editor_and_terminal_metrics() {
+    use crate::workbench::terminal_view::grid::CellMetrics;
+    use gpui::{FontStyle, FontWeight, px};
+    let root = std::path::PathBuf::from(std::env::var_os("JDE_TEST_APP_ROOT").expect("JDE_TEST_APP_ROOT"));
+    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("extensions/jde-design/package.json")).unwrap()).unwrap();
+    let defaults = &manifest["contributes"]["configurationDefaults"];
+    let mut context = gpui::TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, gpui_platform::current_text_system());
+    context.update(|cx| crate::preview::register_fonts(crate::preview::load_fonts(&root).unwrap(), cx));
+    context.add_empty_window().update(|window, _| {
+        let family = resolve_family(defaults["editor.fontFamily"].as_str().unwrap(), window);
+        assert_eq!(family, "JDE Halo Mono");
+        let number = |name: &str| defaults[name].as_f64().unwrap() as f32;
+        let editor = bare_font_info(family, FontWeight::NORMAL, number("editor.fontSize"), number("editor.lineHeight"), 1.);
+        assert_eq!((editor.size, editor.line_height), (14., 21.));
+        for scale in [1., 2.] {
+            window.set_scale_factor(scale);
+            let metrics = CellMetrics::measure(window, family.into(), number("terminal.integrated.fontSize"), number("terminal.integrated.lineHeight"), 0., FontWeight::NORMAL, FontWeight::BOLD);
+            assert_eq!(metrics.cell_height, 20., "terminal at {scale}x");
+        }
+        let text = window.text_system();
+        for name in ["JDE Halo Mono", "JDE Halo Sans", "JDE Halo Display"] {
+            let mut ids = std::collections::HashSet::new();
+            for weight in [FontWeight::NORMAL, FontWeight::MEDIUM, FontWeight::SEMIBOLD, FontWeight::BOLD] {
+                for style in [FontStyle::Normal, FontStyle::Italic] {
+                    let id = text.resolve_font(&gpui::Font { weight, style, ..font(name) });
+                    assert_eq!(text.get_font_for_id(id).unwrap().family, name);
+                    assert!(ids.insert(id), "{name} {weight:?} {style:?} reused another face");
+                    if name == family {
+                        for c in ['a', 'Д', 'Ё', '0', '>', '│'] {
+                            let width = text.advance(id, px(editor.size), c).unwrap().width;
+                            assert!((f32::from(width) - 8.4).abs() < 0.01, "unexpected {c} advance: {width:?}");
+                        }
+                    }
+                }
+            }
+        }
+    });
+    context.quit();
 }

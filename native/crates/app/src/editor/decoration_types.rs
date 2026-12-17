@@ -850,6 +850,62 @@ pub(super) fn place_decoration_content(decorations: &[TextDecoration], injected_
     }
 }
 
+/// Decorations keep extension order (injected text refers to entry indices).
+/// At mutation time bound small runs of one key. An unsorted or multiline
+/// decoration can widen a block, but cannot be lost by a viewport query.
+#[derive(Clone, Debug, Default)]
+pub struct TextDecorations {
+    entries: Vec<TextDecoration>,
+    blocks: Vec<(std::ops::Range<usize>, usize, usize)>,
+}
+
+impl std::ops::Deref for TextDecorations {
+    type Target = [TextDecoration];
+
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+
+impl TextDecorations {
+    pub fn replace(&mut self, key: &str, decorations: Vec<TextDecoration>) {
+        self.update(|entries| {
+            entries.retain(|decoration| decoration.key != key);
+            entries.extend(decorations);
+        });
+    }
+
+    pub fn update(&mut self, change: impl FnOnce(&mut Vec<TextDecoration>)) {
+        change(&mut self.entries);
+        self.blocks.clear();
+        let mut start = 0;
+        for group in self.entries.chunk_by(|a, b| a.key == b.key) {
+            for block in group.chunks(128) {
+                let (mut first, mut last) = (usize::MAX, 0);
+                for entry in block {
+                    first = first.min(entry.start.line);
+                    last = last.max(entry.end.line);
+                }
+                let end = start + block.len();
+                self.blocks.push((start..end, first, last));
+                start = end;
+            }
+        }
+    }
+
+    pub fn blocks(&self) -> impl Iterator<Item = &[TextDecoration]> {
+        self.blocks.iter().map(|(range, ..)| &self.entries[range.clone()])
+    }
+
+    pub fn on_lines(&self, lines: std::ops::RangeInclusive<usize>) -> impl Iterator<Item = &TextDecoration> {
+        let (start, end) = lines.into_inner();
+        self.blocks.iter()
+            .filter(move |(_, first, last)| *first <= end && *last >= start)
+            .flat_map(|(range, ..)| &self.entries[range.clone()])
+            .filter(move |entry| entry.start.line <= end && entry.end.line >= start)
+    }
+}
+
 impl super::OpenEditor {
     /// Sets the decorations of `key`, keeping the others'. The `before` and `after` injections name their decorations
     /// by index, so they follow the indices the others move to; `decorations` get no content: a built-in key has none,
@@ -857,7 +913,7 @@ impl super::OpenEditor {
     pub fn replace_decorations(&mut self, key: &str, decorations: Vec<TextDecoration>) {
         let mut moved_to = Vec::with_capacity(self.text_decorations.len());
         let mut kept = 0;
-        for decoration in &self.text_decorations {
+        for decoration in self.text_decorations.iter() {
             if decoration.key == key {
                 moved_to.push(None);
             } else {
@@ -865,8 +921,7 @@ impl super::OpenEditor {
                 kept += 1;
             }
         }
-        self.text_decorations.retain(|decoration| decoration.key != key);
-        self.text_decorations.extend(decorations);
+        self.text_decorations.replace(key, decorations);
         let injections = self
             .injected_text
             .iter()
@@ -877,9 +932,11 @@ impl super::OpenEditor {
     }
 
     pub(super) fn track_text_decorations(&mut self, start: Position, end: Position, new_end: Position) {
-        for decoration in &mut self.text_decorations {
-            decoration.track(start, end, new_end);
-        }
+        self.text_decorations.update(|entries| {
+            for decoration in entries {
+                decoration.track(start, end, new_end);
+            }
+        });
         place_decoration_content(&self.text_decorations, &mut self.injected_text);
     }
 }
@@ -889,6 +946,28 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn decoration_blocks_preserve_order_multiline_ranges_and_edits() {
+        let mut rows = TextDecorations::default();
+        for key in ["one", "two"] {
+            let mut entries: Vec<_> = (0..400).rev().map(|n| TextDecoration::new(key, Position::new(n, 0), Position::new(n, 1))).collect();
+            entries[0].start = Position::new(0, 0);
+            rows.replace(key, entries);
+        }
+        let check = |rows: &TextDecorations| {
+            for lines in [0..=0, 20..=23, 127..=134, 400..=410] {
+                let actual = rows.on_lines(lines.clone()).map(std::ptr::from_ref).collect::<Vec<_>>();
+                let expected = rows.iter().filter(|d| d.start.line <= *lines.end() && d.end.line >= *lines.start()).map(std::ptr::from_ref).collect::<Vec<_>>();
+                assert_eq!(actual, expected);
+            }
+            assert!(rows.blocks().all(|block| block.iter().all(|entry| block[0].key == entry.key)));
+        };
+        check(&rows);
+        rows.replace("one", Vec::new());
+        rows.update(|entries| entries[200].start = Position::new(0, 0));
+        check(&rows);
+    }
 
     #[test]
     fn theme_overrides_apply_over_the_base_options() {

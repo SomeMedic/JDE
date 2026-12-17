@@ -21,6 +21,8 @@ use crate::menus::{CommandIcon, MenuId};
 use crate::scm::{Group, Provider, Resource, Scm, ScmChange};
 use crate::workbench::host_requests::uri_parts;
 
+pub(super) mod review;
+
 /// scm.css: list rows are 22px.
 pub(super) const ROW_HEIGHT: f32 = 22.;
 /// The tree's indent per level (`workbench.tree.indent` 8) plus the twistie (16).
@@ -164,6 +166,7 @@ fn scm_provider_storage_key(provider: &Provider) -> String {
 /// The view's state besides the model.
 pub struct ScmView {
     pub model: Scm,
+    review: review::Review,
     pub input: InputBox,
     pub input_view: InputView,
     pub input_focus: FocusHandle,
@@ -179,6 +182,8 @@ pub struct ScmView {
     /// Collapsed tree-mode folders: provider, group and the folder relative to the root.
     collapsed_folders: HashSet<(u64, u64, std::path::PathBuf)>,
     pub(super) group_rows: std::cell::RefCell<HashMap<(u64, u64), Rc<GroupRows>>>,
+    /// Last measured action row per provider, so wrapping also moves the virtualized rows below it.
+    action_heights: HashMap<u64, Rc<std::cell::Cell<f32>>>,
     /// scmViewService.ts: the focused repository, whose input the input box edits.
     pub(super) focused: Option<u64>,
     /// `activeRepository`: the last changed of the active editor's repository and the focused one.
@@ -222,6 +227,11 @@ impl ScmView {
 
     fn invalidate_rows(&mut self, method: &str, args: &[Value]) {
         let provider = args.first().and_then(Value::as_u64).unwrap_or_default();
+        if cfg!(feature = "jde-preview") && method == "$registerSourceControl" {
+            self.action_heights.insert(provider, Rc::new(std::cell::Cell::new(36.)));
+        } else if method == "$unregisterSourceControl" {
+            self.action_heights.remove(&provider);
+        }
         let rows = self.group_rows.get_mut();
         match method {
             "$registerSourceControl" | "$unregisterSourceControl" | "$registerGroups" => rows.retain(|(handle, _), _| *handle != provider),
@@ -241,6 +251,7 @@ impl ScmView {
     pub fn new(cx: &mut gpui::App) -> Self {
         ScmView {
             model: Scm::default(),
+            review: Default::default(),
             input: InputBox::default(),
             input_view: InputView::default(),
             input_focus: cx.focus_handle().tab_stop(true),
@@ -251,6 +262,7 @@ impl ScmView {
             shown_input: None,
             collapsed_folders: HashSet::new(),
             group_rows: Default::default(),
+            action_heights: Default::default(),
             focused: None,
             active: None,
             active_editor: None,
@@ -274,6 +286,9 @@ impl ScmView {
 
 impl Workbench {
     pub(in crate::workbench) fn register_scm_commands(&mut self) {
+        if cfg!(feature = "jde-preview") {
+            self.register_scm_review_commands();
+        }
         // editTelemetryContribution.ts registers these fallbacks even without AI contribution tracking.
         // The built-in Git extension calls them on checkout, discard and commit (repository.ts).
         self.commands.register("_aiEdits.hasAiContributions", |_, _, _, _| Outcome::Ready(Ok(Value::Bool(false))));
@@ -665,9 +680,12 @@ impl Workbench {
     /// ancestors; the view shown again or a change of the shown repositories reveals it only where no collapsed
     /// ancestor hides it (#351225).
     pub(in crate::workbench) fn auto_reveal_scm_resource(&mut self) {
+        if cfg!(feature = "jde-preview") {
+            self.sync_scm_review();
+        }
         let shown = self.scm.changes_drawn.replace(false);
         let was_shown = std::mem::replace(&mut self.scm.changes_shown, shown);
-        if !shown {
+        if !shown || self.scm_full_history() {
             return;
         }
         let editor_changed = !self.active_editor_scm_resource_is(self.scm.revealed_editor.as_ref());
@@ -874,7 +892,7 @@ impl Workbench {
     }
 
     /// Runs an `ICommandDto` (`{ id, arguments }`).
-    fn run_dto_command(&mut self, command: &Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+    pub(super) fn run_dto_command(&mut self, command: &Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let Some(id) = command["id"].as_str().map(str::to_string) else { return Outcome::done() };
         let args = command["arguments"].as_array().cloned().unwrap_or_default();
         self.execute_command(&id, args, window, cx)
@@ -923,11 +941,20 @@ impl Workbench {
     /// provider, then the contributed views. Several repositories, or `scm.alwaysShowRepositories`, show a row per
     /// repository with its children below it (scmViewPane.ts `SCMTreeDataSource.getChildren`).
     pub(in crate::workbench) fn scm_side_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        if self.scm_full_history() && let Some(provider) = self.active_scm_provider() {
+            let pane = self.scm_graph_pane(provider, window, cx);
+            return self.scm_history_frame(pane, cx);
+        }
         let laid_out = self.scm_panes.view.as_ref().is_some_and(|view| view.ids().contains(&super::view_panes::SCM_REPOSITORIES_VIEW));
         let mut panes: Vec<ViewPane> = laid_out.then(|| self.scm_repositories_pane(window, cx)).into_iter().collect();
         panes.push(self.scm_changes_pane(window, cx));
         panes.extend(self.active_scm_provider().filter(|provider| provider.has_history_provider).map(|provider| self.scm_graph_pane(provider, window, cx)));
-        self.view_pane_container(PaneContainer::Scm, crate::nls::tr("Source Control"), panes, window, cx).child(div().h(px(5.)).flex_none())
+        let title = if self.scm_main_sidebar() && self.active_scm_provider().is_some_and(|p| p.id == "git") && self.scm.model.providers.iter().all(|p| p.id == "git") {
+            "Git"
+        } else {
+            crate::nls::tr("Source Control")
+        };
+        self.view_pane_container(PaneContainer::Scm, title, panes, window, cx).child(div().h(px(5.)).flex_none())
     }
 
     pub(in crate::workbench) fn scm_changes_pane(&self, window: &Window, cx: &mut Context<Self>) -> ViewPane {
@@ -949,8 +976,8 @@ impl Workbench {
         // paneview.css: a header action is its 20px label and a 4px margin, 24px apart as these 22px buttons 2px apart.
         let inline = self.inline_actions(MenuId::ScmTitle, Some(SCM_CHANGES_VIEW), &context, args.clone(), foreground, cx).gap(px(2.));
         let more = self.scm_more_actions(context, args, foreground, cx);
-        let actions = div().flex().items_center().gap(px(2.)).child(inline).child(self.action_bar_item(SCM_CHANGES_VIEW, "more", more, cx));
-        let show_actions = self.scm.input_focus.is_focused(window) || self.scm.list_focus.is_focused(window);
+        let actions = div().flex().items_center().gap(px(2.)).children(self.scm_review_expand_button(cx)).child(inline).child(self.action_bar_item(SCM_CHANGES_VIEW, "more", more, cx));
+        let show_actions = self.scm_main_sidebar() || self.scm.input_focus.is_focused(window) || self.scm.list_focus.is_focused(window);
         // scmViewPane.ts: no repository shows the view's welcome content.
         let body = match providers.is_empty() {
             true => div().flex().flex_col().children(self.view_welcome(super::views_welcome::SCM_VIEW, window, cx)).into_any_element(),
@@ -1014,14 +1041,36 @@ impl Workbench {
     /// A repository's input, action button (`scm.showActionButton`) and groups; the groups show when some has
     /// changes, or for the only repository without an action button.
     fn push_scm_repository_children(&self, rows: &mut ScmRows, provider: &Provider, repository_count: usize, level: usize, window: &Window, cx: &mut Context<Self>) {
+        let preview = cfg!(feature = "jde-preview");
+        let has_some_changes = provider.groups.iter().any(|group| !group.resources.is_empty());
+        if preview && provider.id == "git" && repository_count == 1 && !provider.groups.is_empty() && !has_some_changes && provider.count() == 0 {
+            rows.push(1 + level, false, 92., self.scm_clean_worktree().into_any_element());
+        }
         if provider.input.visible {
-            rows.push(1 + level, false, 34., self.scm_input_row(provider, level, window, cx).into_any_element());
+            rows.push(1 + level, false, if preview && provider.id == "git" { 64. } else { 34. }, self.scm_input_row(provider, level, window, cx).into_any_element());
         }
         let button = provider.action_button.as_ref().filter(|button| button["command"].is_object() && self.setting("scm.showActionButton") != json!(false));
         if let Some(button) = button {
-            rows.push(1 + level, false, 36., self.scm_action_button(provider.handle, button, level, cx).into_any_element());
+            // Only measure the sidebar instance. Wide review can display the same action at a different width.
+            let height = self.scm.action_heights.get(&provider.handle);
+            let workbench = cx.entity_id();
+            let action = self.scm_action_button(provider.handle, button, level, cx).when_some(height.cloned(), |row, height| {
+                row.relative().child(
+                    gpui::canvas(
+                        move |bounds, _, cx| {
+                            let measured = f32::from(bounds.size.height);
+                            if measured >= 36. && height.replace(measured) != measured {
+                                cx.defer(move |cx| cx.notify(workbench));
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            });
+            rows.push(1 + level, false, height.map_or(36., |height| height.get()), action.into_any_element());
         }
-        let has_some_changes = provider.groups.iter().any(|group| !group.resources.is_empty());
         if !has_some_changes && !(repository_count == 1 && button.is_none()) {
             return;
         }
@@ -1247,6 +1296,7 @@ impl Workbench {
         let focused = editing && self.scm.input_focus.is_focused(window);
         // scmViewPane.ts `getPlaceholderValue`: `{0}` is the Cmd+Enter label, the provider's placeholder else "Message ({0} to commit)".
         let placeholder = provider.input.placeholder.replace("{0}", "\u{2318}Enter");
+        let summary = cfg!(feature = "jde-preview") && provider.id == "git" && !self.scm_wide();
         let border = match (focused, &provider.input.validation) {
             (_, Some((_, 0))) => self.theme.color("inputValidation.errorBorder"),
             (_, Some((_, 1))) => self.theme.color("inputValidation.warningBorder"),
@@ -1266,17 +1316,19 @@ impl Workbench {
         let handle = provider.handle;
         let field = div()
             .debug_selector(move || format!("scm-input-field-{handle}"))
-            .h(px(26.))
+            .h(px(if summary { 56. } else { 26. }))
             .px(px(6.))
             .flex()
-            .items_center()
-            .rounded(px(if in_panel { 4. } else { 2. }))
+            .when(summary, |field| field.flex_col().justify_center().gap(px(4.)))
+            .when(!summary, |field| field.items_center())
+            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else if in_panel { 4. } else { 2. }))
             .bg(self.color("input.background"))
             .text_color(self.color("input.foreground"))
             .border_1()
             .border_color(border.unwrap_or(gpui::transparent_black().into()))
             .cursor_text()
-            .child(input);
+            .child(if summary { div().min_w_0().flex().h(px(23.)).child(input).into_any_element() } else { input })
+            .when(summary, |field| field.child(self.scm_branch_summary(provider)));
         let validation = provider.input.validation.clone().filter(|_| focused).map(|(message, kind)| {
             let key = ["error", "warning", "info"][kind.min(2) as usize];
             div()
@@ -1315,8 +1367,10 @@ impl Workbench {
         let label = self.button_label(&title, foreground);
         let main = div()
             .id(gpui::SharedString::from(format!("scm-action-button-{handle}")))
+            .debug_selector(|| format!("scm-action-button-{handle}"))
             .flex_1()
-            .h_full()
+            .when(cfg!(feature = "jde-preview"), |main| main.min_w_0().min_h(px(32.)).px(px(8.)).py(px(4.)).line_height(px(18.)).text_center().whitespace_normal())
+            .when(!cfg!(feature = "jde-preview"), |main| main.h_full())
             .flex()
             .items_center()
             .justify_center()
@@ -1331,20 +1385,36 @@ impl Workbench {
         let dropdown = secondary.then(|| {
             div()
                 .flex()
-                .h_full()
+                .when(cfg!(feature = "jde-preview"), |dropdown| dropdown.flex_none())
+                .when(!cfg!(feature = "jde-preview"), |dropdown| dropdown.h_full())
                 .items_center()
                 .child(div().w(px(1.)).h(px(16.)).bg(self.theme.color("button.separator").unwrap_or(foreground)))
                 .child(self.icon("chevron-down", 26., 16., foreground).cursor_pointer())
         });
-        // scmViewPane.ts `ListDelegate.getHeight`: the row is `DEFAULT_HEIGHT` 28 plus 8, the button centered in it.
+        // scmViewPane.ts `ListDelegate.getHeight`: 36px for one line. Preview keeps the
+        // four pixels of breathing room when the provider supplies a longer title.
         div()
-            .h(px(36.))
+            .when(!cfg!(feature = "jde-preview"), |row| row.h(px(36.)))
+            .when(cfg!(feature = "jde-preview"), |row| row.py(px(2.)))
             .flex_none()
             .flex()
             .items_center()
             .pl(px(scm_control_inset(level)))
             .pr(px(8.))
-            .child(div().flex_1().h(px(26.)).flex().rounded(px(2.)).bg(background).text_color(foreground).when(!enabled, |button| button.opacity(0.4)).child(main).children(dropdown))
+            .child(
+                div()
+                    .flex_1()
+                    .when(cfg!(feature = "jde-preview"), |button| button.min_w_0().min_h(px(32.)))
+                    .when(!cfg!(feature = "jde-preview"), |button| button.h(px(26.)))
+                    .flex()
+                    .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 2. }))
+                    .when(cfg!(feature = "jde-preview"), |button| button.overflow_hidden())
+                    .bg(background)
+                    .text_color(foreground)
+                    .when(!enabled, |button| button.opacity(0.4))
+                    .child(main)
+                    .children(dropdown),
+            )
     }
 
     fn scm_group_row(&self, provider: &Provider, group: &Group, level: usize, context: Rc<HashMap<String, Value>>, window: &Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
@@ -1413,7 +1483,7 @@ impl Workbench {
                 workbench.show_context_menu_actions(actions, &menu_context, Bounds::new(event.position, Default::default()), menu_args.clone(), window, cx);
             }))
             .child(self.icon(if collapsed { "chevron-right" } else { "chevron-down" }, TWISTIE, 16., foreground))
-            .child(div().flex_1().min_w_0().ml(px(3.)).overflow_hidden().whitespace_nowrap().child(group.label.clone()))
+            .child(div().flex_1().min_w_0().ml(px(3.)).overflow_hidden().whitespace_nowrap().when(cfg!(feature = "jde-preview"), |row| row.font_weight(gpui::FontWeight::SEMIBOLD)).child(self.scm_group_label(provider, group)))
             .child(div().invisible().group_hover(id, |actions| actions.visible()).child(actions))
             .child(badge)
     }
@@ -1460,23 +1530,14 @@ impl Workbench {
             .pr(px(8.))
             .flex()
             .items_center()
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. }))
             .cursor_pointer()
             .when(resource.faded, |row| row.opacity(0.7))
+            .when(cfg!(feature = "jde-preview") && selected, |row| row.text_color(self.color("focusBorder")))
             .when(selected, |row| row.bg(self.color("list.inactiveSelectionBackground")))
             .hover(|row| row.bg(self.color("list.hoverBackground")))
             .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
-                workbench.focus_scm_repository(Some(key.0));
-                workbench.scm.selected = Some(key);
-                // scmViewPane.ts `open`: `_workbench.open`/`_workbench.diff` arrive converted and run here; the ext host keeps only other commands.
-                if let Some(command) = editor_command.as_ref() {
-                    drop(workbench.run_dto_command(command, window, cx));
-                } else {
-                    // `ResourceTree.open`: a single click previews with the focus kept, a double click pins and focuses.
-                    let preserve_focus = event.click_count() < 2;
-                    drop(workbench.host.call("ExtHostSCM", "$executeResourceCommand", vec![json!(handles.0), json!(handles.1), json!(handles.2), json!(preserve_focus)]));
-                }
-                cx.notify();
+                workbench.open_review_resource(handles, editor_command.as_ref(), event, window, cx);
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| {
                 let actions = crate::menus::menu_group_actions(&workbench.menus, MenuId::ScmResourceStateContext, &*context, |group| group != "inline");
@@ -1511,11 +1572,26 @@ impl Workbench {
         let mut items: Vec<&crate::menus::MenuItem> = self.menus.iter().filter(|item| item.menu == menu && item.group == primary && item.when.as_ref().is_none_or(|when| when.evaluate(context))).collect();
         items.sort_by(|a, b| a.order.total_cmp(&b.order).then_with(|| a.title.cmp(&b.title)));
         let mut buttons = div().flex().items_center();
+        let compact = self.scm_main_sidebar() && matches!(menu, MenuId::ScmTitle | MenuId::ScmResourceGroupContext | MenuId::ScmResourceStateContext | MenuId::ScmSourceControlTitle);
         for item in items {
             let (id, button) = match &item.entry {
-                crate::menus::Entry::Command { id, .. } => (id.clone(), self.command_button_with_args(id, self.command_icons.get(id), item.title.clone(), args.clone(), foreground, cx)),
+                crate::menus::Entry::Command { id, .. } => {
+                    let fallback = (compact && !self.command_icons.contains_key(id)).then(|| {
+                        CommandIcon::Codicon(match id.as_str() {
+                            "git.refresh" => "refresh",
+                            "git.commit" | "git.commitStaged" | "git.commitAll" => "check",
+                            "git.stage" | "git.stageAll" => "add",
+                            "git.unstage" | "git.unstageAll" => "remove",
+                            "git.clean" | "git.cleanAll" => "discard",
+                            "git.openFile" => "go-to-file",
+                            _ => "tools",
+                        }.into())
+                    });
+                    (id.clone(), self.command_button_with_args(id, self.command_icons.get(id).or(fallback.as_ref()), item.title.clone(), args.clone(), foreground, cx))
+                }
                 crate::menus::Entry::Submenu { submenu, .. } => {
-                    let button = self.submenu_button_with_args(*submenu, self.submenu_icons.get(submenu), item.title.clone(), context.clone(), args.clone(), foreground, cx);
+                    let fallback = (compact && !self.submenu_icons.contains_key(submenu)).then(|| CommandIcon::Codicon("list-selection".into()));
+                    let button = self.submenu_button_with_args(*submenu, self.submenu_icons.get(submenu).or(fallback.as_ref()), item.title.clone(), context.clone(), args.clone(), foreground, cx);
                     (format!("{submenu:?}"), button)
                 }
             };

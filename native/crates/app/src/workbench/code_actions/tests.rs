@@ -409,6 +409,30 @@ fn an_explicit_save_applies_the_code_actions_on_save(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn late_code_actions_cannot_rewrite_subsequent_typing(cx: &mut TestAppContext) {
+    let (workbench, cx, receiver) = open("let x\n", cx);
+    workbench.update(cx, |workbench, _| {
+        let value = json!({ "source.organizeImports": "explicit" });
+        workbench.settings.lock().unwrap().update_value("editor.codeActionsOnSave", Some(&value), config::service::Target::User, None, &[]).unwrap();
+    });
+    workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("type", vec![json!({ "text": "y" })], window, cx));
+    cx.run_until_parked();
+    answer(&receiver, json!([]), cx);
+    workbench.update_in(cx, |workbench, window, cx| _ = workbench.execute_command("workbench.action.files.save", vec![], window, cx));
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| drop(w.execute_command("type", vec![json!({"text":"x"})], window, cx)));
+    cx.run_until_parked();
+    let mut action = edit_action("Organize Imports", "import a;");
+    action["kind"] = json!("source.organizeImports");
+    let contexts = answer(&receiver, json!([action]), cx);
+    assert!(contexts.contains(&json!({ "only": "source.organizeImports", "trigger": AUTO })));
+    workbench.read_with(cx, |workbench, _| {
+        let editor = workbench.editors.active().unwrap();
+        assert_eq!((editor.document().lines[0].as_str(), editor.is_dirty()), ("yxlet x", true));
+    });
+}
+
 /// saveParticipants.ts `triggerCodeActionsCommand`: a window focus change runs the `always` source kinds once
 /// `editor.codeActions.triggerOnFocusChange` is on and `files.autoSave` is `afterDelay`, leaving out the kinds set to
 /// `false` (saveParticipant.test.ts, 1.150.0, #350988).

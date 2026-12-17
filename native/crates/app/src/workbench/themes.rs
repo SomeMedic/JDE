@@ -15,6 +15,8 @@ use crate::commands::Outcome;
 use crate::main_thread_quick_open::Owner;
 use crate::quick_input::{Button, Entry, Event, Item, Kind, QuickInput};
 use crate::theme::{ColorThemeEntry, ThemeKind};
+#[cfg(feature = "jde-preview")]
+use crate::theme::{JDE_DESIGN, JDE_THEMES, jde_theme_label};
 
 const COLOR_THEME_SETTING: &str = "workbench.colorTheme";
 const ICON_THEME_SETTING: &str = "workbench.iconTheme";
@@ -320,7 +322,10 @@ impl Workbench {
                 let restore = (!picker.completed).then(|| picker.current.clone());
                 self.quick_inputs.remove(id);
                 if let Some(theme) = restore {
-                    self.set_theme(theme_type, &theme, SettingTarget::Auto, cx);
+                    // Cancellation must never overwrite a stored value, including
+                    // a legacy theme that fell back to the JDE default on load.
+                    let target = if cfg!(feature = "jde-preview") && theme_type == ThemeType::Color { SettingTarget::Preview } else { SettingTarget::Auto };
+                    self.set_theme(theme_type, &theme, target, cx);
                 }
             }
             Event::ChangeValue(_) | Event::ChangeSelection(_) | Event::Custom => {}
@@ -345,7 +350,16 @@ impl Workbench {
     /// `restoreColorTheme`: applies the theme the settings name for the host scheme, without writing it back.
     pub(crate) fn restore_color_theme(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings.lock().unwrap();
-        let configured = settings.get_value(Some(color_theme_setting_id(&settings, self.host_colors)), &Default::default());
+        let key = color_theme_setting_id(&settings, self.host_colors);
+        let configured = settings.get_value(Some(key), &Default::default());
+        #[cfg(feature = "jde-preview")]
+        let configured = if self.color_themes.first().is_some_and(|theme| theme.extension_id == JDE_DESIGN)
+            && !self.color_themes.iter().any(|entry| Some(entry.settings_id.as_str()) == configured.as_ref().and_then(serde_json::Value::as_str))
+        {
+            settings.registry.property(key).map(|p| p.default.clone())
+        } else {
+            configured
+        };
         drop(settings);
         if let Some(id) = configured.as_ref().and_then(|id| id.as_str()) {
             self.set_color_theme(id, SettingTarget::Preview, cx);
@@ -419,6 +433,17 @@ impl Workbench {
 /// The `selectTheme` picks without a preferred color scheme: light, dark, then high contrast themes, each
 /// group headed by a separator (`toEntries`), with the settings id of each item by handle.
 fn color_theme_entries(themes: &[ColorThemeEntry]) -> (Vec<Entry>, Vec<String>) {
+    #[cfg(feature = "jde-preview")]
+    if themes.iter().any(|entry| entry.extension_id == JDE_DESIGN) {
+        return JDE_THEMES.iter()
+            .filter(|(id, _)| themes.iter().any(|entry| entry.extension_id == JDE_DESIGN && entry.settings_id == *id))
+            .enumerate()
+            .map(|(handle, (id, _))| {
+                let label = format!("JDE · {}", jde_theme_label(id));
+                (Entry::Item(Item { handle: handle as i64, label, ..Item::default() }), (*id).to_owned())
+            })
+            .unzip();
+    }
     let groups: [(&str, fn(ThemeKind) -> bool); 3] = [
         (crate::nls::tr("light themes"), |kind| kind == ThemeKind::Light),
         (crate::nls::tr("dark themes"), |kind| kind == ThemeKind::Dark),

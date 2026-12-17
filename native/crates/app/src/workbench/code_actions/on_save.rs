@@ -13,9 +13,29 @@ use crate::workbench::text_input::SavePhase;
 
 const SOURCE_FIX_ALL: &str = "source.fixAll";
 
+/// A delayed provider or confirmation cannot apply fixes to a newer buffer.
+pub(super) struct SaveGuard {
+    scheme: String,
+    path: std::path::PathBuf,
+    expected: Cell<Option<(u32, u32)>>,
+}
+
+impl SaveGuard {
+    pub(super) fn current(&self, workbench: &Workbench) -> bool {
+        self.expected.get().is_some() && self.expected.get() == workbench.save_revision(&self.scheme, &self.path)
+    }
+
+    pub(super) fn after_edit(&self, workbench: &Workbench) {
+        let current = workbench.save_revision(&self.scheme, &self.path);
+        self.expected.set(current.filter(|&(id, _)| self.expected.get().is_some_and(|(previous, _)| previous == id)));
+    }
+}
+
+type ActionTask = Task<Option<(u32, u32)>>;
+
 impl Workbench {
     /// `participate`: `None` when the setting asks for nothing on this save.
-    pub(in crate::workbench) fn code_actions_on_save(&mut self, scheme: &str, path: &Path, reason: SaveReason, cx: &mut Context<Self>) -> Option<Task<()>> {
+    pub(in crate::workbench) fn code_actions_on_save(&mut self, scheme: &str, path: &Path, reason: SaveReason, cx: &mut Context<Self>) -> Option<ActionTask> {
         // A save on window change runs while no window is active; the port has one window per process.
         let window = cx.active_window().or_else(|| cx.windows().first().copied())?;
         let editor = self.editors.model(scheme, path)?;
@@ -44,25 +64,34 @@ impl Workbench {
     }
 
     /// `applyOnSaveActions`: each kind's actions over the whole file, one kind after the other.
-    fn apply_on_save_actions(&mut self, scheme: &str, path: &Path, kinds: Vec<String>, excludes: Vec<String>, window: AnyWindowHandle, cx: &mut Context<Self>) -> Task<()> {
-        let (scheme, path) = (scheme.to_owned(), path.to_owned());
+    fn apply_on_save_actions(&mut self, scheme: &str, path: &Path, kinds: Vec<String>, excludes: Vec<String>, window: AnyWindowHandle, cx: &mut Context<Self>) -> ActionTask {
+        let guard = Rc::new(SaveGuard { scheme: scheme.to_owned(), path: path.to_owned(), expected: Cell::new(self.save_revision(scheme, path)) });
         cx.spawn(async move |workbench, cx| {
             for kind in kinds {
                 let filter = Filter { include: Some(kind), excludes: excludes.clone(), include_source_actions: true, only_preferred: false };
                 let trigger = Trigger { kind: AUTO, source: Source::Default, filter: filter.clone(), auto_apply: None, not_available: None, window: Some(window) };
                 let calls = workbench.update(cx, |workbench, _| {
-                    let editor = workbench.editors.model(&scheme, &path)?;
+                    if !guard.current(workbench) { return None; }
+                    let editor = workbench.editors.model(&guard.scheme, &guard.path)?;
                     Some(workbench.code_action_calls(editor, full_range(&editor.document().lines), &trigger))
                 });
-                let Ok(Some(calls)) = calls else { return };
+                let calls = calls.ok()??;
                 let set = Rc::new(collect_code_actions(calls, &filter, &Rc::new(RefCell::new(Vec::new()))).await);
                 // A failing action does not stop the others.
                 for item in set.valid.clone() {
-                    let Ok(apply) = workbench.update(cx, |workbench, cx| workbench.apply_code_action(item, set.clone(), false, false, window, cx)) else { return };
+                    let apply = workbench.update(cx, |workbench, cx| {
+                        guard.current(workbench).then(|| workbench.apply_guarded_action(item, set.clone(), ApplyMode::Save(guard.clone()), window, cx))
+                    }).ok()?;
+                    let Some(apply) = apply else { break };
                     apply.await;
                 }
-                let _ = workbench.update(cx, |workbench, _| workbench.release_code_action_set(set));
+                let current = workbench.update(cx, |workbench, _| {
+                    workbench.release_code_action_set(set);
+                    guard.current(workbench)
+                }).ok()?;
+                if !current { return None; }
             }
+            guard.expected.get()
         })
     }
 }

@@ -24,6 +24,81 @@ fn rows(workbench: &Workbench, _: &gpui::App) -> Vec<String> {
     rows
 }
 
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_theme_catalogue_is_shared_by_the_registry_picker_and_reloads(cx: &mut TestAppContext) {
+    use config::registry::JDE_THEME_KEYS;
+    use crate::theme::{JDE_THEMES, jde_theme_label};
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let design = scan_extension(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../port/preview"), true).unwrap();
+    let mut other = design.clone();
+    other.id = "example.alternative".into();
+    other.description = Arc::new(json!({"contributes": {
+        "themes": [
+            {"id": "JDE Moon Dust", "label": "Duplicate", "path": "./missing.json"},
+            {"id": "Another", "label": "Another", "path": "./missing.json", "uiTheme": "malformed"}
+        ],
+        "configurationDefaults": {"workbench.colorTheme": "Abyss"}
+    }}));
+    let extensions = [scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap(), design, other];
+    let described: Vec<_> = extensions.iter().map(|e| (e.id.as_str(), &*e.description)).collect();
+    let registry = Registry::with_extensions(&described);
+    let ids = JDE_THEMES.map(|(id, _)| id);
+    assert_eq!(ids, ["JDE Moon Dust", "JDE Eclipse", "JDE Sea Foam", "JDE Frost", "JDE Evergreen"]);
+    for key in JDE_THEME_KEYS {
+        let property = registry.property(key).unwrap();
+        assert_eq!(property.schema["enum"], json!(ids), "{key}");
+        assert_eq!(property.schema["enumItemLabels"].as_array().unwrap().len(), ids.len());
+        assert!(ids.contains(&property.default.as_str().unwrap()), "{key}");
+    }
+    for key in ["workbench.colorCustomizations", "editor.tokenColorCustomizations", "editor.semanticTokenColorCustomizations"] {
+        let properties = registry.property(key).unwrap().schema["allOf"][1]["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), ids.len());
+        assert!(ids.iter().all(|id| properties.contains_key(&format!("[{id}]"))));
+    }
+    let themes = color_themes(&extensions).unwrap();
+    assert_eq!(themes.iter().map(|entry| entry.settings_id.as_str()).collect::<Vec<_>>(), ids);
+    for entry in &themes {
+        assert_eq!(entry.load().unwrap().settings_id, entry.settings_id);
+    }
+    let dir = std::env::temp_dir().join(format!("jde-preview-themes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let user = dir.join("User");
+    std::fs::create_dir_all(&user).unwrap();
+    let file = user.join("settings.json");
+    let legacy = r#"{ "workbench.colorTheme": "Dark 2026", "editor.fontSize": 16, "window.autoDetectHighContrast": false }"#;
+    std::fs::write(&file, legacy).unwrap();
+    let settings = Settings::load(registry.clone(), user.clone(), None);
+    let theme = cx.update(|cx| crate::settings_theme(&extensions, &settings, cx).unwrap());
+    assert_eq!(theme.settings_id, ids[0]);
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        let mut w = Workbench::new(theme, app_root, None, Languages::new(&[]), Arc::new(Mutex::new(settings)), HostSync::new(std::sync::mpsc::channel().0), cx);
+        w.load_keybindings(crate::keybindings::default_keybindings(&[]), user.join("keybindings.json"));
+        w.color_themes = themes;
+        w
+    });
+    let open = |cx: &mut gpui::VisualTestContext| workbench.update_in(cx, |w, window, cx| w.show_color_theme_picker(window, cx));
+    open(cx);
+    assert_eq!(workbench.read_with(cx, rows), ids.map(|id| format!("JDE · {}", jde_theme_label(id))));
+    cx.simulate_keystrokes("down");
+    cx.executor().advance_clock(super::PREVIEW_DELAY);
+    cx.run_until_parked();
+    assert_eq!(workbench.read_with(cx, |w, _| w.theme.settings_id.clone()), ids[1]);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(workbench.read_with(cx, |w, _| w.theme.settings_id.clone()), ids[0]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), legacy);
+    let _russian = crate::nls::test_pack::russian();
+    open(cx);
+    assert_eq!(workbench.read_with(cx, rows), ["JDE · Лунная пыль", "JDE · Затмение", "JDE · Морская пена", "JDE · Иней", "JDE · Хвоя"]);
+    cx.simulate_keystrokes("down down down down enter");
+    assert_eq!(workbench.read_with(cx, |w, _| w.theme.settings_id.clone()), ids[4]);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved, json!({"workbench.colorTheme": ids[4], "editor.fontSize": 16, "window.autoDetectHighContrast": false}));
+    let settings = Settings::load(registry, user, None);
+    assert_eq!(workbench.read_with(cx, |_, cx| crate::settings_theme(&extensions, &settings, cx).unwrap().settings_id), ids[4]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[gpui::test]
 fn the_picker_previews_the_focused_theme_writes_the_accepted_one_and_escape_restores(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -324,6 +399,9 @@ fn laid_out_workbench(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut
     cx.run_until_parked();
     workbench.update_in(cx, |workbench, window, cx| {
         drop(workbench.execute_command("workbench.action.togglePanel", Vec::new(), window, cx));
+        // Compare settled frames. Otherwise the first theme change coincides with the panel sliding in.
+        #[cfg(feature = "jde-preview")]
+        workbench.part_grid.motion.seek_ms(Some(215));
         let action = |label: &str| Action { id: label.into(), label: label.into(), run: Run::Command(String::new(), Vec::new()) };
         let mut notification = Notification::new(Severity::Info, "message");
         notification.primary = vec![action("Yes"), action("No")];

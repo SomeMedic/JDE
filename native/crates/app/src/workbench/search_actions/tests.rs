@@ -141,9 +141,24 @@ fn only_open_editors_searches_a_file_open_in_another_group(cx: &mut TestAppConte
 fn the_message_words_take_their_exact_width(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = search("search-message-width", cx);
     run(&workbench, "workbench.action.findInFiles", vec![json!({ "query": "alpha", "triggerSearch": true })], cx);
+    // The JDE side bar is 224–246 px wide. Exercise both the inline and the wrapped layout
+    // explicitly, independently of the default profile and test window size.
+    let resize = |width: f32, cx: &mut VisualTestContext| {
+        workbench.update(cx, |w, cx| {
+            w.part_grid.grid.as_mut().unwrap().resize(crate::workbench::layout::Part::SideBar, width);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    resize(300., cx);
     let left = |selector: &'static str, cx: &mut VisualTestContext| f32::from(cx.debug_bounds(selector).unwrap().origin.x);
     // NoopTextSystem: "4 results in 2 files - " is 23 chars of 7.8px, 179.4, on the 0.5px device grid at 2x.
     assert_eq!(left("search-message-link-0", cx) - left("search-message", cx) - 22., 179.5);
+    resize(246., cx);
+    let link = cx.debug_bounds("search-message-link-0").unwrap();
+    let message = cx.debug_bounds("search-message").unwrap();
+    assert_eq!(link.origin.x, message.origin.x + px(22.));
+    assert!(link.origin.y > message.origin.y, "the first link word wraps as a unit");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -379,13 +394,16 @@ fn a_right_click_on_a_hovered_row_opens_the_menu_without_selecting_it(cx: &mut T
     let (dir, workbench, cx) = search("search-right-click", cx);
     run(&workbench, "workbench.action.findInFiles", vec![json!({ "query": "alpha", "triggerSearch": true })], cx);
     // The row under the mouse shows its actions in place of its badge; this redraw used to panic in paint.
-    let row = point(px(150.), px(175.));
+    let row = cx.debug_bounds("search-result-0").expect("first visible file").center();
     cx.simulate_mouse_move(row, None, Modifiers::none());
+    let hovered = workbench.read_with(cx, |w, _| w.search.hovered.clone());
+    assert!(matches!(hovered, Some(RowKey::File(_))), "the file header must be hovered before the click");
     cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::none());
     cx.run_until_parked();
     let (menu, focused, selected) = workbench.read_with(cx, |workbench, _| (workbench.context_menu.is_some(), workbench.search.focused.clone(), workbench.search.selected.clone()));
     assert!(menu && focused.is_some() && selected.is_empty());
+    assert_eq!(focused, hovered, "right click focuses the hovered file");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -512,4 +530,217 @@ fn the_history_hint_follows_the_history_keybindings(cx: &mut TestAppContext) {
     workbench.update(cx, |workbench, _| workbench.set_user_keybindings(crate::keybindings::user_keybindings(&dir.join("keybindings.json"))));
     assert!(!workbench.read_with(cx, |workbench, _| workbench.show_history_keybinding_hint()));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+fn click_search_item(selector: &'static str, cx: &mut VisualTestContext) {
+    let position = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}")).center();
+    cx.simulate_mouse_move(position, None, Modifiers::none());
+    cx.simulate_mouse_down(position, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// searchView.ts clearSearchResults and searchActionsTopBar.ts ClearSearchResultsAction.
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_clear_resets_results_then_file_filters(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-clear", cx);
+    let args = json!({ "query": "alpha", "replace": "delta", "filesToInclude": "sub", "filesToExclude": "*.rs", "triggerSearch": true });
+    run(&workbench, "workbench.action.findInFiles", vec![args], cx);
+    assert_eq!(result_files(&workbench, &dir, cx), [("sub/b.txt".to_string(), 2)]);
+    click_search_item("search-result-0", cx);
+    run(&workbench, "workbench.view.search", Vec::new(), cx);
+    cx.simulate_input("beta");
+    assert!(workbench.read_with(cx, |w, _| w.search.delayed.is_some()));
+    click_search_item("search.action.clearSearchResults", cx);
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    workbench.read_with(cx, |w, _| {
+        let view = &w.search;
+        assert_eq!(view.value(SearchField::Query), "");
+        assert_eq!(view.value(SearchField::Replace), "");
+        assert_eq!(view.value(SearchField::Include), "sub");
+        assert_eq!(view.value(SearchField::Exclude), "*.rs");
+        assert!(view.result.is_empty() && view.pattern.is_none() && view.message.is_none());
+        assert!(view.focused.is_none() && view.selected.is_empty() && view.collapsed.is_empty());
+        assert!(view.delayed.is_none() && view.cancellation.is_none() && view.story.is_none());
+    });
+    click_search_item("search.action.clearSearchResults", cx);
+    workbench.read_with(cx, |w, _| {
+        assert_eq!(w.search.value(SearchField::Include), "");
+        assert_eq!(w.search.value(SearchField::Exclude), "");
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_case_and_word_keys_filter_independently(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-toggles", cx);
+    run(&workbench, "workbench.action.findInFiles", vec![json!({ "query": "alpha", "triggerSearch": true })], cx);
+    let (case, word) = if matches!(crate::keybindings::OS, crate::keybindings::Os::Macintosh) { ("alt-cmd-c", "alt-cmd-w") } else { ("alt-c", "alt-w") };
+    for (key, flags, counts) in [(case, (true, false), (1, 2)), (word, (true, true), (1, 1)), (case, (false, true), (2, 1)), (word, (false, false), (2, 2))] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert_eq!(workbench.read_with(cx, |w, _| (w.search.match_case, w.search.whole_word)), flags);
+        assert_eq!(result_files(&workbench, &dir, cx), [("a.txt".to_string(), counts.0), ("sub/b.txt".to_string(), counts.1)]);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The native result shortcuts are F4 and Shift+F4. Up/Down in the query navigate its history.
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_result_keys_wrap_and_reveal_the_editor_selection(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-cycle", cx);
+    run(&workbench, "workbench.action.findInFiles", vec![json!({ "query": "alpha", "triggerSearch": true })], cx);
+    run(&workbench, "search.action.collapseSearchResults", Vec::new(), cx);
+    for (key, file, line, column) in [
+        ("shift-f4", "sub/b.txt", 0, 9),
+        ("f4", "a.txt", 0, 0),
+        ("f4", "a.txt", 1, 0),
+        ("f4", "sub/b.txt", 0, 0),
+        ("shift-f4", "a.txt", 1, 0),
+        ("shift-f4", "a.txt", 0, 0),
+        ("shift-f4", "sub/b.txt", 0, 9),
+    ] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        workbench.read_with(cx, |w, _| {
+            let range = [line, column, line, column + 5];
+            let selected = RowKey::Match(dir.join(file), range);
+            assert_eq!(w.search.focused.as_ref(), Some(&selected));
+            assert!(w.search.rows(&w.search_folders(), Some(&w.collapse_results())).iter().any(|row| row.key == selected));
+            assert_eq!(w.search.selected, [selected]);
+            let editor = w.editors.active().unwrap();
+            assert_eq!(editor.document().path, dir.join(file));
+            let start = editor.selection().start();
+            let end = editor.selection().end();
+            assert_eq!([start.line, start.column, end.line, end.column], range);
+        });
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// searchActionsTopBar.ts collapseDeepestExpandedLevel collapses files together, even across folder depths.
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_fold_levels_and_toggle_one_group(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-fold", cx);
+    run(&workbench, "workbench.action.findInFiles", vec![json!({ "query": "alpha", "triggerSearch": true })], cx);
+    run(&workbench, "search.action.viewAsTree", Vec::new(), cx);
+    let rows = |cx: &mut VisualTestContext| workbench.read_with(cx, |w, _| {
+        w.search.rows(&w.search_folders(), Some(&w.collapse_results())).into_iter().map(|row| row.key).collect::<Vec<_>>()
+    });
+    let expanded = rows(cx);
+    let folder = RowKey::Folder(dir.join("sub"));
+    let root_file = RowKey::File(dir.join("a.txt"));
+    let child_file = RowKey::File(dir.join("sub/b.txt"));
+    assert_eq!(expanded.len(), 7);
+    assert_eq!(expanded[0], folder);
+    click_search_item("search-result-0", cx);
+    assert_eq!(rows(cx), [&expanded[..1], &expanded[4..]].concat());
+    click_search_item("search-result-0", cx);
+    assert_eq!(rows(cx), expanded);
+    click_search_item("search-result-2", cx);
+    assert!(matches!(workbench.read_with(cx, |w, _| w.search.focused.clone()), Some(RowKey::Match(..))));
+    click_search_item("search.action.collapseSearchResults", cx);
+    assert_eq!(rows(cx), [folder.clone(), child_file, root_file.clone()]);
+    workbench.read_with(cx, |w, _| {
+        assert_eq!(w.search.focused.as_ref(), Some(&folder));
+        assert_eq!(w.search.selected, [folder.clone()]);
+    });
+    click_search_item("search.action.collapseSearchResults", cx);
+    assert_eq!(rows(cx), [folder, root_file]);
+    click_search_item("search.action.expandSearchResults", cx);
+    assert_eq!(rows(cx), expanded);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_retry_after_cancel_preserves_scope_and_ignores_late_completion(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-retry", cx);
+    let old = workbench.update_in(cx, |w, window, cx| {
+        // Cancel before the executor can deliver the first batch, without relying on process timing.
+        let args = json!({ "query": "beta", "filesToInclude": "sub", "triggerSearch": true });
+        w.execute_command("workbench.action.findInFiles", vec![args], window, cx);
+        let request = w.search.cancellation.clone().unwrap();
+        w.execute_command("search.action.cancel", Vec::new(), window, cx);
+        assert!(request.is_cancelled());
+        request
+    });
+    cx.run_until_parked();
+    run(&workbench, "workbench.view.search", Vec::new(), cx);
+    assert_eq!(message(&workbench, cx), "Search was canceled before any results could be found - [Search again]");
+    assert!(workbench.read_with(cx, |w, _| w.search.story.is_none()));
+    click_search_item("search-message-link-0", cx);
+    assert_eq!(message(&workbench, cx), "No results found in 'sub' - [Search again in all files]");
+    assert!(workbench.read_with(cx, |w, _| w.search.story.is_some()));
+    click_search_item("search-message-link-0", cx);
+    workbench.update(cx, |w, cx| {
+        w.search_complete(Err("late cancellation".into()), &old, "sub", "", cx);
+        assert_eq!(w.search.value(SearchField::Include), "");
+        assert_eq!(w.search.value(SearchField::Query), "beta");
+        assert!(w.search.story.is_none() && w.search.validation.is_none());
+    });
+    assert_eq!(result_files(&workbench, &dir, cx), [("a.txt".to_string(), 1)]);
+    assert_eq!(message(&workbench, cx), "1 result in 1 file - [Open in editor]");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_ignores_outdated_results_and_escape_cancels_the_debounce(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-escape", cx);
+    workbench.update_in(cx, |w, window, cx| {
+        window.focus(&w.explorer.focus, cx);
+        w.open_search_view(window, cx);
+        w.focus_search_widget(false, false, window, cx);
+        let old = Arc::new(search::ripgrep::Cancellation::default());
+        let next = Arc::new(search::ripgrep::Cancellation::default());
+        w.search.cancellation = Some(next.clone());
+        w.search_complete(Ok(Default::default()), &old, "", "", cx);
+        assert!(w.search.owns(&next));
+        assert!(w.search.story.is_none());
+        w.edit_search_input(SearchField::Query, |input| input.set_value("beta".into()), window, cx);
+        assert!(next.is_cancelled(), "cancel while typing, before debounce expires");
+        assert!(w.search.delayed.is_some());
+        w.cancel_search(true, window, cx);
+        assert!(w.explorer.focus.is_focused(window));
+        assert_eq!(w.side_bar_view, SideBarView::Explorer);
+    });
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    workbench.read_with(cx, |w, _| {
+        assert!(w.search.result.is_empty());
+        assert!(w.search.story.is_none());
+        assert!(w.search.cancellation.is_none());
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_search_counts_the_empty_pause_from_the_last_edit(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = search("search-preview-pause", cx);
+    run(&workbench, "workbench.action.findInFiles", vec![], cx);
+    cx.simulate_input("not-present");
+    let visible = |cx: &mut VisualTestContext| workbench.read_with(cx, |w, cx| {
+        w.search.story.as_ref().is_some_and(|s| s.visible(cx.background_executor().now()))
+    });
+    cx.executor().advance_clock(Duration::from_millis(419));
+    cx.run_until_parked();
+    assert!(!visible(cx));
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(visible(cx));
+    cx.simulate_input("!");
+    assert!(!visible(cx));
+    run(&workbench, "search.action.clearSearchResults", vec![], cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(!visible(cx));
+    std::fs::remove_dir_all(dir).unwrap();
 }

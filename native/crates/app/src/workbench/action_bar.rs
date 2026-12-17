@@ -12,6 +12,8 @@ use super::Workbench;
 
 #[derive(Default)]
 pub(super) struct ActionBars {
+    #[cfg(all(test, feature = "jde-preview"))]
+    pointer_probe: Option<Rc<RefCell<Vec<FocusHandle>>>>,
     pub(super) handles: RefCell<HashMap<(&'static str, String), FocusHandle>>,
     /// Each bar's items in the last frame's order, with their bounds.
     drawn: Rc<RefCell<HashMap<&'static str, Vec<DrawnItem>>>>,
@@ -44,6 +46,24 @@ impl Workbench {
 
     pub(super) fn action_bar_item_with_tab_stop(&self, bar: &'static str, key: &str, own_tab_stop: bool, item: Stateful<Div>, cx: &App) -> Stateful<Div> {
         let focus = self.action_bar_focus(bar, key, cx);
+        // A compact toolbar button has a 24-point target independent of its 16-point
+        // glyph. Keep the text labels and terminal session title at their natural width.
+        #[cfg(feature = "jde-preview")]
+        let item = if matches!(bar, super::view_panes::FILE_VIEW | super::editor_view::EDITOR_ACTIONS)
+            || (bar == super::terminal_view::TERMINAL_VIEW_ID && key != "single-tab")
+        {
+            item.min_w(px(24.)).min_h(px(24.))
+        } else {
+            item
+        };
+        // A test may observe actual GPUI dispatch without activating a destructive action.
+        #[cfg(all(test, feature = "jde-preview"))]
+        let item = if let Some(probe) = self.action_bars.pointer_probe.clone() {
+            let target = focus.clone();
+            item.on_mouse_move(move |_, _, _| probe.borrow_mut().push(target.clone()))
+        } else {
+            item
+        };
         let tab_stop = own_tab_stop || self.is_roving_tab_stop(bar, &focus);
         let drawn = self.action_bars.drawn.clone();
         let border = self.theme.color("focusBorder");
@@ -190,4 +210,68 @@ impl Workbench {
         let drawn = self.action_bars.drawn.borrow();
         drawn.values().flatten().find(|item| item.focus.is_focused(window)).map(|item| item.bounds)
     }
+}
+
+/// Probe the actual item handlers at their center and inside all four edges. Sample
+/// on physical pixel centers at both integral and fractional display scales.
+#[cfg(all(test, feature = "jde-preview"))]
+#[gpui::test]
+fn preview_compact_action_targets_survive_fractional_scaling(app: &mut gpui::TestAppContext) {
+    use super::part_grid::tests::{open, stores};
+    let project = std::env::temp_dir().join(format!("jde-controls-{}", std::process::id()));
+    std::fs::create_dir_all(&project).unwrap();
+    let path = project.join("orbit.rs");
+    std::fs::write(&path, "fn main() {}\n").unwrap();
+    let (workbench, cx) = open(Some(project.clone()), &stores(), app);
+    let probe = Rc::new(RefCell::new(Vec::new()));
+    workbench.update_in(cx, |w, window, cx| {
+        w.part_grid.motion.seek_ms(Some(215));
+        w.action_bars.pointer_probe = Some(probe.clone());
+        w.open_file(path, true, window, cx);
+        w.execute_command("workbench.action.terminal.new", vec![], window, cx);
+        window.refresh();
+    });
+    let mut errors = Vec::new();
+    for scale in [1.0, 1.25, 2.0] {
+        cx.simulate_scale_factor_change(scale);
+        for (width, height) in [(1152., 720.), (1440., 900.)] {
+            cx.simulate_resize(gpui::size(px(width), px(height)));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let items = workbench.read_with(cx, |w, _| {
+                let mut items = Vec::new();
+                let handles = w.action_bars.handles.borrow();
+                for (bar, buttons) in w.action_bars.drawn.borrow().iter() {
+                    if !matches!(*bar, super::view_panes::FILE_VIEW | super::editor_view::EDITOR_ACTIONS | super::editor_view::TAB_ACTIONS | super::terminal_view::TERMINAL_VIEW_ID | "title-actions") {
+                        continue;
+                    }
+                    for button in buttons {
+                        let b = button.bounds;
+                        let key = handles.iter().find(|(_, f)| **f == button.focus).map(|((_, k), _)| k.as_str()).unwrap_or("?");
+                        if key == "single-tab" || b.size.width > px(48.) {
+                            continue;
+                        }
+                        assert!(b.size.width >= px(24.) && b.size.height >= px(24.), "{bar}/{key} {b:?}");
+                        items.push((format!("{bar}/{key}"), button.focus.clone(), b));
+                    }
+                }
+                items.sort_by(|a, b| a.0.cmp(&b.0));
+                items
+            });
+            assert!(items.len() >= 14, "only {} controls: {:?}", items.len(), items.iter().map(|x| &x.0).collect::<Vec<_>>());
+            for (name, focus, b) in &items {
+                let snap = |p: Pixels| px(((f32::from(p) * scale).floor() + 0.5) / scale);
+                for (x, y) in [(0.5, 0.5), (0.06, 0.5), (0.94, 0.5), (0.5, 0.06), (0.5, 0.94)] {
+                    let p = gpui::point(snap(b.left() + b.size.width * x), snap(b.top() + b.size.height * y));
+                    probe.borrow_mut().clear();
+                    cx.simulate_mouse_move(p, None, gpui::Modifiers::none());
+                    if probe.borrow().as_slice() != std::slice::from_ref(focus) {
+                        errors.push(format!("{width} at {scale} {name} ({x},{y})"));
+                    }
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(project).unwrap();
+    assert!(errors.is_empty(), "{} unexpected hits: {:?}", errors.len(), &errors[..errors.len().min(15)]);
 }

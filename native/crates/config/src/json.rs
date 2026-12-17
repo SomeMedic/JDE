@@ -625,16 +625,35 @@ impl Parser<'_, '_> {
 /// `parse(text, errors, options)`: the value the text holds, recovering from errors as far as it can.
 /// `None` where upstream returns `undefined` (no value at all).
 pub fn parse(text: &str, errors: &mut Vec<ParseError>, options: ParseOptions) -> Option<Value> {
-    let mut builder = ValueBuilder { stack: vec![(Value::Array(Vec::new()), None)], errors };
+    let mut builder = ValueBuilder { stack: vec![(Value::Array(Vec::new()), None)], errors, duplicate: None };
     visit(text, &mut builder, options);
     let (Value::Array(mut root), _) = builder.stack.swap_remove(0) else { unreachable!() };
     (!root.is_empty()).then(|| root.swap_remove(0))
+}
+
+/// Settings cannot be safely patched when the parser reads the last occurrence
+/// of a key but the syntax tree edit would replace the first one.
+#[cfg(feature = "jde-preview")]
+pub(crate) fn parse_unique_object(text: &str) -> Result<Map<String, Value>, Option<String>> {
+    let mut errors = Vec::new();
+    let mut builder = ValueBuilder { stack: vec![(Value::Array(Vec::new()), None)], errors: &mut errors, duplicate: None };
+    visit(text, &mut builder, ParseOptions { allow_empty_content: true, ..ParseOptions::default() });
+    if !builder.errors.is_empty() || builder.duplicate.is_some() {
+        return Err(builder.duplicate);
+    }
+    let (Value::Array(mut root), _) = builder.stack.swap_remove(0) else { unreachable!() };
+    match root.pop() {
+        Some(Value::Object(map)) => Ok(map),
+        None => Ok(Map::new()),
+        _ => Err(None),
+    }
 }
 
 /// Builds the value as upstream's `parse` does: containers in the order they open, each with the property it is under.
 struct ValueBuilder<'e> {
     stack: Vec<(Value, Option<String>)>,
     errors: &'e mut Vec<ParseError>,
+    duplicate: Option<String>,
 }
 
 impl ValueBuilder<'_> {
@@ -644,7 +663,9 @@ impl ValueBuilder<'_> {
             Value::Array(items) => items.push(value),
             Value::Object(map) => {
                 if let Some(property) = property {
-                    map.insert(property.clone(), value);
+                    if map.insert(property.clone(), value).is_some() && self.duplicate.is_none() {
+                        self.duplicate = Some(property.clone());
+                    }
                 }
             }
             _ => unreachable!(),

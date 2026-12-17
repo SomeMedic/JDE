@@ -29,8 +29,8 @@ const WINDOW_EDGE_MARGIN: f32 = 2.;
 /// `.compact`: 12px text, 19px lines, 2px 8px padding (hover.css).
 pub(super) const FONT_SIZE: f32 = 12.;
 pub(super) const LINE_HEIGHT: f32 = 19.;
-const PADDING_X: f32 = 8.;
-const PADDING_Y: f32 = 2.;
+const PADDING_X: f32 = if cfg!(feature = "jde-preview") { 11. } else { 8. };
+const PADDING_Y: f32 = if cfg!(feature = "jde-preview") { 5. } else { 2. };
 const MAX_WIDTH: f32 = 700.;
 const TEXT_MAX_WIDTH: f32 = 500.;
 const STATUS_BAR_HEIGHT: f32 = 22.;
@@ -663,7 +663,7 @@ impl Workbench {
         let target = Bounds { origin: point(f32::from(target.origin.x), f32::from(target.origin.y)), size: Size { width: f32::from(target.size.width), height: f32::from(target.size.height) } };
         let mouse_x = hover.target.mouse_x.filter(|_| hover.target.options.follows_mouse);
         let layout = layout_hover(Size { width: f32::from(viewport.width), height: f32::from(viewport.height) }, target, size, &hover.target.options, mouse_x);
-        let radius = if layout.pointer.is_some() { POINTER_RADIUS } else { RADIUS };
+        let radius = if cfg!(feature = "jde-preview") { 10. } else if layout.pointer.is_some() { POINTER_RADIUS } else { RADIUS };
         let foreground = self.color("editorHoverWidget.foreground");
         let border = self.color("editorHoverWidget.border");
         let high_contrast = self.theme.kind.is_high_contrast();
@@ -689,8 +689,11 @@ impl Workbench {
             .line_height(px(LINE_HEIGHT))
             .text_color(foreground)
             .whitespace_nowrap()
-            .when(high_contrast, |panel| panel.bg(self.color("editorHoverWidget.background")))
-            .when(!high_contrast, |panel| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |panel| panel.bg(self.color("editorHoverWidget.background")))
+            .when(!high_contrast, |panel| super::floating::surface(panel, self, radius))
+            // The caret is a separate canvas painted with the hover theme tokens.
+            .when(cfg!(feature = "jde-preview") && layout.pointer.is_some(), |panel| panel.bg(self.color("editorHoverWidget.background")).border_color(border))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |panel| {
                 // --vscode-shadow-lg.
                 panel.child(self.frosted_glass("editorHoverWidget.background", radius)).shadow(vec![BoxShadow {
                     color: rgba(0x00000024).into(),
@@ -792,7 +795,7 @@ impl Workbench {
             .mb(px(-PADDING_Y))
             .border_t_1()
             .border_color(separator)
-            .child(div().flex().px(px(PADDING_X)).line_height(px(STATUS_BAR_HEIGHT)).bg(self.color("editorHoverWidget.statusBarBackground")).child(action))
+            .child(div().flex().px(px(PADDING_X)).line_height(px(STATUS_BAR_HEIGHT)).bg(self.color("editorHoverWidget.statusBarBackground")).when(cfg!(feature = "jde-preview"), |bar| bar.rounded_b(px(9.))).child(action))
     }
 
     /// A hover link clicked or opened with Enter: the hover hides, then the opener opens the link. Links the markdown
@@ -869,8 +872,9 @@ impl Hovers {
 }
 
 fn wrapped_lines(text: &str, window: &Window) -> usize {
-    let run = TextRun { len: text.len(), font: window.text_style().font(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    let lines = window.text_system().shape_text(text.to_string().into(), px(FONT_SIZE), &[run], Some(px(TEXT_MAX_WIDTH)), None);
+    let (font, size) = super::floating::label_font(window, FONT_SIZE);
+    let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let lines = window.text_system().shape_text(text.to_string().into(), size, &[run], Some(px(TEXT_MAX_WIDTH)), None);
     lines.map(|lines| lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum()).unwrap_or(1)
 }
 
@@ -958,12 +962,12 @@ fn next_tab_stop(focused_link: Option<usize>, links: usize, backward: bool) -> O
 }
 
 pub(super) fn text_width(text: &str, italic: bool, window: &Window) -> f32 {
-    let mut font = window.text_style().font();
+    let (mut font, size) = super::floating::label_font(window, FONT_SIZE);
     if italic {
         font.style = gpui::FontStyle::Italic;
     }
     let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(FONT_SIZE), &[run], None).width)
+    f32::from(window.text_system().shape_line(text.to_string().into(), size, &[run], None).width)
 }
 
 #[derive(Debug, PartialEq)]
@@ -1097,12 +1101,13 @@ impl Render for TitleTooltip {
         div()
             .debug_selector(|| "title-tooltip".into())
             .max_w(px(700.))
-            .px(px(8.))
-            .py(px(2.))
+            .px(px(PADDING_X))
+            .py(px(PADDING_Y))
             .bg(background)
             .border_1()
             .border_color(border)
-            .rounded(px(8.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 10. } else { 8. }))
+            .when(cfg!(feature = "jde-preview"), |tooltip| tooltip.font_family(super::peek_view::UI_FONT))
             .text_size(px(12.))
             .line_height(px(19.))
             .text_color(foreground)

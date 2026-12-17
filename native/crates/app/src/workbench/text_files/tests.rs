@@ -140,6 +140,104 @@ fn a_file_changed_on_disk_fails_the_save_until_overwrite(cx: &mut TestAppContext
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(feature = "jde-preview")]
+fn answer_conflict(wb: &gpui::Entity<Workbench>, button: usize, cx: &mut VisualTestContext) {
+    wb.update(cx, |w, cx| {
+        assert_eq!(w.dialogs.len(), 1);
+        assert!(button < w.dialogs[0].dialog.buttons.len());
+        w.close_custom_dialog(button, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_conflict_overwrite_requires_the_confirmed_file_and_buffer(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("preview-overwrite", "{}", cx);
+    let path = dir.join("flight.rs");
+    std::fs::write(&path, "original").unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "local ", cx);
+    wb.update_in(cx, |w, window, _| {
+        w.skip_dialogs = false;
+        w.auxiliary_windows.main_window = Some(window.window_handle());
+    });
+    std::fs::write(&path, "disk 1").unwrap();
+    run(&wb, "workbench.action.files.save", vec![], cx);
+    wb.update(cx, |w, cx| {
+        assert_eq!(w.dialogs[0].dialog.message, "File Changed on Disk");
+        assert_eq!(w.dialogs[0].dialog.cancel, Some(2));
+        w.update_model("file", &path, "later edit", false, cx);
+    });
+    answer_conflict(&wb, 1, cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "disk 1");
+    assert_eq!(active_text(&wb, cx), ("later edit".into(), true));
+    run(&wb, "workbench.action.files.save", vec![], cx);
+    std::fs::write(&path, "disk 2").unwrap();
+    answer_conflict(&wb, 1, cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "disk 2");
+    assert_eq!(active_text(&wb, cx), ("later edit".into(), true));
+    answer_conflict(&wb, 2, cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "disk 2");
+    run(&wb, "workbench.action.files.save", vec![], cx);
+    answer_conflict(&wb, 1, cx);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "later edit");
+    assert_eq!(active_text(&wb, cx), ("later edit".into(), false));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_conflict_revert_protects_cancelled_and_stale_edits(cx: &mut TestAppContext) {
+    let _ru = crate::nls::test_pack::russian();
+    let (dir, wb, cx) = workbench_in("preview-revert", "{}", cx);
+    let path = dir.join("flight.rs");
+    std::fs::write(&path, "original").unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "local ", cx);
+    let uri = wb.update_in(cx, |w, window, _| {
+        w.skip_dialogs = false;
+        w.auxiliary_windows.main_window = Some(window.window_handle());
+        w.editors.active().unwrap().document().uri()
+    });
+    std::fs::write(&path, "disk").unwrap();
+    run(&wb, "workbench.action.files.save", vec![], cx);
+    answer_conflict(&wb, 0, cx);
+    let revert = |cx: &mut VisualTestContext| run(&wb, "workbench.files.action.revertLocalChanges", vec![uri.clone()], cx);
+    let assert_kept = |expected: &str, cx: &mut VisualTestContext| wb.read_with(cx, |w, _| {
+        assert_eq!(w.active_conflict_resolution_path(), Some(path.as_path()));
+        let model = w.editors.model("file", &path).unwrap();
+        assert!(model.is_dirty());
+        assert_eq!(model.document().lines.join("\n"), expected);
+    });
+    revert(cx);
+    wb.read_with(cx, |w, _| assert_eq!(w.dialogs[0].dialog.message, "Загрузить версию с диска?"));
+    wb.update_in(cx, |w, window, cx| {
+        assert!(w.custom_dialog_key(&gpui::Keystroke::parse("enter").unwrap(), window, cx));
+    });
+    cx.run_until_parked();
+    assert_kept("local original", cx);
+    revert(cx);
+    wb.update(cx, |w, cx| w.update_model("file", &path, "later edit", false, cx));
+    answer_conflict(&wb, 0, cx);
+    assert_kept("later edit", cx);
+    revert(cx);
+    std::fs::write(&path, "newer disk").unwrap();
+    answer_conflict(&wb, 0, cx);
+    assert_kept("later edit", cx);
+    revert(cx);
+    std::fs::remove_file(&path).unwrap();
+    answer_conflict(&wb, 0, cx);
+    assert_kept("later edit", cx);
+    std::fs::write(&path, "disk").unwrap();
+    revert(cx);
+    answer_conflict(&wb, 0, cx);
+    assert!(wb.read_with(cx, |w, _| w.editors.active_diff().is_none()));
+    assert_eq!(active_text(&wb, cx), ("disk".into(), false));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "disk");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Compare opens the file on disk against the model with the help message; Save again from there shows the help,
 /// the title's accept action overwrites the file, reopens the file's editor and closes the conflict editor.
 #[gpui::test]
@@ -457,6 +555,10 @@ fn mac_installer_rechecks_the_disk_after_the_prompt() {
     assert!(String::from_utf8_lossy(&changed.stderr).contains("JDE_FILE_CHANGED"));
     assert_eq!(std::fs::read(&target).unwrap(), b"other");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_file(&target).unwrap();
+    assert!(!install().status.success());
+    assert!(!target.exists());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -490,4 +592,116 @@ fn legacy_saves_offer_a_lossless_retry_or_cancel_without_modifying_either_file(c
         assert!(!active_text(&wb, cx).1);
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[gpui::test]
+fn receipt_distinguishes_no_op_conflict_rejection_stale_reply_and_write(cx: &mut TestAppContext) {
+    use super::{SaveDocument, SaveOptions, SaveOutcome, SaveReason, SaveReceipt, WriteStamp};
+    let (dir, wb, cx) = workbench_in("receipts", "{}", cx);
+    let path = dir.join("example.txt");
+    std::fs::write(&path, "original").unwrap();
+    open(&wb, &path, cx);
+    let old = wb.update(cx, |w, cx| {
+        let revision = w.save_revision("file", &path).unwrap();
+        let saved = w.save_model("file".into(), path.clone(), SaveReason::Auto, cx);
+        assert_eq!(super::saved_now(saved), Some(true));
+        assert_eq!(w.text_files.last_save, Some(SaveReceipt {
+            document: SaveDocument::Text(revision.0), version: revision.1.into(), reason: SaveReason::Auto, save_as: false, outcome: SaveOutcome::Unchanged,
+        }));
+        WriteStamp { revision, alternative: w.editors.active().unwrap().alternative_version_id(), reason: SaveReason::Explicit }
+    });
+    type_text(&wb, "new ", cx);
+    wb.update(cx, |w, cx| {
+        assert!(!w.finish_write("file", &path, old, Ok(()), cx));
+        assert_eq!(w.text_files.last_save.as_ref().unwrap().outcome, SaveOutcome::Superseded);
+        let stale_id = WriteStamp { revision: (old.revision.0.wrapping_add(1), w.editors.active().unwrap().text_model().version_id), ..old };
+        assert!(!w.finish_write("file", &path, stale_id, Ok(()), cx));
+        assert!(w.editors.active().unwrap().is_dirty());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(super::saved_now(w.save_editor(0, cx)), Some(false));
+        assert!(!path.exists());
+        assert_eq!(w.text_files.last_save.as_ref().unwrap().outcome, SaveOutcome::Conflict);
+        assert!(w.editors.active().unwrap().is_dirty());
+        let target = dir.join("new.txt");
+        std::fs::write(&target, "user").unwrap();
+        let options = SaveOptions { destination: Some(None), ..SaveOptions::default() };
+        assert_eq!(super::saved_now(w.do_save_as("file", &path, target.clone(), options, cx)), Some(false));
+        assert_eq!(std::fs::read(&target).unwrap(), b"user");
+        let receipt = w.text_files.last_save.as_ref().unwrap();
+        assert!(receipt.save_as);
+        assert_eq!(receipt.outcome, SaveOutcome::Conflict);
+        std::fs::write(&path, "original").unwrap();
+        w.editors.active_mut().unwrap().document_mut().open_error = Some(crate::editor::OpenError::Failed);
+        assert_eq!(super::saved_now(w.save_editor(0, cx)), Some(false));
+        assert_eq!(w.text_files.last_save.as_ref().unwrap().outcome, SaveOutcome::Rejected);
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert!(w.editors.active().unwrap().document().open_error.is_some());
+        w.editors.active_mut().unwrap().document_mut().open_error = None;
+        assert_eq!(super::saved_now(w.save_editor(0, cx)), Some(true));
+        assert_eq!(w.text_files.last_save.as_ref().unwrap().outcome, SaveOutcome::Written);
+        assert_eq!(std::fs::read(&path).unwrap(), b"new original");
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn save_as_through_a_symlink_keeps_the_source_conflict_check(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("alias-conflict", "{}", cx);
+    let path = dir.join("a.txt");
+    let alias = dir.join("alias.txt");
+    std::fs::write(&path, "original").unwrap();
+    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    open(&wb, &path, cx);
+    type_text(&wb, "local ", cx);
+    std::fs::write(&path, "external").unwrap();
+    let saved = wb.update(cx, |w, cx| w.save_as_to("file".into(), path.clone(), alias.clone(), super::SaveOptions::default(), cx));
+    assert_eq!(super::saved_now(saved), Some(false));
+    assert_eq!(std::fs::read(&alias).unwrap(), b"external");
+    assert_eq!(active_text(&wb, cx), ("local original".into(), true));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn preview_signature_only_follows_a_confirmed_current_revision(cx: &mut TestAppContext) {
+    let (dir, wb, cx) = workbench_in("signature", r#"{"workbench.reduceMotion":"off"}"#, cx);
+    let path = dir.join("a.txt");
+    std::fs::write(&path, "original").unwrap();
+    open(&wb, &path, cx);
+    wb.update(cx, |w, cx| {
+        assert_eq!(super::saved_now(w.save_model("file".into(), path.clone(), super::SaveReason::Auto, cx)), Some(true));
+        assert!(w.save_tab_signature(0).is_none());
+        assert!(w.reaction_status().is_none());
+    });
+    type_text(&wb, "new ", cx);
+    wb.update(cx, |w, cx| {
+        assert_eq!(super::saved_now(w.save_editor(0, cx)), Some(true));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new original");
+        w.reactions.freeze_save(350);
+        assert!(w.save_tab_signature(0).is_some());
+        assert!(w.reaction_status().is_some());
+        w.reactions.freeze_save(440);
+        assert!(w.save_tab_signature(0).is_none());
+        assert!(w.reaction_status().is_some());
+        w.reactions.freeze_save(900);
+        assert!(w.reaction_status().is_none());
+        w.reactions.freeze_save(200);
+    });
+    type_text(&wb, "newer ", cx);
+    wb.update(cx, |w, cx| {
+        assert!(w.save_tab_signature(0).is_none());
+        assert!(w.reaction_status().is_none());
+        w.preview_reaction_frame("fold", 573);
+        assert_eq!(w.reactions.completion_count(), 1);
+        std::fs::write(&path, "another writer").unwrap();
+        assert_eq!(super::saved_now(w.save_editor(0, cx)), Some(false));
+        assert!(w.has_save_conflict());
+        assert!(w.reaction_status().is_none());
+        assert!(w.reaction_terminal_title().is_none());
+        assert_eq!(w.reactions.completion_count(), 0);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "another writer");
+        assert!(w.editors.active().unwrap().is_dirty());
+    });
+    std::fs::remove_dir_all(dir).unwrap();
 }

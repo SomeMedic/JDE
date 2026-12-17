@@ -8,7 +8,6 @@ use std::path::Path;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use exthost::main_thread::serialized_error;
-use exthost::main_thread_files::resource;
 use exthost::rpc::{VSBUFFER_KEY, WITH_BUFFERS_KEY};
 use futures::channel::oneshot;
 use gpui::{AsyncApp, Context, WeakEntity, Window};
@@ -20,11 +19,13 @@ use super::notebook_editor::CellReveal;
 use crate::backups;
 use crate::commands::Outcome;
 use crate::editor::{OpenEditor, TextDocument};
-use crate::host_sync::FileJob;
 use crate::notebook::kernels::{ExecutionState, association_args};
 use crate::notebook::{self, Applied, CELL_SCHEME, NOTEBOOK_EDITOR_SCHEME, NewCellText, NotebookEditor, NotebookModel, Serializer};
 
+mod save;
+
 type NotebookResult = Result<Value, Value>;
+type DiskVersion = Option<[u8; 32]>;
 
 /// `CellExecutionUpdateType`.
 const UPDATE_OUTPUT: u64 = 1;
@@ -431,105 +432,6 @@ impl Workbench {
         Ok(Value::Null)
     }
 
-    /// Saves a notebook: the serializer turns its snapshot into bytes, which are written to its resource.
-    pub(super) fn save_notebook(&mut self, key: &str, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
-        let (sender, receiver) = oneshot::channel();
-        let Some(model) = self.host.notebooks.model(key).filter(|model| model.uri["scheme"] != "untitled") else {
-            let _ = sender.send(false);
-            return receiver;
-        };
-        let snapshot = model.snapshot(|cell| self.cell_text(&cell.uri));
-        let (uri, view_type, version) = (model.uri.clone(), model.view_type.clone(), model.version_id);
-        let key = key.to_owned();
-        cx.spawn(async move |workbench, cx| {
-            let bytes = notebook_to_data(&workbench, cx, &view_type, snapshot).await;
-            let written = match bytes {
-                Ok(bytes) => match workbench.update(cx, |workbench, _| workbench.host.run_files(FileJob::Write(resource(&uri), bytes))) {
-                    Ok(write) => matches!(write.await, Ok(Ok(_))),
-                    Err(_) => false,
-                },
-                Err(_) => false,
-            };
-            let _ = workbench.update(cx, |workbench, cx| {
-                let Some(model) = workbench.host.notebooks.model_mut(&key).filter(|_| written) else { return };
-                if model.version_id == version && model.dirty {
-                    model.dirty = false;
-                    workbench.host.send("ExtHostNotebookDocuments", "$acceptDirtyStateChanged", vec![uri.clone(), json!(false)]);
-                }
-                workbench.host.send("ExtHostNotebookDocuments", "$acceptModelSaved", vec![uri]);
-                workbench.editors_changed(cx);
-            });
-            let _ = sender.send(written);
-        })
-        .detach();
-        receiver
-    }
-
-    /// A notebook editor's save (`NotebookEditorInput.save`): an untitled notebook saves as a file picked in the save
-    /// dialog.
-    pub(super) fn save_notebook_editor(&mut self, key: &str, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
-        match self.host.notebooks.model(key).is_some_and(|model| model.uri["scheme"] == "untitled") {
-            true => self.save_notebook_as(key, cx),
-            false => self.save_notebook(key, cx),
-        }
-    }
-
-    /// `NotebookEditorInput.saveAs`: the save dialog at the workspace's folder with the notebook's name, the
-    /// serialized notebook written there, the target notebook opened in place of the source editor; an untitled
-    /// source is disposed (notebookEditorModel.ts `saveAs` reverts it).
-    pub(super) fn save_notebook_as(&mut self, key: &str, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
-        let (sender, receiver) = oneshot::channel();
-        let Some(model) = self.host.notebooks.model(key) else {
-            let _ = sender.send(false);
-            return receiver;
-        };
-        let name = uri_parts(&model.uri).ok().and_then(|(_, path)| path.file_name().map(|name| name.to_os_string())).unwrap_or_default();
-        let suggested = match model.uri["scheme"] == "untitled" {
-            true => self.default_file_path().join(name),
-            false => uri_parts(&model.uri).map(|(_, path)| path).unwrap_or_default(),
-        };
-        let snapshot = model.snapshot(|cell| self.cell_text(&cell.uri));
-        let (source, view_type, untitled) = (model.uri.clone(), model.view_type.clone(), model.uri["scheme"] == "untitled");
-        let picked = self.pick_file_to_save(suggested, cx);
-        let key = key.to_owned();
-        cx.spawn(async move |workbench, cx| {
-            let Ok(Some(target)) = picked.await else {
-                let _ = sender.send(false);
-                return;
-            };
-            let written = match notebook_to_data(&workbench, cx, &view_type, snapshot).await {
-                Ok(bytes) => match workbench.update(cx, |workbench, _| workbench.host.run_files(FileJob::Write(resource(&exthost::scan::file_uri(&target)), bytes))) {
-                    Ok(write) => matches!(write.await, Ok(Ok(_))),
-                    Err(_) => false,
-                },
-                Err(_) => false,
-            };
-            if written {
-                let _ = workbench.update(cx, |workbench, cx| workbench.replace_notebook_editor(&key, &source, untitled, &target, &view_type, cx));
-            }
-            let _ = sender.send(written);
-        })
-        .detach();
-        receiver
-    }
-
-    /// After a save as: the source notebook's editor closes (an untitled source is clean and let go) and the target
-    /// opens as a notebook in its place.
-    fn replace_notebook_editor(&mut self, key: &str, source: &Value, untitled: bool, target: &std::path::Path, view_type: &str, cx: &mut Context<Self>) {
-        if untitled && let Some(model) = self.host.notebooks.model_mut(key) {
-            model.dirty = false;
-            self.host.send("ExtHostNotebookDocuments", "$acceptDirtyStateChanged", vec![source.clone(), json!(false)]);
-        }
-        self.host.notebooks.held.retain(|held| held != key);
-        if let Some(index) = self.editors.editors.iter().position(|editor| editor.document().is(NOTEBOOK_EDITOR_SCHEME, Path::new(key))) {
-            self.editors.close(index);
-        }
-        let target_uri = exthost::scan::file_uri(target);
-        let view_type = view_type.to_owned();
-        self.in_window(cx, move |workbench, window, cx| drop(workbench.open_with_resolver(&target_uri, Some(&view_type), json!({ "pinned": true }), window, cx)));
-        self.editors_changed(cx);
-    }
-
     /// The stored or untitled file working copy's `backup`: the serializer's bytes of a snapshot (outputs past
     /// `notebook.backup.sizeLimit` KB fail it) with a file's stat as meta. Answers the version the backup is for, None
     /// when it failed.
@@ -551,21 +453,47 @@ impl Workbench {
             true => notebook::repl_working_copy_type_id(&view_type),
             false => notebook::working_copy_type_id(&view_type),
         };
-        let meta = match uri_parts(&uri) {
-            Ok((scheme, path)) if scheme == "file" => super::backup_tracker::file_meta(&path, false),
-            _ => None,
-        };
+        let (instance_id, disk_version) = (model.instance_id, model.disk_version);
         let done = self.lifecycle.backups.start_operation();
         cx.spawn(async move |workbench, cx| {
-            let written = match notebook_to_data(&workbench, cx, &view_type, snapshot).await {
-                Ok(bytes) => crate::uri::Uri::from_json(&uri).and_then(|resource| backups::write(&home, &resource, &type_id, meta.as_ref(), &bytes).map_err(|error| error.to_string())),
-                Err(error) => Err(error.to_string()),
+            let _done = done;
+            let staged = match notebook_to_data(&workbench, cx, &view_type, snapshot).await {
+                Ok(bytes) => {
+                    let source = uri.clone();
+                    cx.background_executor().spawn(async move {
+                        let resource = crate::uri::Uri::from_json(&source)?;
+                        let meta = match uri_parts(&source) {
+                            Ok(("file", path)) => {
+                                let mut meta = super::backup_tracker::file_meta(&path, false).unwrap_or_else(|| json!({}));
+                                // Never trust a new stat as proof the file still matches the recovered notebook.
+                                meta["jdeBase"] = json!(disk_version);
+                                Some(meta)
+                            }
+                            _ => None,
+                        };
+                        backups::stage(&home, &resource, &type_id, meta.as_ref(), &bytes).map_err(|error| error.to_string())
+                    }).await
+                }
+                Err(error) => Err(error["message"].as_str().map(str::to_owned).unwrap_or_else(|| error.to_string())),
             };
-            if let Err(error) = &written {
-                eprintln!("[backup tracker] backing up {}: {error}", notebook::label(&uri));
-            }
-            let _ = sender.send(written.ok().map(|()| version));
-            drop(done);
+            let saved = workbench.update(cx, |workbench, cx| {
+                let current = workbench.host.notebooks.model(&notebook::uri_string(&uri)).is_some_and(|model| {
+                    model.instance_id == instance_id && model.version_id == version && model.disk_version == disk_version
+                        && (model.dirty || (model.scratchpad && model.modified))
+                });
+                if !current {
+                    return None;
+                }
+                match staged.and_then(|backup| backup.commit().map_err(|error| error.to_string())) {
+                    Ok(()) => Some(version),
+                    Err(error) => {
+                        workbench.notify_error(crate::nls::format("Could not back up '{0}': {1}", &[&notebook::label(&uri), &error]));
+                        cx.notify();
+                        None
+                    }
+                }
+            });
+            let _ = sender.send(saved.ok().flatten());
         })
         .detach();
         receiver
@@ -580,14 +508,16 @@ impl Workbench {
     }
 
     /// The backed up bytes of a notebook (`resolveFromBackup`), its REPL editor's backup else, None without a backup.
-    fn notebook_backup(&self, uri: &Value, view_type: &str, repl: bool) -> Option<Vec<u8>> {
+    fn notebook_backup(&self, uri: &Value, view_type: &str, repl: bool) -> Option<(Vec<u8>, DiskVersion)> {
         let home = self.lifecycle.backups.home.as_ref()?;
         let resource = crate::uri::Uri::from_json(uri).ok()?;
         let type_id = match repl {
             true => notebook::repl_working_copy_type_id(view_type),
             false => notebook::working_copy_type_id(view_type),
         };
-        backups::resolve(&backups::backup_path(home, &resource, &type_id)).map(|backup| backup.content)
+        let backup = backups::resolve(&backups::backup_path(home, &resource, &type_id))?;
+        let base = backup.meta.and_then(|mut meta| serde_json::from_value(meta["jdeBase"].take()).ok());
+        Some((backup.content, base))
     }
 
     /// ReplWindowWorkingCopyEditorHandler and InteractiveWindowWorkingCopyEditorHandler `createEditor` for a backup
@@ -638,21 +568,29 @@ impl Workbench {
 
     /// `revert` of one notebook: a file notebook reads its resource again, an untitled one is clean.
     pub(super) fn revert_notebook(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(model) = self.host.notebooks.model(key) else { return };
+        if self.host.notebooks.writing.contains(key) {
+            return;
+        }
+        let Some(model) = self.host.notebooks.model_mut(key) else { return };
         let (uri, view_type) = (model.uri.clone(), model.view_type.clone());
+        let revision = save::Revision::begin(model);
         if uri["scheme"] == "untitled" {
-            self.host.notebooks.model_mut(key).expect("found above").dirty = false;
+            model.dirty = false;
+            model.modified = false;
             self.host.send("ExtHostNotebookDocuments", "$acceptDirtyStateChanged", vec![uri, json!(false)]);
             return;
         }
         cx.spawn(async move |workbench, cx| {
-            let Ok(data) = read_notebook(&workbench, cx, &uri, &view_type).await else { return };
+            let Ok((data, disk_version)) = read_notebook(&workbench, cx, &uri, &view_type).await else { return };
             let _ = workbench.update(cx, |workbench, cx| {
                 let key = notebook::uri_string(&uri);
-                let Some(model) = workbench.host.notebooks.model_mut(&key) else { return };
+                let Some(model) = workbench.host.notebooks.model(&key).filter(|model| revision.matches(model)) else { return };
                 let edits = reset_edits(model, &data);
                 if workbench.apply_notebook_edits(&key, &edits, cx).is_ok() {
-                    workbench.host.notebooks.model_mut(&key).expect("still open").dirty = false;
+                    let model = workbench.host.notebooks.model_mut(&key).expect("still open");
+                    model.disk_version = disk_version;
+                    model.dirty = false;
+                    model.modified = false;
                     workbench.host.send("ExtHostNotebookDocuments", "$acceptDirtyStateChanged", vec![uri, json!(false)]);
                     workbench.editors_changed(cx);
                 }
@@ -1484,29 +1422,45 @@ async fn data_to_notebook(workbench: &WeakEntity<Workbench>, cx: &mut AsyncApp, 
     }
     let handle = serializer_handle(workbench, cx, view_type).await?;
     let call = workbench.update(cx, |workbench, _| workbench.host.call("ExtHostNotebook", "$dataToNotebook", vec![json!(handle), json!({ VSBUFFER_KEY: STANDARD.encode(bytes) })])).map_err(canceled)?;
-    call.await.map_err(canceled)?
+    let data = call.await.map_err(canceled)??;
+    // The model's permissive defaults are for new notebooks. A malformed response must
+    // never replace the cells of an existing notebook during open or revert.
+    if !data["cells"].as_array().is_some_and(|cells| cells.iter().all(|cell| cell["source"].is_string())) {
+        return Err(serialized_error(crate::nls::tr("The notebook serializer returned invalid data.")));
+    }
+    Ok(data)
 }
 
 /// `$notebookToData` of the serializer of `view_type`: the bytes.
 async fn notebook_to_data(workbench: &WeakEntity<Workbench>, cx: &mut AsyncApp, view_type: &str, data: Value) -> Result<Vec<u8>, Value> {
     let handle = serializer_handle(workbench, cx, view_type).await?;
     let call = workbench.update(cx, |workbench, _| workbench.host.call("ExtHostNotebook", "$notebookToData", vec![json!(handle), json!({ WITH_BUFFERS_KEY: buffers_of(data) })])).map_err(canceled)?;
-    Ok(buffer_bytes(&call.await.map_err(canceled)??))
+    checked_buffer(call.await.map_err(canceled)??)
+}
+
+/// A malformed serializer reply is not a request to truncate the destination.
+fn checked_buffer(value: Value) -> Result<Vec<u8>, Value> {
+    let bytes = match value[VSBUFFER_KEY].as_str() {
+        Some(encoded) => STANDARD.decode(encoded).ok(),
+        None => serde_json::from_value(value).ok(),
+    };
+    bytes.ok_or_else(|| serialized_error(crate::nls::tr("The notebook serializer returned invalid data.")))
 }
 
 /// The resource's bytes (its file system or content provider), deserialized.
-async fn read_notebook(workbench: &WeakEntity<Workbench>, cx: &mut AsyncApp, uri: &Value, view_type: &str) -> NotebookResult {
+async fn read_notebook(workbench: &WeakEntity<Workbench>, cx: &mut AsyncApp, uri: &Value, view_type: &str) -> Result<(Value, DiskVersion), Value> {
     let bytes = match uri["scheme"] == "untitled" {
         true => Vec::new(),
         false => {
             let read = workbench.update(cx, |workbench, _| workbench.host.call("workbench", "resolveTextContent", vec![uri.clone()])).map_err(canceled)?;
             match read.await.map_err(canceled)?? {
                 Value::String(text) => text.into_bytes(),
-                bytes => buffer_bytes(&bytes),
+                bytes => checked_buffer(bytes)?,
             }
         }
     };
-    data_to_notebook(workbench, cx, view_type, &bytes).await
+    let disk_version = (uri["scheme"] == "file").then(|| crate::editor::disk_version(&bytes));
+    Ok((data_to_notebook(workbench, cx, view_type, &bytes).await?, disk_version))
 }
 
 /// `NotebookEditorModelResolverService.resolve`: the model of `uri`, created from `content` (dirty), its backup
@@ -1518,15 +1472,18 @@ async fn resolve_notebook(workbench: &WeakEntity<Workbench>, cx: &mut AsyncApp, 
         None => workbench.update(cx, |workbench, _| workbench.notebook_backup(&uri, &view_type, repl)).map_err(canceled)?,
     };
     let dirty = content.is_some() || backup.is_some();
-    let data = match (content, backup) {
-        (Some(content), _) => content,
-        (None, Some(bytes)) => data_to_notebook(workbench, cx, &view_type, &bytes).await?,
+    let (data, disk_version) = match (content, backup) {
+        (Some(content), _) => (content, None),
+        (None, Some((bytes, base))) => (data_to_notebook(workbench, cx, &view_type, &bytes).await?, base),
         (None, None) => read_notebook(workbench, cx, &uri, &view_type).await?,
     };
     workbench
         .update(cx, |workbench, cx| {
             let created = workbench.host.notebooks.model(&notebook::uri_string(&uri)).is_none();
             workbench.add_notebook(uri.clone(), &view_type, &data, dirty, cx);
+            if created {
+                workbench.host.notebooks.model_mut(&notebook::uri_string(&uri)).expect("just added").disk_version = disk_version;
+            }
             if repl && created {
                 let scratchpad = uri["scheme"] == "untitled" && workbench.setting("interactiveWindow.promptToSaveOnClose") != true;
                 let model = workbench.host.notebooks.model_mut(&notebook::uri_string(&uri)).expect("just added");

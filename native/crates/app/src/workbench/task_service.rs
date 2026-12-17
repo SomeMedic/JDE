@@ -15,6 +15,7 @@ use gpui::{AsyncWindowContext, Context, WeakEntity, Window};
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::reactions::{Job, Launch};
 use super::problems_view::MARKERS_VIEW_ID;
 use crate::commands::Outcome;
 use crate::tasks::configuration::{Task, USER_TASKS_GROUP_KEY, parse_tasks_json};
@@ -146,6 +147,9 @@ impl TaskService {
 }
 
 pub(super) struct ActiveTask {
+    /// Consumed on the first successful matcher cycle or terminal exit, even for
+    /// concurrent launches that share the same configured task and name.
+    feedback: Option<Launch>,
     task: Task,
     /// `getMapKey`: the id and the instance number, the count of runs of the task when it started.
     key: String,
@@ -320,6 +324,9 @@ impl Workbench {
                 let Some(index) = self.tasks.active.iter().position(|active| active.task.id == id) else { return Outcome::error(crate::nls::tr("Task to mark as complete not found")) };
                 let code = arg(1).as_i64().map(|code| code as i32);
                 self.task_ended(index, code, window, cx);
+                if cfg!(feature = "jde-preview") {
+                    cx.notify();
+                }
                 Outcome::done()
             }
             "$terminateTask" => {
@@ -703,7 +710,17 @@ impl Workbench {
         }
         let has_collector = collector.is_some();
         let busy = !task.is_background;
-        self.tasks.active.push(ActiveTask { task, key, terminal, start_id, collector, waiters: vec![reply], busy, started: busy });
+        let feedback = cfg!(feature = "jde-preview").then(|| {
+            let job = if task.is_background {
+                Job::Watcher(terminal)
+            } else if task.group.as_ref().is_some_and(|group| group["_id"] == "build" || group == "build") {
+                Job::Build
+            } else {
+                Job::Task
+            };
+            self.reactions.launch(job)
+        });
+        self.tasks.active.push(ActiveTask { feedback, task, key, terminal, start_id, collector, waiters: vec![reply], busy, started: busy });
         // `addTerminal`, then `ProcessStarted`.
         if let Some(instance) = self.terminal_view.instance_mut(terminal) {
             instance.add_status(TerminalStatus { id: TASK_STATUS, severity: STATUS_INFO, icon: None, tooltip: None });
@@ -871,6 +888,14 @@ impl Workbench {
                         let _ = waiter.send(false);
                     }
                     self.task_status_inactive(terminal, &collector);
+                    let active = &mut self.tasks.active[index];
+                    if active.task.is_background {
+                        let feedback = active.feedback.take();
+                        if collector.max_severity == Some(SEVERITY_ERROR) && feedback.is_none() && cfg!(feature = "jde-preview") {
+                            self.reactions.stop_watcher(terminal);
+                        }
+                        self.finish_reaction(feedback, collector.max_severity != Some(SEVERITY_ERROR));
+                    }
                     // `ProblemMatcherFoundErrors`: `revealProblems: onProblem` opens Problems, else `reveal: silent` shows the terminal.
                     if collector.number_of_matches > 0 && collector.max_severity == Some(SEVERITY_ERROR) {
                         let presentation = self.tasks.active[index].task.presentation.clone();
@@ -987,6 +1012,15 @@ impl Workbench {
             self.show_task_terminal_silently(active.terminal, cx);
         }
         self.task_status_end(active.terminal, code, active.task.is_background, max_severity);
+        // A watch process exiting (including a clean stop) is not a successful build.
+        // Its first confirmed inactive event above is the only success signal.
+        if active.task.is_background {
+            if cfg!(feature = "jde-preview") {
+                self.reactions.stop_watcher(active.terminal);
+            }
+        } else {
+            self.finish_reaction(active.feedback.take(), code == Some(0) && max_severity != Some(SEVERITY_ERROR));
+        }
         self.send_task_end(execution, active.start_id);
         for waiter in active.waiters {
             let _ = waiter.send(code);
@@ -1283,7 +1317,7 @@ mod tests {
         let theme = crate::theme::load_theme(&[exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
         let (sender, host) = std::sync::mpsc::channel();
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(sender), cx));
-        for (code, background, custom) in [(Some(0), false, false), (Some(1), false, false), (None, false, false), (Some(1), true, false), (None, true, true)] {
+        for (code, background, custom) in [(Some(0), false, false), (Some(1), false, false), (None, false, false), (Some(0), true, false), (Some(1), true, false), (None, true, true)] {
             let mut exit = workbench.update_in(cx, |workbench, window, cx| {
                 let mut task = scoped_task("/project", "build", &[]);
                 task.is_background = background;
@@ -1291,10 +1325,13 @@ mod tests {
                 let start_id = custom.then(|| "start-1".to_owned());
                 let (reply, exit) = oneshot::channel();
                 workbench.send_task_start(json!({ "id": task.id, "task": task.to_dto() }), 7, task.definition.clone(), start_id.as_deref());
-                workbench.tasks.active.push(ActiveTask { task, key: "key".into(), terminal: 7, start_id, collector: None, waiters: vec![reply], busy: true, started: true });
+                let feedback = cfg!(feature = "jde-preview").then(|| workbench.reactions.launch(Job::Task));
+                workbench.tasks.active.push(ActiveTask { feedback, task, key: "key".into(), terminal: 7, start_id, collector: None, waiters: vec![reply], busy: true, started: true });
                 workbench.task_process_exited(7, code, window, cx);
                 workbench.task_process_exited(7, code, window, cx);
                 assert!(workbench.tasks.active.is_empty());
+                let positive = cfg!(feature = "jde-preview") && !background && code == Some(0);
+                assert_eq!(workbench.reactions.completion_count(), usize::from(positive));
                 exit
             });
             assert_eq!(exit.try_recv(), Ok(Some(code)));
@@ -1314,6 +1351,35 @@ mod tests {
                 assert_eq!(events[1].args[0]["exitCode"], json!(code));
             }
         }
+    }
+
+    #[cfg(feature = "jde-preview")]
+    #[gpui::test]
+    fn preview_watcher_is_announced_once_and_stop_revokes_only_that_watch(cx: &mut gpui::TestAppContext) {
+        let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+        let theme = crate::theme::load_theme(&[exthost::scan::scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap()], "Dark Modern").unwrap();
+        let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
+        workbench.update_in(cx, |w, window, cx| {
+            w.tasks = TaskService::new(&[]);
+            w.reactions.freeze_now();
+            let mut task = scoped_task("/project", "watch", &[]);
+            task.is_background = true;
+            task.problem_matchers = vec![json!({"base":"$gulp-tsc","background":{"beginsPattern":"^start$","endsPattern":"^done$"}})];
+            let collector = Some(w.task_collector(&task).unwrap());
+            let feedback = Some(w.reactions.launch(Job::Watcher(7)));
+            w.tasks.active.push(ActiveTask { feedback, task, key: "watch".into(), terminal: 7, start_id: None, collector, waiters: vec![], busy: false, started: false });
+            w.task_output(7, "start\n", cx);
+            assert_eq!(w.reactions.completion_count(), 0);
+            w.task_output(7, "done\n", cx);
+            assert_eq!(w.reactions.completion_count(), 1);
+            w.task_output(7, "start\ndone\n", cx);
+            assert_eq!(w.reactions.completion_count(), 1, "same launch");
+            let build = w.reactions.launch(Job::Build);
+            w.finish_reaction(Some(build), true);
+            assert_eq!(w.reactions.completion_count(), if w.is_motion_reduced() { 1 } else { 2 });
+            w.task_process_exited(7, None, window, cx);
+            assert_eq!(w.reactions.completion_count(), 1, "stop leaves the unrelated build");
+        });
     }
 
     #[gpui::test]
@@ -1483,7 +1549,7 @@ mod tests {
         let workspace = Workspace::open(file);
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), Some(workspace.clone()))));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), Some(workspace), crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        let running = |id: &str, folder: &str| ActiveTask { task: Task { id: id.into(), label: id.into(), workspace_folder: Some(dir.join(folder)), ..Task::default() }, key: id.into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
+        let running = |id: &str, folder: &str| ActiveTask { feedback: None, task: Task { id: id.into(), label: id.into(), workspace_folder: Some(dir.join(folder)), ..Task::default() }, key: id.into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
         workbench.update(cx, |workbench, _| {
             workbench.settings.lock().unwrap().update_value("window.dialogStyle", Some(&json!("custom")), config::service::Target::User, None, &[]).unwrap();
             workbench.tasks.active.extend([running("build", "a"), running("watch", "b")]);
@@ -1540,7 +1606,7 @@ mod tests {
         let workspace = Workspace::open(file);
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), Some(workspace.clone()))));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), Some(workspace), crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        let running = |id: &str, folder: &str| ActiveTask { task: Task { id: id.into(), label: id.into(), workspace_folder: Some(dir.join(folder)), ..Task::default() }, key: id.into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
+        let running = |id: &str, folder: &str| ActiveTask { feedback: None, task: Task { id: id.into(), label: id.into(), workspace_folder: Some(dir.join(folder)), ..Task::default() }, key: id.into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
         workbench.update(cx, |workbench, _| {
             workbench.settings.lock().unwrap().update_value("window.dialogStyle", Some(&json!("custom")), config::service::Target::User, None, &[]).unwrap();
             workbench.tasks.active.extend([running("build", "Folder"), running("watch", "folder")]);
@@ -1579,7 +1645,7 @@ mod tests {
         let workspace = Workspace::open(file);
         let settings = std::sync::Arc::new(std::sync::Mutex::new(config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), Some(workspace.clone()))));
         let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), Some(workspace), crate::languages::Languages::new(&[]), settings, crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
-        let running = ActiveTask { task: Task { id: "watch".into(), label: "watch".into(), workspace_folder: Some(dir.join("b")), ..Task::default() }, key: "watch".into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
+        let running = ActiveTask { feedback: None, task: Task { id: "watch".into(), label: "watch".into(), workspace_folder: Some(dir.join("b")), ..Task::default() }, key: "watch".into(), terminal: 99, start_id: None, collector: None, waiters: Vec::new(), busy: true, started: true };
         workbench.update(cx, |workbench, _| {
             workbench.settings.lock().unwrap().update_value("window.dialogStyle", Some(&json!("custom")), config::service::Target::User, None, &[]).unwrap();
             workbench.tasks.active.push(running);

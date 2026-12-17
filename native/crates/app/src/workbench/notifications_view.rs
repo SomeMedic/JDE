@@ -42,9 +42,9 @@ const TOASTS_OFFSET: f32 = 4.;
 const CENTER_OFFSET: f32 = 8.;
 /// window.ts `DEFAULT_CUSTOM_TITLEBAR_HEIGHT`.
 const TITLE_BAR_HEIGHT: f32 = 35.;
-const CENTER_HEADER_HEIGHT: f32 = 35.;
-/// The center's 8px corners inside its 1px border, which clip its header and rows.
-const CENTER_INNER_RADIUS: f32 = 7.;
+const CENTER_HEADER_HEIGHT: f32 = if cfg!(feature = "jde-preview") { 40. } else { 35. };
+/// The center's corners inside its 1px border, which clip its header and rows.
+const CENTER_INNER_RADIUS: f32 = if cfg!(feature = "jde-preview") { 15. } else { 7. };
 /// The status bar's 28px, its 24px items and 2px padding.
 const STATUS_BAR_HEIGHT: f32 = 28.;
 /// `NotificationsCenter.MAX_DIMENSIONS` height.
@@ -513,27 +513,22 @@ impl Workbench {
         if self.notifications.toasts.is_empty() {
             return None;
         }
+        let width = notification_width(f32::from(viewport.width));
         let keys: Vec<u64> = self.notifications.toasts.iter().take(MAX_TOASTS).map(|toast| toast.key).collect();
         let last = keys.len() - 1;
         let animate = !self.is_motion_reduced();
         let toasts = keys.into_iter().enumerate().filter_map(|(index, key)| {
             let item = self.notifications.model.item(key)?.clone();
-            let height = self.notification_height(&item, window) + 2.;
-            let toast = self.notification_row(&item, false, false, window, cx);
+            let height = self.notification_height(&item, width, window) + 2.;
+            let toast = self.notification_row(&item, width, false, false, window, cx);
             let hovered_key = key;
             let element = div()
                     .id(("notification-toast", key))
                     .mx(px(4.))
                     .mt(px(4.))
                     .when(index == last, |toast| toast.mb(px(4.)))
-                    .w(px(WIDTH + 2.))
-                    .border_1()
-                    .border_color(self.color("notificationToast.border"))
-                    .rounded(px(8.))
-                    .relative()
-                    .child(self.frosted_glass("notifications.background", 8.))
-                    .shadow(vec![shadow()])
-                    .overflow_hidden()
+                    .w(px(width + 2.))
+                    .map(|toast| self.notification_surface(toast, "notificationToast.border", 14.))
                     .on_hover(cx.listener(move |workbench, hovered: &bool, _, cx| {
                         let ui = &mut workbench.notifications;
                         if *hovered {
@@ -554,7 +549,7 @@ impl Workbench {
             Some(element.with_animation(("notification-toast-in", key), animation, move |toast, delta| {
                 let toast = toast.opacity(delta);
                 match slide_right {
-                    true => toast.left(px((WIDTH + 2.) * (1. - delta))),
+                    true => toast.left(px((width + 2.) * (1. - delta))),
                     false => toast.top(px(height * (1. - delta))),
                 }
             }).into_any_element())
@@ -572,26 +567,39 @@ impl Workbench {
         }
     }
 
+    fn notification_surface(&self, frame: Stateful<Div>, border: &str, radius: f32) -> Stateful<Div> {
+        let frame = frame.relative().overflow_hidden();
+        if cfg!(feature = "jde-preview") {
+            super::floating::surface(frame.bg(self.color("notifications.background")), self, radius)
+                .text_color(self.color("notifications.foreground"))
+        } else {
+            frame.border_1().border_color(self.color(border)).rounded(px(8.)).shadow(vec![shadow()])
+                .child(self.frosted_glass("notifications.background", 8.))
+        }
+    }
+
     fn notifications_center(&mut self, viewport: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let items = self.notifications.model.items.clone();
+        let width = notification_width(f32::from(viewport.width));
         let available = f32::from(viewport.height) - STATUS_BAR_HEIGHT - TITLE_BAR_HEIGHT - 24. - CENTER_HEADER_HEIGHT;
+        let available = if cfg!(feature = "jde-preview") { available.max(0.) } else { available };
         let top_right = self.notifications_position() == Position::TopRight;
-        let list_height: f32 = items.iter().map(|item| self.notification_height(item, window)).sum::<f32>().min(CENTER_MAX_HEIGHT.min(available));
+        let list_height: f32 = items.iter().map(|item| self.notification_height(item, width, window)).sum::<f32>().min(CENTER_MAX_HEIGHT.min(available));
         // notificationsCenter.ts "No new notifications", which Modern UI's fontRamp.css shows `text-transform: capitalize`.
         let title = if items.is_empty() { crate::nls::tr("No New Notifications") } else { crate::nls::tr("Notifications") };
         let dnd = self.notifications.model.do_not_disturb;
         let header = div()
             .h(px(CENTER_HEADER_HEIGHT))
-            .pl(px(8.))
-            .pr(px(2.))
+            .pl(px(if cfg!(feature = "jde-preview") { 14. } else { 8. }))
+            .pr(px(if cfg!(feature = "jde-preview") { 6. } else { 2. }))
             .flex()
             .items_center()
             .bg(self.color("notificationCenterHeader.background"))
-            // The center clips its content to its 7px inner corners (overflow hidden); GPUI clips to rectangles only.
+            // The center clips its content to its inner corners (overflow hidden); GPUI clips to rectangles only.
             .rounded_t(px(CENTER_INNER_RADIUS))
             .when(items.is_empty(), |header| header.rounded_b(px(CENTER_INNER_RADIUS)))
             .when_some(self.theme.color("notificationCenterHeader.foreground"), |header, color| header.text_color(color))
-            .child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(div().flex_1().text_size(px(if cfg!(feature = "jde-preview") { 13. } else { 12. })).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(self.notification_toolbar_button("notifications-clear-all", "clear-all", crate::nls::tr("Clear All Notifications"), Some("notifications.clearAll"), cx, |workbench, _, window, cx| {
                 workbench.clear_all_notifications(window, cx)
             }))
@@ -607,20 +615,14 @@ impl Workbench {
         let focused = self.notifications.focus.is_focused(window).then_some(self.notifications.focused).flatten();
         // notificationsList.css: every row but the last has a bottom border inside its height.
         let rows = items.iter().enumerate().map(|(index, item)| {
-            let row = self.notification_row(item, true, focused == Some(item.key), window, cx);
-            row.when(index + 1 < items.len(), |row| row.border_b_1().border_color(self.color("notifications.border")))
+            let row = self.notification_row(item, width, true, focused == Some(item.key), window, cx);
+            row.when(!cfg!(feature = "jde-preview") && index + 1 < items.len(), |row| row.border_b_1().border_color(self.color("notifications.border")))
                 .when(index + 1 == items.len(), |row| row.rounded_b(px(CENTER_INNER_RADIUS)))
         }).collect::<Vec<_>>();
         div()
             .id("notifications-center")
-            .w(px(WIDTH + 2.))
-            .border_1()
-            .border_color(self.color("notificationCenter.border"))
-            .rounded(px(8.))
-            .overflow_hidden()
-            .shadow(vec![shadow()])
-            .relative()
-            .child(self.frosted_glass("notifications.background", 8.))
+            .w(px(width + 2.))
+            .map(|center| self.notification_surface(center, "notificationCenter.border", CENTER_INNER_RADIUS + 1.))
             .text_color(self.color("notifications.foreground"))
             .occlude()
             .role(gpui::Role::List)
@@ -631,13 +633,13 @@ impl Workbench {
     }
 
     /// `NotificationsListDelegate.getHeight`: a row, plus the message's extra lines and the details row when expanded.
-    fn notification_height(&self, item: &Item, window: &Window) -> f32 {
+    fn notification_height(&self, item: &Item, width: f32, window: &Window) -> f32 {
         if !item.expanded {
             return ROW_HEIGHT;
         }
         let actions = usize::from(!item.has_active_progress()) + usize::from(item.can_collapse()) + usize::from(!item.secondary.is_empty());
-        let width = WIDTH - (10. + 30. + actions as f32 * 30. - actions.saturating_sub(1) as f32 * 4.);
-        let lines = message_lines(&item.message.text(), width, window);
+        let width = width - (10. + 30. + actions as f32 * 30. - actions.saturating_sub(1) as f32 * 4.);
+        let lines = message_lines(&item.message.text(), width.max(1.), window);
         let mut height = ROW_HEIGHT + (lines - 1) as f32 * LINE_HEIGHT;
         if item.source.is_some() || !item.primary.is_empty() {
             height += ROW_HEIGHT;
@@ -646,13 +648,13 @@ impl Workbench {
     }
 
     /// `NotificationTemplateRenderer`: the main row (icon, message, toolbar) over the details row (source, buttons).
-    fn notification_row(&mut self, item: &Item, in_center: bool, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn notification_row(&mut self, item: &Item, width: f32, in_center: bool, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = item.key;
-        let height = self.notification_height(item, window);
+        let height = self.notification_height(item, width, window);
         // An item whose rows fit one line is not expandable (`collapse(true)` in getHeight).
         let expanded = item.expanded && height > ROW_HEIGHT;
         let hovered = self.notifications.hovered == Some(key) || in_center && self.notifications.focus.is_focused(window) || focused;
-        let message_width = WIDTH - 4. - 30.;
+        let message_width = width - 4. - 30.;
         let overflows = !expanded && text_width(&item.message.text(), window) > message_width - toolbar_width(item, true);
         let icon_color = self.color(match item.severity {
             Severity::Info => "notificationsInfoIcon.foreground",
@@ -697,6 +699,8 @@ impl Workbench {
             .flex()
             .flex_col()
             .rounded(px(4.))
+            .map(|row| super::floating::row(row, self, focused))
+            .when(cfg!(feature = "jde-preview") && in_center && !focused, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &MouseDownEvent, window, cx| {
                 workbench.notifications.focused = Some(key);
                 window.focus(&workbench.notifications.focus, cx);
@@ -724,14 +728,19 @@ impl Workbench {
             .children(details)
             .children(self.notification_progress(item))
             // list.css draws the focus as an outline, which takes no room from the row.
-            .when(focused, |row| row.child(div().absolute().inset_0().rounded(px(4.)).border_1().border_color(focus_border)))
+            .when(focused, |row| row.child(div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. })).border_1().border_color(focus_border)))
     }
 
     /// notificationsViewer.ts `renderProgress`: a 2px bar at the row's bottom, infinite or worked of total.
     fn notification_progress(&self, item: &Item) -> Option<Div> {
         let progress = item.progress.as_ref()?;
         let color = self.color("progressBar.background");
-        let bar = div().absolute().left_0().bottom_0().w_full().h(px(2.)).overflow_hidden();
+        let bar = div().absolute().h(px(2.)).overflow_hidden();
+        let bar = if cfg!(feature = "jde-preview") {
+            bar.left(px(14.)).right(px(14.)).bottom(px(2.)).rounded(px(1.))
+        } else {
+            bar.left_0().bottom_0().w_full()
+        };
         Some(match (progress.infinite, progress.total, progress.worked) {
             (false, Some(total), Some(worked)) if total > 0. => bar.child(div().h_full().w(gpui::relative((worked / total).min(1.) as f32)).bg(color)),
             (false, _, _) => bar,
@@ -829,7 +838,7 @@ impl Workbench {
         self.icon(icon, 22., 16., self.color("icon.foreground"))
             .id(id.clone())
             .mr(px(4.))
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. }))
             .cursor_pointer()
             .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -855,7 +864,7 @@ impl Workbench {
             .mr(px(4.))
             .flex()
             .items_center()
-            .rounded(px(4.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 9. } else { 4. }))
             .text_size(px(12.))
             .line_height(px(16.))
             .cursor_pointer()
@@ -1013,6 +1022,15 @@ enum Position {
     TopRight,
 }
 
+/// Reserve both outer gutters and the two frame borders. Toast margins make up the difference in offsets.
+fn notification_width(viewport: f32) -> f32 {
+    if cfg!(feature = "jde-preview") {
+        (viewport - 2. * CENTER_OFFSET - 2.).clamp(0., WIDTH)
+    } else {
+        WIDTH
+    }
+}
+
 /// The toasts and the center sit `offset` from the window corner of `position`, clear of the status or title bar.
 /// modernUI notificationsDialogs.css: the center sits 36px from the window's bottom (`.nostatusbar` 32px) or, at the
 /// top right, its top; the toasts 4px less.
@@ -1058,16 +1076,19 @@ fn toolbar_width(item: &Item, collapsed: bool) -> f32 {
     actions as f32 * 26.
 }
 
-fn text_run(text: &str, window: &Window) -> TextRun {
-    TextRun { len: text.len(), font: window.text_style().font(), color: gpui::black(), background_color: None, underline: None, strikethrough: None }
+fn text_run(text: &str, window: &Window) -> (TextRun, gpui::Pixels) {
+    let (font, size) = super::floating::label_font(window, 13.);
+    (TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None }, size)
 }
 
 fn text_width(text: &str, window: &Window) -> f32 {
-    f32::from(window.text_system().shape_line(SharedString::from(text.to_owned()), px(13.), &[text_run(text, window)], None).width)
+    let (run, size) = text_run(text, window);
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_owned()), size, &[run], None).width)
 }
 
 /// The offset helper's height in lines: the message wrapped at `width`.
 fn message_lines(text: &str, width: f32, window: &Window) -> usize {
-    let lines = window.text_system().shape_text(SharedString::from(text.to_owned()), px(13.), &[text_run(text, window)], Some(px(width)), None);
+    let (run, size) = text_run(text, window);
+    let lines = window.text_system().shape_text(SharedString::from(text.to_owned()), size, &[run], Some(px(width)), None);
     lines.map(|lines| lines.iter().map(|line| line.wrap_boundaries().len() + 1).sum()).unwrap_or(1).max(1)
 }

@@ -12,6 +12,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
@@ -45,12 +46,43 @@ def include_pty(app, archive):
         run("codesign", "--force", "--timestamp=none", "--sign", "-", target / "prebuilds" / arch / item)
 
 
+def include_preview(root, contents, info):
+    preview = root / "port/preview"
+    resources = contents / "Resources"
+    extensions = resources / "app/extensions"
+    # Strip the stock color providers from the staged manifests too, so the
+    # extension host sees the same catalogue. Keep icon themes and all other contributions.
+    for manifest in extensions.glob("*/package.json"):
+        package = json.loads(manifest.read_bytes())
+        if package.get("contributes", {}).pop("themes", None) is not None:
+            manifest.write_text(json.dumps(package, ensure_ascii=False, indent=2) + "\n")
+    design = extensions / "jde-design"
+    design.mkdir()
+    for name in ("package.json", "package.nls.json", "package.nls.ru.json"):
+        shutil.copyfile(preview / name, design / name)
+    run(sys.executable, "-B", preview / "themes/generate.py", "--check")
+    (design / "themes").mkdir()
+    for theme in json.loads((design / "package.json").read_text())["contributes"]["themes"]:
+        shutil.copyfile(preview / theme["path"], design / theme["path"])
+    run(sys.executable, "-B", preview / "assets.py", "--install", design)
+    (design / "brand").mkdir()
+    for name in ("Fusion.svg", "Fusion-mono.svg", "Fusion-light.svg"):
+        shutil.copyfile(preview / "brand" / name, design / "brand" / name)
+    shutil.copyfile(preview / "brand/Fusion.icns", resources / "AppIcon.icns")
+    # Keep Finder associations, URL handlers and the stable asset catalog out of the preview.
+    (resources / "Assets.car").unlink(missing_ok=True)
+    for key in ("CFBundleIconName", "CFBundleDocumentTypes", "CFBundleURLTypes", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations"):
+        info.pop(key, None)
+    info["CFBundleIconFile"] = "AppIcon.icns"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--runtime", type=Path, default=Path("output/JDE.app"))
     parser.add_argument("--node-pty", type=Path)
+    parser.add_argument("--preview", action="store_true", help="Package a jde-preview build with its own profile and design kit")
     args = parser.parse_args()
     if args.node_pty:
         args.node_pty = args.node_pty.resolve(strict=True)
@@ -59,6 +91,17 @@ def main():
         parser.error("Choose an unused path ending in .app")
     binary = args.binary.resolve(strict=True)
     source = args.runtime.resolve(strict=True)
+    if source in output.resolve().parents:
+        parser.error("The output must be outside the source runtime")
+    # Probe the compiled profile before packaging. The ordinary executable takes the
+    # --version path and writes only to the throwaway directory.
+    with tempfile.TemporaryDirectory() as scratch:
+        identity = subprocess.check_output([binary, "--jde-preview-id", "--version", "--user-data-dir", scratch],
+                                           text=True, timeout=15).strip()
+        expected_preview = ".jde-preview-14" if args.preview else None
+        actual_preview = identity if identity.startswith(".jde-preview") else None
+        if actual_preview != expected_preview:
+            parser.error("--preview and the Rust feature jde-preview must agree")
     root = Path(__file__).resolve().parents[2]
     os.chdir(root)
     resources = source / "Contents/Resources"
@@ -88,6 +131,10 @@ def main():
     product.update(version=version + "-jde.dev", quality="stable",
                    date=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                    commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() + "-local")
+    if args.preview:
+        product.update(nameShort="JDE Preview 14", nameLong="JDE Preview 14", applicationName="jde-preview-14",
+                       dataFolderName=".jde-preview-14", sharedDataFolderName=".jde-preview-14/shared",
+                       darwinBundleIdentifier="dev.somemedic.jde.preview14", urlProtocol="jde-preview-14")
     with tempfile.TemporaryDirectory(dir=output.parent) as stage:
         bundle = Path(stage) / "JDE.app"
         contents = bundle / "Contents"
@@ -105,7 +152,7 @@ def main():
         shutil.copyfile(root / "native/i18n/ru/LICENSE.md", app / "LICENSE-vscode-loc.txt")
         (app / "product.json").write_text(json.dumps(product, indent=2))
         cli = (vscode / "resources/darwin/bin/code.sh").read_text()
-        (app / "bin/code").write_text(cli.replace("@@NAME@@", "jde").replace("@@APPNAME@@", "jde"))
+        (app / "bin/code").write_text(cli.replace("@@NAME@@", "jde").replace("@@APPNAME@@", product["applicationName"]))
         (app / "bin/code").chmod(0o755)
         info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
         info.update(CFBundleLocalizations=["en", "ru"], CFBundleDevelopmentRegion="en", CFBundleName=product["nameShort"], CFBundleDisplayName=product["nameLong"],
@@ -116,6 +163,8 @@ def main():
                                            CFBundleURLSchemes=[product["urlProtocol"]])])
         for doc in info.get("CFBundleDocumentTypes", []):
             doc["LSHandlerRank"] = "Alternate"
+        if args.preview:
+            include_preview(root, contents, info)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "PkgInfo").write_bytes(b"APPL????")
         entitlements = Path(stage) / "jit.plist"

@@ -62,7 +62,7 @@ impl Workbench {
             .flex()
             .items_center()
             .gap(px(4.))
-            .font_family(".SystemUIFont")
+            .font_family(super::peek_view::UI_FONT)
             .text_size(px(11.))
             .text_color(self.color("foreground"));
         let high_contrast = self.theme.kind.is_high_contrast();
@@ -72,6 +72,9 @@ impl Workbench {
         if !single {
             // --vscode-shadow-lg.
             widget = widget.px(px(4.)).py(px(2.)).overflow_hidden().shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }]);
+        }
+        if !single {
+            widget = super::floating::surface(widget, self, 11.);
         }
         for (index, action) in actions.into_iter().enumerate() {
             let keybinding = self.keybindings.resolver.lookup_primary_keybinding(&action.command, &context).map(|item| keybindings::label(&item.keybinding));
@@ -133,7 +136,7 @@ impl Workbench {
         let command = action.command.clone();
         label
             .id(("floating-menu-action", index))
-            .rounded(px(if single { RADIUS_MEDIUM } else { RADIUS_SMALL }))
+            .rounded(px(super::floating::control_radius(if single { RADIUS_MEDIUM } else { RADIUS_SMALL })))
             .when(primary, |label| label.bg(self.color("button.background")).text_color(self.color("button.foreground")).hover(move |style| style.bg(hover_background)))
             .when(single && !high_contrast, |label| {
                 label.shadow(vec![BoxShadow { color: self.color("widget.shadow").into(), offset: point(px(0.), px(2.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }])

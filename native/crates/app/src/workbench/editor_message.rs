@@ -5,10 +5,11 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use gpui::{Animation, AnimationExt, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, PathBuilder, Size, Stateful, StatefulInteractiveElement, Styled, Task, TextRun, Window, canvas, deferred, div, point, px};
+use gpui::{Animation, AnimationExt, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, PathBuilder, Size, Stateful, StatefulInteractiveElement, Styled, Task, TextRun, Window, canvas, deferred, div, point, prelude::FluentBuilder, px};
 use serde_json::Value;
 
 use super::Workbench;
+use super::peek_view::UI_FONT;
 use crate::editor::{OpenEditor, Position, VerticalReveal};
 
 pub struct MessagePart {
@@ -64,7 +65,6 @@ struct EditorMessage {
 const ANCHOR_HEIGHT: f32 = 8.;
 const MESSAGE_LINE_HEIGHT: f32 = 18.;
 const MESSAGE_HEIGHT: f32 = MESSAGE_LINE_HEIGHT + 2. * 2. + 2.;
-const UI_FONT: &str = ".SystemUIFont";
 
 impl Workbench {
     /// `showMessage` at the primary cursor, revealing its line in the center when it is outside the viewport.
@@ -190,8 +190,9 @@ impl Workbench {
             .font_family(UI_FONT)
             .line_height(px(MESSAGE_LINE_HEIGHT))
             .text_size(px(13.))
-            .rounded(px(3.))
+            .rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 3. }))
             .bg(self.color("editorHoverWidget.background"))
+            .when(!high_contrast, |message| super::floating::surface(message, self, 8.))
             .text_color(self.foreground_or("editorHoverWidget.foreground"))
             .border_color(border)
             .border(px(if high_contrast { 2. } else { 1. }))

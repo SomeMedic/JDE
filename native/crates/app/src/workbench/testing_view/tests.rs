@@ -21,6 +21,24 @@ fn workbench(cx: &mut TestAppContext) -> (gpui::Entity<Workbench>, &mut VisualTe
     })
 }
 
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn testing_welcome_button_grows_to_fit_the_caption_in_a_narrow_sidebar(app: &mut TestAppContext) {
+    use crate::workbench::part_grid::tests::{open, stores};
+    use gpui::px;
+
+    let state = stores();
+    state.profile.lock().unwrap().set("workbench.sideBar.size", "180".into());
+    let (workbench, cx) = open(None, &state, app);
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.view.testing", Vec::new(), window, cx)));
+    cx.run_until_parked();
+    let button = cx.debug_bounds("testing.searchForTestExtension").unwrap();
+    let label = cx.debug_bounds("testing-welcome-label").unwrap();
+    assert!(button.size.height > px(26.), "{button:?}");
+    assert_eq!(button.size.width, label.size.width + px(16.));
+    assert_eq!(button.size.height, label.size.height + px(8.));
+}
+
 fn checked(workbench: &Workbench) -> Vec<String> {
     let mut titles = Vec::new();
     for action in workbench.testing_more_menu_actions() {

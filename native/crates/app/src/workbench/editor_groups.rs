@@ -762,6 +762,7 @@ impl Workbench {
 
     /// `removeGroup`: the group's editors close; the most recent other group becomes active when it was.
     pub(super) fn remove_group(&mut self, group: u32) {
+        self.forget_group_motion(group);
         let part = self.part_of_group(group);
         if group == self.editors.id {
             let next = self.editors.group_ids_mru()[1];
@@ -868,7 +869,7 @@ impl Workbench {
         .right(px(right));
         let centered_chrome = self.centered_layout_chrome(margins, cx);
         // floatingPanels.css floats the main window's parts; an editor window's part fills it.
-        let floating = self.editor_groups.part == MAIN_PART;
+        let floating = !cfg!(feature = "jde-preview") && self.editor_groups.part == MAIN_PART;
         let card = div()
             .flex_1()
             // A long breadcrumbs path must not widen the part past the window.
@@ -891,15 +892,25 @@ impl Workbench {
             // The modal part's group draws in the modal; the part shows the group active before it.
             let group = self.part_groups(self.editor_groups.part)[0];
             if self.editors.group_tabs(group).0.is_empty() {
-                let strokes = self.compact_density().then(|| self.part_top_border());
+                let strokes = (floating && self.compact_density()).then(|| self.part_top_border());
                 // editorDropTarget.ts: the empty part takes drops too.
                 // A locked lone group's toolbar pushes the full-height watermark box down by its height.
                 // editorgroupview.css: .watermark-container is min(320px, 100% - 48px) wide, the letterpress 24px
                 // above the shortcuts, which a group 478px tall or less hides with their gap.
                 let toolbar = self.empty_group_toolbar(group, cx);
-                let shortcuts = (self.editor_groups.part_bounds.get().size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));
-                let container = div().w_full().max_w(px(320.)).flex().flex_col().items_center().gap(px(24.)).child(self.watermark(256.)).children(shortcuts);
-                let watermark = div().absolute().left_0().right_0().h_full().top(px(if toolbar.is_some() { 35. } else { 0. })).px(px(24.)).flex().flex_col().items_center().justify_center().child(container);
+                let size = self.editor_groups.part_bounds.get().size;
+                let entrance = self.group_glide(group, window);
+                let top = if toolbar.is_some() { 35. } else { 0. };
+                #[cfg(feature = "jde-preview")]
+                let horizon = (self.editor_groups.part == MAIN_PART && self.workspace().is_some())
+                    .then(|| self.horizon_view(size.width, (size.height - top).max(0.), window, cx));
+                #[cfg(not(feature = "jde-preview"))]
+                let horizon: Option<Div> = None;
+                let watermark = horizon.unwrap_or_else(|| {
+                    let shortcuts = (size.height > 478.).then(|| self.watermark_shortcuts(group, window, cx).unwrap_or_else(div));
+                    let container = div().w_full().max_w(px(320.)).flex().flex_col().items_center().gap(px(24.)).child(self.watermark(256.)).children(shortcuts);
+                    div().px(px(24.)).flex().flex_col().items_center().justify_center().child(container)
+                }).absolute().left_0().right_0().h_full().top(px(top + (7. * (1. - entrance)).round())).opacity(entrance);
                 let empty = div()
                     .flex_1()
                     .min_h_0()
@@ -966,7 +977,8 @@ impl Workbench {
     /// A group's tabs and editor, or the watermark of an empty group (editorgroupview.css: at most 200px in a part of
     /// several groups, without the shortcuts).
     fn editor_group_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        match self.editors.active() {
+        let entrance = self.group_glide(self.editors.id, window);
+        let body = match self.editors.active() {
             Some(_) => {
                 let secondary = self.side_by_side_secondary(window, cx);
                 self.draw_unfocused_code_editors(window, cx);
@@ -990,7 +1002,8 @@ impl Workbench {
                     .children(self.empty_group_toolbar(group, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.show_empty_group_context_menu(group, event.position, window, cx)))
             }
-        }
+        };
+        body.when(entrance < 1., |d| d.opacity(0.55 + 0.45 * entrance))
     }
 
     fn inactive_group_body(&mut self, group: u32, window: &mut Window, cx: &mut Context<Self>) -> Div {

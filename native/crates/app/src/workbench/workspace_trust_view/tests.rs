@@ -79,6 +79,88 @@ fn trust_window<'a>(folder: &str, stored: Value, cx: &'a mut TestAppContext) -> 
     (workbench, cx, shared, messages)
 }
 
+#[cfg(feature = "jde-preview")]
+#[test]
+fn restricted_mode_hover_keeps_the_three_destinations_in_both_languages() {
+    let english = super::restricted_mode_tooltip();
+    assert!(english.starts_with("**Restricted Mode**"));
+    let _locale = crate::nls::test_pack::russian();
+    let russian = super::restricted_mode_tooltip();
+    assert!(russian.starts_with("**Ограниченный режим**"));
+    for (text, manage, more) in [(english, "Manage", "Learn More"), (russian, "Управление", "Подробнее")] {
+        assert!(text.contains(&format!("](command:{})", super::LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID)));
+        assert!(text.contains(&format!("[{manage}](command:{})", super::MANAGE_TRUST_COMMAND_ID)));
+        assert!(text.contains(&format!("[{more}]({})", super::LEARN_MORE_URL)));
+    }
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn restricted_mode_uses_one_status_entry_and_clicking_it_only_opens_management(cx: &mut TestAppContext) {
+    let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);
+    cx.run_until_parked();
+    let shield = cx.debug_bounds("status-bar-entry-status.workspaceTrust").expect("visible Restricted Mode shield");
+    workbench.read_with(cx, |w, _| {
+        assert!(!w.workspace_trust.is_trusted());
+        assert_eq!(w.banner_height(), 0.);
+        assert!(!w.trust_editor.open);
+    });
+    cx.simulate_mouse_move(shield.center(), None, gpui::Modifiers::none());
+    cx.executor().advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, _| {
+        assert!(w.hovers.is_shown());
+        let text = w.last_hover_text(window).expect("accessible text for the shield");
+        assert!(text.contains("Tasks and debugging are disabled") && text.contains("Manage") && text.contains("Learn More"));
+    });
+    cx.simulate_click(shield.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    workbench.read_with(cx, |w, _| {
+        assert!(w.trust_editor.open);
+        assert!(!w.hovers.is_shown());
+        assert!(!w.workspace_trust.is_trusted());
+    });
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn restricted_mode_preserves_banner_preferences_and_falls_back_when_the_entry_is_hidden(cx: &mut TestAppContext) {
+    let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);
+    workbench.update_in(cx, |w, window, cx| {
+        let set = |key, value| {
+            let mut settings = w.settings.lock().unwrap();
+            settings.configuration.local_user.set_value(key, value);
+            settings.configuration.layers_changed();
+        };
+        assert!(w.restricted_mode_banner().is_none());
+        w.profile_storage.lock().unwrap().set("workbench.statusbar.hidden", json!(["status.workspaceTrust"]).to_string());
+        let banner = w.restricted_mode_banner().expect("a hidden status entry still needs the notice");
+        assert_eq!(banner.actions, [("Manage", "command:workbench.trust.manage"), ("Learn More", super::LEARN_MORE_URL)]);
+        w.profile_storage.lock().unwrap().delete("workbench.statusbar.hidden");
+        assert!(w.restricted_mode_banner().is_none());
+        w.zen_mode.active = true;
+        assert!(w.restricted_mode_banner().is_some());
+        w.zen_mode.active = false;
+        set("workbench.statusBar.visible", json!(false));
+        assert!(w.restricted_mode_banner().is_some());
+        set("security.workspace.trust.banner", json!("never"));
+        assert!(w.restricted_mode_banner().is_none());
+        set("workbench.statusBar.visible", json!(true));
+        set("security.workspace.trust.banner", json!("untilDismissed"));
+        assert!(w.restricted_mode_banner().is_some());
+        w.workspace_storage.lock().unwrap().set(crate::workspace_trust::BANNER_DISMISSED_KEY, "true".into());
+        assert!(w.restricted_mode_banner().is_none());
+        set("security.workspace.trust.banner", json!("always"));
+        assert!(w.restricted_mode_banner().is_some());
+        w.workspace_trust.startup_prompt_open = true;
+        assert!(w.restricted_mode_banner().is_none());
+        w.workspace_trust.startup_prompt_open = false;
+        w.set_workspace_trust(true, window, cx);
+        assert!(w.workspace_trust.is_trusted());
+        assert!(w.restricted_mode_banner().is_none());
+    });
+}
+
 #[gpui::test]
 fn resource_trust_rpc_requires_consent_for_the_exact_resource(cx: &mut TestAppContext) {
     let (workbench, cx, _, _) = trust_window("file:///project", Uri::parse("file:///known").unwrap().to_json(), cx);

@@ -418,6 +418,13 @@ pub fn module_content(module: &str) -> &'static str {
 
 /// Only the labels between tags are UI text. Theme IDs, profile values and commands must remain stable.
 pub fn localized_module_content(module: &str) -> String {
+    #[cfg(feature = "jde-preview")]
+    if module == "theme_picker" {
+        // The upstream walkthrough hard-codes four VS Code choices and their
+        // thumbnails. Open the same five-theme picker used by the command palette.
+        let label = crate::nls::tr("Select Color Theme");
+        return format!(r#"<checkbox class="theme-picker-link" when-checked="command:workbench.action.selectTheme" checked-on="false">{label}</checkbox>"#);
+    }
     let source = module_content(module);
     if !crate::nls::is_russian() {
         return source.to_owned();
@@ -773,8 +780,13 @@ mod tests {
             }
         }
         let picker = localized_module_content("theme_picker");
-        assert!(picker.contains("Другие темы…"));
-        assert!(picker.contains("setTheme:Default High Contrast"));
+        if cfg!(feature = "jde-preview") {
+            assert!(!picker.contains("setTheme:"));
+            assert!(picker.contains(crate::nls::tr("Select Color Theme")));
+        } else {
+            assert!(picker.contains("Другие темы…"));
+            assert!(picker.contains("setTheme:Default High Contrast"));
+        }
         assert!(picker.contains("command:workbench.action.selectTheme"));
     }
 

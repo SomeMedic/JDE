@@ -241,14 +241,8 @@ impl Workbench {
         let hover = self.color("button.hoverBackground");
         let foreground = self.color("button.foreground");
         div().child(
-            div()
+            super::views_welcome::sidebar_button()
                 .id(gpui::SharedString::from(format!("welcome-{command}")))
-                .h(px(26.))
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
                 .bg(background)
                 .text_color(foreground)
                 .cursor_pointer()
@@ -302,7 +296,7 @@ impl Workbench {
             .items_center()
             .min_w_0()
             .overflow_hidden()
-            .rounded(px(5.))
+            .rounded(px(crate::workbench::floating::control_radius(5.)))
             .border_1()
             .border_color(border)
             .bg(self.color("dropdown.background"))

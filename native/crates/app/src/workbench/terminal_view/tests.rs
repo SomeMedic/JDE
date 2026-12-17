@@ -55,6 +55,13 @@ fn terminal_tabs_sit_inside_the_list_with_the_title_a_space_after_the_icon(cx: &
     assert_eq!(title.origin.x - row.origin.x, px(8. + 16.));
 }
 
+/// Keep the same frame while reading tab coordinates and dispatching pointer events.
+/// At 120/196 ms the title and both rows are already exposed, and the panel is still
+/// moving. Using the wall clock here lets the next row slide underneath the pointer.
+fn pin_terminal_reveal(workbench: &gpui::Entity<Workbench>, cx: &mut gpui::VisualTestContext) {
+    workbench.read_with(cx, |w, _| w.part_grid.motion.seek_ms(Some(120)));
+}
+
 /// A 1024x768 workbench with `terminals` terminals in the panel.
 fn workbench_with_terminals(terminals: usize, cx: &mut gpui::TestAppContext) -> (gpui::Entity<Workbench>, &mut gpui::VisualTestContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -62,6 +69,7 @@ fn workbench_with_terminals(terminals: usize, cx: &mut gpui::TestAppContext) -> 
     let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
     cx.simulate_resize(size(px(1024.), px(768.)));
+    pin_terminal_reveal(&workbench, cx);
     workbench.update_in(cx, |workbench, window, cx| {
         for _ in 0..terminals {
             workbench.execute_command("workbench.action.terminal.new", Vec::new(), window, cx);
@@ -173,6 +181,7 @@ fn hovering_the_tab_rows_shows_only_the_hovered_rows_actions(cx: &mut gpui::Test
     let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
     cx.simulate_resize(size(px(1024.), px(768.)));
+    pin_terminal_reveal(&workbench, cx);
     workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.new", Vec::new(), window, cx));
     cx.run_until_parked();
     workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.new", Vec::new(), window, cx));
@@ -202,6 +211,7 @@ fn a_row_hovered_when_the_tabs_list_goes_shows_no_actions_when_it_comes_back(cx:
     let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
     let (workbench, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, app_root.clone(), None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
     cx.simulate_resize(size(px(1024.), px(768.)));
+    pin_terminal_reveal(&workbench, cx);
     let new_terminal = |cx: &mut gpui::VisualTestContext| {
         workbench.update_in(cx, |workbench, window, cx| workbench.execute_command("workbench.action.terminal.new", Vec::new(), window, cx));
         cx.run_until_parked();

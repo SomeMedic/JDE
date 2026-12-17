@@ -97,8 +97,11 @@ impl Workbench {
     /// embedded editor of the file among them.
     fn share_highlights_with_model_editors(&mut self) {
         let Some(active) = self.editors.active() else { return };
-        let highlights = active.highlights.clone();
         let others: Vec<u32> = self.editors.code_editors().filter(|editor| editor.model_id != active.model_id && std::rc::Rc::ptr_eq(&editor.model, &active.model)).map(|editor| editor.model_id).collect();
+        if others.is_empty() {
+            return;
+        }
+        let highlights = active.highlights.clone();
         for id in others {
             self.editors.code_editor_mut(id).expect("listed above").highlights = highlights.clone();
         }
@@ -168,6 +171,9 @@ impl Workbench {
             }
         }
         drop(document);
+        // Keep the command response untouched. Only the render store is ordered
+        // by line, and the first provider still wins within each line.
+        ranges.sort_by_key(|(line, ..)| *line);
         editor.highlights = ranges.iter().map(|(line, columns, _)| (*line, columns.clone())).collect();
         self.document_highlights.ranges = ranges;
         cx.notify();
@@ -179,7 +185,9 @@ impl Workbench {
         let ranges = &self.document_highlights.ranges;
         // The editor's highlights are usually the provider's ranges in their order: read the kinds off them.
         let same = editor.highlights.len() == ranges.len() && editor.highlights.iter().zip(ranges).all(|((line, columns), (other, range, _))| line == other && columns == range);
-        if same {
+        if ranges.is_empty() {
+            lines[TEXT as usize].extend(editor.highlights.iter().map(|(line, _)| (*line, *line)));
+        } else if same {
             for (line, _, kind) in ranges {
                 lines[(*kind).min(2) as usize].push((*line, *line));
             }
@@ -214,7 +222,9 @@ impl Workbench {
     }
 
     fn word_highlight_kind(&self, line: usize, columns: &Range<usize>) -> u64 {
-        self.document_highlights.ranges.iter().find(|(other, range, _)| *other == line && range == columns).map_or(TEXT, |(_, _, kind)| *kind)
+        let ranges = &self.document_highlights.ranges;
+        let first = ranges.partition_point(|(other, ..)| *other < line);
+        ranges[first..].iter().take_while(|(other, ..)| *other == line).find(|(_, range, _)| range == columns).map_or(TEXT, |(_, _, kind)| *kind)
     }
 }
 

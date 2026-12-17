@@ -30,6 +30,43 @@ fn chord(key: &str) -> super::Chord {
     parse_keybinding(key)[0]
 }
 
+#[cfg(feature = "jde-preview")]
+#[test]
+fn terminal_shortcuts_follow_physical_backquote_on_english_and_russian_layouts() {
+    use crate::keyboard_layout::KeyEvent;
+    use crate::keyboard_mapper::{KeyboardMapper, mapped_event_chord};
+
+    // Keep the mapper local so these cases can run alongside tests of other layouts.
+    let defaults = super::default_keybindings_in(Os::Macintosh, &[]);
+    for (plain, shifted) in [("`", "~"), ("ё", "Ё"), ("]", "[")] {
+        let mapping = json!({
+            "Backquote": {"value": plain, "withShift": shifted},
+            "KeyU": {"value": "г", "withShift": "Г"}
+        });
+        let mapper = KeyboardMapper::new(plain == "`", &mapping, false);
+        for (shift, command) in [(false, "workbench.action.terminal.toggleTerminal"), (true, "workbench.action.terminal.new")] {
+            let prefix = if shift { "ctrl+shift+" } else { "ctrl+" };
+            let rule = defaults.iter().find(|item| item.command == command).unwrap();
+            let resolved = super::resolve_item(&mapper, rule.clone());
+            let native = KeyEvent { code: "Backquote", ctrl: true, shift, alt: false, meta: false };
+            let event = mapped_event_chord(&mapper, native, chord(&format!("{prefix}{}", if shift { shifted } else { plain })));
+            assert!(!event.is_modifier_key());
+            assert_eq!(resolved[0].chords, [event]);
+            let scan = mapper.resolve_chord(&event);
+            assert_eq!(mapper.dispatch(&scan[0]), Some(format!("{prefix}[Backquote]")));
+            assert!(mapper.label(&scan).unwrap().ends_with(plain));
+
+            let remove = kb_item(&format!("{prefix}`"), &format!("-{command}"), None, None, false);
+            assert_eq!(super::resolve_item(&mapper, remove)[0].chords, [event]);
+            let custom = kb_item(&format!("{prefix}u"), command, None, None, false);
+            let remapped = super::resolve_item(&mapper, custom);
+            let u = mapped_event_chord(&mapper, KeyEvent { code: "KeyU", ..native }, chord("г"));
+            assert_eq!(remapped[0].chords, [u]);
+            assert_ne!(u, event);
+        }
+    }
+}
+
 #[test]
 fn resolve_key() {
     let when = Expr::key_equals("bar", json!("baz"));

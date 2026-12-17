@@ -14,6 +14,9 @@ use crate::nls::tr;
 impl Workbench {
     pub(super) fn register_dialog_commands(&mut self) {
         self.commands.register("workbench.action.showAboutDialog", |workbench, _, window, cx| {
+            #[cfg(feature = "jde-preview")]
+            workbench.open_jde_about(window, cx);
+            #[cfg(not(feature = "jde-preview"))]
             workbench.show_about_dialog(window, cx);
             Outcome::done()
         });
@@ -47,7 +50,7 @@ impl Workbench {
     }
 
     /// `dialogService.about`: the product name and its details with Copy and OK; Copy puts the details on the clipboard.
-    fn show_about_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_about_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let details = about_details(&os_properties());
         let answer = dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Info, crate::product::name_long(), Some(&format!("\n{details}")), &[tr("Copy"), tr("OK")], None, cx);
         cx.spawn(async move |_, cx| {

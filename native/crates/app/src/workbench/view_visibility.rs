@@ -156,14 +156,16 @@ impl Workbench {
     pub(super) fn view_container_more_actions(&self, container: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let tracked = self.container_more_bounds.clone();
         let open = self.context_menu.as_ref().is_some_and(|menu| self.container_more_menu == Some((container, menu.shown)));
-        self.icon("ellipsis", 22., 16., self.foreground_or("icon.foreground"))
+        let files = cfg!(feature = "jde-preview") && container == PaneContainer::Explorer.key();
+        let hover = if files { self.explorer_action_hover() } else { self.color("toolbar.hoverBackground") };
+        self.icon("ellipsis", if files { 24. } else { 22. }, 16., self.foreground_or("icon.foreground"))
             .id(gpui::SharedString::from(format!("{container}-more")))
             .debug_selector(move || format!("{container}-more"))
             .relative()
-            .rounded(px(4.))
+            .rounded(px(if files { 7. } else { 4. }))
             .when(open, |action| action.bg(self.color("toolbar.activeBackground")))
             .cursor_pointer()
-            .hover(|action| action.bg(self.color("toolbar.hoverBackground")))
+            .hover(|action| action.bg(hover))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _: &MouseDownEvent, window: &mut Window, cx| {
                 cx.stop_propagation();
                 workbench.show_views_submenu(container, window, cx);

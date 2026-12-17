@@ -9,7 +9,7 @@ use serde_json::json;
 use super::Workbench;
 use crate::commands::Outcome;
 
-const ROW_HEIGHT: Pixels = px(22.);
+const ROW_HEIGHT: Pixels = px(super::explorer_actions::EXPLORER_ROW_HEIGHT);
 
 /// The list commands the Explorer takes while it has focus; the Search view's results take the same ids.
 pub(super) const EXPLORER_LIST_COMMANDS: [&str; 24] = [
@@ -207,9 +207,9 @@ impl Workbench {
         let path = rows[index].path.clone();
         let list = self.explorer.scroll.bounds();
         let padding = if self.explorer.find.is_open() { px(30.) } else { px(0.) };
-        let inset = px(self.pane_row_inset());
+        let inset = px(if cfg!(feature = "jde-preview") { 3. } else { self.pane_row_inset() });
         let origin = gpui::point(list.left() + inset, list.top() + padding + ROW_HEIGHT * index as f32 + self.explorer.scroll.offset().y);
-        let bounds = gpui::Bounds::new(origin, gpui::size(list.size.width - inset * 2., ROW_HEIGHT));
+        let bounds = gpui::Bounds::new(origin, gpui::size(list.size.width - inset - if cfg!(feature = "jde-preview") { px(12.) } else { inset }, ROW_HEIGHT));
         let content = super::hover::HoverContent::Text(crate::quick_input::path_label(&path, None));
         self.show_managed_hover(("explorer-hover", index), content, super::hover::HoverOptions::mouse(), bounds, window, cx);
     }

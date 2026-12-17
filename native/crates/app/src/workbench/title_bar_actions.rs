@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui::{Bounds, Context, Div, InteractiveElement, Pixels, Point, Rgba, Size, Stateful, Window};
+use gpui::{Bounds, ClickEvent, Context, Div, FontWeight, Pixels, Point, Rgba, Size, Stateful, Window, div, prelude::*, px};
 use serde_json::{Value, json};
 
-use super::Workbench;
+use super::{HoverContent, HoverOptions, Workbench};
 use crate::commands::Outcome;
 use crate::contextkey;
 use crate::menus::{EDITOR_ACTIONS_TOGGLE, Entry, MenuAction, MenuId, MenuItem, TITLE_BAR_TOGGLES, compare_menu_items, menu_actions, menu_group_actions};
@@ -18,7 +18,106 @@ const QUICK_OPEN_WITH_MODES: &str = "workbench.action.quickOpenWithModes";
 /// titlebarActions.ts `TitleBarLeadingActionsGroup`.
 pub(super) const TITLE_BAR_LEADING_GROUP: &str = "0_leading";
 
+/// Git's statusbar.ts CheckoutStatusBar emits the icon and the user-facing ref as one
+/// title. Match the first command by its icon too, since DTOs may wrap its command id.
+fn checkout_ref(command: &Value) -> Option<(&str, &str)> {
+    let title = command["title"].as_str()?;
+    let (icon, label) = title.strip_prefix("$(")?.split_once(')')?;
+    if !icon.starts_with("git-branch") && !matches!(icon, "git-commit" | "tag" | "lock" | "loading~spin") {
+        return None;
+    }
+    let label = label.trim();
+    (!label.is_empty()).then_some((if icon == "loading~spin" { "loading" } else { icon }, label))
+}
+
 impl Workbench {
+    pub(super) fn preview_layout_menu(&mut self, pointer: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let context = self.title_bar_context(window);
+        let customize = MenuAction::Command {
+            id: "workbench.action.customizeLayout".into(),
+            title: crate::nls::tr("Customize Layout...").into(),
+            enabled: true,
+            checked: false,
+            alt: None,
+        };
+        let mut actions = vec![customize, MenuAction::Separator];
+        actions.extend(menu_actions(&self.menus, MenuId::TitleBarContext, &context));
+        self.show_context_menu_actions(actions, &context, Bounds { origin: pointer, size: Size::default() }, Vec::new(), window, cx);
+    }
+
+    /// The project is local window state. The repository and its checkout action
+    /// come from the same SCM provider as the active editor's status entries.
+    pub(super) fn preview_project_controls(&self, width: f32, foreground: Rgba, bar: &'static str, cx: &mut Context<Self>) -> Div {
+        let muted = self.foreground_or("descriptionForeground");
+        let mut controls = div().flex().items_center().gap(px(8.)).min_w_0().max_w(px(width));
+        if width < 42. {
+            return controls;
+        }
+        let name = self.workspace().map(|workspace| workspace.label()).filter(|name| !name.is_empty()).unwrap_or_else(|| crate::nls::tr("Open Recent").to_string());
+        let branch = self.active_scm_provider().and_then(|provider| provider.status_bar_commands.first())
+            .and_then(|command| checkout_ref(command).map(|(icon, label)| (command, icon, label)))
+            .filter(|_| width >= 148.);
+        let project_width = if branch.is_some() { (width * 0.53).min(212.) } else { width.min(244.) };
+        let project = div()
+            .id("jde-title-project")
+            .debug_selector(|| "jde-title-project".into())
+            .aria_label(name.clone())
+            .flex().items_center().flex_none().max_w(px(project_width)).h(px(32.)).gap(px(4.)).px(px(4.))
+            .rounded(px(9.)).cursor_pointer().hover(|item| item.bg(self.color("toolbar.hoverBackground")))
+            .text_color(foreground).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD)
+            .child(self.icon("folder-opened", 19., 18., self.foreground_or("charts.yellow")))
+            .when(project_width >= 84., |item| item.child(div().min_w_0().truncate().child(name.clone())))
+            .when(project_width >= 60., |item| item.child(self.icon("chevron-down", 12., 12., muted)))
+            .child(self.hover_target("jde-title-project", HoverContent::Text(name), HoverOptions::instant()))
+            .on_click(cx.listener(|workbench, event: &ClickEvent, window, cx| {
+                if !event.modifiers().platform {
+                    workbench.execute_command("workbench.action.openRecent", Vec::new(), window, cx);
+                }
+            }));
+        controls = controls.child(self.action_bar_item(bar, "project", project, cx));
+        if let Some((command, icon, label)) = branch {
+            let checkout = command.clone();
+            let enabled = command["id"].as_str().is_some_and(|id| !id.is_empty());
+            let branch = div()
+                .id("jde-title-branch")
+                .debug_selector(|| "jde-title-branch".into())
+                .aria_label(label.to_owned())
+                .flex().items_center().min_w_0().h(px(30.)).gap(px(6.)).px(px(4.))
+                .rounded(px(8.)).text_color(muted).text_size(px(13.))
+                .child(self.icon(icon, 15., 15., muted))
+                .child(div().min_w_0().truncate().child(label.to_owned()))
+                .when(width >= 210., |item| item.child(self.icon("chevron-down", 12., 12., muted)))
+                .child(self.hover_target("jde-title-branch", HoverContent::Text(label.to_owned()), HoverOptions::instant()))
+                .when(enabled, |item| item.cursor_pointer().hover(|item| item.bg(self.color("toolbar.hoverBackground")))
+                    .on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
+                        if !event.modifiers().platform {
+                            drop(workbench.run_dto_command(&checkout, window, cx));
+                        }
+                    })));
+            controls = controls.child(self.action_bar_item(bar, "branch", branch, cx));
+        }
+        controls
+    }
+
+    pub(super) fn preview_command_label(&self, width: f32) -> Div {
+        let label = if self.editor_show_tabs() == "none" && self.editors.active().is_some() {
+            self.command_center_label()
+        } else if crate::nls::is_russian() {
+            "Поиск файлов и команд".to_owned()
+        } else {
+            "Search files and commands".to_owned()
+        };
+        let shortcut = self.keybindings.resolver.lookup_primary_keybinding("workbench.action.showCommands", &self.context_keys)
+            .map(|item| crate::keybindings::label(&item.keybinding)).filter(|_| width >= 270.);
+        let foreground = self.foreground_or("commandCenter.foreground");
+        div().debug_selector(|| "command-center-label".into()).flex().items_center().justify_center()
+            .min_w_0().w_full().gap(px(10.)).px(px(12.)).text_size(px(if self.jde_compact_layout { 13. } else { 14. }))
+            .child(self.icon("search", 18., 16., foreground))
+            .when(width >= 110., |row| row.child(div().min_w_0().truncate().child(label)))
+            .when_some(shortcut, |row, keys| row.child(div().flex_none().h(px(22.)).px(px(6.)).rounded(px(6.))
+                .bg(foreground.opacity(0.10)).text_color(self.foreground_or("descriptionForeground")).text_size(px(12.)).child(keys)))
+    }
+
     pub(super) fn register_title_bar_actions(&mut self) {
         // menuService.ts `createConfigureKeybindingAction` of the command center item, which has no `when`.
         self.commands.register(format!("configureKeybinding/{QUICK_OPEN_WITH_MODES}"), |workbench, _, window, cx| {

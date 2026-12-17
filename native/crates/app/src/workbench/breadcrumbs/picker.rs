@@ -373,10 +373,17 @@ impl Workbench {
             None => f32::from(item.left()) + f32::from(item.size.width) * 0.3 - x,
         }
         .max(0.);
+        // Keep the triangle on the straight section of the rounded edge.
+        let arrow_offset = if cfg!(feature = "jde-preview") { arrow_offset.clamp(14., (width - 14. - 2. * ARROW_SIZE).max(14.)) } else { arrow_offset };
         let rows = self.breadcrumbs_picker_rows(picker);
         self.read_provider_folders(cx);
-        let tree_height = (max_height - 2. * ARROW_SIZE).min(rows.len() as f32 * ROW_HEIGHT);
-        let background = self.color("breadcrumbPicker.background");
+        let inset = if cfg!(feature = "jde-preview") { 6. } else { 0. };
+        let tree_height = (max_height - 2. * ARROW_SIZE - 2. * inset).max(0.).min(rows.len() as f32 * ROW_HEIGHT);
+        let background = self.color(if cfg!(feature = "jde-preview") && self.theme.settings_id.starts_with("JDE ") && !self.theme.kind.is_high_contrast() {
+            "editorWidget.background"
+        } else {
+            "breadcrumbPicker.background"
+        });
         let tree_focused = picker.focus.is_focused(window);
         let indent = self.tree_indent();
         let align_icons = self.file_icons.as_ref().is_some_and(|icons| !icons.has_folder_icons());
@@ -432,7 +439,8 @@ impl Workbench {
                     .pl(px(8. + indent * row.depth as f32))
                     .hover(|row| row.bg(self.color("list.hoverBackground")))
                     .when_some(focus_background.filter(|_| focused), |row, color| row.bg(color))
-                    .when_some(focus_outline.filter(|_| focused), |row, color| row.child(div().absolute().inset_0().rounded(px(4.)).border_1().border_color(color)))
+                    .map(|row| crate::workbench::floating::row(row, self, tree_focused && focused))
+                    .when_some(focus_outline.filter(|_| focused), |row, color| row.child(div().absolute().inset_0().rounded(px(if cfg!(feature = "jde-preview") { 8. } else { 4. })).border_1().border_color(color)))
                     // tree.css: the twistie is shifted 3px right (`translateX(3px)`) inside its 6px padding-right.
                     .when(!collapsed_twistie, |row| row.child(twistie.flex_none().ml(px(3.)).mr(px(3.))))
                     .child(content.debug_selector(move || format!("breadcrumbs-picker-row-contents-{index}")).flex_1().min_w_0().overflow_hidden().whitespace_nowrap())
@@ -470,7 +478,8 @@ impl Workbench {
             .border_1()
             .border_color(self.color("widget.border"))
             // --vscode-shadow-lg, its 12px blur as a sigma of 6.
-            .shadow(vec![gpui::BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
+            .when(!cfg!(feature = "jde-preview"), |panel| panel.shadow(vec![gpui::BoxShadow { color: gpui::rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }]))
+            .when(cfg!(feature = "jde-preview"), |tree| crate::workbench::floating::surface(tree, self, 14.).p(px(inset)))
             .text_color(foreground)
             .child(self.scrollable("breadcrumbs-picker-rows", Some(&picker.scroll), div().id("breadcrumbs-picker-rows").children(row_elements), cx).h(px(tree_height)));
         let widget = div().occlude().flex().flex_col().child(arrow).child(tree);

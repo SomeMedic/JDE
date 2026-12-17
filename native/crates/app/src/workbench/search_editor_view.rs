@@ -14,6 +14,8 @@ use search::ripgrep::Cancellation;
 use serde_json::Value;
 
 use super::Workbench;
+use super::auto_save::SaveReason;
+use super::text_files::{SaveError, SaveOutcome, atomic};
 use super::search_view::SearchField;
 use super::model_events::Cursor;
 use crate::editor::Reveal;
@@ -43,6 +45,8 @@ pub struct SearchEditor {
     pub match_ranges: Vec<TextRange>,
     /// `backingUri`: the `.code-search` file the editor was opened from or saved to.
     pub backing_file: Option<PathBuf>,
+    /// Hash the complete file, including the query header and its original line endings.
+    backing_version: Option<[u8; 32]>,
     cancellation: Option<Arc<Cancellation>>,
     run: Option<Task<()>>,
 }
@@ -258,7 +262,7 @@ impl Workbench {
         let document = self.search_editor_document(&path, &text);
         self.leave_locked_group(SEARCH_EDITOR_SCHEME, &path);
         self.editors.open(document, preview);
-        self.search_editors.insert(path.clone(), SearchEditor { config, match_ranges: Vec::new(), backing_file, cancellation: None, run: None });
+        self.search_editors.insert(path.clone(), SearchEditor { config, match_ranges: Vec::new(), backing_file, backing_version: None, cancellation: None, run: None });
         path
     }
 
@@ -279,11 +283,12 @@ impl Workbench {
                 }
             }
             None => {
-                let (config, text, open_error) = match read_search_editor_file(&file) {
-                    Ok((config, text)) => (config, text, None),
-                    Err(error) => (SearchConfiguration::default(), String::new(), Some(error)),
+                let (config, text, version, open_error) = match read_search_editor_file(&file) {
+                    Ok((config, text, version)) => (config, text, Some(version), None),
+                    Err(error) => (SearchConfiguration::default(), String::new(), None, Some(error)),
                 };
-                self.open_search_editor(config, text, Some(file), !pinned);
+                let path = self.open_search_editor(config, text, Some(file), !pinned);
+                self.search_editors.get_mut(&path).expect("just opened").backing_version = version;
                 self.editors.active_mut().expect("just opened").document_mut().open_error = open_error;
             }
         }
@@ -304,8 +309,9 @@ impl Workbench {
         let editor = self.search_editors.get_mut(path).expect("an open search editor has its state");
         let file = editor.backing_file.clone().expect("only a file's search editor fails to open");
         let document = match read_search_editor_file(&file) {
-            Ok((config, text)) => {
+            Ok((config, text, version)) => {
                 editor.config = config;
+                editor.backing_version = Some(version);
                 self.search_editor_document(path, &text)
             }
             Err(error) => TextDocument { open_error: Some(error), ..self.search_editor_document(path, "") },
@@ -336,36 +342,92 @@ impl Workbench {
     /// `SearchEditorInput.save`: the configuration header and the results written to the backing file, or with
     /// none, `saveAs` to a `.code-search` file picked with the query as its suggested name.
     pub(super) fn save_search_editor(&mut self, path: PathBuf, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+        self.save_search_editor_with(path, SaveReason::Explicit, false, cx)
+    }
+
+    pub(super) fn save_search_editor_with(&mut self, path: PathBuf, reason: SaveReason, save_as: bool, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
-        let search_editor = &self.search_editors[&path];
-        let model = self.editors.model(SEARCH_EDITOR_SCHEME, &path).expect("saving an open model");
-        let version = model.alternative_version_id();
-        let contents = serialize_search_configuration(&search_editor.config) + "\n" + &model.document().lines.join("\n");
-        if let Some(file) = search_editor.backing_file.clone() {
-            let written = std::fs::write(&file, contents).map_err(|error| super::text_files::SaveError::Other(error.to_string()));
-            let _ = sender.send(self.finish_save(SEARCH_EDITOR_SCHEME, &path, version, written, cx));
+        let Some(revision) = self.save_revision(SEARCH_EDITOR_SCHEME, &path) else {
+            let _ = sender.send(false);
+            return receiver;
+        };
+        let editor = &self.search_editors[&path];
+        if !save_as && let Some(file) = editor.backing_file.clone() {
+            let outcome = self.write_search_editor(&path, file, cx);
+            self.text_save_outcome(revision, reason, false, outcome);
+            let _ = sender.send(outcome == SaveOutcome::Written);
             return receiver;
         }
-        let suggested = self.default_file_path().join(suggest_file_name(&search_editor.config.query));
+        // The query lives outside the text model, and a second Save As can rebind
+        // the same model without changing its text version while this picker is up.
+        let config = editor.config.clone();
+        let backing = editor.backing_file.clone();
+        let version = editor.backing_version;
+        let suggested = self.default_file_path().join(suggest_file_name(&config.query));
         let picked = self.pick_file_to_save(suggested, cx);
         cx.spawn(async move |workbench, cx| {
-            let Ok(Some(file)) = picked.await else {
-                let _ = sender.send(false);
-                return;
-            };
-            let written = std::fs::write(&file, contents).map_err(|error| super::text_files::SaveError::Other(error.to_string()));
-            let saved = workbench.update(cx, |workbench, cx| {
-                // The editor can have closed while the dialog was open; the file is written all the same.
-                if let Some(editor) = workbench.search_editors.get_mut(&path).filter(|_| written.is_ok()) {
-                    editor.backing_file = Some(file);
-                    workbench.search_editor_label_changed();
-                }
-                workbench.finish_save(SEARCH_EDITOR_SCHEME, &path, version, written, cx)
+            let picked = picked.await.ok().flatten();
+            let saved = workbench.update(cx, |w, cx| {
+                let outcome = match picked {
+                    None => SaveOutcome::Cancelled,
+                    Some(file) if w.save_revision(SEARCH_EDITOR_SCHEME, &path) == Some(revision)
+                        && w.search_editors.get(&path).is_some_and(|e| e.config == config && e.backing_file == backing && e.backing_version == version) =>
+                    {
+                        w.write_search_editor(&path, file, cx)
+                    }
+                    Some(_) => SaveOutcome::Superseded,
+                };
+                w.text_save_outcome(revision, reason, true, outcome);
+                outcome == SaveOutcome::Written
             });
             let _ = sender.send(saved.unwrap_or(false));
         })
         .detach();
         receiver
+    }
+
+    fn write_search_editor(&mut self, path: &Path, file: PathBuf, cx: &mut Context<Self>) -> SaveOutcome {
+        let Some(model) = self.editors.model(SEARCH_EDITOR_SCHEME, path) else { return SaveOutcome::Superseded };
+        if model.document().open_error.is_some() {
+            return SaveOutcome::Rejected;
+        }
+        let editor = &self.search_editors[path];
+        let version = model.alternative_version_id();
+        let written = (|| {
+            files::unc::check_unc_access(&file).map_err(|error| SaveError::Other(files::unc::provider_message(&error)))?;
+            let target = std::fs::canonicalize(&file).ok();
+            let same_file = |other: &Path| other == file || target.as_ref().is_some_and(|to| std::fs::canonicalize(other).is_ok_and(|from| &from == to));
+            if self.search_editors.iter().any(|(key, other)| key != path && other.backing_file.as_deref().is_some_and(same_file))
+                || self.editors.model("file", &file).is_some()
+                || target.as_ref().is_some_and(|to| self.editors.model("file", to).is_some())
+            {
+                return Err(SaveError::Other(crate::nls::tr("The destination is already open. Close it or choose a different name.").into()));
+            }
+            if self.readonly("file", &file).is_some() {
+                return Err(SaveError::Other(crate::nls::tr("Cannot write to a read-only file or a file without write permission.").into()));
+            }
+            // Picking the original file (or its symlink) must not waive its conflict check.
+            let expected = if editor.backing_file.as_deref().is_some_and(same_file) { editor.backing_version } else { atomic::current_version(&file)? };
+            let contents = serialize_search_configuration(&editor.config) + "\n" + &model.document().lines.join("\n");
+            atomic::write(&file, contents.as_bytes(), |target| atomic::check_version(target, expected), false)?;
+            Ok(crate::editor::disk_version(contents.as_bytes()))
+        })();
+        let (outcome, result) = match written {
+            Ok(hash) => {
+                let editor = self.search_editors.get_mut(path).expect("saving an open search editor");
+                editor.backing_version = Some(hash);
+                if editor.backing_file.as_ref() != Some(&file) {
+                    editor.backing_file = Some(file);
+                    self.search_editor_label_changed();
+                }
+                (SaveOutcome::Written, Ok(()))
+            }
+            // The generic conflict editor would compare the virtual /1 path rather than the backing file.
+            Err(SaveError::ModifiedSince) => (SaveOutcome::Conflict, Err(SaveError::Other(crate::nls::tr("The file changed on disk. Save a copy or reopen the file.").into()))),
+            Err(error) => (SaveOutcome::Rejected, Err(error)),
+        };
+        self.finish_save(SEARCH_EDITOR_SCHEME, path, version, result, cx);
+        outcome
     }
 
     /// `SearchEditorInput.revert`: the backing file read again, or the results emptied; the editor is clean.
@@ -374,12 +436,13 @@ impl Workbench {
         let editor = self.search_editors.get_mut(&path).expect("an open search editor has its state");
         let text = match &editor.backing_file {
             None => String::new(),
-            Some(file) => match std::fs::read_to_string(file).map_err(|error| error.to_string()).and_then(|text| parse_serialized_search_editor(&text)) {
-                Ok((config, text)) => {
+            Some(file) => match read_search_editor_file(file) {
+                Ok((config, text, version)) => {
                     editor.config = config;
+                    editor.backing_version = Some(version);
                     text
                 }
-                Err(error) => return eprintln!("reverting {}: {error}", file.display()),
+                Err(_) => return,
             },
         };
         editor.match_ranges.clear();
@@ -635,7 +698,7 @@ impl Workbench {
 }
 
 /// `parseSavedSearchEditor`: the configuration and results saved in `file`, or the error its editor shows.
-fn read_search_editor_file(file: &Path) -> Result<(SearchConfiguration, String), OpenError> {
+fn read_search_editor_file(file: &Path) -> Result<(SearchConfiguration, String, [u8; 32]), OpenError> {
     let text = std::fs::read_to_string(file).map_err(|error| {
         eprintln!("opening {}: {error}", file.display());
         match error.kind() {
@@ -643,10 +706,11 @@ fn read_search_editor_file(file: &Path) -> Result<(SearchConfiguration, String),
             _ => OpenError::Failed,
         }
     })?;
-    parse_serialized_search_editor(&text).map_err(|error| {
+    let (config, results) = parse_serialized_search_editor(&text).map_err(|error| {
         eprintln!("opening {}: {error}", file.display());
         OpenError::Failed
-    })
+    })?;
+    Ok((config, results, crate::editor::disk_version(text.as_bytes())))
 }
 
 /// searchEditor.ts `FILE_LINE_REGEX`: `^(\S.*):$`.
@@ -669,6 +733,86 @@ fn range_selection(lines: &[String], range: &TextRange) -> Selection {
 
 #[cfg(test)]
 mod tests {
+    use super::{SEARCH_EDITOR_SCHEME, SearchConfiguration, Workbench};
+    use gpui::{TestAppContext, VisualTestContext};
+    use std::{fs, path::{Path, PathBuf}};
+
+    fn workbench<'a>(name: &str, cx: &'a mut TestAppContext) -> (PathBuf, gpui::Entity<Workbench>, &'a mut VisualTestContext) {
+        let root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+        let themes = exthost::scan::scan_extension(&root.join("extensions/theme-defaults"), true).unwrap();
+        let theme = crate::theme::load_theme(&[themes], "Dark Modern").unwrap();
+        let dir = std::env::temp_dir().join(format!("jde-code-search-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (w, cx) = cx.add_window_view(|_, cx| Workbench::new(theme, root, None, crate::languages::Languages::new(&[]), crate::default_settings(), crate::host_sync::HostSync::new(std::sync::mpsc::channel().0), cx));
+        (dir, w, cx)
+    }
+
+    #[gpui::test]
+    fn code_search_save_tracks_the_exact_file_through_save_conflict_and_revert(cx: &mut TestAppContext) {
+        let (dir, w, cx) = workbench("conflict", cx);
+        let file = dir.join("saved.code-search");
+        fs::write(&file, "# Query: alpha\r\n\r\nold").unwrap();
+        w.update_in(cx, |w, window, cx| w.open_search_editor_file(file.clone(), true, window, cx));
+        w.update(cx, |w, cx| {
+            let path = w.active_search_editor().unwrap();
+            w.replace_model_text(SEARCH_EDITOR_SCHEME, &path, "mine".into(), false, cx);
+            assert_eq!(w.save_search_editor(path.clone(), cx).try_recv().unwrap(), Some(true));
+            assert_eq!(fs::read_to_string(&file).unwrap(), "# Query: alpha\n\nmine");
+            w.replace_model_text(SEARCH_EDITOR_SCHEME, &path, "more".into(), false, cx);
+            assert_eq!(w.save_search_editor(path.clone(), cx).try_recv().unwrap(), Some(true));
+            // Same byte count, different header. Comparing just the results would miss this.
+            fs::write(&file, "# Query: other\n\nmore").unwrap();
+            w.replace_model_text(SEARCH_EDITOR_SCHEME, &path, "keep".into(), false, cx);
+            assert_eq!(w.save_search_editor(path.clone(), cx).try_recv().unwrap(), Some(false));
+            assert!(w.editors.active().unwrap().is_dirty());
+            assert_eq!(fs::read_to_string(&file).unwrap(), "# Query: other\n\nmore");
+            w.revert_search_editor(0, cx);
+            w.replace_model_text(SEARCH_EDITOR_SCHEME, &path, "next".into(), false, cx);
+            assert_eq!(w.save_search_editor(path, cx).try_recv().unwrap(), Some(true));
+            assert_eq!(fs::read_to_string(&file).unwrap(), "# Query: other\n\nnext");
+        });
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn code_search_save_as_rechecks_the_model_query_and_destination_after_the_picker(cx: &mut TestAppContext) {
+        let (dir, w, cx) = workbench("picker", cx);
+        let file = dir.join("copy.code-search");
+        let other = dir.join("open.code-search");
+        fs::write(&other, "# Query: open\n\noriginal").unwrap();
+        w.update_in(cx, |w, window, cx| w.open_search_editor_file(other.clone(), true, window, cx));
+        let path = w.update(cx, |w, cx| {
+            let path = w.open_search_editor(SearchConfiguration { query: "first".into(), ..SearchConfiguration::default() }, "initial".into(), None, false);
+            w.editors_changed(cx);
+            path
+        });
+        for step in ["results", "query", "cancel", "open", "save"] {
+            let mut answer = w.update(cx, |w, cx| w.save_search_editor(path.clone(), cx));
+            cx.run_until_parked();
+            w.update(cx, |w, cx| match step {
+                "results" => w.replace_model_text(SEARCH_EDITOR_SCHEME, &path, "latest".into(), false, cx),
+                "query" => w.search_editors.get_mut(&path).unwrap().config.query = "second".into(),
+                _ => {}
+            });
+            cx.simulate_new_path_selection(|_| match step {
+                "cancel" => None,
+                "open" => Some(other.clone()),
+                _ => Some(file.clone()),
+            });
+            cx.run_until_parked();
+            let saved = step == "save";
+            assert_eq!(answer.try_recv().unwrap(), Some(saved), "{step}");
+            assert_eq!(file.exists(), saved);
+            assert_eq!(fs::read_to_string(&other).unwrap(), "# Query: open\n\noriginal");
+            w.read_with(cx, |w, _| {
+                assert_eq!(w.search_editors[&path].backing_file.as_ref(), saved.then_some(&file));
+                assert_eq!(w.editors.model(SEARCH_EDITOR_SCHEME, &path).unwrap().is_dirty(), !saved);
+            });
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# Query: second\n\nlatest");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn file_and_result_lines_match_the_search_editors_regexes() {
         assert!(super::is_file_line("src/a.txt:"));

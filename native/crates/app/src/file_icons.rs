@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use exthost::scan::ScannedExtension;
+use files::glob;
 use gpui::{
     AnyElement, App, Bounds, Div, Edges, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Position, Rgba, Style, TransformationMatrix,
     Window, chromium_baseline, div, img, prelude::*, px, size, svg,
@@ -46,6 +47,7 @@ pub struct FileIconTheme {
     light: Associations,
     high_contrast: Associations,
     definitions: HashMap<String, IconDefinition>,
+    aurora: Option<Box<Aurora>>,
     /// The first font's `size`, relative to the label's font size (150% when unset).
     font_scale: f32,
     /// `usesCurrentColor`: image icons are masks filled with the label color.
@@ -76,6 +78,52 @@ struct IconDefinition {
     /// `iconMaskPath`: its alpha drawn over `image` in the label color.
     mask: Option<PathBuf>,
     color: Option<Rgba>,
+}
+
+/// Aurora 1.1 uses ordered glob rules between exact names and extensions. Compile
+/// them once alongside the theme, without consulting the filesystem for each row.
+struct Aurora {
+    paths: Vec<PathIcon>,
+    light: HashMap<String, String>,
+}
+
+struct PathIcon {
+    matcher: glob::Glob,
+    basename: bool,
+    prefix: String,
+    suffix: String,
+    icon: String,
+}
+
+impl Aurora {
+    fn read(id: &str, document: &Value, definitions: &HashMap<String, IconDefinition>) -> Option<Box<Self>> {
+        if id != "jde-aurora" {
+            return None;
+        }
+        let mut paths = Vec::new();
+        for (pattern, icon) in document["jdePathIcons"].as_object()? {
+            let Some(icon) = icon.as_str().filter(|key| definitions.contains_key(*key)) else { continue };
+            let pattern = pattern.to_lowercase();
+            let name = name_and_parent(&pattern).0;
+            paths.push(PathIcon {
+                matcher: glob::parse(&pattern, glob::Options::default()),
+                basename: !pattern.contains('/'),
+                prefix: name.split('*').next().unwrap_or_default().to_owned(),
+                suffix: name.rsplit('*').next().unwrap_or_default().to_owned(),
+                icon: icon.to_owned(),
+            });
+        }
+        // Light assets change the artwork of a winning association, never its priority.
+        let light = definitions.keys().filter_map(|id| Some((id.strip_prefix("light-")?.to_owned(), id.clone()))).collect();
+        Some(Box::new(Self { paths, light }))
+    }
+
+    fn path_icon(&self, name: &str, path: &str) -> Option<&str> {
+        self.paths.iter().find_map(|rule| {
+            (name.starts_with(&rule.prefix) && name.ends_with(&rule.suffix) && rule.matcher.is_match(if rule.basename { name } else { path }))
+                .then_some(rule.icon.as_str())
+        })
+    }
 }
 
 /// The folder a row shows, as getIconClasses.ts names it: by its name and its parent folder's.
@@ -114,11 +162,13 @@ impl FileIconTheme {
             let color = definition["fontColor"].as_str().and_then(parse_hex);
             definitions.insert(name.clone(), IconDefinition { outline, image, mask, color });
         }
+        let aurora = Aurora::read(id, &document, &definitions);
         Ok(FileIconTheme {
             id: id.to_string(),
             base: Associations::read(&document),
-            light: Associations::read(&document["light"]),
+            light: if aurora.is_some() { Associations::default() } else { Associations::read(&document["light"]) },
             high_contrast: Associations::read(&document["highContrast"]),
+            aurora,
             definitions,
             font_scale,
             uses_current_color: document["usesCurrentColor"] == true,
@@ -129,7 +179,12 @@ impl FileIconTheme {
     /// sitting on the baseline of a line of `font_size` text. `None` when the theme has no glyph for the file.
     pub fn file_icon(&self, path: &Path, language_id: &str, kind: ThemeKind, font_size: f32, line_height: f32, foreground: Rgba) -> Option<Div> {
         path.file_name()?;
-        self.icon(self.definition_id(&path.to_string_lossy().to_lowercase(), language_id, kind)?, font_size, line_height, foreground)
+        self.icon(self.definition_id(&self.icon_path(path), language_id, kind)?, font_size, line_height, foreground)
+    }
+
+    fn icon_path(&self, path: &Path) -> String {
+        let path = path.to_string_lossy().to_lowercase();
+        if self.aurora.is_some() && path.contains('\\') { path.replace('\\', "/") } else { path }
     }
 
     /// fileIconThemeData.ts `hasFolderIcons`: the explorer then draws an icon after each folder's twistie and
@@ -180,7 +235,7 @@ impl FileIconTheme {
 
     /// Specificity as in `definition_id`; `expanded` is `.monaco-tl-twistie.collapsible:not(.collapsed) + .monaco-tl-contents`.
     fn folder_definition_id(&self, folder: FolderIcon, kind: ThemeKind) -> Option<&str> {
-        let path = folder.path.to_string_lossy().to_lowercase();
+        let path = self.icon_path(folder.path);
         let (name, parent) = name_and_parent(&path);
         let mut candidates: Vec<(usize, &String)> = Vec::new();
         for (section, qualifier) in self.sections(kind) {
@@ -208,6 +263,17 @@ impl FileIconTheme {
     /// lowercase; a key's parent folder (`dir/name`) adds its `-name-dir-icon` class.
     fn definition_id(&self, path: &str, language_id: &str, kind: ThemeKind) -> Option<&str> {
         let (name, parent) = name_and_parent(path);
+        if let Some(aurora) = &self.aurora {
+            let id = match aurora.path_icon(name, path) {
+                Some(id) => self.most_specific(named(&self.base.file_names, name, parent)).unwrap_or(id),
+                None => self.file_association(name, parent, language_id, ThemeKind::Dark)?,
+            };
+            return Some(if kind.is_light() { aurora.light.get(id).map_or(id, String::as_str) } else { id });
+        }
+        self.file_association(name, parent, language_id, kind)
+    }
+
+    fn file_association(&self, name: &str, parent: Option<&str>, language_id: &str, kind: ThemeKind) -> Option<&str> {
         let mut candidates: Vec<(usize, &String)> = Vec::new();
         for (section, qualifier) in self.sections(kind) {
             // `.show-file-icons` (+ `.vs` / `.hc-black`) then the classes each selector lists.
@@ -451,6 +517,62 @@ mod tests {
     }
 
     #[test]
+    fn aurora_paths_override_extensions_but_leave_exact_names_and_other_themes_alone() {
+        let document = serde_json::json!({
+            "file": "file",
+            "fileNames": {"settings.json": "settings", ".vscode/settings.json": "workspace"},
+            "fileExtensions": {"json": "json", "conf": "config"},
+            "languageIds": {"json": "json"},
+            "jdePathIcons": {
+                "**/apache/**/*.conf": "apacheconf",
+                "**/.github/hooks/*.json": "jsonc",
+                "tsconfig.*.json": "tsconfig",
+                "Dockerfile.*": "dockerfile",
+                ".env.*": "dotenv",
+                "**/User/profiles/*/snippets/*.json": "snippets",
+                "**/settings.json": "jsonc",
+                "*.broken": "unknown"
+            }
+        });
+        let definitions = ["file", "settings", "workspace", "config", "json", "light-json", "apacheconf", "light-apacheconf", "jsonc", "tsconfig", "dockerfile", "dotenv", "snippets"]
+            .into_iter()
+            .map(|id| (id.to_owned(), IconDefinition { outline: None, image: None, mask: None, color: None }))
+            .collect();
+        let mut theme = FileIconTheme {
+            id: "jde-aurora".into(),
+            base: Associations::read(&document),
+            light: Associations::default(),
+            high_contrast: Associations::default(),
+            aurora: Aurora::read("jde-aurora", &document, &definitions),
+            definitions,
+            font_scale: 1.5,
+            uses_current_color: false,
+        };
+        for (path, expected) in [
+            ("/repo/apache/server.conf", "apacheconf"),
+            ("/repo/apache/sites/prod.conf", "apacheconf"),
+            ("/repo/other/prod.conf", "config"),
+            ("/repo/.github/hooks/tsconfig.app.json", "jsonc"),
+            ("/repo/tsconfig.app.json", "tsconfig"),
+            ("/repo/Dockerfile.production", "dockerfile"),
+            ("/repo/.env.personal", "dotenv"),
+            (r"C:\User\profiles\dev\snippets\user.json", "snippets"),
+            ("/repo/User/profiles/dev/sub/snippets/user.json", "json"),
+            ("/repo/settings.json", "settings"),
+            ("/repo/.vscode/settings.json", "workspace"),
+            ("/repo/test.broken", "file"),
+        ] {
+            assert_eq!(theme.definition_id(&theme.icon_path(Path::new(path)), "", ThemeKind::Dark), Some(expected), "{path}");
+        }
+        assert_eq!(theme.definition_id("/repo/apache/server.conf", "", ThemeKind::Light), Some("light-apacheconf"));
+        assert_eq!(theme.definition_id("/repo/tsconfig.app.json", "json", ThemeKind::Light), Some("tsconfig"));
+        assert_eq!(theme.definition_id("", "json", ThemeKind::Light), Some("light-json"));
+        theme.aurora = Aurora::read("third-party", &document, &theme.definitions);
+        assert_eq!(theme.definition_id("/repo/apache/server.conf", "", ThemeKind::Dark), Some("config"));
+        assert_eq!(theme.definition_id("/repo/tsconfig.app.json", "", ThemeKind::Light), Some("json"));
+    }
+
+    #[test]
     fn keys_with_a_parent_folder_match_inside_that_folder_only() {
         let map = |entries: &[(&str, &str)]| entries.iter().map(|(key, id)| (key.to_string(), id.to_string())).collect();
         let base = Associations {
@@ -463,7 +585,7 @@ mod tests {
             .into_iter()
             .map(|id| (id.to_string(), IconDefinition { outline: None, image: None, mask: None, color: None }))
             .collect();
-        let theme = FileIconTheme { id: String::new(), base, light: Associations::default(), high_contrast: Associations::default(), definitions, font_scale: 1.5, uses_current_color: false };
+        let theme = FileIconTheme { id: String::new(), base, light: Associations::default(), high_contrast: Associations::default(), definitions, aurora: None, font_scale: 1.5, uses_current_color: false };
         assert_eq!(theme.definition_id("/w/package.json", "json", ThemeKind::Dark), Some("_json"));
         assert_eq!(theme.definition_id("/w/app/package.json", "json", ThemeKind::Dark), Some("_app_json"));
         assert_eq!(theme.definition_id("/w/app/nested/package.json", "json", ThemeKind::Dark), Some("_json"));

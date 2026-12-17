@@ -15,18 +15,19 @@ use crate::commands::Outcome;
 use crate::editor::{Position, column_x};
 use crate::terminal::quick_fix::QuickFix;
 
-const UI_FONT: &str = ".SystemUIFont";
+const UI_FONT: &str = if cfg!(feature = "jde-preview") { "JDE Halo Sans" } else { ".SystemUIFont" };
 const FONT_SIZE: f32 = 13.;
 /// cornerRadius-large and cornerRadius-medium.
 const RADIUS: f32 = 8.;
 const ROW_RADIUS: f32 = 6.;
 /// `.action-widget` padding and border.
-const PADDING: f32 = 4.;
+const PADDING: f32 = if cfg!(feature = "jde-preview") { 6. } else { 4. };
 /// `.monaco-list-row` padding `0 12px 0 6px` and the 6px gaps around the 12px icon.
 const ROW_PADDING_LEFT: f32 = 6.;
 const ROW_PADDING_RIGHT: f32 = 12.;
-const ICON_SIZE: f32 = 12.;
-const GAP: f32 = 6.;
+const ICON_SIZE: f32 = if cfg!(feature = "jde-preview") { 14. } else { 12. };
+const GAP: f32 = if cfg!(feature = "jde-preview") { 8. } else { 6. };
+const KEY_PADDING: f32 = if cfg!(feature = "jde-preview") { 5. } else { 0. };
 /// `.action-widget-action-bar`: 4px margin, 1px border, 2px padding and a 22px line.
 const ACTION_BAR_HEIGHT: f32 = 4. + 1. + 2. + 22.;
 /// contextview.ts `getAnchorRect`: a point anchor is a 1px wide, 2px high box.
@@ -305,6 +306,7 @@ impl Workbench {
         let chrome = 2. * PADDING + 2. + if shown.bar.is_empty() { 0. } else { ACTION_BAR_HEIGHT };
         let list_height = shown.list.compute_height(anchor.y, ANCHOR_HEIGHT, window_size.height, chrome, &mut shown.show_above);
         let list_width = shown.list.compute_width(bar_width, |item| row_width(item, &shown.looks, &shown.list, window));
+        let list_width = if cfg!(feature = "jde-preview") { list_width.min((window_size.width - 2. * PADDING - 2.).max(0.)) } else { list_width };
         let size = (list_width + 2. * PADDING + 2., list_height + chrome);
         let shown = self.action_widget.shown.as_ref()?;
         // contextview.ts `layout`: below the anchor's 1x2 box when it fits, else above it, else against the far edge.
@@ -327,6 +329,7 @@ impl Workbench {
                 .pl(px(26.))
                 .pr(px(8.))
                 .flex()
+                .when(cfg!(feature = "jde-preview"), |bar| bar.w(px(list_width)).overflow_hidden())
                 .children(shown.bar.iter().enumerate().map(|(index, (label, _))| {
                     div()
                         .id(("action-widget-bar", index))
@@ -335,6 +338,7 @@ impl Workbench {
                         .line_height(px(22.))
                         .text_color(link)
                         .cursor_pointer()
+                        .when(cfg!(feature = "jde-preview"), |link| link.min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().hover(|link| link.underline()))
                         .child(label.clone())
                         .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, window, cx| {
                             cx.stop_propagation();
@@ -344,6 +348,7 @@ impl Workbench {
         });
         let widget = div()
             .id("action-widget")
+            .debug_selector(|| "action-widget".into())
             .track_focus(&focus)
             .absolute()
             .left(px(left))
@@ -356,8 +361,9 @@ impl Workbench {
             .text_size(px(FONT_SIZE))
             .text_color(self.foreground_or("menu.foreground"))
             .occlude()
-            .when(high_contrast, |widget| widget.bg(self.color("menu.background")))
-            .when(!high_contrast, |widget| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("menu.background")))
+            .map(|widget| super::floating::surface(widget, self, 14.))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
                 // --vscode-shadow-lg blurs 12px; GPUI's blur_radius is the sigma, half the CSS blur.
                 widget.child(self.frosted_glass("menu.background", RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(6.), spread_radius: px(0.), inset: false }])
             })
@@ -397,13 +403,19 @@ impl Workbench {
             .when(!item.disabled, |row| row.cursor_pointer())
             .when_some(foreground, |row, color| row.text_color(color))
             .when(focused, |row| row.bg(self.color("list.hoverBackground")))
+            .map(|row| super::floating::row(row, self, focused))
             .child(self.icon(crate::symbol_icons::svg_name(look.icon), ICON_SIZE, ICON_SIZE, icon_color))
             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().child(item.label.clone().unwrap_or_default()));
         if focused && let Some(border) = selection_border {
             row_element = row_element.border_1().when(shown.mouse_navigation, |row| row.border_dashed()).border_color(border);
         }
         if let Some(keybinding) = &look.keybinding {
-            row_element = row_element.child(div().ml(px(FONT_SIZE / 2.)).text_size(px(12.)).text_color(self.color("descriptionForeground")).child(keybinding.clone()));
+            let key = div().ml(px(FONT_SIZE / 2.)).text_size(px(12.)).text_color(self.color("descriptionForeground"))
+                .when(cfg!(feature = "jde-preview"), |key| key.px(px(KEY_PADDING)).rounded(px(5.)).line_height(px(18.)))
+                .when(cfg!(feature = "jde-preview") && !self.theme.kind.is_high_contrast(), |key| {
+                    key.bg(self.color("keybindingLabel.background")).text_color(self.foreground_or("keybindingLabel.foreground"))
+                });
+            row_element = row_element.child(key.child(keybinding.clone()));
         }
         row_element
             .on_mouse_move(cx.listener(move |workbench, _, _, cx| {
@@ -430,13 +442,14 @@ fn row_width(item: &Item<usize>, looks: &[RowLook], list: &ActionList<usize>, wi
         return padding + text_width(label, 11., FontWeight::SEMIBOLD, window);
     }
     let index = list.all.iter().position(|candidate| std::ptr::eq(candidate, item)).expect("rows come from the list");
-    let keybinding = looks[index].keybinding.as_deref().map_or(0., |keybinding| GAP + FONT_SIZE / 2. + text_width(keybinding, 12., FontWeight::NORMAL, window));
+    let keybinding = looks[index].keybinding.as_deref().map_or(0., |keybinding| GAP + FONT_SIZE / 2. + 2. * KEY_PADDING + text_width(keybinding, 12., FontWeight::NORMAL, window));
     // The empty `.action-item-additional-badges` flex box still takes one more gap (measured 5px wider in 1.147).
     padding + ICON_SIZE + 2. * GAP + text_width(label, FONT_SIZE, FontWeight::NORMAL, window) + keybinding
 }
 
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
-    let font = gpui::Font { weight, ..gpui::font(UI_FONT) };
+    let (family, size) = window.adjusted_text_font(UI_FONT, px(size));
+    let font = gpui::Font { weight, ..gpui::font(family) };
     let run = TextRun { len: text.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
-    f32::from(window.text_system().shape_line(text.to_string().into(), px(size), &[run], None).width)
+    f32::from(window.text_system().shape_line(text.to_string().into(), size, &[run], None).width)
 }

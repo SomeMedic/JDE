@@ -498,12 +498,12 @@ impl Workbench {
         selections.sort_by_key(|range| range.start);
         let mut decorations = Vec::new();
         // `_getMinimapDecorationsInViewport`: a word highlighted all over a long file costs a view column per line.
-        let in_viewport = |line: usize| {
+        let minimap_row = |line| {
             let view_line = editor.view_line(line) + 1;
-            (layout.start_line_number..=layout.end_line_number).contains(&sampling.map_or(view_line, |sampling| sampling.minimap_line(view_line)))
+            sampling.map_or(view_line, |sampling| sampling.minimap_line(view_line))
         };
         if let Some(color) = self.theme.color("minimap.selectionOccurrenceHighlight") {
-            for (line, columns) in editor.highlights.iter().filter(|(line, _)| in_viewport(*line)) {
+            for (line, columns) in editor.highlights_in(layout.start_line_number, layout.end_line_number, minimap_row) {
                 decorations.push((MinimapRange { start: view(*line, columns.start), end: view(*line, columns.end) }, color));
             }
         }

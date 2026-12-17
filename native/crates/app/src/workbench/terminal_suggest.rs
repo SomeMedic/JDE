@@ -11,6 +11,7 @@ use gpui::{AnyElement, Context, FontWeight, HighlightStyle, MouseButton, ScrollE
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::peek_view::UI_FONT;
 use super::terminal_view::grid;
 use crate::commands::Outcome;
 use crate::filters::create_matches;
@@ -18,7 +19,6 @@ use crate::terminal::completion_item::{TerminalCompletion, TerminalCompletionIte
 use crate::terminal::completion_model::{LineContext, TerminalCompletionModel};
 use crate::terminal::completion_service::{self, CompletionProviders, TerminalCompletionList, TerminalCompletionProvider};
 
-const UI_FONT: &str = ".SystemUIFont";
 /// simpleSuggestWidget.ts `_getLayoutInfo`.
 const DEFAULT_WIDTH: f32 = 430.;
 const VISIBLE_ITEMS: usize = 12;
@@ -608,6 +608,7 @@ impl Workbench {
             .border_1()
             .border_color(self.color("editorSuggestWidget.border"))
             .bg(self.color("editorSuggestWidget.background"))
+            .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
             .text_color(self.color("editorSuggestWidget.foreground"))
             .font_family(family.clone())
             .text_size(px(font_size))
@@ -703,6 +704,7 @@ impl Workbench {
             .cursor_pointer()
             .text_color(foreground)
             .when(selected, |row| row.bg(self.color("editorSuggestWidget.selectedBackground")).when_some(outline, |row, outline| row.border_1().border_color(outline)))
+            .when(cfg!(feature = "jde-preview"), |row| super::floating::row(row.mx(px(3.)).pl(px(4.)), self, selected))
             .when(focused && partial, |row| row.border_1().border_color(focus_border))
             .when(!focused, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .on_mouse_down(MouseButton::Left, cx.listener(move |workbench, _, _, cx| {
@@ -809,6 +811,7 @@ impl Workbench {
                 .border_1()
                 .border_color(self.color("editorSuggestWidget.border"))
                 .bg(self.color("editorSuggestWidget.background"))
+                .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, 14.))
                 .text_color(self.color("editorSuggestWidget.foreground"))
                 .font_family(UI_FONT)
                 .text_size(px(13.))

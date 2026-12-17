@@ -41,6 +41,7 @@ const AUXILIARY_BAR_LAST_SIZE_KEY: &str = "workbench.auxiliaryBar.lastNonMaximiz
 
 #[derive(Default)]
 pub(super) struct PartGrid {
+    pub(super) motion: super::motion::Motion,
     /// Laid out on the first render, when the window size the default part sizes come from is known.
     pub(super) grid: Option<Grid>,
     hovered: Option<Sash>,
@@ -496,7 +497,11 @@ impl Workbench {
     fn stored_part_sizes(&self, window_width: f32, window_height: f32, panel: Position) -> PartSizes {
         let storage = self.profile_storage.lock().unwrap();
         let stored = |key: &str, default: f32| storage.get(&format!("{STORAGE_PREFIX}{key}")).and_then(|value| value.parse::<f32>().ok()).unwrap_or(default);
-        let defaults = PartSizes::defaults(window_width, window_height, panel);
+        let defaults = if cfg!(feature = "jde-preview") {
+            PartSizes::preview(window_width, window_height, panel)
+        } else {
+            PartSizes::defaults(window_width, window_height, panel)
+        };
         PartSizes { side_bar: stored("sideBar.size", defaults.side_bar), panel: stored("panel.size", defaults.panel), auxiliary_bar: stored("auxiliaryBar.size", defaults.auxiliary_bar) }
     }
 
@@ -519,7 +524,12 @@ impl Workbench {
     /// and the sashes. A changed `workbench.sideBar.location` moves the parts (`onDidChangeConfiguration`).
     pub(super) fn middle_section(&mut self, viewport: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let status_bar_height = if self.is_status_bar_visible() { self.status_bar_height() } else { 0. };
-        let above = TITLE_BAR_HEIGHT + self.banner_height();
+        let title = if cfg!(feature = "jde-preview") {
+            if self.shows_custom_title_bar(window) { self.title_bar_height(false) } else { 0. }
+        } else {
+            TITLE_BAR_HEIGHT
+        };
+        let above = title + self.banner_height();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height) - above - status_bar_height);
         let activity_bar_visible = self.is_part_visible(Part::ActivityBar);
         let stored = self.stored_arrangement();
@@ -537,21 +547,32 @@ impl Workbench {
             self.rearrange_parts(arrangement, panel_size);
         }
         let activity_bar_visible = self.is_part_visible(Part::ActivityBar);
-        let compact = self.compact_density();
+        let dense = self.compact_density();
+        let compact = dense || cfg!(feature = "jde-preview");
+        let small_rail = dense || self.setting("workbench.activityBar.compact") == true;
         let grid = self.part_grid.grid.as_mut().expect("laid out above");
-        grid.set_compact(compact);
+        if cfg!(feature = "jde-preview") {
+            grid.set_preview_rail(self.jde_compact_layout, small_rail);
+        } else {
+            grid.set_compact(dense);
+        }
         grid.layout(width, height);
         grid.set_surroundings(Surroundings { above, below: status_bar_height, edge_snapping: window.is_fullscreen() });
         grid.set_visible(Part::ActivityBar, activity_bar_visible);
         let arrangement = grid.arrangement();
         let parts = grid.bounds();
-        let sashes = grid.sashes();
         let dragging = grid.dragged_sash().is_some();
         if self.is_part_visible(Part::SideBar) {
             let bottom_gap = if compact { 0. } else { super::layout::CARD_MARGIN };
             self.layout_view_panes(parts.iter().find(|(part, _)| *part == Part::SideBar).map_or(height, |(_, [_, _, _, h])| *h) - bottom_gap, cx);
         }
         self.sync_tree_views(cx);
+        if cfg!(feature = "jde-preview")
+            && let Some(layer) = self.moving_grid(super::motion::Places::new(&parts, arrangement, [width, height]), dragging, cx)
+        {
+            return div().relative().h(px(height)).flex_none().child(layer);
+        }
+        let sashes = self.part_grid.grid.as_ref().expect("laid out above").sashes();
         let mut section = div().relative().h(px(height)).flex_none();
         for &(part, rect) in &parts {
             let [left, top, right, bottom] = if compact { [0.; 4] } else { card_margins(part, rect, &parts, arrangement, width, height, false) };
@@ -568,9 +589,9 @@ impl Workbench {
             section = section.child(self.edge_scrollbar_gutter(width - gutter, top, gutter, bottom - top, cx));
         }
         let section = section
-            .children(sashes.into_iter().map(|(sash, state, bounds)| self.part_sash(sash, state, bounds, cx)))
+            .children(sashes.into_iter().map(|(sash, state, bounds)| self.part_sash(sash, state, bounds, 0., cx)))
             .when(dragging, |section| section.child(self.part_sash_drag(cx)))
-            .child(self.gripper_activity(cx));
+            .when(!cfg!(feature = "jde-preview"), |section| section.child(self.gripper_activity(cx)));
         section
     }
 
@@ -633,7 +654,7 @@ impl Workbench {
     }
 
     /// A `.monaco-sash` of the grid (sash.css): mac cursors, `sash.hoverBorder` after the hover delay and while dragged.
-    fn part_sash(&self, sash: Sash, state: SashState, [x, y, width, height]: [f32; 4], cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn part_sash(&self, sash: Sash, state: SashState, [x, y, width, height]: [f32; 4], presented_offset: f32, cx: &mut Context<Self>) -> AnyElement {
         if state == SashState::Disabled {
             return div().into_any_element();
         }
@@ -651,6 +672,15 @@ impl Workbench {
             .top(px(y))
             .w(px(width))
             .h(px(height))
+            // The hairline stays inside the full drag target. A disabled sash never draws a line.
+            .when(cfg!(feature = "jde-preview"), |sash| {
+                let rule = div().absolute().bg(self.theme.color("contrastBorder").unwrap_or_else(|| self.color("panel.border")));
+                sash.child(if vertical {
+                    rule.left(px((width / 2.).floor())).w(px(1.)).h_full()
+                } else {
+                    rule.top(px((height / 2.).floor())).h(px(1.)).w_full()
+                })
+            })
             // sashHandles.css: compact cards meet edge to edge, without grips.
             .when(!active && !compact && !self.part_grid.grippers_hidden, |element| element.child(self.sash_gripper(vertical, width, height)))
             .children(self.sash_highlight(id, active, div().absolute().top_0().left_0().right_0().bottom(px(highlight_inset)).rounded(px(self.sash_hover_size() / 2.))));
@@ -691,8 +721,14 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |workbench, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    let position = if vertical { event.position.x } else { event.position.y };
-                    workbench.part_grid.grid.as_mut().expect("sashes are drawn with the grid").start_sash_drag(sash, f32::from(position), event.modifiers.alt);
+                    let position = f32::from(if vertical { event.position.x } else { event.position.y });
+                    let grid = workbench.part_grid.grid.as_mut().expect("sashes are drawn with the grid");
+                    // The grid already has its final size. A press on a moving seam takes
+                    // over where it is being drawn, retaining the grab point within the sash.
+                    grid.start_sash_drag(sash, position - presented_offset, event.modifiers.alt);
+                    if presented_offset != 0. {
+                        grid.drag_sash(position, event.modifiers.alt);
+                    }
                     cx.notify();
                 }),
             )

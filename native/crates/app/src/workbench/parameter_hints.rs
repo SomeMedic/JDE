@@ -11,6 +11,7 @@ use gpui::{AnyElement, Bounds, BoxShadow, Context, FontWeight, MouseButton, Scro
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::peek_view::UI_FONT;
 use super::editor_message::horizontal_in_page;
 use super::markdown_view::MarkdownStyle;
 use crate::commands::Outcome;
@@ -24,11 +25,10 @@ const DELAY: Duration = Duration::from_millis(120);
 const INVOKE: u64 = 1;
 const TRIGGER_CHARACTER: u64 = 2;
 const CONTENT_CHANGE: u64 = 3;
-const UI_FONT: &str = ".SystemUIFont";
 /// `--monaco-monospace-font`, the font of the overload counter.
 const MONOSPACE_FONT: &str = "Menlo";
 /// cornerRadius-large.
-const RADIUS: f32 = 8.;
+const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
 
 #[derive(Default)]
 pub(super) struct ParameterHints {
@@ -426,6 +426,7 @@ impl Workbench {
             .border_color(border)
             .rounded(px(RADIUS))
             .bg(self.color("editorHoverWidget.background"))
+            .when(!high_contrast, |widget| super::floating::surface(widget, self, RADIUS))
             .text_color(self.foreground_or("editorHoverWidget.foreground"))
             .font_family(UI_FONT)
             .text_size(px(font.size))
@@ -433,7 +434,7 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
-            .when(!high_contrast, |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
                 widget.shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }])
             })
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())

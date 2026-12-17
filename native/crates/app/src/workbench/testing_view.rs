@@ -307,10 +307,15 @@ impl Workbench {
         }
     }
 
+    /// Preview keeps Testing reachable before the first adapter registers, using its real welcome view.
+    pub(super) fn testing_explorer_available(&self) -> bool {
+        cfg!(feature = "jde-preview") || !self.testing.controllers.is_empty()
+    }
+
     /// Whether Testing has a view: the Test Explorer once a controller registers (its `when` is
     /// `testing.providerCount > 0`), or a view contributed to `test`.
     pub(super) fn testing_container_shown(&self) -> bool {
-        !self.testing.controllers.is_empty() || self.shown_views_of("test").iter().any(|view| self.stays_in(view, super::view_locations::TESTING_CONTAINER))
+        self.testing_explorer_available() || self.shown_views_of("test").iter().any(|view| self.stays_in(view, super::view_locations::TESTING_CONTAINER))
     }
 
     /// The Test Explorer pane: the welcome while no test is found, else the tests tree with the view's actions.
@@ -498,18 +503,13 @@ impl Workbench {
     }
 
     fn testing_button(&self, label: &str, command: &'static str, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        div()
+        super::views_welcome::sidebar_button()
             .id(command)
-            .h(px(26.))
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
+            .debug_selector(|| command.to_owned())
             .bg(self.color("button.background"))
             .text_color(self.color("button.foreground"))
             .cursor_pointer()
-            .child(label.to_owned())
+            .child(div().debug_selector(|| "testing-welcome-label".into()).min_w_0().w_full().child(label.to_owned()))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 workbench.execute_command(command, Vec::new(), window, cx);
             }))

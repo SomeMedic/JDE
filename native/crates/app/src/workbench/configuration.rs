@@ -37,6 +37,8 @@ impl Workbench {
         watcher.on_error(self.watch_errors.clone());
         self.settings_watcher.watcher = Some(watcher);
         self.sync_settings_watches();
+        #[cfg(feature = "jde-preview")]
+        self.notify_settings_document_errors(cx);
         cx.spawn_in(window, async move |workbench, cx| {
             while receiver.next().await.is_some() {
                 let reloaded = workbench.update_in(cx, |workbench, window, cx| {
@@ -131,6 +133,8 @@ impl Workbench {
                 let _ = workbench.update(cx, |workbench, cx| {
                     let before = workbench.model_creation_options();
                     let change = workbench.settings.lock().unwrap().set_provider_folder(&folder, files);
+                    #[cfg(feature = "jde-preview")]
+                    workbench.notify_settings_document_errors(cx);
                     if !change.keys.is_empty() {
                         workbench.configuration_changed(&change, before, cx);
                     }
@@ -181,11 +185,27 @@ impl Workbench {
         self.reload_settings_files(None, cx);
     }
 
+    #[cfg(feature = "jde-preview")]
+    fn notify_settings_document_errors(&mut self, cx: &mut Context<Self>) {
+        use crate::notifications::{Notification, Severity};
+        let errors = {
+            let mut settings = self.settings.lock().unwrap();
+            settings.set_russian_messages(crate::nls::is_russian());
+            settings.take_document_errors()
+        };
+        for error in errors {
+            self.notify(Notification::new(Severity::Error, error));
+            cx.notify();
+        }
+    }
+
     /// `reload_changed_settings_files`; a workspace file whose folders changed changes the window's folders, the
     /// extension host restarting with `window`.
     fn reload_settings_files(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let before = self.model_creation_options();
         let change = self.settings.lock().unwrap().reload_changed_files();
+        #[cfg(feature = "jde-preview")]
+        self.notify_settings_document_errors(cx);
         let folders_changed = self.settings.lock().unwrap().workspace.as_ref().map(|workspace| &workspace.folders) != self.workspace().map(|workspace| &workspace.folders);
         if folders_changed {
             return self.workspace_folders_changed(&change.unwrap_or_default(), before, window, cx);
@@ -221,6 +241,18 @@ impl Workbench {
 
     /// `onDidChangeConfiguration` listeners of the workbench for a change already in the settings model.
     pub(super) fn configuration_changed(&mut self, change: &Change, before: Vec<CreationOptions>, cx: &mut Context<Self>) {
+        self.apply_configuration_change(change, before, None, cx);
+    }
+
+    /// Only a write from the settings editor can identify the exact row it just changed.
+    /// File watchers, profiles, policies and extension registrations still refresh the full model.
+    pub(super) fn apply_configuration_change(&mut self, change: &Change, before: Vec<CreationOptions>, edited_key: Option<&str>, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-preview")]
+        if affects(change, "jde.ui") {
+            self.ui_font = super::ui_font::UiFont::read(&self.settings.lock().unwrap());
+        }
+        #[cfg(feature = "jde-preview")]
+        self.notify_settings_document_errors(cx);
         self.host.send_configuration_change(&self.settings.lock().unwrap(), change);
         if affects(change, "window.zoomLevel") || (affects(change, "window.zoomPerWindow") && self.setting("window.zoomPerWindow") == false) {
             self.pending_window_zoom = Some(self.configured_window_zoom());
@@ -330,7 +362,8 @@ impl Workbench {
         if ["http.proxy", "http.noProxy", "http.proxyAuthorization"].iter().any(|key| affects(change, key)) {
             self.apply_proxy_settings();
         }
-        self.settings_editor_configuration_changed(cx);
+        let single_edit = edited_key.filter(|key| change.overrides.is_empty() && matches!(change.keys.as_slice(), [changed] if changed.as_str() == *key));
+        self.refresh_settings_after_change(single_edit, cx);
         cx.notify();
     }
 

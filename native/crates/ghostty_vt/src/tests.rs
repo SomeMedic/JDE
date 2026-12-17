@@ -34,6 +34,17 @@ fn wide_characters_and_combining_marks_keep_their_cells() {
 }
 
 #[test]
+fn selection_ending_in_wide_padding_copies_the_next_grapheme_once() {
+    let mut term = term(4, 3);
+    term.advance("abc界\u{301}x".as_bytes());
+    let at = |line, column| Point::new(Line(line), Column(column));
+    assert!(term.cell(at(0, 3)).flags.contains(Flags::LEADING_WIDE_CHAR_SPACER));
+    assert_eq!(term.bounds_to_string(at(0, 0), at(0, 3)), "abc界\u{301}");
+    assert_eq!(term.bounds_to_string(at(0, 0), at(1, 2)), "abc界\u{301}x");
+    assert_eq!(term.bounds_to_string(at(1, 1), at(1, 1)), "界\u{301}");
+}
+
+#[test]
 fn the_viewport_rows_match_the_rows_read_one_cell_at_a_time() {
     let mut term = term(10, 4);
     for _ in 0..6 {

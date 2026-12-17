@@ -230,3 +230,31 @@ fn compact_density_narrows_the_rail_and_centers_the_sashes() {
     grid.set_compact(false);
     assert_eq!(bounds(&grid, Part::ActivityBar)[2], 52.);
 }
+
+#[test]
+fn preview_workspace_matches_both_approved_window_sizes() {
+    for (width, height, rail, tree, panel) in [
+        (1440., 900., 62., 246., 209.),
+        (1152., 720., 56., 224., 185.),
+    ] {
+        let middle = height - crate::workbench::PREVIEW_TITLE_HEIGHT - 28.;
+        let sizes = PartSizes::preview(width, height, Position::Bottom);
+        let mut grid = Grid::new(width, middle, sizes, Arrangement::default(), |part| part != Part::AuxiliaryBar);
+        grid.set_preview_rail(super::is_narrow(width), false);
+        let start = rail + tree;
+        assert_eq!(bounds(&grid, Part::ActivityBar), [0., 0., rail, middle]);
+        assert_eq!(bounds(&grid, Part::SideBar), [rail, 0., tree, middle]);
+        assert_eq!(bounds(&grid, Part::Editor), [start, 0., width - start, middle - panel]);
+        assert_eq!(bounds(&grid, Part::Panel), [start, middle - panel, width - start, panel]);
+        grid.resize(Part::SideBar, 267.);
+        grid.resize(Part::Panel, 203.);
+        grid.set_visible(Part::Panel, false);
+        grid.set_visible(Part::SideBar, false);
+        assert_eq!(bounds(&grid, Part::Editor), [rail, 0., width - rail, middle]);
+        grid.set_visible(Part::SideBar, true);
+        grid.set_visible(Part::Panel, true);
+        grid.set_preview_rail(!super::is_narrow(width), false);
+        assert_eq!(grid.size(Part::SideBar), 267.);
+        assert_eq!(grid.size(Part::Panel), 203.);
+    }
+}

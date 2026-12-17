@@ -29,6 +29,14 @@ const CONFIGURE_TRUST_COMMAND_ID: &str = "workbench.trust.configure";
 const LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID: &str = "workbench.extensions.action.listWorkspaceUnsupportedExtensions";
 const LEARN_MORE_URL: &str = "https://aka.ms/vscode-workspace-trust";
 
+#[cfg(feature = "jde-preview")]
+fn restricted_mode_tooltip() -> String {
+    crate::nls::format(
+        "**Restricted Mode**\n\nTasks and debugging are disabled. [Some extensions have limited functionality](command:{0}).\n\n[Manage](command:{1}) · [Learn More]({2})",
+        &[LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID, MANAGE_TRUST_COMMAND_ID, LEARN_MORE_URL],
+    )
+}
+
 impl Workbench {
     pub(super) fn register_workspace_trust_commands(&mut self) {
         self.commands.register(CONFIGURE_TRUST_COMMAND_ID, |workbench, _, window, cx| {
@@ -340,7 +348,6 @@ impl Workbench {
         if self.workspace_trust.is_trusted() {
             return None;
         }
-        let target = self.trust_target_dative();
         let entry = StatusEntry {
             entry_id: "status.workspaceTrust".into(),
             extension_id: None,
@@ -357,7 +364,10 @@ impl Workbench {
             secondary: 0,
             show_progress: false,
         };
-        let tooltip = crate::nls::format("Running in Restricted Mode\n\nSome [features are disabled](command:{0}) because this [{1} is not trusted](command:{2}).", &[LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID, target, MANAGE_TRUST_COMMAND_ID]);
+        #[cfg(feature = "jde-preview")]
+        let tooltip = restricted_mode_tooltip();
+        #[cfg(not(feature = "jde-preview"))]
+        let tooltip = crate::nls::format("Running in Restricted Mode\n\nSome [features are disabled](command:{0}) because this [{1} is not trusted](command:{2}).", &[LIST_UNSUPPORTED_EXTENSIONS_COMMAND_ID, self.trust_target_dative(), MANAGE_TRUST_COMMAND_ID]);
         // Drawn first on the left: `first-visible-item`.
         let item = self.extension_status_item(&entry, true, foreground, cx);
         Some(item.child(self.hover_target("status.workspaceTrust", HoverContent::Markdown(json!({ "value": tooltip, "isTrusted": true, "supportThemeIcons": true })), HoverOptions::status_bar())))
@@ -369,7 +379,19 @@ impl Workbench {
         if self.workspace_trust.is_trusted() || self.workspace_trust.startup_prompt_open {
             return None;
         }
+        #[cfg(not(feature = "jde-preview"))]
         let setting = self.setting("security.workspace.trust.banner");
+        #[cfg(feature = "jde-preview")]
+        let setting = {
+            let (value, source, _) = self.settings.lock().unwrap().configuration.effective_setting("security.workspace.trust.banner", &Default::default());
+            // Only the default warning moves to the shield. An explicit "untilDismissed" still requests a banner.
+            if source == config::configuration::ValueSource::Default && self.is_status_bar_visible()
+                && !self.hidden_status_entries().iter().any(|id| id == "status.workspaceTrust")
+            {
+                return None;
+            }
+            value.unwrap_or_default()
+        };
         let dismissed = self.workspace_storage.lock().unwrap().get(BANNER_DISMISSED_KEY) == Some("true");
         if setting == "never" || (setting == "untilDismissed" && dismissed) {
             return None;

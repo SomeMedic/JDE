@@ -837,7 +837,7 @@ impl Workbench {
     }
 
     fn ghost_text_row(&self, text: String, italic: bool) -> gpui::Div {
-        let mut row = div().flex().items_center().whitespace_nowrap().when(italic, |row| row.italic()).font_family(self.editors.active().map_or(EDITOR_FONT, |editor| self.editor_font_family(editor))).text_color(self.foreground_or("editorGhostText.foreground"));
+        let mut row = div().flex().items_center().whitespace_nowrap().when(italic, |row| row.italic()).fixed_font_family(self.editors.active().map_or(EDITOR_FONT, |editor| self.editor_font_family(editor))).text_color(self.foreground_or("editorGhostText.foreground"));
         if let Some(background) = self.theme.color("editorGhostText.background") {
             row = row.bg(background);
         }
@@ -992,8 +992,9 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
-            .when(high_contrast, |widget| widget.bg(self.color("editorHoverWidget.background")))
-            .when(!high_contrast, |widget| {
+            .when(high_contrast || cfg!(feature = "jde-preview"), |widget| widget.bg(self.color("editorHoverWidget.background")))
+            .when(!high_contrast, |widget| super::floating::surface(widget, self, 10.))
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
                 // --vscode-shadow-lg under frostedGlass.css's `.monaco-hover`.
                 widget.child(self.frosted_glass("editorHoverWidget.background", RADIUS)).shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }])
             })

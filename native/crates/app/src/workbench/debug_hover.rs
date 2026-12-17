@@ -483,7 +483,8 @@ impl Workbench {
             .occlude()
             .when(measured.is_none(), |widget| widget.invisible())
             // --vscode-shadow-lg.
-            .shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }])
+            .when(!cfg!(feature = "jde-preview") || self.theme.kind.is_high_contrast(), |widget| widget.shadow(vec![BoxShadow { color: rgba(0x00000024).into(), offset: point(px(0.), px(0.)), blur_radius: px(12.), spread_radius: px(0.), inset: false }]))
+            .when(!self.theme.kind.is_high_contrast(), |widget| super::floating::surface(widget, self, radius))
             .on_mouse_move(cx.listener(|workbench, event: &MouseMoveEvent, window, cx| {
                 workbench.debug_hover_mouse_moved(MouseTarget::Widget, event.position, event.modifiers, event.pressed_button.is_some(), window, cx);
             }))

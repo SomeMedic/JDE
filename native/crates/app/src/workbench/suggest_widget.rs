@@ -19,7 +19,7 @@ use crate::suggest::CompletionItem;
 use crate::symbol_icons::completion_kind_icon;
 
 /// cornerRadius-large.
-const RADIUS: f32 = 8.;
+const RADIUS: f32 = if cfg!(feature = "jde-preview") { 14. } else { 8. };
 /// `getLayoutInfo`: the default size shows 12 items; the widget keeps 22px from the window's edges.
 const VISIBLE_ITEMS: usize = 12;
 const DEFAULT_WIDTH: f32 = 430.;
@@ -431,6 +431,7 @@ impl Workbench {
             .border_color(self.color("editorSuggestWidget.border"))
             .rounded(px(RADIUS))
             .bg(self.color("editorSuggestWidget.background"))
+            .when(!high_contrast, |widget| super::floating::surface(widget, self, RADIUS))
             .text_color(self.foreground_or("editorSuggestWidget.foreground"))
             .font_family(font.family)
             .font_weight(font.weight)
@@ -439,7 +440,7 @@ impl Workbench {
             .cursor_default()
             .occlude()
             .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            .when(!high_contrast, |widget| {
+            .when(!high_contrast && !cfg!(feature = "jde-preview"), |widget| {
                 // `box-shadow: 0 2px 8px var(--vscode-widget-shadow)`; GPUI's blur radius is half the CSS blur.
                 widget.shadow(vec![BoxShadow { color: self.color("widget.shadow").into(), offset: point(px(0.), px(2.)), blur_radius: px(4.), spread_radius: px(0.), inset: false }])
             });
@@ -623,8 +624,9 @@ impl Workbench {
             .border_color(self.color("editorSuggestWidget.border"))
             .rounded(px(RADIUS))
             .bg(self.color("editorSuggestWidget.background"))
+            .when(!high_contrast, |widget| super::floating::surface(widget, self, RADIUS))
             .text_color(self.foreground_or("editorSuggestWidget.foreground"))
-            .font_family(".SystemUIFont")
+            .font_family(super::peek_view::UI_FONT)
             .text_size(px(font.size))
             .cursor_default()
             .occlude()
@@ -832,7 +834,8 @@ impl Workbench {
             let row = self.suggest_row(font, &item, index, focused == Some(index), frozen, cx);
             // roundedCorners.css: rows are 4px; suggestWidget.css clips the list to the widget's 8px inner corners, which
             // GPUI cannot, so the first and last rows take them; the last row keeps 4px above the status bar.
-            list = list.child(row.rounded(px(4.)).when(offset == 0, |row| row.rounded_t(px(RADIUS))).when(offset + 1 == shown && !with_status_bar, |row| row.rounded_b(px(RADIUS))));
+            let row = super::floating::row(row.rounded(px(4.)), self, focused == Some(index));
+            list = list.child(row.when(offset == 0, |row| row.rounded_t(px(RADIUS))).when(offset + 1 == shown && !with_status_bar, |row| row.rounded_b(px(RADIUS))));
         }
         list.child(self.list_scroll_layer(super::list_scroll::ListId::Suggest, cx))
     }
@@ -889,6 +892,7 @@ impl Workbench {
             .children(details.filter(|_| show_details).map(|details| div().ml(px(font.size * 0.85 * 1.1)).text_size(px(font.size * 0.85)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(foreground).child(details.replace(['\r', '\n'], ""))));
         div()
             .id(("suggest-row", index))
+            .when(cfg!(feature = "jde-preview"), |row| row.mx(px(3.)).pl(px(4.)))
             .flex()
             .flex_none()
             .h(px(font.line_height))

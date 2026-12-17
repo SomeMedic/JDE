@@ -5,6 +5,9 @@
 #[cfg(test)]
 mod tests;
 
+mod catalog;
+#[cfg(feature = "jde-preview")]
+pub use catalog::setting_help;
 pub mod lists;
 pub mod validation;
 
@@ -14,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
-use config::configuration::{Configuration, Inspected, Overrides};
+use config::configuration::{Configuration, Inspected, Overrides, ValueSource};
 use config::model::ConfigurationModel;
 use config::registry::{APPLICATION_SCOPES, FOLDER_SCOPES, Scope, WORKSPACE_SCOPES};
 use config::service::Target;
@@ -241,6 +244,8 @@ pub struct Group {
 pub struct Model {
     pub settings: Vec<Setting>,
     pub root: Group,
+    index: HashMap<String, usize>,
+    search_index: Vec<catalog::SearchEntry>,
 }
 
 impl Model {
@@ -253,7 +258,11 @@ impl Model {
             let mut indexes = Vec::new();
             for setting in &group.settings {
                 indexes.push(settings.len());
-                settings.push(setting.clone());
+                let mut setting = setting.clone();
+                if cfg!(feature = "jde-preview") {
+                    catalog::localize(&mut setting);
+                }
+                settings.push(setting);
             }
             group_indexes.push(indexes);
         }
@@ -276,11 +285,13 @@ impl Model {
         }
         let extension_groups: Vec<(&SettingsGroup, &Vec<usize>)> = groups.iter().zip(&group_indexes).filter(|(group, _)| group.extension_id.is_some()).collect();
         children.push(extensions_group(&extension_groups, &settings, exclude_advanced, extension_name));
-        Model { settings, root: Group { id: "root".into(), label: "root".into(), settings: Vec::new(), children } }
+        let index = settings.iter().enumerate().map(|(i, s)| (s.key.clone(), i)).collect();
+        let search_index = if cfg!(feature = "jde-preview") { settings.iter().map(catalog::SearchEntry::new).collect() } else { Vec::new() };
+        Model { settings, root: Group { id: "root".into(), label: "root".into(), settings: Vec::new(), children }, index, search_index }
     }
 
     pub fn index_of(&self, key: &str) -> Option<usize> {
-        self.settings.iter().position(|setting| setting.key == key)
+        self.index.get(key).copied()
     }
 
     /// settingsTreeModels.ts `createSettingsTreeGroupElement`: a deprecated setting leaves the tree and the TOC
@@ -646,6 +657,12 @@ fn display_category(category: &str) -> String {
 /// `settingKeyToDisplayFormat`: the category before the last dot, trimmed of what the group id says, and the label.
 pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_setting: bool) -> (String, String) {
     let display_label = match key {
+        #[cfg(feature = "jde-preview")]
+        "jde.ui.fontFamily" => Some("Interface Font"),
+        #[cfg(feature = "jde-preview")]
+        "jde.ui.fontSize" => Some("Interface Font Size"),
+        #[cfg(feature = "jde-preview")]
+        "jde.winter.snow" => Some("Falling Snow"),
         "chat.agent.sandbox.network.allowNetwork" => Some("Allow Outbound Connections"),
         "chat.agent.sandbox.allowUnsandboxedCommands" => Some("Allow Sandbox Bypass"),
         "chat.agent.sandbox.mcpServers" => Some("Sandbox MCP Servers"),
@@ -662,6 +679,9 @@ pub fn setting_key_to_display_format(key: &str, group_id: &str, is_language_tag_
     };
     let group_id = group_id.replace('/', ".");
     let category = display_category(&trim_category_for_group(category, &group_id));
+    if !is_language_tag_setting && nls::is_russian() && let Some(label) = catalog::title(key) {
+        return (category, label.to_owned());
+    }
     if let Some(label) = display_label {
         return (category, tr(label).to_string());
     }
@@ -808,6 +828,10 @@ pub fn find_matches(search: &str, setting: &Setting, value: Option<&Value>) -> (
     let mut key_words = key_to_label(&setting.key);
     // Keep searches by English names and raw ids working alongside translated labels.
     if nls::is_russian() && setting.overrides.is_empty() && !search.is_ascii() {
+        if let Some(title) = catalog::title(&setting.key) {
+            key_words.push(' ');
+            key_words.push_str(title);
+        }
         for part in setting.key.split('.') {
             if let Some(name) = setting_name(part) {
                 key_words.push(' ');
@@ -874,14 +898,13 @@ pub fn find_matches(search: &str, setting: &Setting, value: Option<&Value>) -> (
 
 /// `_keyToLabel`.
 fn key_to_label(key: &str) -> String {
-    let separators = regex::Regex::new(r"[-._]").expect("valid");
-    let label = separators.replace_all(key, " ");
-    let camel = regex::Regex::new(r"([a-z]+)([A-Z])").expect("valid");
-    let label = camel.replace_all(&label, "$1 $2");
-    let letters_digits = regex::Regex::new(r"([A-Za-z]+)(\d+)").expect("valid");
-    let label = letters_digits.replace_all(&label, "$1 $2");
-    let digits_letters = regex::Regex::new(r"(\d+)([A-Za-z]+)").expect("valid");
-    digits_letters.replace_all(&label, "$1 $2").to_lowercase()
+    static CAMEL: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"([a-z]+)([A-Z])").expect("valid"));
+    static LETTERS_DIGITS: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"([A-Za-z]+)(\d+)").expect("valid"));
+    static DIGITS_LETTERS: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(\d+)([A-Za-z]+)").expect("valid"));
+    let label = key.replace(['-', '.', '_'], " ");
+    let label = CAMEL.replace_all(&label, "$1 $2");
+    let label = LETTERS_DIGITS.replace_all(&label, "$1 $2");
+    DIGITS_LETTERS.replace_all(&label, "$1 $2").to_lowercase()
 }
 
 /// `_toAlphaNumeric`.
@@ -901,6 +924,9 @@ pub fn local_search(filter: &str, model: &Model, groups: &[SettingsGroup], value
     let filter = clean_filter(filter);
     if filter.is_empty() {
         return None;
+    }
+    if cfg!(feature = "jde-preview") {
+        return Some(catalog::search(&filter, model, groups, value_of));
     }
     let title_pattern = regex::RegexBuilder::new(&regex::escape(&filter)).case_insensitive(true).build().expect("escaped");
     let mut matches = Vec::new();
@@ -974,6 +1000,10 @@ pub fn toc_order(model: &Model) -> Vec<Option<usize>> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Inspection {
     pub value: Value,
+    /// Actual value seen by the editor, independent of which scope is being edited.
+    pub effective_value: Value,
+    pub source: &'static str,
+    pub source_language: bool,
     pub default_value: Value,
     pub is_configured: bool,
     /// `overriddenScopeList`: `user:` or `workspace:`, then `<scope>:<language>`, where another scope sets it.
@@ -989,9 +1019,27 @@ pub struct Inspection {
 /// whose `[language]` block the value is read from.
 pub fn inspect_setting(configuration: &Configuration, key: &str, target: Target, folder: Option<&Path>, language: Option<&str>) -> Inspection {
     let inspected = configuration.inspect(key, &Overrides { resource: folder, override_identifier: None });
+    let (effective_value, source, source_language) = configuration.effective_setting(key, &Overrides { resource: folder, override_identifier: language });
+    let effective_value = effective_value.unwrap_or(Value::Null);
+    let source = match (source, nls::is_russian()) {
+        (ValueSource::Default, false) => "Default",
+        (ValueSource::Default, true) => "По умолчанию",
+        (ValueSource::Application, false) => "All Profiles",
+        (ValueSource::Application, true) => "Все профили",
+        (ValueSource::User, false) => "User",
+        (ValueSource::User, true) => "Пользователь",
+        (ValueSource::Workspace, false) => "Workspace",
+        (ValueSource::Workspace, true) => "Рабочая область",
+        (ValueSource::Folder, false) => "Folder",
+        (ValueSource::Folder, true) => "Папка",
+        (ValueSource::Policy, false) => "Policy",
+        (ValueSource::Policy, true) => "Политика",
+    };
     let target_layer = |inspected: &Inspected| match target {
         Target::Workspace => inspected.workspace.clone(),
         Target::WorkspaceFolder => inspected.workspace_folder.clone(),
+        Target::Application if inspected.application.value.is_some() => inspected.application.clone(),
+        Target::User | Target::UserLocal if inspected.user_local.value.is_none() && inspected.application.value.is_some() => inspected.application.clone(),
         _ => inspected.user_local.clone(),
     };
     let selected = target_layer(&inspected);
@@ -1002,14 +1050,30 @@ pub fn inspect_setting(configuration: &Configuration, key: &str, target: Target,
     let overridden_default_languages = language_blocks(&configuration.defaults);
     let workspace = if configuration.has_workspace { language_blocks(&configuration.workspace) } else { Vec::new() };
     let user = language_blocks(&configuration.local_user);
-    // `inspectedLanguageOverrides.get(languageFilter)`, inspected without the resource as upstream does.
+    let folder_languages = configuration.folder_model_for(folder).map_or_else(Vec::new, language_blocks);
+    let application = language_blocks(&configuration.application);
     let language_inspected = language
-        .filter(|language| [&overridden_default_languages, &workspace, &user].iter().any(|languages| languages.iter().any(|id| id == language)))
-        .map(|language| configuration.inspect(key, &Overrides { resource: None, override_identifier: Some(language) }));
+        .filter(|language| [&overridden_default_languages, &workspace, &user, &folder_languages, &application].iter().any(|languages| languages.iter().any(|id| id == language)))
+        .map(|language| configuration.inspect(key, &Overrides { resource: folder, override_identifier: Some(language) }));
 
     let mut default_value = inspected.default_value.clone().unwrap_or(Value::Null);
     let has_policy_value = inspected.policy_value.is_some();
     let mut is_configured = match language {
+        #[cfg(feature = "jde-preview")]
+        Some(id) => {
+            // The language filter writes the single-language block. A value
+            // inherited from [go][rust] cannot be removed by resetting [rust].
+            let layer = match target {
+                Target::Workspace => Some(&configuration.workspace),
+                Target::WorkspaceFolder => configuration.folder_model_for(folder),
+                Target::Application => Some(&configuration.application),
+                _ => Some(&configuration.local_user),
+            };
+            layer.is_some_and(|layer| layer.overrides.iter().any(|block| {
+                block.identifiers.len() == 1 && block.identifiers[0] == id && block.keys.iter().any(|k| k == key)
+            }))
+        }
+        #[cfg(not(feature = "jde-preview"))]
         Some(_) => language_inspected.as_ref().is_some_and(|language_inspected| target_layer(language_inspected).override_value.is_some()),
         None => selected.value.is_some(),
     };
@@ -1036,7 +1100,7 @@ pub fn inspect_setting(configuration: &Configuration, key: &str, target: Target,
     let overridden_default_languages = overridden_default_languages.into_iter().filter(|id| language != Some(id.as_str())).collect();
     overridden_scopes.extend(workspace.iter().filter(|id| !is_selected(id, target == Target::Workspace)).map(|id| format!("workspace:{id}")));
     overridden_scopes.extend(user.iter().filter(|id| !is_selected(id, user_target)).map(|id| format!("user:{id}")));
-    Inspection { value, default_value, is_configured, overridden_scopes, overridden_default_languages, has_policy_value }
+    Inspection { value, effective_value, source, source_language, default_value, is_configured, overridden_scopes, overridden_default_languages, has_policy_value }
 }
 
 /// `fixSettingLinks`: `` `#key#` `` and `'#key#'` become a link named "Category: Label", or that name quoted.
@@ -1192,7 +1256,7 @@ pub fn search(model: &Model, groups: &[SettingsGroup], filters: &Filters, value_
         true => local_search(&parsed.query, model, groups, value_of).map_or_else(Vec::new, |(matches, _)| matches),
         false => (0..model.settings.len()).map(|index| SettingMatch { index, match_type: match_type::NONE, key_match_score: 0 }).collect(),
     };
-    matches.retain(|found| show_advanced || should_show_setting(&model.settings[found.index], parsed, filters.raw_query));
+    matches.retain(|found| show_advanced || (cfg!(feature = "jde-preview") && has_query) || should_show_setting(&model.settings[found.index], parsed, filters.raw_query));
     sort_results(&mut matches, &toc_order(model), has_query);
     // `SearchResultModel.updateChildren`.
     let shown = matches.into_iter().map(|found| found.index).filter(|&index| {

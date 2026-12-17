@@ -11,4 +11,5 @@
 # Private JDE builds, test outputs and local indexes
 /output/
 /.codegraph/
+/.omx/
 /port/tools/**/__pycache__/

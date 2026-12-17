@@ -31,6 +31,9 @@ use crate::editor::edit_stack::UndoElement;
 use crate::undo_redo::Direction;
 use crate::uri::Uri;
 
+/// Shared by the virtualized rows, reveal, sticky scroll, keyboard paging and hover positioning.
+pub(super) const EXPLORER_ROW_HEIGHT: f32 = if cfg!(feature = "jde-preview") { 27. } else { 22. };
+
 #[cfg(test)]
 mod tests;
 
@@ -205,10 +208,19 @@ impl Workbench {
         });
     }
 
+    /// The five Files actions use the same accent, including the separate container menu.
+    pub(super) fn explorer_action_hover(&self) -> Rgba {
+        if cfg!(feature = "jde-preview") {
+            Rgba { a: 0.22, ..self.color("focusBorder") }
+        } else {
+            self.color("toolbar.hoverBackground")
+        }
+    }
+
     /// The folder section's title actions (explorerView.ts `MenuId.ViewTitle`), shown while the pane is hovered or
     /// holds the focus, or always with `workbench.view.alwaysShowHeaderActions` (paneview.css).
     pub(super) fn explorer_title_actions(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let shown = self.explorer_title_actions_shown(window);
+        let shown = cfg!(feature = "jde-preview") || self.explorer_title_actions_shown(window);
         let refresh_enabled = !self.folder.as_ref().is_some_and(|tree| tree.is_filtering());
         let actions = [
             ("new-file", crate::nls::tr("New File..."), "workbench.files.action.createFileFromExplorer", true),
@@ -216,12 +228,12 @@ impl Workbench {
             ("refresh", crate::nls::tr("Refresh Explorer"), "workbench.files.action.refreshFilesExplorer", refresh_enabled),
             ("collapse-all", crate::nls::tr("Collapse Folders in Explorer"), "workbench.files.action.collapseExplorerFolders", true),
         ];
-        let hover = self.color("toolbar.hoverBackground");
+        let hover = self.explorer_action_hover();
         // 4px from the header's end, measured against the reference with ui-pair (m12/workspace-folders.json).
-        let mut bar = div().ml_auto().mr(px(4.)).flex().gap(px(4.)).when(!shown && !self.pane_hovered(super::view_panes::PaneContainer::Explorer, super::view_panes::FILE_VIEW, window), |bar| bar.invisible());
+        let mut bar = div().ml_auto().mr(px(4.)).flex().gap(px(4.)).when(cfg!(feature = "jde-preview"), |bar| bar.flex_none().gap(px(1.))).when(!shown && !self.pane_hovered(super::view_panes::PaneContainer::Explorer, super::view_panes::FILE_VIEW, window), |bar| bar.invisible());
         for (icon, title, command, enabled) in actions {
             let foreground = if enabled { self.foreground_or("icon.foreground") } else { self.color("disabledForeground") };
-            let action = self.icon(icon, 20., 16., foreground).id(command).rounded(px(4.)).when(enabled, |action| {
+            let action = self.icon(icon, 20., 16., foreground).id(command).rounded(px(if cfg!(feature = "jde-preview") { 7. } else { 4. })).when(enabled, |action| {
                 action.cursor_pointer().hover(|action| action.bg(hover)).on_click(cx.listener(move |workbench, _: &gpui::ClickEvent, window, cx| {
                     cx.stop_propagation();
                     workbench.execute_command(command, Vec::new(), window, cx);
@@ -510,7 +522,7 @@ impl Workbench {
         let Some(tree) = self.folder.as_ref() else { return };
         let rows = tree.rows();
         let Some(index) = rows.iter().position(|row| tree.focused.as_ref() == Some(&row.path)) else { return };
-        let list = crate::list_tree::ListScroll { count: rows.len(), row_height: 22., viewport: f32::from(self.explorer.scroll.bounds().size.height), scroll_top: -f32::from(self.explorer.scroll.offset().y) };
+        let list = crate::list_tree::ListScroll { count: rows.len(), row_height: EXPLORER_ROW_HEIGHT, viewport: f32::from(self.explorer.scroll.bounds().size.height), scroll_top: -f32::from(self.explorer.scroll.offset().y) };
         if center {
             // explorerView.ts reveals in a tree `layoutBody` gave its height.
             if list.viewport == 0. {

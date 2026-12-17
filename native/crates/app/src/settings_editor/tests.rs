@@ -18,7 +18,8 @@ fn russian_settings_keep_schema_keys_and_search_by_both_name_and_id() {
     let _ru = crate::nls::test_pack::russian();
     assert_eq!(display("editor.fontSize", ""), pair("Редактор", "Размер шрифта"));
     assert_eq!(display("editor.fontSize", "editor"), pair("", "Размер шрифта"));
-    assert_eq!(display("workbench.editor.tabSizing", "workbench"), pair("Редактор", "Размер вкладок"));
+    let tab_sizing = if cfg!(feature = "jde-preview") { "Ширина вкладок" } else { "Размер вкладок" };
+    assert_eq!(display("workbench.editor.tabSizing", "workbench"), pair("Редактор", tab_sizing));
     assert_eq!(setting_key_to_display_format("[css][scss]", "", true), pair("", "$(bracket) CSS, SCSS"));
     let groups = registered_groups(&Registry::core(), Target::User);
     let model = Model::new(&groups, false, str::to_owned);
@@ -268,6 +269,18 @@ fn the_lang_filter_shows_the_language_block_value() {
     assert!(makefile.overridden_default_languages.is_empty());
     let rust = inspect_setting(&configuration, "editor.tabSize", Target::UserLocal, None, Some("rust"));
     assert_eq!((rust.value, rust.is_configured), (json!(4), false));
+}
+
+#[cfg(feature = "jde-preview")]
+#[test]
+fn preview_composite_language_overrides_are_inherited_and_never_reset_as_single_blocks() {
+    let mut configuration = Configuration::default();
+    configuration.defaults = model(json!({ "editor.tabSize": 4 }));
+    configuration.local_user = model(json!({ "[go][rust]": { "editor.tabSize": 6 } }));
+    let result = inspect_setting(&configuration, "editor.tabSize", Target::User, None, Some("rust"));
+    assert_eq!(result.effective_value, json!(6));
+    assert!(result.source_language);
+    assert!(!result.is_configured);
 }
 
 #[test]

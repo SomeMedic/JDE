@@ -138,8 +138,9 @@ impl Workbench {
     /// A tab whose width the next layout reads, while `workbench.editor.wrapTabs` is on; one `cut` to a width keeps
     /// the width it had uncut.
     // shortcut: a cut tab's name changing keeps its old uncut width, upgrade when the label is measured on its own.
-    pub(super) fn measured_tab(&self, index: usize, active: bool, row: TabRow, cut: Option<f32>, window: &Window, cx: &mut Context<Self>) -> Div {
-        let tab = self.tab(index, active, row, cut, window, cx);
+    pub(super) fn measured_tab(&self, index: usize, active: bool, row: TabRow, label: super::TabLabel, window: &Window, cx: &mut Context<Self>) -> Div {
+        let cut = label.cut;
+        let tab = self.tab_glide(index, active, self.tab(index, active, row, label, window, cx));
         if !self.wraps_tabs() || cut.is_some() {
             return tab;
         }
@@ -181,7 +182,7 @@ impl Workbench {
 
     /// The wrapped strip: the rows above the last as the pinned tabs' bar, then the last row with the add tab button and
     /// the editor actions at its end (`.wrapping .editor-toolbars`, absolute at the bottom).
-    pub(super) fn wrapped_tab_strip(&self, (rows, cuts): (Vec<Range<usize>>, Vec<Option<f32>>), actions: Option<Div>, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn wrapped_tab_strip(&self, (rows, cuts): (Vec<Range<usize>>, Vec<Option<f32>>), actions: Option<Div>, show_add_tab: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let connected = self.connected_editor_tabs();
         let active = self.editors.active_index().expect("tab bars are drawn only with an editor open");
         let last = rows.len() - 1;
@@ -199,6 +200,7 @@ impl Workbench {
             // tabs.css `.add-tab-follows-last-tab`: the button starts after the last tab's gutter.
             false => AddTabPlace::AfterLastTab { gap: if connected { CONNECTED_GUTTER } else { PILL_GUTTER } },
         };
+        let mut descriptions = self.preview_tab_descriptions();
         let rows: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
@@ -214,8 +216,8 @@ impl Workbench {
                     .flex_none()
                     .h(px(row_height))
                     .flex()
-                    .children(range.map(|index| self.measured_tab(index, index == active, row(index), cuts[index], window, cx)))
-                    .when(at == last, |row| row.children(self.add_tab_button(self.editors.id, add_tab_place, window, cx)))
+                    .children(range.map(|index| self.measured_tab(index, index == active, row(index), super::TabLabel { cut: cuts[index], description: descriptions.remove(&index) }, window, cx)))
+                    .when(at == last, |row| row.children(self.add_tab_button(self.editors.id, add_tab_place, show_add_tab, cx)))
                     .into_any_element()
             })
             .collect();

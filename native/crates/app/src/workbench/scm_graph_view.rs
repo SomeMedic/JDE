@@ -23,6 +23,8 @@ const SWIMLANE_CURVE_RADIUS: f32 = 5.;
 const CIRCLE_RADIUS: f32 = 4.;
 const CIRCLE_STROKE_WIDTH: f32 = 2.;
 
+mod review;
+
 /// The current, remote and base refs of `ISCMHistoryProvider`, colored as mainThreadSCM.ts `toISCMHistoryItemRef`.
 type CurrentRefs = [Option<HistoryItemRef>; 3];
 
@@ -42,6 +44,9 @@ pub struct ScmGraph {
     history_items: Vec<HistoryItem>,
     pub(super) merge_base: Option<String>,
     pub(super) view_models: Vec<HistoryItemViewModel>,
+    /// Pixel offsets, including expanded children and an end sentinel. Rebuilt on data changes only.
+    review_offsets: Vec<usize>,
+    review_index: HashMap<String, usize>,
     /// The expanded history items with their `SCMHistoryItemChangeDto`s, `None` while they load.
     pub(super) changes: HashMap<String, Option<Vec<Value>>>,
     /// The selected history item's id.
@@ -94,7 +99,7 @@ impl Workbench {
             }
             return;
         };
-        if !self.is_view_visible(SCM_HISTORY_VIEW) {
+        if !self.is_view_visible(SCM_HISTORY_VIEW) && !self.scm_full_history() {
             return;
         }
         let loaded_for = (provider.handle, [provider.history_item_ref.clone(), provider.history_item_remote_ref.clone(), provider.history_item_base_ref.clone()]);
@@ -252,7 +257,7 @@ impl Workbench {
         .detach();
     }
 
-    fn add_scm_graph_page(&mut self, page: &Value, merge_base: Option<String>) {
+    pub(in crate::workbench) fn add_scm_graph_page(&mut self, page: &Value, merge_base: Option<String>) {
         let show_incoming = self.setting("scm.graph.showIncomingChanges") != json!(false);
         let show_outgoing = self.setting("scm.graph.showOutgoingChanges") != json!(false);
         let graph = &mut self.scm_graph;
@@ -274,6 +279,9 @@ impl Workbench {
             show_outgoing && in_filter(current),
             graph.merge_base.as_deref(),
         );
+        if cfg!(feature = "jde-preview") {
+            graph.index_review();
+        }
     }
 
     /// A click on a history item: collapses it, or expands it with `$provideHistoryItemChanges`.
@@ -283,6 +291,9 @@ impl Workbench {
         let id = view_model.history_item.id.clone();
         cx.notify();
         if graph.changes.remove(&id).is_some() {
+            if cfg!(feature = "jde-preview") {
+                graph.offset_review();
+            }
             return;
         }
         let Some((item_id, parent_id)) = changes_request(view_model, &graph.refs, graph.merge_base.as_deref()) else { return };
@@ -298,6 +309,9 @@ impl Workbench {
                     && let Some(entry) = graph.changes.get_mut(&id)
                 {
                     *entry = Some(changes);
+                    if cfg!(feature = "jde-preview") {
+                        graph.offset_review();
+                    }
                     cx.notify();
                 }
             });
@@ -320,6 +334,9 @@ impl Workbench {
 
     /// The Graph pane: the history items with their expanded changes and "Load More".
     pub(super) fn scm_graph_pane(&self, provider: &Provider, window: &Window, cx: &mut Context<Self>) -> ViewPane {
+        if self.scm_main_sidebar() {
+            return self.scm_review_graph(provider, window, cx);
+        }
         let graph = &self.scm_graph;
         let handle = provider.handle;
         let mut rows: Vec<gpui::AnyElement> = Vec::new();
@@ -351,6 +368,10 @@ impl Workbench {
         let circle_color = node_color(&history_item.id, &view_model.input_swimlanes, &view_model.output_swimlanes);
         let circle = Circle { x: circle_x, discs: self.resolve_discs(&graph_discs(view_model)), dashed: dashed.then(|| self.color(circle_color)) };
         let lanes = view_model.input_swimlanes.len().max(view_model.output_swimlanes.len()).max(1);
+        if self.scm_main_sidebar() {
+            let graph = graph_canvas_at(self.resolve_paths(&paths), Some(circle), SWIMLANE_WIDTH * (lanes + 1) as f32, review::HEIGHT as f32);
+            return self.scm_review_item(handle, index, graph.into_any_element(), cx);
+        }
         let is_head = self.scm_graph.refs[0].as_ref().and_then(|current| current.revision.as_deref()) == Some(history_item.id.as_str());
         let all_badges = self.setting("scm.graph.badges").as_str() == Some("all");
         let foreground = self.foreground_or("sideBar.foreground");
@@ -484,13 +505,18 @@ struct Circle {
 }
 
 fn graph_canvas(paths: Vec<(Rgba, f32, Vec<Segment>)>, circle: Option<Circle>, width: f32) -> impl IntoElement {
+    graph_canvas_at(paths, circle, width, SWIMLANE_HEIGHT)
+}
+
+fn graph_canvas_at(paths: Vec<(Rgba, f32, Vec<Segment>)>, circle: Option<Circle>, width: f32, height: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
             let origin = bounds.origin;
-            let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
+            let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y + (height - SWIMLANE_HEIGHT) / 2.));
+            let lane = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y * height / SWIMLANE_HEIGHT));
             for (color, width, segments) in &paths {
-                paint_stroke(window, PathBuilder::stroke(px(*width)), segments, at, *color);
+                paint_stroke(window, PathBuilder::stroke(px(*width)), segments, lane, *color);
             }
             let Some(circle) = &circle else { return };
             for (radius, color) in circle.discs.iter().filter(|(radius, _)| *radius > 0.) {
@@ -510,7 +536,7 @@ fn graph_canvas(paths: Vec<(Rgba, f32, Vec<Segment>)>, circle: Option<Circle>, w
     )
     .flex_none()
     .w(px(width))
-    .h(px(SWIMLANE_HEIGHT))
+    .h(px(height))
 }
 
 fn paint_stroke(window: &mut Window, mut builder: PathBuilder, segments: &[Segment], at: impl Fn(f32, f32) -> Point<Pixels>, color: Rgba) {
