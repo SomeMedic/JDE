@@ -9,6 +9,7 @@ use exthost::scan::scan_extension;
 use gpui::{TestAppContext, VisualTestContext};
 
 use super::*;
+use crate::editor::word_definition;
 use crate::host_sync::HostSync;
 use crate::languages::Languages;
 use crate::theme::load_theme;

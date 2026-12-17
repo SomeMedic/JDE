@@ -194,6 +194,16 @@ fn preview_auto_save_hover_repaints_the_highlight_without_rebuilding_the_status_
 
 #[cfg(feature = "jde-ui")]
 #[gpui::test]
+fn basic_version_stays_below_the_scrolling_controls(cx: &mut TestAppContext) {
+    let (_workbench, cx) = settings_editor_window(cx);
+    let viewport = cx.debug_bounds("jde-basic-viewport").unwrap();
+    let footer = cx.debug_bounds("jde-basic-version").unwrap();
+    assert!(footer.top() >= viewport.bottom() && footer.size.height > gpui::px(0.));
+    assert!(footer.left() >= viewport.left() && footer.right() <= viewport.right());
+}
+
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
 fn preview_basic_toggle_reuses_the_catalog_and_refreshes_concurrent_settings(cx: &mut TestAppContext) {
     let (workbench, cx) = settings_editor_window(cx);
     workbench.update(cx, |w, cx| {

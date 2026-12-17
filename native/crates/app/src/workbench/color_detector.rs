@@ -131,17 +131,23 @@ impl Workbench {
             cx.background_executor().timer(delay).await;
             let Ok(pending) = workbench.update(cx, |workbench, cx| {
                 let editor = workbench.editors.editor_by_id(model_id)?;
-                Some((workbench.find_color_data(editor, cx), workbench.color_debounce_key(editor)))
+                Some((workbench.find_color_data(editor, cx), workbench.color_debounce_key(editor), editor.text_model().version_id))
             }) else {
                 return;
             };
-            let Some((pending, key)) = pending else { return };
+            let Some((pending, key, version)) = pending else { return };
             let started = cx.background_executor().now();
             let colors = pending.await.unwrap_or_default();
             let _ = workbench.update(cx, |workbench, cx| {
-                workbench.color_detector.debounce.update(&key, cx.background_executor().now() - started);
                 let Some(detector) = workbench.color_detector.editors.get_mut(&model_id) else { return };
                 detector.compute = None;
+                let Some(editor) = workbench.editors.editor_by_id(model_id) else { return };
+                if editor.text_model().version_id != version {
+                    // A change during a request did not arm a second timer.
+                    let delay = workbench.color_detector.debounce.get(&key);
+                    return workbench.begin_compute_colors(model_id, delay, cx);
+                }
+                workbench.color_detector.debounce.update(&key, cx.background_executor().now() - started);
                 workbench.update_color_decorators(model_id, colors);
                 workbench.refresh_language_status(cx);
                 cx.notify();
@@ -167,24 +173,30 @@ impl Workbench {
         let calls: Vec<_> = self.language_features.ordered(REGISTER, &candidate).iter().rev().map(|registration| (registration.handle, self.host.call_cancellable("ExtHostLanguageFeatures", "$provideDocumentColors", vec![json!(registration.handle), uri.clone()]))).collect();
         let enablement = self.suggest_setting(editor, "editor.defaultColorDecorators");
         let enablement = enablement.as_str().unwrap_or("auto").to_owned();
-        let lines = editor.document().lines.clone();
+        let snapshot = super::model_events::provider_snapshot(editor, cx);
         let (sender, receiver) = oneshot::channel();
-        cx.spawn(async move |_, _| {
-            let mut colors = Vec::new();
-            let mut found = false;
-            if enablement == "always" {
-                colors.extend(default_colors(&lines));
-            }
+        cx.spawn(async move |_, cx| {
+            let Some(lines) = snapshot.await else { return };
+            let mut answers = Vec::new();
             for (handle, call) in calls {
                 let Ok(Ok(Value::Array(infos))) = call.await else { continue };
-                found = true;
-                for info in infos {
-                    colors.extend(color_data(&lines, &info, Some(handle)));
+                answers.push((handle, infos));
+            }
+            if sender.is_canceled() {
+                return;
+            }
+            let colors = cx.background_executor().spawn(async move {
+                let mut colors = Vec::new();
+                if enablement == "always" || (answers.is_empty() && enablement == "auto") {
+                    colors.extend(default_colors(&lines));
                 }
-            }
-            if !found && enablement == "auto" {
-                colors.extend(default_colors(&lines));
-            }
+                for (handle, infos) in answers {
+                    for info in infos {
+                        colors.extend(color_data(&lines, &info, Some(handle)));
+                    }
+                }
+                colors
+            }).await;
             let _ = sender.send(colors);
         })
         .detach();

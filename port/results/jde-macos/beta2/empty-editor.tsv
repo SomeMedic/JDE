@@ -1,0 +1,17 @@
+app	metric	median	samples
+JDE	window_s	0.415	0.38 0.41 0.42 0.42
+JDE	ready_s	6.44	6.42 6.44 6.44 6.52
+JDE	cpu_s	1.795	1.75 1.79 1.80 1.81
+JDE	idle_pct	0.8	0.9 0.8 0.8 0.7
+JDE	exthost_mib	70.5	71 70 70 71
+JDE	quit_s	0.125	0.12 0.13 0.13 0.12
+JDE	peak_footprint_mib	432.5	434 424 432 433
+JDE	peak_rss_mib	418	419 418 417 418
+JDE	process_peaks_footprint_mib	921.5	922 921 914 922
+JDE	process_peaks_rss_mib	1128	1129 1128 1121 1128
+JDE	footprint_mib	324	325 324 324 324
+JDE	rss_mib	417.5	419 417 417 418
+JDE	pressure_level	1	1 1 1 1
+JDE	compressor_mib	1602.5	1628 1629 1577 1563
+JDE	swap_mib	6659	6719 6711 6607 6599
+JDE	load	2.45	2.9 2.3 2.3 2.6

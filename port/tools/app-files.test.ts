@@ -2,8 +2,32 @@ import { expect, test } from 'bun:test';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { copyHoisted, displayVersion, writeFeedEntries } from './app-files.ts';
+import { copyHoisted, displayVersion, macBundleVersion, writeFeedEntries } from './app-files.ts';
 import { documentTypes } from './jde-mac-documents.ts';
+
+test('JDE betas keep their label outside the numeric Finder version and stay off the stable feed', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'jde-beta-feed-'));
+	try {
+		const product = {
+			commit: 'fixture', date: '2026-01-01T00:00:00Z', quality: 'stable', release: 2,
+			version: '1.150.0', jdeVersion: '0.1.0-beta.1', updateUrl: 'https://example.invalid/releases',
+		};
+		expect(displayVersion(product)).toBe('0.1.0-beta.1');
+		expect(macBundleVersion(product.jdeVersion)).toBe('0.1.0');
+		expect(macBundleVersion('1.0.0')).toBe('1.0.0');
+		for (const version of ['0.1.0-beta.', '0.1.0-beta.0', '0.1.0-foo', '0.1.0/../junk', '0.1']) {
+			expect(() => macBundleVersion(version)).toThrow();
+		}
+		const archive = join(dir, 'JDE-0.1.0-beta.1-darwin-arm64.zip');
+		writeFileSync(archive, 'fixture');
+		await writeFeedEntries(archive, product, 'darwin', 'arm64');
+		expect(existsSync(join(dir, 'darwin-arm64.json'))).toBe(false);
+		const entry = JSON.parse(readFileSync(join(dir, 'darwin-arm64-prerelease.json'), 'utf8'));
+		expect(entry).toMatchObject({ productVersion: '0.1.0-beta.1', release: 2, prerelease: true });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test('JDE names the Mac archive and update by product version and does not publish manual builds', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'jde-mac-feed-'));

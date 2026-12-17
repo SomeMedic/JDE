@@ -1,48 +1,48 @@
-name: New Feature
-description: Suggest a new feature or enhancement
+name: JDE feature request / Предложение для JDE
+description: Suggest an improvement / Предложить улучшение
 labels: ["feat", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for suggesting a new feature. Please provide enough detail so we can evaluate and prioritize it.
+        Write in English or Russian. Remove private code, paths, credentials and personal information from examples and attachments.
+
+        Пишите на русском или английском. Уберите из примеров и вложений закрытый код, пути, ключи доступа и личные данные.
   - type: input
     id: summary
     attributes:
-      label: Short summary
-      placeholder: One-line summary of the feature
+      label: Summary / Идея в одном предложении
     validations:
       required: true
   - type: textarea
     id: motivation
     attributes:
-      label: Why is this needed?
-      placeholder: Describe the problem, who it affects, and the user benefit
+      label: Workflow / Задача
+      description: What do you do today and what gets in the way? Как вы решаете задачу сейчас и что мешает?
     validations:
       required: true
   - type: textarea
     id: proposed_solution
     attributes:
-      label: Proposed solution / behaviour
-      placeholder: Describe how it should work (interaction, defaults, edge cases)
+      label: Expected behaviour / Как должно работать
+      description: Describe the steps, outcome and alternatives. Опишите шаги, результат и возможные варианты.
   - type: dropdown
     id: platform
     attributes:
-      label: Platform
-      description: Pick every platform this affects.
+      label: Platform / Платформа
       multiple: true
       options:
-        - macOS
+        - macOS (Apple Silicon)
+        - macOS (Intel)
         - Windows
         - Linux
-    validations:
-      required: false
+        - All / Все
   - type: input
     id: related_issues
     attributes:
-      label: Related issues or PRs (optional)
+      label: Related issues or PRs / Связанные задачи или PR
       placeholder: "#123, #456"
   - type: textarea
     id: mockups
     attributes:
-      label: Mockups / screenshots / notes (optional)
+      label: Examples or screenshots / Примеры или скриншоты

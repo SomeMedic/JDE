@@ -181,9 +181,15 @@ fn cmd_click_on_a_word_in_a_frame_opens_its_file_there(cx: &mut TestAppContext) 
         workbench.open_results_element(&ResultsElement::Message { result: "r1".into(), task: 0, test: "c\0f\0b".into(), message: 1 });
     });
     cx.run_until_parked();
-    // The frame shows lines 5 to 9; "line 7", the third, starts past the 5-column line numbers.
+    // Click inside "line" before the injected column marker. The gutter varies with the font and JDE layout.
     let frame = cx.debug_bounds("test-results-frame-1").expect("the frame's code editor is drawn");
-    let word = frame.origin + gpui::point(gpui::px(80.), gpui::px(crate::editor::LINE_HEIGHT * 2.5));
+    let word = workbench.update_in(cx, |workbench, window, _| {
+        let id = workbench.results_call_stack_rows()[1].editor.expect("the frame's code editor");
+        let editor = workbench.editors.editor_by_id(id).expect("open");
+        let metrics = workbench.editor_metrics(editor, window);
+        assert_eq!(editor.model_line(2), 6, "line 7 is the third visible line");
+        frame.origin + gpui::point(gpui::px(metrics.content_left() + metrics.char_width * 1.25), gpui::px(metrics.line_height * 2.5))
+    });
     cx.simulate_mouse_move(word, None, cmd);
     cx.simulate_mouse_down(word, gpui::MouseButton::Left, cmd);
     cx.simulate_mouse_up(word, gpui::MouseButton::Left, cmd);
@@ -192,7 +198,7 @@ fn cmd_click_on_a_word_in_a_frame_opens_its_file_there(cx: &mut TestAppContext) 
         assert_ne!(workbench.editors.id, crate::editor::TEST_RESULTS_GROUP);
         let editor = workbench.editors.active().expect("the frame's file");
         assert_eq!(editor.document().path, source);
-        assert_eq!(editor.selection().head.line, 6);
+        assert_eq!(editor.selection().head, crate::editor::Position::new(6, 0), "the start of the linked word");
     });
     std::fs::remove_dir_all(source.parent().unwrap()).unwrap();
 }

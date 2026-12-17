@@ -169,7 +169,7 @@ impl Watcher {
         let errors: Arc<Errors> = Arc::default();
         let recursive_roots: Arc<RecursiveRoots> = Arc::default();
         let restart_target: Arc<OnceLock<Polled>> = Arc::default();
-        let handler = Handler { sender, errors: errors.clone(), recursive_roots: recursive_roots.clone(), restarts: Arc::default(), backend: 0, restart_target: restart_target.clone() };
+        let handler = Handler { sender, creates: Default::default(), errors: errors.clone(), recursive_roots: recursive_roots.clone(), restarts: Arc::default(), backend: 0, restart_target: restart_target.clone() };
         let fs_events = Arc::new(Mutex::new(Box::new(notify::recommended_watcher(handler)?) as Backend));
         let batch_watches = watches.clone();
         let on_changes: OnChanges = Arc::new(Mutex::new(Some(Box::new(on_changes))));
@@ -510,6 +510,7 @@ const MAX_RESTARTS: usize = 5;
 #[derive(Clone)]
 struct Handler {
     sender: Sender<Change>,
+    creates: RecentCreates,
     errors: Arc<Errors>,
     recursive_roots: Arc<RecursiveRoots>,
     /// `restartCounter`, over every backend the watcher had; one past `MAX_RESTARTS` once it gave up.
@@ -529,7 +530,7 @@ impl notify::EventHandler for Handler {
         {
             return;
         }
-        if let Some(error) = forward(event, &self.sender, &self.errors, &self.recursive_roots) {
+        if let Some(error) = forward(event, &mut self.creates, &self.sender, &self.errors, &self.recursive_roots) {
             self.restart_after(&error);
         }
     }
@@ -611,9 +612,49 @@ fn is_out_of_handles(error: &notify::Error) -> bool {
     }
 }
 
+/// FSEvents can repeat the create flag in a later batch for the same file. Keep the
+/// second notification as an update, using the stat already needed by the backend.
+#[derive(Clone, Default)]
+struct RecentCreates {
+    #[cfg(target_os = "macos")]
+    files: HashMap<PathBuf, (u64, u64, Instant)>,
+}
+
+impl RecentCreates {
+    fn classify(&mut self, path: &Path, event: EventKind) -> ChangeType {
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let previous = self.files.remove(path);
+            let Ok(meta) = path.symlink_metadata() else { return ChangeType::Deleted };
+            if matches!(event, EventKind::Create(_)) && meta.is_file() {
+                let now = Instant::now();
+                if let Some((device, inode, seen)) = previous
+                    && (device, inode) == (meta.dev(), meta.ino())
+                    && now.duration_since(seen) < Duration::from_secs(1)
+                {
+                    self.files.insert(path.to_owned(), (device, inode, seen));
+                    return ChangeType::Updated;
+                }
+                // Bound memory even for a checkout that creates thousands of files.
+                if self.files.len() >= 512 {
+                    self.files.clear();
+                }
+                self.files.insert(path.to_owned(), (meta.dev(), meta.ino(), now));
+            }
+            ChangeType::Added
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = event;
+            if path.symlink_metadata().is_ok() { ChangeType::Added } else { ChangeType::Deleted }
+        }
+    }
+}
+
 /// parcel's FSEvents handling: a create, remove or rename is an add when the path exists afterwards, else a delete.
 /// Returns the message of an error that restarts the watcher (watcher.ts `onError`).
-fn forward(event: notify::Result<notify::Event>, sender: &Sender<Change>, errors: &Errors, recursive_roots: &RecursiveRoots) -> Option<String> {
+fn forward(event: notify::Result<notify::Event>, creates: &mut RecentCreates, sender: &Sender<Change>, errors: &Errors, recursive_roots: &RecursiveRoots) -> Option<String> {
     let event = match event {
         Ok(event) => event,
         Err(error) => {
@@ -641,10 +682,7 @@ fn forward(event: notify::Result<notify::Event>, sender: &Sender<Change>, errors
     };
     for path in event.paths {
         let kind = match event.kind {
-            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => match path.symlink_metadata().is_ok() {
-                true => ChangeType::Added,
-                false => ChangeType::Deleted,
-            },
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => creates.classify(&path, event.kind),
             EventKind::Modify(_) => ChangeType::Updated,
             _ => continue,
         };
@@ -708,7 +746,7 @@ mod tests {
 
     /// A handler for `watcher`'s first backend, as `Watcher::new` gives notify, sending its changes to `sender`.
     fn handler_of(watcher: &Watcher, sender: Sender<Change>) -> Handler {
-        Handler { sender, errors: watcher.errors.clone(), recursive_roots: watcher.recursive_roots.clone(), restarts: Arc::default(), backend: 0, restart_target: watcher.restart_target.clone() }
+        Handler { sender, creates: Default::default(), errors: watcher.errors.clone(), recursive_roots: watcher.recursive_roots.clone(), restarts: Arc::default(), backend: 0, restart_target: watcher.restart_target.clone() }
     }
 
     #[test]
@@ -823,6 +861,30 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn repeated_file_creates_keep_updates_and_real_replacements() {
+        let dir = std::env::temp_dir().join(format!("files-watch-identity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a");
+        let (sender, events) = channel();
+        let watcher = Watcher::new(|_| {}).unwrap();
+        let mut handler = handler_of(&watcher, sender);
+        let create = || Ok(notify::Event::new(EventKind::Create(notify::event::CreateKind::File)).add_path(path.clone()));
+        std::fs::write(&path, "first").unwrap();
+        handler.handle_event(create());
+        handler.handle_event(create());
+        std::fs::write(dir.join("b"), "different inode").unwrap();
+        std::fs::rename(dir.join("b"), &path).unwrap();
+        handler.handle_event(create());
+        std::fs::rename(&path, dir.join("b")).unwrap();
+        handler.handle_event(Ok(notify::Event::new(EventKind::Remove(notify::event::RemoveKind::File)).add_path(path.clone())));
+        std::fs::rename(dir.join("b"), &path).unwrap();
+        handler.handle_event(create());
+        assert_eq!(events.try_iter().map(|event| event.kind).collect::<Vec<_>>(), [Added, Updated, Added, Deleted, Added]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// baseWatcher.ts `doMonitorWithExistingWatcher`: a watch below a recursive one whose path does not exist is left to
     /// that watch, not polled. Its creation is reported once, by the recursive watch.
     #[test]
@@ -887,10 +949,10 @@ mod tests {
         let (sender, _receiver) = channel();
         let (errors, seen) = channel();
         let slot = reporting_to(Arc::new(move |error: &notify::Error| errors.send(is_recursive_watch_limit(error)).unwrap()));
-        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(PathBuf::from("/a/new"))), &sender, &slot, &Mutex::default());
+        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(PathBuf::from("/a/new"))), &mut Default::default(), &sender, &slot, &Mutex::default());
         assert_eq!(seen.try_recv(), Ok(true));
-        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &sender, &slot, &Mutex::default());
-        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &sender, &slot, &Mutex::default());
+        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &mut Default::default(), &sender, &slot, &Mutex::default());
+        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &mut Default::default(), &sender, &slot, &Mutex::default());
         assert_eq!(seen.try_iter().count(), 1);
     }
 
@@ -908,23 +970,23 @@ mod tests {
         watcher.watch(1, &dir, true, &[]).unwrap();
         let roots = watcher.recursive_roots.clone();
         let failed = |path: &Path| notify::Error::io(std::io::Error::other("read failed")).add_path(path.into());
-        forward(Err(failed(&dir.join("b"))), &sender, &slot, &roots);
+        forward(Err(failed(&dir.join("b"))), &mut Default::default(), &sender, &slot, &roots);
         let (unexpected, message) = seen.try_recv().unwrap();
         assert!(unexpected, "{message}");
         assert_eq!(message, format!("Unexpected error: read failed (EUNKNOWN) about {:?}", [dir.join("b")]));
-        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &sender, &slot, &roots);
+        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &mut Default::default(), &sender, &slot, &roots);
         assert!(seen.try_recv().unwrap().0, "the backend's error");
-        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &sender, &slot, &roots);
+        forward(Err(notify::Error::io(std::io::Error::other("read failed"))), &mut Default::default(), &sender, &slot, &roots);
         assert!(seen.try_recv().is_err(), "the backend's error is reported once");
-        forward(Err(failed(Path::new("/c"))), &sender, &slot, &roots);
+        forward(Err(failed(Path::new("/c"))), &mut Default::default(), &sender, &slot, &roots);
         assert!(!seen.try_recv().unwrap().0, "a flat watch's error");
-        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(dir.join("b"))), &sender, &slot, &roots);
+        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(dir.join("b"))), &mut Default::default(), &sender, &slot, &roots);
         let (unexpected, message) = seen.try_recv().unwrap();
         assert!(!unexpected && message.contains(RECURSIVE_WATCH_LIMIT), "the limit: {message}");
-        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(dir.join("c"))), &sender, &slot, &roots);
+        forward(Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(dir.join("c"))), &mut Default::default(), &sender, &slot, &roots);
         assert!(seen.try_recv().is_err(), "the limit is reported once (parcelWatcher.ts `enospcErrorLogged`)");
         watcher.unwatch(1);
-        forward(Err(failed(&dir.join("b"))), &sender, &slot, &roots);
+        forward(Err(failed(&dir.join("b"))), &mut Default::default(), &sender, &slot, &roots);
         assert!(!seen.try_recv().unwrap().0, "no recursive watch");
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!is_unexpected(&notify::Error::new(notify::ErrorKind::MaxFilesWatch)));
@@ -943,7 +1005,7 @@ mod tests {
         watcher.watch(1, &dir, true, &[]).unwrap();
         watcher.watch(2, &dir.join("sub"), true, &[]).unwrap();
         watcher.unwatch(1);
-        forward(Err(notify::Error::io(std::io::Error::other("read failed")).add_path(dir.join("sub/b"))), &sender, &slot, &watcher.recursive_roots);
+        forward(Err(notify::Error::io(std::io::Error::other("read failed")).add_path(dir.join("sub/b"))), &mut Default::default(), &sender, &slot, &watcher.recursive_roots);
         drop(watcher);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(seen.try_recv(), Ok(true));
@@ -964,8 +1026,8 @@ mod tests {
         let mut watcher = Watcher::new(|_| {}).unwrap();
         watcher.watch(1, &dir.join("link"), true, &[]).unwrap();
         let failed = |path: PathBuf| Err(notify::Error::io(std::io::Error::other("read failed")).add_path(path));
-        forward(failed(dir.join("link/b")), &sender, &slot, &watcher.recursive_roots);
-        forward(failed(std::fs::canonicalize(dir.join("real")).unwrap().join("b")), &sender, &slot, &watcher.recursive_roots);
+        forward(failed(dir.join("link/b")), &mut Default::default(), &sender, &slot, &watcher.recursive_roots);
+        forward(failed(std::fs::canonicalize(dir.join("real")).unwrap().join("b")), &mut Default::default(), &sender, &slot, &watcher.recursive_roots);
         drop(watcher);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(seen.try_iter().collect::<Vec<_>>(), [true, true]);

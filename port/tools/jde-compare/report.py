@@ -2,13 +2,14 @@
 """Check all samples, render SVG charts and print the README tables. Python standard library only."""
 import argparse
 import csv
+import json
 from math import ceil, floor, isfinite, log10
 from pathlib import Path
 from statistics import median
 from xml.sax.saxutils import escape
 
 APPS = ("JDE", "VSCode")
-PAIRS = range(1, 7)
+DEFAULT_PAIRS = range(1, 7)
 OPERATIONS = {
     "type": ("Ввод символа", 20),
     "undo": ("Отмена ввода", 20),
@@ -27,10 +28,10 @@ LAUNCH = {
     "idle_pct": ("Простой, доля ядра", "%"),
     "quit_s": ("Закрытие", "с"),
     "peak_footprint_mib": ("Пик footprint", "МиБ"),
-    "footprint_mib": ("Footprint через 90 с", "МиБ"),
+    "footprint_mib": ("Footprint в конце", "МиБ"),
     "exthost_mib": ("Из них хост расширений", "МиБ"),
     "peak_rss_mib": ("Пик суммы RSS", "МиБ"),
-    "rss_mib": ("Сумма RSS через 90 с", "МиБ"),
+    "rss_mib": ("Сумма RSS в конце", "МиБ"),
 }
 ACTIVE = {"peak_mib": ("Пик за рабочий сценарий", "МиБ"), "end_mib": ("В конце сценария", "МиБ")}
 
@@ -46,12 +47,12 @@ def samples(row, n):
     return values
 
 
-def load(folder):
+def load(folder, pairs=DEFAULT_PAIRS):
     data = {}
     with (folder / "startup.tsv").open() as stream:
         for row in csv.DictReader(stream, delimiter="\t"):
             key = row["metric"], row["app"]
-            values = samples(row, len(PAIRS))
+            values = samples(row, len(pairs))
             check(key not in data and abs(median(values) - float(row["median"])) < 0.0001, row)
             data[key] = values
     tasks = {}
@@ -59,7 +60,7 @@ def load(folder):
     with (folder / "actions.csv").open() as stream:
         for row in csv.DictReader(stream):
             key, app, pair = row["metric"], row["app"], int(row["pair"])
-            check((key, app, pair) not in tasks and app in APPS and pair in PAIRS, row)
+            check((key, app, pair) not in tasks and app in APPS and pair in pairs, row)
             values = samples(row, counts[key])
             tasks[key, app, pair] = median(values)
             if len(values) == 20:
@@ -68,7 +69,7 @@ def load(folder):
     tails = [key + "_p95" for key, n in counts.items() if n == 20]
     for app in APPS:
         for key in [*counts, *tails]:
-            data[key, app] = [tasks[key, app, i] for i in PAIRS]
+            data[key, app] = [tasks[key, app, i] for i in pairs]
         for key in [*LAUNCH, *counts]:
             if key != "idle_pct":
                 check(min(data[key, app]) > 0, (key, app))
@@ -77,21 +78,21 @@ def load(folder):
     return data
 
 
-def grid(folder, data):
+def grid(folder, data, pairs=DEFAULT_PAIRS, seconds=90):
     # Keep one nearest scan per second per run. Use the original unthinned peaks for the tables.
     memory = folder / "memory.csv"
     traces = folder / "trace"
-    names = [f"{app}_{i}" for app in APPS for i in PAIRS]
+    names = [f"{app}_{i}" for app in APPS for i in pairs]
     if traces.is_dir():
         series = []
         for index, app in enumerate(APPS):
-            for i in PAIRS:
+            for i in pairs:
                 with (traces / f"{index}-{i}.tsv").open() as stream:
                     scans = [(int(r["ms"]), int(r["footprint_mib"])) for r in csv.DictReader(stream, delimiter="\t")]
                 check(max(m for _, m in scans) == data["peak_footprint_mib", app][i - 1], "Trace peak mismatch")
                 check(scans[-1][1] == data["footprint_mib", app][i - 1], "Trace end mismatch")
                 points = []
-                for second in range(1, 91):
+                for second in range(1, seconds + 1):
                     ms, value = min(scans, key=lambda x: abs(x[0] - second * 1000))
                     check(abs(ms - second * 1000) <= 300, (app, i, ms))
                     points.append(value)
@@ -103,8 +104,9 @@ def grid(folder, data):
                 writer.writerow([sec, *row])
     with memory.open() as stream:
         rows = list(csv.DictReader(stream))
-    check([int(row["second"]) for row in rows] == list(range(1, 91)), "Expected 90 seconds")
-    return {app: [[int(row[f"{app}_{pair}"]) for pair in PAIRS] for row in rows] for app in APPS}
+    check([int(row["second"]) for row in rows] == list(range(1, seconds + 1)), f"Expected {seconds} seconds")
+    check(list(rows[0]) == ["second", *names], "Unexpected series in memory.csv")
+    return {app: [[int(row[f"{app}_{pair}"]) for pair in pairs] for row in rows] for app in APPS}
 
 
 def fmt(x, digits=2):
@@ -190,7 +192,8 @@ def highlights(folder, data, dark):
         if i:
             c.line(left - 30, 147, left - 30, 326)
         c.text(left, 166, OPERATIONS[key][0], 24, weight=600)
-        c.text(left - 2, 234, fmt(b / a) + "×", 62, c.a, weight=750)
+        ratio = fmt(b / a) + "×"
+        c.text(left - 2, 234, ratio, 62 if len(ratio) <= 7 else 48, c.a if a <= b else c.b, weight=750)
         for value, color, y in ((a, c.a, 274), (b, c.b, 312)):
             width = 186 * value / max(a, b)
             c.parts.append(f'<rect x="{left}" y="{y-7}" width="{width:.2f}" height="14" rx="4" fill="{color}"/>')
@@ -199,18 +202,20 @@ def highlights(folder, data, dark):
 
 
 def footprint(folder, data, series, dark):
-    c = Chart(dark, 560, "Память в первые 90 секунд",
-              "Footprint всех процессов, МиБ   ·   Линия — медиана, полоса — размах шести запусков")
+    seconds = len(series["JDE"])
+    runs = len(series["JDE"][0])
+    c = Chart(dark, 560, f"Память в первые {seconds} секунд",
+              f"Footprint всех процессов, МиБ   ·   Линия — медиана, полоса — разброс   ·   Пар запусков — {runs}")
     high = max(max(row) for values in series.values() for row in values)
     step = max(50, ceil(high / 250) * 50)
-    x = lambda s: 100 + s * 8.6
+    x = lambda s: 100 + s * 774 / seconds
     y = lambda n: 405 - 260 * n / (5 * step)
     for i in range(6):
         level = y(i * step)
-        c.line(x(0), level, x(90), level)
+        c.line(x(0), level, x(seconds), level)
         c.text(81, level + 6, fmt(i * step), 18, c.muted, "end")
-    for sec in range(0, 91, 15):
-        c.text(x(sec), 436, str(sec) + (" с" if sec == 90 else ""), 18, c.muted, "middle")
+    for sec in range(0, seconds + 1, {90: 15, 30: 5, 15: 3}[seconds]):
+        c.text(x(sec), 436, str(sec) + (" с" if sec == seconds else ""), 18, c.muted, "middle")
     for app, color in zip(APPS, (c.a, c.b)):
         values = series[app]
         def points(fn):
@@ -220,10 +225,12 @@ def footprint(folder, data, series, dark):
         c.parts.append(f'<polygon points="{band}" fill="{color}" opacity="0.16"/>')
         c.parts.append(f'<polyline points="{curve}" stroke="{color}" stroke-width="4" stroke-linejoin="round" fill="none"/>')
         end = median(values[-1])
-        c.mark(x(90), y(end), color)
-        c.text(894, y(end) + 7, fmt(end) + " МиБ", 20, color, weight=700)
+        c.mark(x(seconds), y(end), color)
+        gap = y(end) - y(median(series["VSCode" if app == "JDE" else "JDE"][-1]))
+        adjust = 0 if abs(gap) >= 26 else (14 if gap > 0 or (gap == 0 and app == "VSCode") else -14)
+        c.text(894, y(end) + 7 + adjust, fmt(end) + " МиБ", 19, color, weight=700)
     c.line(40, 460, 1000, 460)
-    for left, label, key in [(40, "Пик за всё время", "peak_footprint_mib"), (539, "Через 90 секунд", "footprint_mib")]:
+    for left, label, key in [(40, "Пик за всё время", "peak_footprint_mib"), (539, "К концу замера", "footprint_mib")]:
         a, b = pair(data, key)
         c.text(left, 496, label, 19, c.muted)
         c.text(left, 534, f"{fmt(a)}  /  {fmt(b)} МиБ", 28, weight=650)
@@ -277,13 +284,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     folder = parser.parse_args().folder
-    data = load(folder)
-    series = grid(folder, data)
+    spec = folder / "series.json"
+    if spec.exists():
+        metadata = json.loads(spec.read_bytes())
+        config = metadata["runs"], metadata["idleFrom"], metadata["idleSeconds"]
+        check(config in ((6, 60, 30), (4, 20, 10), (2, 10, 5)), "Unsupported series")
+        runs, start, duration = config
+    else:
+        runs, start, duration = 6, 60, 30
+    pairs = range(1, runs + 1)
+    data = load(folder, pairs)
+    series = grid(folder, data, pairs, start + duration)
     for dark in (True, False):
         highlights(folder, data, dark)
         footprint(folder, data, series, dark)
         launch(folder, data, dark)
         operations(folder, data, dark)
+    metrics = [*LAUNCH, *OPERATIONS, *ACTIVE, "type_p95", "undo_p95", "switch_p95"]
+    wins = [key for key in metrics if pair(data, key)[0] < pair(data, key)[1]]
+    losses = [key for key in metrics if pair(data, key)[0] > pair(data, key)[1]]
+    print(f"Пар запусков — {runs}. Меньшая медиана у JDE — {len(wins)}, у VS Code — {len(losses)}, "
+          f"равны — {len(metrics) - len(wins) - len(losses)}.\n")
     table(data, LAUNCH)
     table(data, {k: (v[0], "мс") for k, v in OPERATIONS.items()} | ACTIVE)
     table(data, {k + "_p95": (label + " · p95", "мс") for k, (label, n) in OPERATIONS.items() if n == 20})

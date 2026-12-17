@@ -218,9 +218,12 @@ impl Grid {
         let left = arrangement.side_bar == Position::Left;
         let mut row = Vec::new();
         if !arrangement.panel.is_horizontal() {
-            let editor_width = width - shown(Part::ActivityBar, ACTIVITY_BAR_WIDTH) - shown(Part::SideBar, sizes.side_bar) - shown(Part::Panel, sizes.panel) - shown(Part::AuxiliaryBar, sizes.auxiliary_bar);
+            // A saved bottom panel can be shorter than the minimum side panel width.
+            // Budget that minimum here, before the split takes it from the low-priority side bar.
+            let panel_width = sizes.panel.max(PANEL_MINIMUM_WIDTH);
+            let editor_width = width - shown(Part::ActivityBar, ACTIVITY_BAR_WIDTH) - shown(Part::SideBar, sizes.side_bar) - shown(Part::Panel, panel_width) - shown(Part::AuxiliaryBar, sizes.auxiliary_bar);
             row.push(leaf(Part::Editor, editor_width, true));
-            let panel = leaf(Part::Panel, sizes.panel, true);
+            let panel = leaf(Part::Panel, panel_width, true);
             if arrangement.panel == Position::Right { row.push(panel) } else { row.insert(0, panel) }
             let (outer, inner) = (leaf(Part::ActivityBar, ACTIVITY_BAR_WIDTH, true), leaf(Part::SideBar, sizes.side_bar, true));
             let auxiliary_bar = leaf(Part::AuxiliaryBar, sizes.auxiliary_bar, true);

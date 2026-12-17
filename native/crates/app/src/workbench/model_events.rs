@@ -10,6 +10,42 @@ use super::Workbench;
 use crate::editor::{ContentChanged, EditReason, Reveal, VerticalReveal, uri_string};
 use crate::navigation::Reason;
 
+/// Copy a document for a worker without holding a borrow across an await or
+/// monopolizing a frame. Edits invalidate the entire in-flight snapshot.
+pub(super) fn provider_snapshot(editor: &crate::editor::OpenEditor, cx: &Context<Workbench>) -> impl Future<Output = Option<Vec<String>>> + use<> {
+    let model = Rc::downgrade(&editor.model);
+    let version = editor.text_model().version_id;
+    let executor = cx.background_executor().clone();
+    async move {
+        let mut lines = Vec::new();
+        loop {
+            {
+                let model = model.upgrade()?;
+                let model = model.borrow();
+                if model.version_id != version {
+                    return None;
+                }
+                let source = &model.document.lines;
+                if lines.is_empty() {
+                    lines.reserve_exact(source.len());
+                }
+                let mut bytes = 0;
+                for line in source[lines.len()..].iter().take(4096) {
+                    lines.push(line.clone());
+                    bytes += line.len();
+                    if bytes >= 1024 * 1024 {
+                        break;
+                    }
+                }
+                if lines.len() == source.len() {
+                    return Some(lines);
+                }
+            }
+            executor.timer(std::time::Duration::from_millis(1)).await;
+        }
+    }
+}
+
 /// How the active editor's cursors moved with an announcement.
 pub(super) struct Cursor<'a> {
     pub moved: bool,

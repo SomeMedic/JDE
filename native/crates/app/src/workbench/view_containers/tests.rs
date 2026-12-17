@@ -220,9 +220,9 @@ fn a_moved_collapsed_view_keeps_its_descriptor_collapsed_in_another_workspace(cx
     });
 }
 
-/// testing.contribution.ts: Testing is a `ViewPaneContainer` whose Test Explorer, shown once a controller registers,
-/// comes first (order -999), with the views extensions contribute to `test` as panes after it. A contributed view alone
-/// shows the container and merges into it, titled "Testing" as in the reference.
+/// testing.contribution.ts: the Test Explorer comes first (order -999), followed by views contributed to `test`.
+/// JDE keeps the welcome pane visible until a controller registers. In the reference layout the lone contributed
+/// view merges into the container, titled "Testing".
 #[gpui::test]
 fn testing_draws_contributed_views_as_panes_after_the_test_explorer(cx: &mut TestAppContext) {
     let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
@@ -247,10 +247,17 @@ fn testing_draws_contributed_views_as_panes_after_the_test_explorer(cx: &mut Tes
     cx.run_until_parked();
     let container = PaneContainer::Contributed(crate::workbench::view_locations::TESTING_CONTAINER);
     workbench.read_with(cx, |workbench, _| {
-        assert_eq!(workbench.panes(container).view.as_ref().expect("laid out").ids(), ["port.testView"]);
+        assert!(workbench.testing.controllers.is_empty());
+        let ids = workbench.panes(container).view.as_ref().expect("laid out").ids();
+        if cfg!(feature = "jde-ui") {
+            assert_eq!(ids, [crate::workbench::testing_view::TESTING_VIEW, "port.testView"]);
+        } else {
+            assert_eq!(ids, ["port.testView"]);
+        }
         assert!(workbench.activity_bar_containers().contains(&("workbench.view.testing", "Testing")), "a contributed view shows Testing");
     });
-    assert!(cx.debug_bounds("pane-header-port.testView").is_none(), "a single view merges into the container");
+    assert_eq!(cx.debug_bounds("pane-header-workbench.view.testing").is_some(), cfg!(feature = "jde-ui"), "JDE shows the welcome pane before registration");
+    assert_eq!(cx.debug_bounds("pane-header-port.testView").is_some(), cfg!(feature = "jde-ui"), "a single view merges into the container");
 
     workbench.update(cx, |workbench, cx| {
         workbench.testing.controllers.insert("port".into(), crate::workbench::testing_service::Controller { label: "Port".into(), capabilities: 0 });

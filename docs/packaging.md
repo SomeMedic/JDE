@@ -60,7 +60,7 @@ What it needs, by name. No private key and no password is in the repository; `po
 | `vsrustium-notary` | A `notarytool` keychain profile on the build machine, stored once with `xcrun notarytool store-credentials`. It holds the Apple ID, the team and an app-specific password. |
 | `FOREIGN_IDENTITY` | Environment variable of `port/tools/update-check` only: a second signing identity, for the update that must be refused. |
 
-No workflow in `.github/workflows` signs, notarizes or publishes, and none reads a repository secret: they use only the run's own `github.token`.
+The macOS CI job signs JDE ad hoc using `--local`. The manual beta workflow uses the run token for GitHub Releases. Neither workflow uses a Developer ID, notarization credentials or a personal access token.
 
 **Trap:** the login keychain stays locked in an ssh session, so codesign with a Developer ID fails there with `errSecInternalComponent`. `inGuiSession` in `port/tools/package-app` writes the commands to a `.command` file that Terminal opens in the GUI session and waits for its exit code. A build machine with no user logged in at the screen cannot sign with a Developer ID.
 
@@ -94,12 +94,16 @@ The helper is the app's own executable: `app/src/main.rs` hands `app/src/update/
 
 ## What a release needs
 
-A release is made by hand; `port/notes.md` has the steps ("Update feed", "Publishing a release"). What must be true:
+For private JDE betas, follow the [release checklist](JDE.md#выпуск-закрытой-беты). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful run for the same master SHA, verifies both assets and publishes a prerelease. It never writes an update feed.
+
+### Legacy distribution with an update feed
+
+The inherited distribution path in `port/notes.md` applies only to builds with a trusted identity and an update feed. Its prerequisites follow.
 
 - `release` in `port/product.json` is bumped, and `port/tools/build-exthost` ran after that.
 - One run of `port/tools/package-app` per arch, with `IDENTITY` and `NOTARIZE=1`, on a machine with a GUI session. `PRERELEASE=1` makes an Insiders build; `TAG` must be the tag the files are uploaded to, because the feed entry's URL names it.
 - A stable release writes both feed entries, a pre-release only the pre-release one (`port/tools/app-files.ts::writeFeedEntries`). Both channels read fixed URLs, so an entry uploaded to the wrong release is an update nobody sees.
-- `.github/workflows/linux.yml` builds the Linux package as an artifact; it does not upload to a release. Publishing a release starts `.github/workflows/update-flake.yml` and `.github/workflows/update-issue-release-options.yml`, which commit to the default branch.
+- `.github/workflows/linux.yml` builds the Linux package as an artifact; it does not upload to a release. Only stable releases can trigger `.github/workflows/update-flake.yml` and `.github/workflows/update-issue-release-options.yml`, which commit to the default branch.
 
 ## Check a change
 

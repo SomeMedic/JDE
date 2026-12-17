@@ -262,7 +262,9 @@ fn lists_the_default_layout_first_and_the_others_by_name_also_those_that_another
     let ids: Vec<String> = window.workbench.read_with(cx, |workbench, _| workbench.named_layouts().into_iter().map(|layout| layout.id).collect());
     let single_group = editor_groups(&window, cx);
 
+    assert!(PartsLayoutState::part_from_json(&stored(&window, "alpha", "sideBar").unwrap(), Part::SideBar).is_none());
     switch(&window, &ids[1], cx);
+    assert_eq!(parts(&window, cx).side_bar, default_parts.side_bar);
     switch(&window, &ids[3], cx);
 
     let mut expected = default_parts.clone();

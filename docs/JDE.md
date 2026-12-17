@@ -1,10 +1,12 @@
 # JDE — Just Development Environment
 
-Проверки на Apple Silicon, macOS. База форка — RSCode `f8fa477fa15` с исходной историей. Код редактора и оболочки написан на Rust с GPUI. Расширения исполняются в отдельном процессе Bun. Это локальная сборка для разработки. Автор JDE — Maxim Gurevich (@SomeMedic). Техническая сверка с исходным проектом хранится в [PORTING.md](../PORTING.md).
+**JDE 0.1.0-beta.2, сборка 3** — закрытая бета для macOS на Apple Silicon. [Установка из DMG, обновление и откат](JDE-beta.md) · [Что входит в бету](../CHANGELOG.md).
+
+База форка — RSCode `f8fa477fa15` с исходной историей. Код редактора и оболочки написан на Rust с GPUI. Расширения исполняются в отдельном процессе Bun. Автор JDE — Maxim Gurevich (@SomeMedic). Техническая сверка с исходным проектом хранится в [PORTING.md](../PORTING.md).
 
 ## Локальный запуск
 
-Откройте `output/JDE.app`. Приложение хранит настройки в отдельном профиле JDE. Для командной строки из корня проекта доступна команда `output/JDE.app/Contents/Resources/app/bin/jde --version`. Профиль RSCode автоматически не копируется. Для выборочного импорта есть [режим проверки и перенос в новую папку](../port/tools/jde-migrate/README.md).
+После установки запустите `/Applications/JDE.app`. При сборке по инструкции ниже приложение находится в `output/JDE.app`. Версию такой сборки можно проверить из корня проекта командой `output/JDE.app/Contents/Resources/app/bin/jde --version`. Бета использует существующий основной профиль JDE. Профиль RSCode автоматически не копируется. Для выборочного импорта есть [режим проверки и перенос в новую папку](../port/tools/jde-migrate/README.md).
 
 Локальная подпись ad hoc позволяет проверить целостность приложения на машине сборки. Подтверждение разработчика для распространения и нотариальное заверение Apple требуют отдельной подписи. Канал обновлений отключён. Перед откатом следует закрыть JDE и сохранить отдельную копию пользовательских данных. Сохранённая прежняя версия приложения сама по себе не откатывает профиль.
 
@@ -74,11 +76,20 @@ python3 -B port/tools/jde-recovery-check output/JDE.app --report output/recovery
 python3 -B port/tools/jde-verify output/JDE.app
 ```
 
+Для проверки перехода с установленной сборки 1 на бету и обратно закройте JDE и выполните команды ниже по очереди. Сценарий обновления работает с копиями приложений, временным профилем, тестовым расширением и черновиками. Сценарий ввода требует разрешения macOS на управление через универсальный доступ. Он отправляет клавиши только запущенному тестовому процессу и измеряет время до события расширения, без учёта вывода кадра на экран.
+
+```sh
+python3 -B port/tools/jde-beta-upgrade /Applications/JDE.app output/JDE.app --report output/upgrade.json
+python3 -B port/tools/jde-stack/keys.py output/JDE.app/Contents/MacOS/jde --report output/keys.json
+python3 -B port/tools/jde-stack/keys.py output/JDE.app/Contents/MacOS/jde --size 100 --position middle --report output/keys-middle.json
+python3 -B port/tools/jde-stack/keys.py output/JDE.app/Contents/MacOS/jde --size 100 --position end --report output/keys-end.json
+```
+
 Упаковщик проверяет идентичность профиля, подпись, нативные модули и поиск ссылок TypeScript после правок. Пакет перемещается на свободное место назначения после проверок. Параметр `SOURCE_DATE_EPOCH` задаёт дату сборки в секундах Unix. Локальная подпись и отметки инструментов сборки могут отличаться между запусками.
 
 ### Версия и профили
 
-За номер продукта отвечает `port/product.json` (`jdeVersion`, совпадает с версией пакета app в Cargo), за номер сборки отвечает `release`. Поле `version` сохраняет совместимость с API Code-OSS. Сборка `--local` использует ручное обновление. Закройте JDE, сохраните копию профиля и предыдущую .app, затем откройте проверенную новую сборку. Для возврата закройте её и откройте предыдущую .app. При необходимости восстановите отдельную копию данных. Публикация подписанных обновлений требует отдельного канала и подписи разработчика.
+В `port/product.json` поле `jdeVersion` задаёт версию продукта, а `release` — номер сборки. Значение `version` (`1.150.0`) задаёт совместимость с API Code-OSS. Для отчёта о бете указывайте `0.1.0-beta.2` и сборку `3`. Обновление `--local` выполняется вручную. При [возврате к прежней версии](JDE-beta.md#возврат-к-предыдущей-версии) важно сохранить обе версии приложения и обе копии данных.
 
 Основная сборка включает `jde-ui` по умолчанию и хранит данные в `~/.jde`. [Отдельная Preview](../port/preview/README.md) использует тот же интерфейс, собственный идентификатор и `~/.jde-preview`. В новой рабочей папке JDE создаёт `.jde`. Конфигурация существующего проекта читается по ключам с возрастающим приоритетом `.vscode`, `.vsrustium`, `.rscode`, `.jde`. Уже существующие файлы задач и отладки остаются на месте.
 
@@ -98,8 +109,8 @@ python3 -B port/tools/jde-migrate-profile --source preview15 --apply
 ```sh
 (cd native && cargo test --locked --workspace --features gpui_platform/runtime_shaders --no-fail-fast -- --test-threads=1)
 (cd native && cargo clippy --locked --workspace --all-targets --features gpui_platform/runtime_shaders -- -D warnings)
-bun test port/tools port/extensions
-bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json port/patches/ipc.net.test.ts
+bun test ./port/tools ./port/extensions
+bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json ./port/patches/ipc.net.test.ts
 bun port/tools/docs-check.ts
 bun port/tools/ledger-check.ts
 python3 -B -m unittest discover -s port/tools/jde-migrate
@@ -116,4 +127,11 @@ python3 port/tools/jde-stack/run.py "$bin" --extensions "$TEST_OUTPUT/lang/exten
 python3 port/tools/jde-stack/run.py "$bin" --sdk --report "$TEST_OUTPUT/sdk.json"
 ```
 
-Сценарий `jde-verify` проверяет локальную подпись, перенос, основные рабочие сценарии, Git worktree, восстановление и большие файлы. Любая ошибка прерывает упаковку. Перед распространением дополнительно нужны проверка SDK и отладчиков, ручные проверки интеграций и доверенная подпись. Автопубликации нет.
+Сценарий `jde-verify` проверяет локальную подпись, перенос, основные рабочие сценарии, Git worktree, восстановление и большие файлы. Любая ошибка прерывает упаковку. Перед распространением дополнительно нужны проверка SDK и отладчиков, ручные проверки интеграций и доверенная подпись. Автоматического выпуска при отправке коммита нет.
+
+### Выпуск закрытой беты
+
+1. Сверьте `jdeVersion` и номер сборки `release` в `port/product.json` с версией приложения в Cargo, первым разделом `CHANGELOG.md`, инструкцией и списком версий в форме ошибки. Для беты используйте формат `0.1.0-beta.2`. Повторно применять опубликованный тег нельзя.
+2. Отправьте проверенный коммит в `master`. Дождитесь успешного завершения [CI](../.github/workflows/ci.yml). CI проверяет приложение, монтирует DMG для проверки и сохраняет образ и контрольную сумму на семь дней. Если срок истёк, заново запустите CI для текущего коммита.
+3. В GitHub Actions выберите [Release JDE beta](../.github/workflows/release.yml) → Run workflow → `master`. Укажите числовой идентификатор успешного запуска CI из адреса `actions/runs/…`. Через CLI ту же операцию выполняет `gh workflow run release.yml --ref master -f run_id=ID`.
+4. Проверьте статус Pre-release, тег, коммит и оба файла в GitHub Releases. Процесс работает только для приватного репозитория и текущего коммита `master`. Он сравнивает SHA-256 до загрузки и после неё, затем открывает черновик участникам репозитория. При ошибке после загрузки проверьте оставшийся черновик перед повтором. Сборка распространяется с подписью ad hoc и ручным обновлением.

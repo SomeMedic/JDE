@@ -1,33 +1,33 @@
 app	metric	median	samples
-JDE	window_s	0.43	0.52 0.46 0.40 0.54 0.40 0.25
-JDE	ready_s	1.855	1.61 2.10 0.98 1.13 2.73 2.41
-JDE	cpu_s	0.83	0.66 0.85 0.73 0.85 0.81 0.88
-JDE	idle_pct	0.3	0.3 0.3 0.4 0.2 0.2 0.3
-JDE	exthost_mib	70	69 70 71 70 69 70
-JDE	quit_s	0.13	0.15 0.13 0.15 0.13 0.13 0.13
-JDE	peak_footprint_mib	368.5	270 377 377 371 366 294
-JDE	peak_rss_mib	276.5	304 271 273 280 273 293
-JDE	process_peaks_footprint_mib	897.5	794 931 934 921 874 836
-JDE	process_peaks_rss_mib	1089.5	1075 1103 1099 1091 1042 1088
-JDE	footprint_mib	198	165 205 200 201 196 194
-JDE	rss_mib	166.5	175 180 158 176 148 149
-JDE	pressure_level	2	2 2 2 2 2 2
-JDE	compressor_mib	7125.5	7282 6468 6605 7223 7387 7028
-JDE	swap_mib	11028.5	10344 10864 10394 11262 11388 11193
-JDE	load	3.7	5.9 3.8 2.7 3.6 3.4 4.0
-VSCode	window_s	0.68	0.65 0.38 0.71 1.20 0.83 0.50
-VSCode	ready_s	5.465	4.59 4.40 13.43 5.65 5.28 13.31
-VSCode	cpu_s	5.58	5.18 5.26 7.76 5.38 5.78 7.63
-VSCode	idle_pct	0.9	1.2 0.5 4.2 1.5 0.5 0.6
-VSCode	exthost_mib	125	125 125 125 109 126 123
-VSCode	quit_s	0.325	0.26 0.26 1.62 0.39 0.26 0.46
-VSCode	peak_footprint_mib	1165.5	1152 1274 1116 1179 1181 1110
-VSCode	peak_rss_mib	1514	1545 1542 1505 1374 1523 1431
-VSCode	process_peaks_footprint_mib	2446.5	2352 2482 2447 2479 2417 2446
-VSCode	process_peaks_rss_mib	3190.5	3169 3218 3190 3180 3216 3191
-VSCode	footprint_mib	730	805 833 720 726 734 686
-VSCode	rss_mib	712	794 726 678 483 761 698
-VSCode	pressure_level	2	2 2 2 2 2 2
-VSCode	compressor_mib	7533.5	7761 6966 7982 7605 7406 7462
-VSCode	swap_mib	11233	11264 11240 10314 11226 11276 11201
-VSCode	load	4.55	4.2 4.9 3.0 3.3 5.6 6.9
+JDE	window_s	0.57	0.61 0.57 0.45 0.57
+JDE	ready_s	2.5	2.24 2.18 3.17 2.76
+JDE	cpu_s	1.79	1.80 1.78 1.80 1.77
+JDE	idle_pct	6.8	6.8 6.4 7.1 6.8
+JDE	exthost_mib	117.5	117 118 121 117
+JDE	quit_s	1.19	1.25 1.19 1.12 1.19
+JDE	peak_footprint_mib	478	475 478 478 478
+JDE	peak_rss_mib	519	518 520 515 520
+JDE	process_peaks_footprint_mib	967.5	967 965 968 973
+JDE	process_peaks_rss_mib	1230	1229 1230 1230 1242
+JDE	footprint_mib	466.5	464 467 469 466
+JDE	rss_mib	516	517 498 515 520
+JDE	pressure_level	1	1 1 1 1
+JDE	compressor_mib	3297	3440 3353 3023 3241
+JDE	swap_mib	5134	5166 5142 5126 5118
+JDE	load	2.85	3.2 3.1 2.6 2.4
+VSCode	window_s	0.36	0.33 0.35 0.53 0.37
+VSCode	ready_s	4.31	11.51 4.16 4.40 4.22
+VSCode	cpu_s	6.555	8.11 6.31 6.78 6.33
+VSCode	idle_pct	2.6	2.5 2.7 2.4 2.8
+VSCode	exthost_mib	192	191 192 192 206
+VSCode	quit_s	1.595	1.65 1.53 1.80 1.54
+VSCode	peak_footprint_mib	1466.5	1472 1484 1443 1461
+VSCode	peak_rss_mib	1843.5	1764 1904 1809 1878
+VSCode	process_peaks_footprint_mib	2589	2613 2599 2579 2571
+VSCode	process_peaks_rss_mib	3412.5	3415 3459 3370 3410
+VSCode	footprint_mib	1248.5	1268 1253 1225 1244
+VSCode	rss_mib	1605	1610 1612 1600 1563
+VSCode	pressure_level	1	1 1 1 1
+VSCode	compressor_mib	3688.5	3904 3630 3747 3513
+VSCode	swap_mib	5134	5166 5142 5126 5126
+VSCode	load	3.35	4.1 4.2 2.6 2.6

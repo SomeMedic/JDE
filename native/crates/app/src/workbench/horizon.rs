@@ -132,7 +132,17 @@ impl Workbench {
                     sky.clock.elapsed = Duration::from_millis(self.horizon.seek.unwrap_or_default());
                 }
             });
-            view = view.child(sky);
+            view = view.child(sky.clone()).on_mouse_move(move |event, _, cx| {
+                sky.update(cx, |sky, cx| {
+                    if sky.pointer != Some(event.position) {
+                        sky.pointer = Some(event.position);
+                        sky.clock.wake(Instant::now());
+                        if !sky.scheduled && !sky.paused && !cfg!(test) {
+                            cx.notify();
+                        }
+                    }
+                });
+            });
         }
         if frame.finder == 0. {
             return view;
@@ -284,6 +294,7 @@ struct Sky {
     light: bool,
     paused: bool,
     scheduled: bool,
+    pointer: Option<gpui::Point<gpui::Pixels>>,
     _activation: Subscription,
     _visibility: Subscription,
 }
@@ -292,17 +303,31 @@ struct Sky {
 struct Clock {
     previous: Option<Instant>,
     elapsed: Duration,
+    activity: Option<Instant>,
 }
 
 impl Clock {
+    fn wake(&mut self, now: Instant) {
+        self.activity = Some(now);
+    }
+
+    // Let the decorative orbit coast to a stop. A resting scene has no
+    // polling timer, and never catches up the time that passed at rest.
+    fn speed(&mut self, now: Instant) -> f32 {
+        let age = now.saturating_duration_since(*self.activity.get_or_insert(now));
+        (4. - age.as_secs_f32()).clamp(0., 1.)
+    }
+
     fn phase(&mut self, now: Instant, running: bool) -> f32 {
+        let speed = self.speed(now);
+        let running = running && speed > 0.;
         if let Some(last) = self.previous.take()
             && running
         {
             // Exclude long gaps while this group was covered by a document.
             let dt = now.saturating_duration_since(last);
             if dt < Duration::from_millis(250) {
-                self.elapsed += dt;
+                self.elapsed += dt.mul_f32(speed);
             }
         }
         self.previous = running.then_some(now);
@@ -318,12 +343,15 @@ impl Sky {
             light: false,
             paused: false,
             scheduled: false,
+            pointer: None,
             _activation: cx.observe_window_activation(window, |sky, _, cx| {
                 sky.clock.previous = None;
+                sky.clock.activity = None;
                 cx.notify();
             }),
             _visibility: cx.observe_window_visibility(window, |sky, _, _, cx| {
                 sky.clock.previous = None;
+                sky.clock.activity = None;
                 cx.notify();
             }),
         }
@@ -334,7 +362,7 @@ impl Render for Sky {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = !cfg!(test) && !self.paused && window.is_visible() && window.is_window_active();
         let phase = self.clock.phase(Instant::now(), running);
-        if running && !self.scheduled {
+        if self.clock.previous.is_some() && !self.scheduled {
             self.scheduled = true;
             cx.spawn(async move |entity, cx| {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
@@ -475,6 +503,7 @@ mod tests {
         let mut clock = Clock {
             previous: Some(start),
             elapsed: Duration::from_millis(47990),
+            ..Clock::default()
         };
         let phase = clock.phase(start + Duration::from_millis(10), true);
         assert_eq!(phase, 0.);
@@ -483,6 +512,24 @@ mod tests {
         assert_eq!(clock.phase(start + Duration::from_millis(50), false), later);
         assert_eq!(clock.phase(start + Duration::from_secs(3), true), later);
         assert_eq!(clock.phase(start + Duration::from_secs(24), true), later);
+    }
+
+    #[test]
+    fn idle_orbit_disarms_and_wakes_without_catching_up() {
+        let mut clock = Clock::default();
+        let start = Instant::now();
+        clock.phase(start, true);
+        assert_eq!(clock.speed(start + Duration::from_millis(3500)), 0.5);
+        let still = clock.phase(start + Duration::from_secs(4), true);
+        assert!(clock.previous.is_none());
+        let later = start + Duration::from_secs(80);
+        assert_eq!(clock.phase(later, true), still);
+        assert!(clock.previous.is_none());
+        clock.wake(later);
+        assert_eq!(clock.phase(later, true), still);
+        assert!(clock.phase(later + Duration::from_millis(33), true) > still);
+        clock.phase(later + Duration::from_millis(66), false);
+        assert!(clock.previous.is_none());
     }
 
     #[gpui::test]

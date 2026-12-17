@@ -96,7 +96,7 @@ Code that calls an OS API sits in a file named after the OS, beside the portable
 
 The sequence is in `app/src/main.rs`. `app/src/perf.rs::mark` records the same `code/...` marks as upstream. `Developer: Startup Performance` shows them.
 
-1. `main` finds the user data folder (`~/.rscode`) and the app root. The app root is `Resources/app` in a packaged app, else the upstream checkout. `app/src/product.rs::load` reads `product.json` with the overlay `port/product.json`.
+1. `main` finds the user data folder (`~/.jde`) and the app root. The app root is `Resources/app` in a packaged app, else the upstream checkout. `app/src/product.rs::load` reads `product.json` with the overlay `port/product.json`.
 2. `main` handles the short-lived modes of "Process model". Then it resolves the shell environment (`app/src/shell_env.rs`), the display language (`exthost/src/language_packs.rs::resolve_nls`) and scans the built-in extensions (`app/src/main.rs::scan_system_extensions`).
 3. GPUI starts. The callback of `run` opens the windows of the last session (`app/src/windows_state.rs`) or the window of the command line, each with `app/src/main.rs::open_window`.
 4. `open_window` builds what one window owns: the profile, the user extensions, the storage (`exthost/src/main_thread_storage.rs::MainThreadStorage`), the settings (`config/src/service.rs::Settings`), the workspace trust and the theme. Then it opens the GPUI window and makes the `Workbench`.
@@ -186,9 +186,9 @@ The tools in `port/tools` each start with a header that states their use. The ma
 ## Build, packaging, release
 
 - Build inputs. The build needs the upstream checkout: `native/vscode_src.rs` resolves it for the build scripts. `app/build.rs` makes the NLS index from upstream's `localize` calls and renders the Dock icons. A few modules embed upstream files, and tests read upstream fixtures. A binary outside a package also reads the checkout at run time as its app root: `product.json`, icons and the built-in extensions.
-- Build order. Compile upstream once, run `bun port/tools/build-exthost`, then `cargo gc build --release -p app`. `README.md` has the commands. The debug profile builds dependencies with optimization and the port's crates without (`native/Cargo.toml`).
+- Build order. For the Apple Silicon beta, use a clean Code OSS source tree, run `bun port/tools/build-exthost`, then `cargo gc build --release -p app`. `README.md` has the commands. The debug profile builds dependencies with optimization and the port's crates without (`native/Cargo.toml`).
 - Packaging. `port/tools/package-app` makes the signed macOS app and its update files. `port/tools/package-linux` makes the Linux archive. `port/tools/app-files.ts` lists the files a package ships.
-- CI. `.github/workflows/ci.yml` runs the repository checks and every crate's tests on macOS and Linux for each push to `main` and each pull request (Windows, paused, by hand in `windows.yml`). By hand, `.github/workflows/linux.yml` builds a package, and `.github/workflows/windows.yml` builds the app and runs its tests without a package. A release is a manual step.
+- CI. `.github/workflows/ci.yml` checks pull requests and tests master on macOS and Linux. Master builds and verifies the macOS arm64 DMG. `.github/workflows/release.yml` publishes that same artifact as a private prerelease on manual dispatch. Linux and Windows packaging remain separate manual workflows.
 
 ## Cross-cutting rules
 

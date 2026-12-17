@@ -279,7 +279,14 @@ export async function installNodeGyp() {
 	return nodeGyp;
 }
 
-// The version users see (product.rs `with_release`): `1.148.0.1`, `1.148.0.1-insider`. Extensions keep `version`.
+// Finder requires three numeric components. Keep the beta label in JDE and the CLI.
+export function macBundleVersion(version: string): string {
+	const parts = /^(\d+\.\d+\.\d+)(?:-beta\.[1-9]\d*)?$/.exec(version);
+	if (!parts) throw new Error('Expected a numeric JDE version or a numbered beta');
+	return parts[1];
+}
+
+// Extensions keep the upstream API version, independent of the product version.
 export function displayVersion(product: { version: string; release: number; jdeVersion?: string; quality?: string }) {
 	if (product.jdeVersion) return product.jdeVersion + (product.quality === 'insider' ? '-insider' : '');
 	const [numbers, quality] = product.version.split('-', 2);
@@ -291,7 +298,7 @@ export function displayVersion(product: { version: string; release: number; jdeV
 export async function writeFeedEntries(archive: string, product: { version: string; jdeVersion?: string; release: number; commit: string; date: string; quality: string; updateUrl: string }, platform: string, arch: string) {
 	if (!product.updateUrl) return; // Local JDE builds have no publishing channel.
 	const dir = dirname(archive);
-	const prerelease = product.quality !== 'stable';
+	const prerelease = product.quality !== 'stable' || !!product.jdeVersion?.includes('-');
 	const sha256hash = new Bun.CryptoHasher('sha256').update(await Bun.file(archive).arrayBuffer()).digest('hex');
 	const tag = process.env.TAG ?? `v${displayVersion(product)}`;
 	// productVersion stays semver: builds from before `release` parse it as one and ignore the field.

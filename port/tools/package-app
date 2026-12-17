@@ -17,7 +17,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { buildProduct, copyAppFiles, displayVersion, macRuntimeKey, rebuildNativeModule, writeFeedEntries } from './app-files.ts';
+import { buildProduct, copyAppFiles, displayVersion, macBundleVersion, macRuntimeKey, rebuildNativeModule, writeFeedEntries } from './app-files.ts';
 import { documentTypes } from './jde-mac-documents.ts';
 import { vscodeSrc } from './vscode-src.ts';
 
@@ -49,7 +49,7 @@ if (newerInputs.length) {
 	throw new Error(`out-exthost is older than ${newerInputs.join(', ')}: run port/tools/build-exthost`);
 }
 const product = await buildProduct();
-if (!/^\d+\.\d+\.\d+$/.test(product.jdeVersion)) throw new Error('Expected a numeric JDE version');
+const shortVersion = macBundleVersion(product.jdeVersion);
 if (!Number.isSafeInteger(product.release) || product.release < 1) throw new Error('Expected a positive JDE build number');
 if (product.applicationName !== 'jde' || product.dataFolderName !== '.jde' || product.darwinBundleIdentifier !== 'dev.somemedic.jde') {
 	throw new Error('Expected the JDE product identity and profile');
@@ -153,7 +153,7 @@ const plist = {
 	CFBundleIdentifier: product.darwinBundleIdentifier,
 	CFBundleInfoDictionaryVersion: '6.0',
 	CFBundlePackageType: 'APPL',
-	CFBundleShortVersionString: product.jdeVersion,
+	CFBundleShortVersionString: shortVersion,
 	CFBundleVersion: String(product.release),
 	...(preview ? {} : {
 		CFBundleDocumentTypes: types,

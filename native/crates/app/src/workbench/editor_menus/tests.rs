@@ -625,6 +625,9 @@ fn the_scrollbars_stay_shown_over_the_minimap_and_the_track(cx: &mut TestAppCont
     cx.simulate_mouse_move(point(px(bounds.left() - 20.), y), None, gpui::Modifiers::none());
     assert!(!shown(cx), "leaving the editor hides them");
     workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.action.showCommands", Vec::new(), window, cx)));
+    // The JDE curtain initially clips the list. Hit-test the fully opened palette.
+    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    workbench.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     let palette = workbench.read_with(cx, |workbench, _| workbench.list_scroller(crate::workbench::list_scroll::ListId::QuickInput).bounds());
     assert!(bounds.contains(&palette.center().map(f32::from)), "the palette covers the editor: {palette:?}");

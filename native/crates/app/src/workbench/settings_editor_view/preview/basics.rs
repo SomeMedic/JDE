@@ -2,6 +2,14 @@
 use super::*;
 use crate::theme::{JDE_THEMES, jde_theme_label};
 
+fn version_caption() -> String {
+    let version = crate::product::display_version();
+    match crate::product::get("release").as_u64().filter(|n| *n > 0) {
+        Some(build) => format!("JDE {version} · {} {build}", local("Build", "Сборка")),
+        None => format!("JDE {version}"),
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(in crate::workbench::settings_editor_view) enum BasicSection {
     #[default]
@@ -870,7 +878,8 @@ impl Workbench {
         let stacked = inner < 400. * scale + 420.;
         let left = if stacked { inner } else { (inner * 0.44).max(400. * scale) };
         let right = if stacked { inner } else { inner - left - 28. };
-        let sample_height = if stacked { 430. } else { (height - 144.).clamp(388., 508.) };
+        let version = version_caption();
+        let sample_height = if stacked { 430. } else { (height - 144. - 30. * scale).clamp(388., 508.) };
         let body = div()
             .id("jde-settings-basic")
             .debug_selector(|| "jde-settings-basic".into())
@@ -894,16 +903,40 @@ impl Workbench {
                     .child(turn.reveal(self.basic_form(left, scale, window, cx), 0))
                     .child(turn.reveal(self.basic_live_sample(right, sample_height, cx), 1)),
             );
-        div()
+        let viewport = div()
             .id("jde-basic-viewport")
+            .debug_selector(|| "jde-basic-viewport".into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .child(div().w(px(inner)).mx_auto().pt(px(18.)).pb(px(10.)).child(body));
+        // Keep the installed version visible even when the preview stacks below the controls.
+        let footer = div()
+            .id("jde-basic-version")
+            .debug_selector(|| "jde-basic-version".into())
+            .role(Role::Label)
+            .aria_label(version.clone())
+            .flex_none()
+            .w(px(inner))
+            .mx_auto()
+            .text_right()
+            .pt(px(4.))
+            .pb(px(9.))
+            .text_size(px(12.))
+            .text_color(self.foreground_or("descriptionForeground"))
+            .child(version);
+        div()
+            .flex()
+            .flex_col()
             .w(px(width))
             .h(px(height))
-            .overflow_y_scroll()
             .bg(self.color("editor.background"))
             .text_color(self.color("foreground"))
             .text_size(px(14.))
             .line_height(gpui::relative(1.43))
-            .child(div().w(px(inner)).mx_auto().pt(px(18.)).pb(px(20.)).child(body))
+            .child(viewport)
+            .child(footer)
             .into_any_element()
     }
 }
@@ -911,6 +944,15 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn basic_caption_uses_running_product_and_localizes_the_build() {
+        let version = crate::product::display_version();
+        let build = crate::product::get("release").as_u64().unwrap();
+        assert_eq!(version_caption(), format!("JDE {version} · Build {build}"));
+        let _ru = crate::nls::test_pack::russian();
+        assert_eq!(version_caption(), format!("JDE {version} · Сборка {build}"));
+    }
 
     #[test]
     fn basic_fields_reflow_before_localized_compound_controls_collapse() {

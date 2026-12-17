@@ -104,6 +104,10 @@ fn create_link(line: &[char], line_number: usize, link_begin_index: usize, link_
 pub fn compute_links(lines: &[&str]) -> Vec<Link> {
     let mut result = Vec::new();
     for (line_index, line) in lines.iter().enumerate() {
+        // All supported schemes must pass through AfterColon and AlmostThere.
+        if !line.contains("://") {
+            continue;
+        }
         let line_number = line_index + 1;
         let line: Vec<char> = line.chars().collect();
 

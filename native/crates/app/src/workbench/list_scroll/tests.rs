@@ -255,6 +255,8 @@ fn the_views_and_pages_draw_their_bodies_in_a_scrollable(cx: &mut TestAppContext
 #[gpui::test]
 fn a_list_drawn_for_the_first_time_draws_again_once_measured(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = explorer("first-measure", cx);
+    // Compare the retained list to a repaint at the same position.
+    workbench.update(cx, |w, _| w.update_setting("workbench.reduceMotion", json!("on")));
     workbench.update_in(cx, |workbench, window, cx| workbench.open_file(dir.join("a.txt"), true, window, cx));
     cx.run_until_parked();
     for command in ["workbench.action.quickOpen", "workbench.action.showCommands", super::super::editor_status::CHANGE_INDENTATION] {

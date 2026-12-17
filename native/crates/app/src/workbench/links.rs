@@ -90,7 +90,7 @@ impl Workbench {
     fn schedule_links(&mut self, delay: Duration, cx: &mut Context<Self>) {
         self.links.compute = Some(cx.spawn(async move |workbench, cx| {
             cx.background_executor().timer(delay).await;
-            let Ok(request) = workbench.update(cx, |workbench, _| workbench.request_links()) else { return };
+            let Ok(request) = workbench.update(cx, |workbench, cx| workbench.request_links(cx)) else { return };
             let Some((model_id, version_id, calls)) = request else { return };
             let mut lists = Vec::new();
             for (handle, call) in calls {
@@ -105,7 +105,7 @@ impl Workbench {
     }
 
     /// `computeLinksNow`: every provider of the model, newest first (`ordered(model).reverse()`).
-    fn request_links(&mut self) -> Option<(u32, u32, Vec<(u64, futures::channel::oneshot::Receiver<Result<Value, Value>>)>)> {
+    fn request_links(&mut self, cx: &mut Context<Self>) -> Option<(u32, u32, Vec<(u64, futures::channel::oneshot::Receiver<Result<Value, Value>>)>)> {
         let editor = self.editors.active()?;
         if !self.links_enabled(editor) {
             return None;
@@ -123,19 +123,26 @@ impl Workbench {
             .map(|registration| registration.handle)
             .filter(|handle| synchronized || matches!(*handle, WORKER_LINK_PROVIDER | OUTPUT_LINK_PROVIDER))
             .collect();
-        let lines = editor.document().lines.clone();
-        let folders = self.workspace_folders();
         let calls = handles
             .into_iter()
             .map(|handle| match handle {
-                WORKER_LINK_PROVIDER => {
+                WORKER_LINK_PROVIDER | OUTPUT_LINK_PROVIDER => {
                     let (sender, receiver) = futures::channel::oneshot::channel();
-                    let _ = sender.send(Ok(worker_links(&lines)));
-                    (handle, receiver)
-                }
-                OUTPUT_LINK_PROVIDER => {
-                    let (sender, receiver) = futures::channel::oneshot::channel();
-                    let _ = sender.send(Ok(crate::output::links::compute_links(&lines, &folders)));
+                    let snapshot = super::model_events::provider_snapshot(editor, cx);
+                    let folders = (handle == OUTPUT_LINK_PROVIDER).then(|| self.workspace_folders());
+                    cx.spawn(async move |_, cx| {
+                        let Some(lines) = snapshot.await else { return };
+                        if sender.is_canceled() {
+                            return;
+                        }
+                        let links = cx.background_executor().spawn(async move {
+                            match folders {
+                                Some(folders) => crate::output::links::compute_links(&lines, &folders),
+                                None => worker_links(&lines),
+                            }
+                        }).await;
+                        let _ = sender.send(Ok(links));
+                    }).detach();
                     (handle, receiver)
                 }
                 _ => (handle, self.host.call_cancellable("ExtHostLanguageFeatures", "$provideDocumentLinks", vec![json!(handle), uri.clone()])),

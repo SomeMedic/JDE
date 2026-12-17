@@ -45,6 +45,34 @@ fn open<'a>(text: &str, settings: Value, registrations: &[(&str, Value)], cx: &'
     (workbench, cx, receiver, dir)
 }
 
+#[gpui::test]
+fn a_provider_never_receives_lines_from_two_document_versions(cx: &mut TestAppContext) {
+    let text = "one\n".repeat(4096) + "last";
+    let (workbench, cx, _receiver, dir) = open(&text, json!({}), &[], cx);
+    let request = |cx: &mut VisualTestContext| workbench.update(cx, |workbench, cx| {
+        let snapshot = super::provider_snapshot(workbench.editors.active().unwrap(), cx);
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        cx.spawn(async move |_, _| { let _ = sender.send(snapshot.await); }).detach();
+        receiver
+    });
+    let mut stale = request(cx);
+    cx.run_until_parked();
+    assert!(stale.try_recv().unwrap().is_none());
+    workbench.update(cx, |workbench, _| {
+        workbench.editors.active_mut().unwrap().type_text("x").unwrap();
+    });
+    cx.executor().advance_clock(Duration::from_millis(5));
+    cx.run_until_parked();
+    assert_eq!(stale.try_recv().unwrap(), Some(None));
+    let mut fresh = request(cx);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(5));
+    cx.run_until_parked();
+    let lines = fresh.try_recv().unwrap().unwrap().unwrap();
+    assert_eq!(lines.join("\n"), format!("x{text}"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Waits out every debounce, then answers each provider request sent so far; returns how many came per method.
 fn answer(receiver: &Receiver<HostMessage>, cx: &mut VisualTestContext) -> Vec<String> {
     cx.executor().advance_clock(Duration::from_secs(5));

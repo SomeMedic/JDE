@@ -13,23 +13,23 @@
 <text x="912.0" y="55.0" font-size="21" fill="#142238" text-anchor="start" font-weight="600">VS Code</text>
 <path d="M40.0 121.0L1000.0 121.0" stroke="#dce3ed" stroke-width="1.5"/>
 <text x="40.0" y="166.0" font-size="24" fill="#142238" text-anchor="start" font-weight="600">Отмена ввода</text>
-<text x="38.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">57,75×</text>
-<rect x="40" y="267" width="3.22" height="14" rx="4" fill="#bc4215"/>
-<text x="312.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">0,07</text>
+<text x="38.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">29,52×</text>
+<rect x="40" y="267" width="6.30" height="14" rx="4" fill="#bc4215"/>
+<text x="312.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">0,08</text>
 <rect x="40" y="305" width="186.00" height="14" rx="4" fill="#0364b5"/>
-<text x="312.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">4,01</text>
+<text x="312.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">2,46</text>
 <path d="M341.0 147.0L341.0 326.0" stroke="#dce3ed" stroke-width="1.5"/>
 <text x="371.0" y="166.0" font-size="24" fill="#142238" text-anchor="start" font-weight="600">Ввод символа</text>
-<text x="369.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">34,59×</text>
-<rect x="371" y="267" width="5.38" height="14" rx="4" fill="#bc4215"/>
-<text x="643.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">0,08</text>
+<text x="369.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">20,31×</text>
+<rect x="371" y="267" width="9.16" height="14" rx="4" fill="#bc4215"/>
+<text x="643.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">0,09</text>
 <rect x="371" y="305" width="186.00" height="14" rx="4" fill="#0364b5"/>
-<text x="643.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">2,9</text>
+<text x="643.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">1,88</text>
 <path d="M672.0 147.0L672.0 326.0" stroke="#dce3ed" stroke-width="1.5"/>
 <text x="702.0" y="166.0" font-size="24" fill="#142238" text-anchor="start" font-weight="600">Смена вкладки</text>
-<text x="700.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">10,52×</text>
-<rect x="702" y="267" width="17.68" height="14" rx="4" fill="#bc4215"/>
-<text x="974.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">1,55</text>
+<text x="700.0" y="234.0" font-size="62" fill="#bc4215" text-anchor="start" font-weight="750">2,15×</text>
+<rect x="702" y="267" width="86.43" height="14" rx="4" fill="#bc4215"/>
+<text x="974.0" y="281.0" font-size="22" fill="#bc4215" text-anchor="end" font-weight="650">6,98</text>
 <rect x="702" y="305" width="186.00" height="14" rx="4" fill="#0364b5"/>
-<text x="974.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">16,26</text>
+<text x="974.0" y="319.0" font-size="22" fill="#0364b5" text-anchor="end" font-weight="650">15,03</text>
 </g></svg>

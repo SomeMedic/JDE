@@ -199,6 +199,6 @@ printf 'app\tmetric\tmedian\tsamples\n'
 for i in "${!apps[@]}"; do
   for m in "${!metrics[@]}"; do
     # shellcheck disable=SC2086
-    printf '%s\t%s\t%s\t%s\n' "${apps[$i]%%=*}" "${metrics[$m]}" "$(median ${samples[i * n + m]})" "${samples[i * n + m]}"
+    printf '%s\t%s\t%s\t%s\n' "${apps[$i]%%=*}" "${metrics[$m]}" "$(median ${samples[i * n + m]})" "${samples[i * n + m]% }"
   done
 done

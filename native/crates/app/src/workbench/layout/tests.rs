@@ -10,6 +10,16 @@ fn reference_grid(arrangement: Arrangement) -> Grid {
     Grid::new(1024., 705., PartSizes::defaults(1024., 768., arrangement.panel), arrangement, |_| true)
 }
 
+#[test]
+fn restoring_a_short_bottom_panel_on_either_side_keeps_the_explorer_width() {
+    let sizes = PartSizes { side_bar: 246., panel: 209., auxiliary_bar: 240. };
+    for position in [Position::Left, Position::Right] {
+        let grid = Grid::new(1280., 705., sizes, arrangement(Position::Left, position, Alignment::Center), |part| part != Part::AuxiliaryBar);
+        assert_eq!(grid.size(Part::SideBar), 246.);
+        assert_eq!(grid.size(Part::Panel), super::PANEL_MINIMUM_WIDTH);
+    }
+}
+
 fn bounds(grid: &Grid, part: Part) -> [f32; 4] {
     grid.part_bounds(part).unwrap()
 }

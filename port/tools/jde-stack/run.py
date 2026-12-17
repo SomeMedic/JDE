@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check file associations in the running workbench or time a large-document edit."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -42,7 +43,7 @@ def write(file, data):
     file.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
 
-def setup(base, args):
+def setup(base, args, *, probe_script="probe.js"):
     root, extensions = base / "sample", base / "extensions"
     if args.size:
         write(root / "small.txt", "small")
@@ -59,12 +60,13 @@ def setup(base, args):
         kotlin = next(args.extensions.glob("fwcd.kotlin-*/package.json"))
         shutil.copytree(kotlin.parent, extensions / kotlin.parent.name)
     write(base / "cases.json", {"languages": CASES, "size": args.size, "sdk": sys.executable if args.sdk else None, "path": os.environ["PATH"], "java": os.environ.get("JAVA_HOME")})
-    probe = extensions / "jde.stack-0.1.0"
+    name = "stack" if probe_script == "probe.js" else Path(probe_script).stem
+    probe = extensions / f"jde.{name}-0.1.0"
     write(probe / "package.json", {
-        "publisher": "jde", "name": "stack", "version": "0.1.0", "engines": {"vscode": "^1.100.0"},
-        "main": "./probe.js", "activationEvents": ["*"],
+        "publisher": "jde", "name": name, "version": "0.1.0", "engines": {"vscode": "^1.100.0"},
+        "main": "./" + probe_script, "activationEvents": ["*"],
     })
-    shutil.copyfile(Path(__file__).with_name("probe.js"), probe / "probe.js")
+    shutil.copyfile(Path(__file__).with_name(probe_script), probe / probe_script)
     records = []
     for manifest in extensions.glob("*/package.json"):
         pkg = json.loads(manifest.read_text())
@@ -97,33 +99,15 @@ def backup_matches(base, size):
     return False
 
 
-def measure(binary, base, size):
-    background_window(base / "profile")
+@contextmanager
+def editor_process(binary, base):
     command = [binary, "--user-data-dir", base / "profile", "--shared-data-dir", base / "shared",
                "--extensions-dir", base / "extensions", "--skip-welcome", "--disable-workspace-trust", base / "sample"]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "VSCODE_", "ELECTRON_"))}
-    events = base / "observed.jsonl"
-    peak = 0
-    dirty = backed = None
     with (base / "run.log").open("wb") as stream:
         app = subprocess.Popen(command, cwd=base, stdout=stream, stderr=stream, env=env, start_new_session=True)
         try:
-            end = time.monotonic() + 240
-            while app.poll() is None and time.monotonic() < end:
-                rows = [json.loads(row) for row in events.read_bytes().split(b"\n")[:-1]] if events.exists() else []
-                if rows and rows[-1].get("done"):
-                    return {"sizeMiB": size, "peakEditorRssKiB": peak, "backupVerifiedMs": backed,
-                            "checks": [r for r in rows if "ok" in r]}
-                if size:
-                    current = subprocess.run(["ps", "-o", "rss=", "-p", str(app.pid)], capture_output=True, text=True)
-                    peak = max(peak, int(current.stdout.strip() or 0))
-                    if rows and dirty is None:
-                        dirty = time.monotonic()
-                    if dirty is not None and backed is None and backup_matches(base, size):
-                        backed = round((time.monotonic() - dirty) * 1000)
-                        write(base / "backed-up", "verified")
-                time.sleep(.05)
-            raise RuntimeError("Editor stopped or timed out. " + (base / "run.log").read_text(errors="replace")[-1200:])
+            yield app
         finally:
             if app.poll() is None:
                 app.terminate()
@@ -132,6 +116,30 @@ def measure(binary, base, size):
                 except subprocess.TimeoutExpired:
                     app.kill()
                     app.wait(timeout=5)
+
+
+def measure(binary, base, size):
+    background_window(base / "profile")
+    events = base / "observed.jsonl"
+    peak = 0
+    dirty = backed = None
+    with editor_process(binary, base) as app:
+        end = time.monotonic() + 240
+        while app.poll() is None and time.monotonic() < end:
+            rows = [json.loads(row) for row in events.read_bytes().split(b"\n")[:-1]] if events.exists() else []
+            if rows and rows[-1].get("done"):
+                return {"sizeMiB": size, "peakEditorRssKiB": peak, "backupVerifiedMs": backed,
+                        "checks": [r for r in rows if "ok" in r]}
+            if size:
+                current = subprocess.run(["ps", "-o", "rss=", "-p", str(app.pid)], capture_output=True, text=True)
+                peak = max(peak, int(current.stdout.strip() or 0))
+                if rows and dirty is None:
+                    dirty = time.monotonic()
+                if dirty is not None and backed is None and backup_matches(base, size):
+                    backed = round((time.monotonic() - dirty) * 1000)
+                    write(base / "backed-up", "verified")
+            time.sleep(.05)
+        raise RuntimeError("Editor stopped or timed out. " + (base / "run.log").read_text(errors="replace")[-1200:])
 
 
 def main():

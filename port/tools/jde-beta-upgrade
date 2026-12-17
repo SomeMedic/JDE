@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Rehearse a manual JDE upgrade and rollback on two local macOS bundles."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from jde_serial import run_serially
+
+runner = runpy.run_path(str(Path(__file__).with_name("jde-recovery-check")))
+recovery = runner["recovery"]
+write = recovery["write"]
+DATA = ("profile", "extensions", "shared")
+
+# Keep the three original documents, the same-size external edit, the normal
+# quit and the snapshot checks from jde-recovery. Reopen the same project in
+# every phase. Neither the backup nor the rollback may replace its files.
+PROBE = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const v = require('vscode');
+const base = path.resolve(__dirname, '../..');
+const control = path.join(base, 'control.json');
+const { phase } = JSON.parse(fs.readFileSync(control, 'utf8'));
+const emit = (event, message) => fs.appendFileSync(path.join(base, phase + '.jsonl'),
+    JSON.stringify({ event, message, at: Date.now() }) + '\n');
+
+async function check() {
+    const root = path.join(base, 'sample');
+    assert.equal(v.workspace.workspaceFolders?.[0]?.uri.fsPath, root);
+    const ext = v.extensions.getExtension('jde.recovery');
+    assert.equal(ext.extensionPath, __dirname);
+    assert.equal(ext.packageJSON.version, '0.0.1');
+    const config = () => v.workspace.getConfiguration('editor');
+    assert.equal(config().inspect('tabSize').globalValue, 7);
+    assert.equal(config().get('tabSize'), 7);
+    emit('profile');
+    if (phase === 'edit') {
+        fs.writeFileSync(control, JSON.stringify({phase, scenario: 'quit'}));
+        require('./probe').activate();
+        return;
+    }
+    for (const [name, external] of [['before', 'two'], ['after', 'longer-external'], ['hidden', 'old']]) {
+        const file = path.join(root, name + '.txt');
+        const doc = await v.workspace.openTextDocument(v.Uri.file(file));
+        if (name !== 'hidden') await v.commands.executeCommand('vscode.open', doc.uri, {preview: false});
+        assert.equal(doc.getText(), 'draft-old', name);
+        assert.ok(doc.isDirty, name);
+        assert.equal(fs.readFileSync(file, 'utf8'), external);
+        if (name !== 'hidden') {
+            assert.equal(await doc.save(), false, name);
+            assert.ok(doc.isDirty, name);
+            assert.equal(doc.getText(), 'draft-old', name);
+            assert.equal(fs.readFileSync(file, 'utf8'), external);
+        }
+    }
+    if (phase === 'upgrade') {
+        await config().update('tabSize', 3, v.ConfigurationTarget.Global);
+        const end = Date.now() + 5000;
+        while (config().get('tabSize') !== 3) {
+            if (Date.now() > end) throw new Error('beta preference was not applied');
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+    }
+    emit('verified');
+    await v.commands.executeCommand('workbench.action.quit');
+}
+exports.activate = () => {
+    setTimeout(() => check().catch(error => emit('error', String(error.stack))), 0);
+};
+"""
+
+
+def setup(base):
+    recovery["setup"](base)
+    folder = base / "extensions/jde.recovery-0.0.1"
+    package = folder / "package.json"
+    write(package, {**json.loads(package.read_text()), "main": "./upgrade.js"})
+    write(folder / "upgrade.js", PROBE)
+    settings = base / "profile/User/settings.json"
+    write(settings, {**json.loads(settings.read_text()), "editor.tabSize": 7})
+    (base / "shared").mkdir(exist_ok=True)
+
+
+def identity(bundle):
+    binary = bundle / "Contents/MacOS/jde"
+    if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("Expected a packaged JDE executable")
+    meta = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+    product = json.loads((bundle / "Contents/Resources/app/product.json").read_text())
+    if (meta["CFBundleIdentifier"] != "dev.somemedic.jde" or product["dataFolderName"] != ".jde"
+            or meta["CFBundleVersion"] != str(product["release"])):
+        raise RuntimeError("Expected the main JDE profile and matching build numbers")
+    return {"version": product["jdeVersion"], "build": product["release"], "commit": product["commit"]}
+
+
+def validate_pair(previous, candidate):
+    if previous["build"] >= candidate["build"] or previous["version"] == candidate["version"]:
+        raise RuntimeError("Expected two different JDE versions in increasing build order")
+
+
+def check_data(base, tab_size):
+    settings = json.loads((base / "profile/User/settings.json").read_text())
+    if settings["editor.tabSize"] != tab_size:
+        raise RuntimeError("Incorrect profile settings after closing JDE")
+    if recovery["snapshots"](base) != dict.fromkeys(recovery["FILES"], "draft-old"):
+        raise RuntimeError("Missing or stale draft")
+    for name, value in (("before", "two"), ("after", "longer-external"), ("hidden", "old")):
+        if (base / "sample" / (name + ".txt")).read_text() != value:
+            raise RuntimeError("Working file changed unexpectedly: " + name)
+
+
+def backup(base, target):
+    # A closed editor can leave a stale IPC socket. Never copy a live endpoint.
+    def sockets(directory, names):
+        return [name for name in names if (Path(directory) / name).is_socket()]
+
+    for name in DATA:
+        shutil.copytree(base / name, target / name, symlinks=True, ignore=sockets)
+
+
+def launch(app, expected, base, phase, timeout):
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True, timeout=60)
+    if identity(app) != expected:
+        raise RuntimeError("Installed bundle does not match the intended build")
+    with runner["editor"](app / "Contents/MacOS/jde", base, phase) as (process, _):
+        deadline = time.monotonic() + timeout
+        while process.poll() is None:
+            recovery["events"](base, phase)  # Fail on extension errors before waiting for a normal quit.
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"JDE did not quit after {phase}")
+            time.sleep(.05)
+        events = recovery["events"](base, phase)
+        if process.returncode or "profile" not in events or ("ready" if phase == "edit" else "verified") not in events:
+            raise RuntimeError(f"JDE did not complete {phase} cleanly (exit {process.returncode})")
+    if phase == "edit":
+        write(base / "sample/after.txt", "longer-external")
+    check_data(base, 3 if phase == "upgrade" else 7)
+    print(f"PASS {phase} {expected['version']} ({expected['build']})", flush=True)
+
+
+def rehearse(base, previous, candidate, timeout):
+    old, new = identity(previous), identity(candidate)
+    validate_pair(old, new)
+    setup(base)
+    app = base / "JDE.app"
+    saved = base / "saved"
+    saved.mkdir()
+    # APFS clones keep two full test bundles from consuming another gigabyte.
+    subprocess.run(["/bin/cp", "-cR", previous, app], check=True, timeout=120)
+    launch(app, old, base, "edit", timeout)
+    launch(app, old, base, "before", timeout)
+    backup(base, saved)
+    app.rename(saved / app.name)
+    subprocess.run(["/bin/cp", "-cR", candidate, app], check=True, timeout=120)
+    launch(app, new, base, "upgrade", timeout)
+    # Save the newer profile too. Roll back the application AND the data,
+    # leaving the project's external changes in place throughout.
+    newer = base / "newer"
+    newer.mkdir()
+    for name in (*DATA, app.name):
+        (base / name).rename(newer / name)
+        (saved / name).rename(base / name)
+    check_data(base, 7)
+    launch(app, old, base, "rollback", timeout)
+    return {"ok": True, "before": old, "upgrade": new, "rollback": old,
+            "profileTabSize": [7, 3, 7], "activeExtension": "jde.recovery",
+            "draftsPerVersion": 3, "conflictingSavesRefusedPerVersion": 2}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("previous", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if sys.platform != "darwin" or args.timeout < 1:
+        parser.error("requires macOS and a positive timeout")
+    if args.report and (args.report.exists() or not args.report.parent.is_dir()):
+        parser.error("report must be a new file in an existing directory")
+    with tempfile.TemporaryDirectory(prefix="jde-up-", dir="/private/tmp") as tmp:
+        result = rehearse(Path(tmp), args.previous.resolve(strict=True),
+                          args.candidate.resolve(strict=True), args.timeout)
+    if args.report:
+        with args.report.open("x", encoding="utf-8") as file:
+            json.dump(result, file, indent=2)
+            file.write("\n")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    run_serially(main)

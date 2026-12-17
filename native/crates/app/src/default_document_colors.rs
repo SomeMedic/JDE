@@ -21,6 +21,10 @@ const HSLA: &str = r"^\(\s*((?:360(?:\.0+)?|(?:36[0]|3[0-5][0-9]|[12][0-9][0-9]|
 
 /// `computeDefaultDocumentColors` over the model's lines joined by `\n` (the regexes run on the whole text).
 pub fn compute_default_document_colors(lines: &[String]) -> Vec<ColorInformation> {
+    // Both the hex and functional syntaxes have a mandatory ASCII delimiter.
+    if !lines.iter().any(|line| line.contains('#') || line.contains('(')) {
+        return Vec::new();
+    }
     let text = lines.join("\n");
     let initial = onig::Regex::new(INITIAL_VALIDATION).expect("the upstream regex compiles");
     let mut result = Vec::new();

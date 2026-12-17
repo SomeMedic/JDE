@@ -3,6 +3,7 @@
 //! mainThreadDocuments.ts forwards to the extension host. Line breaks inside edit text are "\n";
 //! the host hears them in the document's EOL.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -11,7 +12,7 @@ use super::auto_indent::{AutoIndent, Model};
 use super::cursor::{self, Position, Selection};
 use super::word_operations::{self, AutoClosing, DeleteWordContext, WordClassifier, WordDelete, WordDeleteKind, WordNavigation};
 use super::edit_stack::{AppliedEdit, ModelResource, SingleModelEditStackElement, UndoElement};
-use super::{OpenEditor, SharedModel, anchor_select, clipboard, folding, indent_guides};
+use super::{OpenEditor, SharedModel, TextModel, anchor_select, clipboard, folding, indent_guides, unusual_line_terminators};
 use crate::undo_redo::{Direction, Next};
 
 /// `EditOperationType`: what the last edit was, which decides where undo stops go.
@@ -943,10 +944,9 @@ impl OpenEditor {
         for &loser in &losers {
             commands[loser].edits.clear();
         }
-        let eol_len = self.document().eol.len();
-        let document = self.document();
-        let lines = &document.lines;
-        let offset = |position| document_offset(lines, eol_len, position);
+        let document = self.text_model();
+        let lines = &document.document.lines;
+        let offset = |position| document.offset_at(position);
         let markers: Vec<Option<([usize; 2], [bool; 2])>> =
             commands.iter().map(|command| command.tracked.map(|selection| ([offset(selection.start()), offset(selection.end())], track_selection_sticks(lines, selection)))).collect();
         // `_getInverseEditRanges`: each edit's text in the new text, the edits taken by their start in the old one.
@@ -970,9 +970,8 @@ impl OpenEditor {
         let before = self.selections.clone();
         drop(document);
         let change = self.apply(replaces, before.clone(), reason)?;
-        let document = self.document();
-        let lines = &document.lines;
-        let position = |offset| document_position(lines, eol_len, offset);
+        let document = self.text_model();
+        let position = |offset| document.position_at(offset);
         let mut selections = Vec::new();
         for (index, (command, marker)) in commands.into_iter().zip(markers).enumerate() {
             if command.edits.is_empty() {
@@ -1006,14 +1005,12 @@ impl OpenEditor {
         // Edits at one position apply last to first, so the first one's text ends up first (`_doApplyEdits` sorts ties by sortIndex).
         edits.reverse();
         edits.sort_by_key(|edit| std::cmp::Reverse(edit.0));
-        let eol_len = self.document().eol.len();
-        let document = self.document();
-        let lines = &document.lines;
+        let document = self.text_model();
         let tracked: &[(Selection, [bool; 2])] = match &end {
             EndSelections::Given(_) => &[],
             EndSelections::Tracked { selections, .. } => selections,
         };
-        let markers: Vec<[usize; 2]> = tracked.iter().map(|(selection, _)| [document_offset(lines, eol_len, selection.start()), document_offset(lines, eol_len, selection.end())]).collect();
+        let markers: Vec<[usize; 2]> = tracked.iter().map(|(selection, _)| [document.offset_at(selection.start()), document.offset_at(selection.end())]).collect();
         let force_moves: Vec<bool> = edits.iter().map(|edit| edit.3).collect();
         let replaces = edits.into_iter().map(|(start, end, text, _)| Replace { start, end, text: normalize_line_breaks(&text) }).collect();
         drop(document);
@@ -1033,7 +1030,7 @@ impl OpenEditor {
                         start = accept_edit(start, start_sticks, from, to, inserted, force_move);
                         end = accept_edit(end, end_sticks, from, to, inserted, force_move);
                     }
-                    let (mut start, end) = (document_position(&self.document().lines, eol_len, start), document_position(&self.document().lines, eol_len, end));
+                    let (mut start, end) = (self.text_model().position_at(start), self.text_model().position_at(end));
                     // `readSelectionFromMarkers`: a caret whose range grew does not select the text.
                     if collapse_grown_carets && selection.is_empty() {
                         start = end;
@@ -1243,14 +1240,14 @@ impl OpenEditor {
             model.edits.remove(0);
         }
         let eol = model.document.eol;
-        let lines = &mut model.document.lines;
+        let lines = &model.document.lines;
         let removed = text_between(lines, start, end);
         let change = ContentChange {
             start_line: start.line + 1,
             start_column: utf16_column(&lines[start.line], start.column) + 1,
             end_line: end.line + 1,
             end_column: utf16_column(&lines[end.line], end.column) + 1,
-            range_offset: lines[..start.line].iter().map(|line| line.encode_utf16().count() + eol.len()).sum::<usize>() + utf16_column(&lines[start.line], start.column),
+            range_offset: model.offset_at(start),
             range_length: removed.replace('\n', eol).encode_utf16().count(),
             text: text.replace('\n', eol),
         };
@@ -1276,7 +1273,12 @@ impl OpenEditor {
         let start_byte = prefix.len();
         let joined = prefix + text + &suffix;
         lines.splice(start.line..=end.line, joined.split('\n').map(String::from));
-        self.word_wrap.lines_replaced(lines, start.line, end.line, text.split('\n').count(), &self.injected_text);
+        let added = text.split('\n').count();
+        self.word_wrap.lines_replaced(lines, start.line, end.line, added, &self.injected_text);
+        model.unusual_terminators -= unusual_line_terminators::count(&removed);
+        model.unusual_terminators += unusual_line_terminators::count(text);
+        let TextModel { document, utf16, .. } = &mut *model;
+        utf16.splice(start.line, end.line, &document.lines[start.line..start.line + added]);
         let document = &mut model.document;
         document.tokens.accept_edit(&document.lines, start.line, start_byte, &removed, text);
         model.semantic_tokens.accept_edit(&change);
@@ -1433,6 +1435,63 @@ fn accept_edit(marker: usize, stick_to_previous: bool, start: usize, end: usize,
         return start + inserted;
     }
     (marker + inserted).saturating_sub(deleted)
+}
+
+/// Like the byte offsets in syntax/tree_sitter.rs, but in the UTF-16 units used by
+/// the extension host. Cache only the prefix requested so far. Replacing a line
+/// preserves its own start, so typing at the end never rereads the preceding text.
+pub(super) struct LineOffsets {
+    lengths: Vec<usize>,
+    starts: RefCell<Vec<usize>>,
+    eol_len: std::cell::Cell<usize>,
+}
+
+impl LineOffsets {
+    pub(super) fn new(lines: &[String], unusual: &mut usize) -> Self {
+        let lengths = lines.iter().map(|line| {
+            if line.is_ascii() {
+                return line.len();
+            }
+            *unusual += unusual_line_terminators::count(line);
+            line.encode_utf16().count()
+        }).collect();
+        Self { lengths, starts: RefCell::default(), eol_len: std::cell::Cell::new(0) }
+    }
+
+    fn splice(&mut self, first: usize, last: usize, lines: &[String]) {
+        self.starts.get_mut().truncate(first + 1);
+        self.lengths.splice(first..=last, lines.iter().map(|line| if line.is_ascii() { line.len() } else { line.encode_utf16().count() }));
+    }
+
+    fn starts(&self, eol: usize, line: usize, offset: usize) -> std::cell::RefMut<'_, Vec<usize>> {
+        let mut starts = self.starts.borrow_mut();
+        if self.eol_len.replace(eol) != eol {
+            starts.clear();
+            starts.push(0);
+        }
+        while starts.len() <= line && starts.len() < self.lengths.len() {
+            let last = starts.len() - 1;
+            let next = starts[last] + self.lengths[last] + eol;
+            if next > offset {
+                break;
+            }
+            starts.push(next);
+        }
+        starts
+    }
+}
+
+impl TextModel {
+    pub(super) fn offset_at(&self, pos: Position) -> usize {
+        let starts = self.utf16.starts(self.document.eol.len(), pos.line, usize::MAX);
+        starts[pos.line] + utf16_column(&self.document.lines[pos.line], pos.column)
+    }
+
+    pub(super) fn position_at(&self, offset: usize) -> Position {
+        let starts = self.utf16.starts(self.document.eol.len(), usize::MAX, offset);
+        let line = starts.partition_point(|&start| start <= offset) - 1;
+        Position::new(line, char_column(&self.document.lines[line], offset - starts[line]))
+    }
 }
 
 /// The model offset of a position: UTF-16 code units, each line break counted as the document's EOL.

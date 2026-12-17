@@ -17,7 +17,7 @@ use super::snippet_controller::{SNIPPET_CHOICE_PROVIDER, SnippetInsert};
 use super::model_events::Cursor;
 use crate::editor::Reveal;
 use crate::commands::Outcome;
-use crate::editor::{EditReason, OpenEditor, Position, Selection, pattern_words, utf16_column, word_definition};
+use crate::editor::{EditReason, OpenEditor, Position, Selection, pattern_words, utf16_column};
 use crate::filters::FuzzyScoreOptions;
 use crate::language_features::Candidate;
 use crate::languages::Languages;
@@ -506,8 +506,7 @@ impl Workbench {
                 }
                 let supports_resolve = registration.supports_resolve;
                 if handle == WORD_BASED_PROVIDER {
-                    let result = self.word_based_completions(editor, editor.selection().head);
-                    calls.push(Call::Ready(ProviderAnswer { provider: handle, supports_resolve, result }));
+                    calls.push(Call::Host(handle, supports_resolve, self.word_based_completions(editor, editor.selection().head, cx)));
                     continue;
                 }
                 let args = vec![json!(handle), uri.clone(), position.clone(), completion_context.clone()];
@@ -777,11 +776,13 @@ impl Workbench {
 
     /// `WordBasedCompletionItemProvider` with `editorWebWorker.ts` `$textualSuggest`: the words of this model and,
     /// as `editor.wordBasedSuggestions` says, of the other models of its language or of all of them.
-    fn word_based_completions(&self, editor: &OpenEditor, head: Position) -> Value {
+    fn word_based_completions(&self, editor: &OpenEditor, head: Position, cx: &mut Context<Self>) -> oneshot::Receiver<Result<Value, Value>> {
+        let (sender, receiver) = oneshot::channel();
         let mode = self.suggest_setting(editor, "editor.wordBasedSuggestions");
         let mode = mode.as_str().unwrap_or("matchingDocuments");
         if mode == "off" {
-            return Value::Null;
+            let _ = sender.send(Ok(Value::Null));
+            return receiver;
         }
         let text = &editor.document().lines[head.line];
         let word = editor.document().word_at(&self.languages, head.line, head.column);
@@ -794,30 +795,47 @@ impl Workbench {
                 }
             }
         }
-        let pattern = word_definition(&self.languages, &editor.document().language_id);
-        let mut seen: Vec<String> = Vec::new();
-        let mut known = std::collections::HashSet::new();
-        'models: for model in models {
-            for line in &model.document().lines {
-                for word in pattern_words(pattern, line) {
-                    let word: String = line.chars().skip(word.start).take(word.len()).collect();
-                    if current.as_deref() == Some(word.as_str()) || word.parse::<f64>().is_ok() || !known.insert(word.clone()) {
-                        continue;
-                    }
-                    seen.push(word);
-                    if seen.len() > WORD_SUGGESTIONS_LIMIT {
-                        break 'models;
-                    }
-                }
-            }
-        }
         let line_number = head.line + 1;
         let column = |chars: usize| utf16_column(text, chars) + 1;
         let (start, end) = word.map_or((head.column, head.column), |word| (word.start, word.end));
         let replace = json!({ "startLineNumber": line_number, "startColumn": column(start), "endLineNumber": line_number, "endColumn": column(end) });
         let insert = json!({ "startLineNumber": line_number, "startColumn": column(start), "endLineNumber": line_number, "endColumn": column(head.column) });
-        let suggestions: Vec<Value> = seen.into_iter().map(|word| json!({ "a": word, "b": KIND_TEXT, "j": { "insert": insert, "replace": replace } })).collect();
-        json!({ "a": { "insert": insert, "replace": replace }, "b": suggestions })
+        let pattern = self.languages.rules(&editor.document().language_id).and_then(|rules| rules.word_pattern.clone());
+        let snapshots: Vec<_> = models.into_iter().map(|model| super::model_events::provider_snapshot(model, cx)).collect();
+        cx.spawn(async move |_, cx| {
+            let mut seen = Vec::new();
+            let mut known = std::collections::HashSet::new();
+            for snapshot in snapshots {
+                if sender.is_canceled() {
+                    return;
+                }
+                let Some(lines) = snapshot.await else { continue };
+                let current = current.clone();
+                let pattern = pattern.clone();
+                (seen, known) = cx.background_executor().spawn(async move {
+                    let pattern = pattern.as_deref().unwrap_or(&crate::editor::in_place_replace::DEFAULT_WORD_REGEXP);
+                    'lines: for line in &lines {
+                        for word in pattern_words(pattern, line) {
+                            let word: String = line.chars().skip(word.start).take(word.len()).collect();
+                            if current.as_deref() == Some(word.as_str()) || word.parse::<f64>().is_ok() || !known.insert(word.clone()) {
+                                continue;
+                            }
+                            seen.push(word);
+                            if seen.len() > WORD_SUGGESTIONS_LIMIT {
+                                break 'lines;
+                            }
+                        }
+                    }
+                    (seen, known)
+                }).await;
+                if seen.len() > WORD_SUGGESTIONS_LIMIT {
+                    break;
+                }
+            }
+            let suggestions: Vec<Value> = seen.into_iter().map(|word| json!({ "a": word, "b": KIND_TEXT, "j": { "insert": insert, "replace": replace } })).collect();
+            let _ = sender.send(Ok(json!({ "a": { "insert": insert, "replace": replace }, "b": suggestions })));
+        }).detach();
+        receiver
     }
 
     fn accept_selected_suggestion(&mut self, alternative: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -972,9 +990,7 @@ impl Workbench {
             for registration in group {
                 let supports_resolve = registration.supports_resolve;
                 if registration.handle == WORD_BASED_PROVIDER {
-                    let (sender, receiver) = oneshot::channel();
-                    let _ = sender.send(Ok(self.word_based_completions(editor, model_position)));
-                    calls.push((registration.handle, false, receiver));
+                    calls.push((registration.handle, false, self.word_based_completions(editor, model_position, cx)));
                     continue;
                 }
                 let call_args = vec![json!(registration.handle), document_uri.clone(), position.clone(), context.clone()];

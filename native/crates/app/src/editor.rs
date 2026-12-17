@@ -60,7 +60,7 @@ pub(crate) mod snippet;
 pub mod snippet_session;
 pub mod sticky_scroll;
 pub mod unicode_highlighter;
-pub mod unusual_line_terminators;
+mod unusual_line_terminators;
 mod view;
 pub mod whitespace;
 pub mod word_operations;
@@ -760,6 +760,9 @@ pub fn push_drawn_char(out: &mut String, c: char, visible: usize, tab_size: usiz
 /// its indent guides, its marker decorations. Every editor of the resource shares it.
 pub struct TextModel {
     pub document: TextDocument,
+    /// LS and PS belong to the shared buffer, including changes made by undo/redo.
+    pub(crate) unusual_terminators: usize,
+    utf16: edit::LineOffsets,
     /// `getVersionId`: 1 when opened, one more per content change.
     pub version_id: u32,
     pub(crate) history: History,
@@ -907,7 +910,9 @@ impl OpenEditor {
     fn new(document: TextDocument, preview: bool, model_id: u32, undo_redo: edit_stack::UndoService) -> Self {
         let indentation = document.indentation;
         let guides = indent_guides(&document.lines, indentation.tab_size, indentation.indent_size(), document.off_side);
-        let model = TextModel { document, version_id: 1, history: History::default(), undo_redo, initial_undo_redo_snapshot: None, guides, host_reference: None, host_reference_length: 0, associated_file: false, preferred_name: None, markers: Vec::new(), markers_truncated: false, edits: Vec::new(), custom_document_dirty: false, semantic_tokens: Default::default() };
+        let mut unusual_terminators = 0;
+        let utf16 = edit::LineOffsets::new(&document.lines, &mut unusual_terminators);
+        let model = TextModel { document, unusual_terminators, utf16, version_id: 1, history: History::default(), undo_redo, initial_undo_redo_snapshot: None, guides, host_reference: None, host_reference_length: 0, associated_file: false, preferred_name: None, markers: Vec::new(), markers_truncated: false, edits: Vec::new(), custom_document_dirty: false, semantic_tokens: Default::default() };
         Self::of_model(Rc::new(RefCell::new(model)), preview, model_id)
     }
 

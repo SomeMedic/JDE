@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-17",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "ramGiB": 18,
+    "os": "26.6.2",
+    "build": "25G83"
+  },
+  "apps": {
+    "JDE": {
+      "version": "0.1.0-beta.1",
+      "commit": "819905fb1c86ca51d1a6324d65e8bee0d3cbe6e8-diff.51286e65a7ad-local",
+      "sha256": "4d47982bce4bfe3cc77bf281e845eaa4f446f23603c2bc99cde0c6f2100c4237",
+      "extensions": 92,
+      "typescript": "6.0.3"
+    },
+    "VSCode": {
+      "version": "1.150.0",
+      "commit": "c1c08d4bc39acf595a956a93846b9cd257d466af",
+      "sha256": "31ad1627260f464976b86b6fd022346031e23a198003e4acb125b8184254631c",
+      "extensions": 96,
+      "typescript": "6.0.3"
+    }
+  },
+  "source": "c1c08d4bc39acf595a956a93846b9cd257d466af",
+  "startupFile": "README.md",
+  "runs": 4,
+  "idleFrom": 20,
+  "idleSeconds": 10
+}
