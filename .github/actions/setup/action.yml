@@ -26,6 +26,12 @@ runs:
       env:
         UPSTREAM_MODE: ${{ inputs.upstream-mode }}
       run: |
+        # A cold pnpm install plus the Rust test linker can fill the hosted VM.
+        # Only the disposable Linux jobs with a full checkout need this space.
+        if [[ $UPSTREAM_MODE == full && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+          sudo rm -rf -- /usr/local/lib/android/sdk
+          df -h "$GITHUB_WORKSPACE"
+        fi
         sudo sed -i 's#mirror+file:/etc/apt/apt-mirrors.txt#http://archive.ubuntu.com/ubuntu/#' /etc/apt/sources.list.d/ubuntu.sources
         if [[ $RUNNER_ARCH == X64 ]] && ! grep -q archive.ubuntu.com /etc/apt/sources.list.d/ubuntu.sources; then
           echo "::warning::apt sources changed layout, still on the image's mirror"

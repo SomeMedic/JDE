@@ -10,6 +10,8 @@ Builds and tests run on the build machine (the Studio), not on a laptop: `port/t
 
 `.github/workflows/ci.yml` runs on each push to `master` and each pull request: the repository checks (`ledger-check`, the tests of `port/tools`, `docs-check`, plus licenses and advisories when dependency files change or on `master`), clippy's SAFETY check, and `cargo test --workspace --lib --bins --tests`. Pull requests run Linux x64 (plus macOS arm64 when macOS-specific, build, Cargo or CI files change); `push` to `master` and `workflow_dispatch` run both Linux x64 and macOS arm64 including the smoke runs (`port/tools/linux/smoke`: the app starts in a window, git and emmet activate, an edit saves to disk). Windows (M24) is paused and runs by hand in `windows.yml`. The checks that need the reference app and a window do not run there.
 
+On disposable GitHub-hosted Linux runners, `.github/actions/setup/action.yml` frees the unused Android SDK before a full checkout so the pnpm store, Rust test binaries and linker output fit on a cold run. This step is restricted to the hosted Linux jobs that build the full reference tree.
+
 The workspace has about 4000 tests. The `app` suite takes about a minute after the build.
 
 ## The kinds of check
