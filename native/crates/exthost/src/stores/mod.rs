@@ -222,6 +222,12 @@ impl Client {
         }
     }
 
+    fn manifest(&self, extension: &GalleryExtension) -> anyhow::Result<Option<Value>> {
+        match self {
+            Client::VsCode(gallery) => gallery.get_manifest(extension),
+        }
+    }
+
     fn changelog(&self, extension: &GalleryExtension) -> anyhow::Result<String> {
         match self {
             Client::VsCode(gallery) => gallery.get_changelog(extension),
@@ -628,6 +634,14 @@ impl Stores {
 
     pub fn get_readme(&self, extension: &GalleryExtension) -> anyhow::Result<String> {
         self.client_of(extension)?.readme(extension)
+    }
+
+    /// The Features tab reads the manifest from the result's own store, without installing it.
+    pub fn get_manifest(&self, extension: &GalleryExtension) -> anyhow::Result<Option<Value>> {
+        if self.get(&extension.store).is_some_and(|store| !store.enabled) {
+            bail!("The store '{}' was disabled.", extension.store);
+        }
+        self.client_of(extension)?.manifest(extension)
     }
 
     pub fn get_changelog(&self, extension: &GalleryExtension) -> anyhow::Result<String> {

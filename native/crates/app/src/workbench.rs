@@ -90,6 +90,9 @@ pub use profiles_editor_view::NEW_WINDOW_PROFILE_SETTING;
 mod explorer_find;
 mod explorer_keyboard;
 mod extension_editor;
+mod extension_store;
+#[cfg(feature = "jde-ui")]
+mod extension_collections;
 mod extension_features;
 mod extensions_list_view;
 mod workspace_recommendations;
@@ -585,6 +588,10 @@ pub struct Workbench {
     pub command_icons: HashMap<String, crate::menus::CommandIcon>,
     pub submenu_icons: HashMap<crate::menus::MenuId, crate::menus::CommandIcon>,
     webview_views: webview_views::WebviewViews,
+    #[cfg(feature = "jde-ui")]
+    extension_collections: extension_collections::Collections,
+    #[cfg(feature = "jde-ui")]
+    extension_search: extension_store::Search,
     pub extensions_viewlet: extensions_view::ExtensionsViewlet,
     pub extension_editors: Vec<extension_editor::ExtensionEditor>,
     /// `MenuRegistry`.
@@ -1042,6 +1049,10 @@ impl Workbench {
             command_icons: HashMap::new(),
             submenu_icons: HashMap::new(),
             webview_views: Default::default(),
+            #[cfg(feature = "jde-ui")]
+            extension_collections: Default::default(),
+            #[cfg(feature = "jde-ui")]
+            extension_search: Default::default(),
             extensions_viewlet: extensions_view::ExtensionsViewlet::new(cx),
             extension_editors: Vec::new(),
             menus: crate::menus::workbench_menus(),
@@ -1270,6 +1281,8 @@ impl Workbench {
         workbench.register_url_commands();
         workbench.register_local_history_commands();
         workbench.register_extensions_view_commands();
+        #[cfg(feature = "jde-ui")]
+        workbench.register_extension_store_commands();
         workbench.register_view_focus_commands();
         workbench.register_part_navigation_commands();
         workbench.register_move_view_actions();

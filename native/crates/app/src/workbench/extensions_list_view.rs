@@ -1,12 +1,13 @@
 //! The Extensions view as extensionsViewlet.ts and extensionsList.ts draw it (media/extensionsViewlet.css,
 //! extension.css, extensionActions.css, extensionsWidgets.css): the search box with its clear and filter actions,
-//! the views with their headers and count badges, and the 72px extension rows with icon, name, install count,
-//! rating, description, publisher and action buttons.
+//! the views with their headers and count badges, and the virtualized rows. JDE adds catalog filters, entry points
+//! for collections and quick search, and compact primary actions around the same panes and commands.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, ScrollStrategy, Stateful, Window, div, img, prelude::*, px, uniform_list};
 use serde_json::{Value, json};
 
 use super::Workbench;
+use super::hover::{HoverContent, HoverOptions};
 use super::input_box_view::{InputId, InputLook};
 use super::extensions_view::{Pane, SEARCH_HEADER_HEIGHT};
 use super::themes::ThemeType;
@@ -24,6 +25,7 @@ const THEME_ACTIONS_GROUP: &str = "_theme_";
 const INSTALL_ACTIONS_GROUP: &str = "0_install";
 const UPDATE_ACTIONS_GROUP: &str = "0_update";
 const ROW_HEIGHT: f32 = 72.;
+const CATALOG_FOOTER_HEIGHT: f32 = 42.;
 
 /// An action button of a row or of the extension editor.
 pub(super) struct ButtonSpec {
@@ -40,7 +42,7 @@ impl Workbench {
     pub(super) fn extensions_title(&self) -> String {
         let container = crate::nls::localize_in(super::extensions_view::VIEWLET_ID, "Extensions");
         match self.extensions_viewlet.panes.as_slice() {
-            [pane] => format!("{container}: {}", crate::nls::localize_in(pane.descriptor.id, crate::nls::tr(pane.descriptor.title))),
+            [pane] if !cfg!(feature = "jde-ui") => format!("{container}: {}", crate::nls::localize_in(pane.descriptor.id, crate::nls::tr(pane.descriptor.title))),
             _ => container.into_owned(),
         }
     }
@@ -50,6 +52,7 @@ impl Workbench {
         div()
             .flex()
             .gap(px(4.))
+            .when(cfg!(feature = "jde-ui"), |bar| bar.child(self.extensions_filter_button(cx)))
             .child(self.search_action("refresh", "workbench.extensions.action.refreshExtension", true, cx))
             .child(self.icon("ellipsis", 22., 16., self.foreground_or("icon.foreground")).id("extensions-more").rounded(px(4.)).cursor_pointer().hover(|action| action.bg(self.color("toolbar.hoverBackground"))).on_mouse_down(
                 MouseButton::Left,
@@ -66,6 +69,10 @@ impl Workbench {
         let command = |id: &str, title: &str| MenuAction::Command { id: id.into(), title: title.into(), enabled: true, checked: false, alt: None };
         let auto_update_on = self.auto_update_on();
         vec![
+            #[cfg(feature = "jde-ui")]
+            command("jde.extensions.bookmarks", if crate::nls::is_russian() { "Сохранённые расширения" } else { "Saved Extensions" }),
+            #[cfg(feature = "jde-ui")]
+            MenuAction::Separator,
             command("workbench.extensions.action.checkForUpdates", crate::nls::tr("Check for Extension Updates")),
             match auto_update_on {
                 true => command("workbench.extensions.action.disableAutoUpdate", crate::nls::tr("Disable Auto Update for All Extensions")),
@@ -112,7 +119,8 @@ impl Workbench {
                 body.child(self.pane_view_element(PaneContainer::Extensions, ordered, window, cx))
             }
         };
-        div().flex_1().min_h_0().flex().flex_col().child(self.extensions_search_header(window, cx)).child(body)
+        let content = div().flex_1().min_h_0().flex().flex_col().child(self.extensions_search_header(window, cx)).child(body);
+        content.when(cfg!(feature = "jde-ui"), |view| view.child(self.extensions_catalog_footer(cx)))
     }
 
     /// The view's `view/title` navigation actions (extensions.contribution.ts): Update All Extensions while there are
@@ -143,15 +151,8 @@ impl Workbench {
         (id != "workbench.views.extensions.popular").then(|| self.count_badge(pane.extensions.len()))
     }
 
-    /// extensionsViewlet.css `.header`: 41px, the 28px search box with its clear and filter actions inside.
-    fn extensions_search_header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let viewlet = &self.extensions_viewlet;
-        let focused = viewlet.search_focus.is_focused(window);
-        let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or(self.color("input.background")) };
-        let placeholder = Some(crate::nls::tr("Search Extensions in Marketplace").to_owned());
-        let has_value = !viewlet.search.value.is_empty();
-        let clear = self.search_action("clear-all", "workbench.extensions.action.clearExtensionsSearchResults", has_value, cx);
-        let filter = self.icon("filter", 22., 16., self.foreground_or("icon.foreground")).id("extensions-filter").rounded(px(4.)).cursor_pointer().hover(|action| action.bg(self.color("toolbar.hoverBackground"))).on_mouse_down(
+    fn extensions_filter_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.icon("filter", 22., 16., self.foreground_or("icon.foreground")).id("extensions-filter").relative().child(self.hover_target("catalog-filter-hover", HoverContent::Text(if crate::nls::is_russian() { "Фильтры" } else { "Filters" }.into()), HoverOptions::action_item())).rounded(px(6.)).cursor_pointer().hover(|action| action.bg(self.color("toolbar.hoverBackground"))).on_mouse_down(
             MouseButton::Left,
             cx.listener(|workbench, event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -159,23 +160,113 @@ impl Workbench {
                 let actions = extensions_filter_actions(&workbench.stores);
                 workbench.show_context_menu_actions(actions, &Default::default(), anchor, Vec::new(), window, cx);
             }),
-        );
+        )
+    }
+
+    fn extensions_catalog_width(&self) -> f32 {
+        let part = self.container_location(super::extensions_view::VIEWLET_ID);
+        self.part_grid.grid.as_ref().and_then(|grid| grid.part_bounds(part)).map_or(250., |bounds| bounds[2])
+    }
+
+    /// Keep a typed filter, the command palette and a click on the segments in sync through the actual panes.
+    fn extensions_catalog_segments(&self, cx: &mut Context<Self>) -> Div {
+        let width = self.extensions_catalog_width();
+        let ru = crate::nls::is_russian();
+        let icons_only = width < if ru { 224. } else { 185. };
+        let active = match self.extensions_viewlet.panes.first().map(|pane| pane.descriptor.id) {
+            Some("workbench.views.extensions.searchInstalled") => 1,
+            Some("workbench.views.extensions.searchOutdated" | "workbench.views.extensions.searchRecentlyUpdated") => 2,
+            _ => 0,
+        };
+        let foreground = self.foreground_or("sideBar.foreground");
+        let muted = self.foreground_or("descriptionForeground");
+        let hover = self.color("toolbar.hoverBackground");
+        let sections = [
+            ("workbench.extensions.action.clearExtensionsSearchResults", "All", "Все", "extensions"),
+            ("workbench.extensions.action.installedExtensions", "Installed", "Установленные", "package"),
+            ("workbench.extensions.action.extensionUpdates", "Updates", "Обновления", "sync"),
+        ];
+        let buttons = sections.into_iter().enumerate().map(|(index, (command, en, localized, icon))| {
+            let selected = active == index;
+            let title = if ru { localized } else { en };
+            let color = if selected { foreground } else { muted };
+            div()
+                .id(("catalog-section", index))
+                .debug_selector(move || command.into())
+                .relative().h_full().flex().flex_grow(1.).min_w_0().items_center().justify_center()
+                .rounded(px(8.)).text_color(color).font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                .cursor_pointer()
+                .when(selected, |button| button.bg(foreground.opacity(0.13)).when_some(self.theme.color("contrastBorder"), |button, border| button.border_1().border_color(border)))
+                .when(!selected, |button| button.hover(|button| button.bg(hover).text_color(foreground)))
+                .when(icons_only, |button| button.child(self.icon(icon, 22., 16., color)))
+                .when(!icons_only, |button| button.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title)))
+                .child(self.hover_target(("catalog-section-label", index), HoverContent::Text(title.into()), HoverOptions::action_item()))
+                .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    drop(workbench.execute_command(command, Vec::new(), window, cx));
+                }))
+        });
+        div().w_full().h(px(32.)).flex_none().flex().items_center().p(px(3.)).gap(px(2.)).rounded(px(11.))
+            .bg(self.color("input.background")).text_size(px(if ru && width < 257. { 11. } else if width < 285. { 12. } else { 13. })).children(buttons)
+    }
+
+    fn extensions_catalog_footer(&self, cx: &mut Context<Self>) -> Div {
+        let width = self.extensions_catalog_width();
+        let ru = crate::nls::is_russian();
+        let actions = [
+            ("jde.extensions.collections", "extensions", if ru { "Наборы" } else { "Collections" }, width >= 206.),
+            ("jde.extensions.quickSearch", "search", if ru { "Быстрый поиск" } else { "Quick Search" }, width >= 245.),
+            ("workbench.extensions.action.installVSIX", "archive", "VSIX", width >= 236.),
+        ];
+        let color = self.foreground_or("textLink.foreground");
+        let hover = self.color("toolbar.hoverBackground");
+        let buttons = actions.into_iter().map(|(command, icon, label, show_label)| {
+            let title = if label == "VSIX" { crate::nls::tr("Install from VSIX...") } else { label };
+            let label = if command == "jde.extensions.collections" && !ru && width < 345. {
+                "Sets"
+            } else if command == "jde.extensions.quickSearch" && width < 335. {
+                if ru { "Поиск" } else { "Search" }
+            } else {
+                label
+            };
+            div().id(command).debug_selector(move || command.into()).relative().flex().items_center().justify_center().gap(px(5.))
+                .h(px(30.)).min_w_0().px(px(6.)).text_color(color).rounded(px(9.)).cursor_pointer().hover(|button| button.bg(hover))
+                .child(self.icon(icon, 16., 15., color).flex_none())
+                .when(show_label, |button| button.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label)))
+                .child(self.action_hover(title, command, HoverOptions::action_item()))
+                .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    drop(workbench.execute_command(command, Vec::new(), window, cx));
+                }))
+        });
+        div().w_full().h(px(CATALOG_FOOTER_HEIGHT)).flex_none().flex().justify_between().items_center()
+            .px(px(8.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).children(buttons)
+    }
+
+    fn extensions_search_header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let catalog = cfg!(feature = "jde-ui");
+        let viewlet = &self.extensions_viewlet;
+        let focused = viewlet.search_focus.is_focused(window);
+        let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or(self.color("input.background")) };
+        let prompt = match (catalog, crate::nls::is_russian()) {
+            (false, _) => crate::nls::tr("Search Extensions in Marketplace"),
+            (true, true) => "Найти расширение",
+            (true, false) => "Find an extension",
+        };
+        let placeholder = Some(prompt.to_owned());
+        let has_value = !viewlet.search.value.is_empty();
         let input = div()
-            .relative()
-            .h(px(28.))
-            .flex()
-            .items_center()
-            .pl(px(6.))
-            .pr(px(2.))
-            .border_1()
-            .rounded(px(4.))
-            .bg(self.color("input.background"))
-            .border_color(border)
-            .text_color(self.foreground_or("input.foreground"))
-            .child(div().flex_1().min_w_0().h_full().flex().child(self.input_text(InputId::ExtensionsSearch, InputLook { password: false, placeholder, focused }, cx)))
-            .child(div().flex().gap(px(2.)).child(clear).child(filter));
-        // Modern UI padding.css: 4px 8px around the 28px box.
-        div().h(px(SEARCH_HEADER_HEIGHT)).flex_none().py(px(4.)).px(px(8.)).child(input)
+            .relative().w_full().h(px(if catalog { 36. } else { 28. })).flex_none()
+            .flex().items_center().pl(px(if catalog { 10. } else { 6. })).pr(px(if catalog { 6. } else { 2. }))
+            .border_1().rounded(px(if catalog { 11. } else { 4. })).bg(self.color("input.background"))
+            .border_color(border).text_color(self.foreground_or("input.foreground"))
+            .when(catalog, |input| input.child(self.icon("search", 17., 15., self.foreground_or("descriptionForeground")).mr(px(8.)).flex_none()))
+            .child(div().flex_1().min_w_0().h_full().flex().items_center().child(self.input_text(InputId::ExtensionsSearch, InputLook { password: false, placeholder, focused }, cx)))
+            .when(has_value || !catalog, |input| input.child(self.search_action("clear-all", "workbench.extensions.action.clearExtensionsSearchResults", has_value, cx)))
+            .when(!catalog, |input| input.child(self.extensions_filter_button(cx)));
+        let height = if catalog { SEARCH_HEADER_HEIGHT - CATALOG_FOOTER_HEIGHT } else { SEARCH_HEADER_HEIGHT };
+        div().h(px(height)).flex_none().flex().flex_col().py(px(4.)).px(px(8.)).gap(px(8.)).child(input)
+            .when(catalog, |header| header.child(self.extensions_catalog_segments(cx)))
     }
 
     /// A view's body: a row per store that failed, then its list, its message or nothing while it loads.
@@ -274,48 +365,30 @@ impl Workbench {
         let outlined = list_focused || self.context_menu.as_ref().is_some_and(|menu| menu.focus_to_return.as_ref() == Some(&self.extensions_viewlet.list_focus));
         let focus_outline = self.theme.color("list.focusOutline").or(self.theme.color("focusBorder")).filter(|_| outlined && is_focused);
         let disabled = extension.state == ExtensionState::Installed && !extension.enablement.is_enabled();
-        let description_color = if is_selected || self.theme.kind.is_high_contrast() { None } else { Some(self.color("descriptionForeground")) };
-        let mut header = div().h(px(20.)).flex().items_center().pr(px(10.)).overflow_hidden().child(
-            div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(extension.display_name().to_owned()),
-        );
-        if extension.state == ExtensionState::Uninstalled {
-            header = header.children(self.install_count_small(&extension)).children(self.rating_small(&extension));
-        }
-        header = header.children(self.activation_time(&extension));
-        let description = match extension.gallery.as_ref().filter(|gallery| !gallery.localized_languages.is_empty()) {
-            Some(gallery) => gallery.localized_languages.iter().map(|name| capitalize(name)).collect::<Vec<_>>().join(", "),
-            None => extension.description().to_owned(),
+        let catalog = cfg!(feature = "jde-ui");
+        let (selection, selection_foreground) = if catalog && !self.theme.kind.is_high_contrast() {
+            let accent = self.foreground_or("textLink.foreground");
+            (accent.opacity(0.13), Some(accent))
+        } else {
+            (selection, selection_foreground)
         };
-        // extension.css: the description's `line-height: normal` is 15px at 13px, and the footer's 24px height leaves out its 2px padding (content-box).
-        let description = div().pr(px(8.)).line_height(px(15.)).overflow_hidden().whitespace_nowrap().text_ellipsis().when_some(description_color, |text, color| text.text_color(color)).child(description);
-        let publisher = div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
-            .text_size(px(11.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .when(!is_selected, |text| text.text_color(if disabled { self.color("disabledForeground") } else { self.color("descriptionForeground") }))
-            .child(row_publisher(&self.stores, &extension));
-        let footer = div().h(px(26.)).pt(px(2.)).pr(px(2.)).flex().items_center().justify_end().overflow_hidden().child(publisher).child(self.extension_actions(&extension, false, cx));
-        let icon = self.extension_icon(&extension, 36.).mr(px(16.));
+        let radius = if catalog { 14. } else { 4. };
         let bookmark = self.pre_release_bookmark(&extension);
         let row_element = div()
             .id(("extension-row", pane_index * 100_000 + row))
+            .debug_selector(move || format!("catalog-row-{pane_index}-{row}"))
             .cursor_pointer()
             .relative()
             .size_full()
-            .pl(px(16.))
+            .pl(px(if catalog { 9. } else { 16. }))
             .flex()
-            .rounded(px(4.))
+            .rounded(px(radius))
             .when(disabled && !is_selected, |row| row.text_color(self.color("disabledForeground")))
             .when(!is_focused && !is_selected, |row| row.hover(|row| row.bg(self.color("list.hoverBackground"))))
             .when(is_focused && !is_selected && list_focused, |row| row.when_some(self.theme.color("list.focusBackground"), |row, color| row.bg(color)))
             .when(is_selected, |row| row.bg(selection).when_some(selection_foreground, |row, color| row.text_color(color)))
-            .when_some(focus_outline, |row, color| row.child(div().absolute().inset_0().rounded(px(4.)).border_1().border_color(color)))
-            .child(div().flex().items_center().child(icon.when(disabled, |icon| icon.opacity(0.5))))
-            .child(div().flex_1().min_w_0().flex().flex_col().justify_center().overflow_hidden().child(header).child(description).child(footer))
+            .when_some(focus_outline, |row, color| row.child(div().absolute().inset_0().rounded(px(radius)).border_1().border_color(color)))
+            .child(self.extension_row_content(&extension, disabled, is_selected, cx))
             .children(bookmark.map(|bookmark| bookmark.absolute().top_0().left_0()))
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 workbench.extensions_viewlet.focused = Some(key);
@@ -335,7 +408,62 @@ impl Workbench {
                     workbench.show_manage_extension_menu(extension, false, event.position, window, cx);
                 }),
             );
-        div().w_full().h(px(ROW_HEIGHT)).px(px(self.pane_row_inset())).flex().child(row_element).into_any_element()
+        div().w_full().h(px(ROW_HEIGHT)).px(px(if catalog { 8. } else { self.pane_row_inset() })).when(catalog, |row| row.py(px(2.))).flex().child(row_element).into_any_element()
+    }
+
+    fn extension_row_content(&self, extension: &Extension, disabled: bool, is_selected: bool, cx: &mut Context<Self>) -> Div {
+        #[cfg(feature = "jde-ui")]
+        {
+            let muted = self.foreground_or(if disabled { "disabledForeground" } else { "descriptionForeground" });
+            let title = extension.display_name();
+            let summary = extension.description();
+            let tooltip = if summary.is_empty() { title.to_owned() } else { format!("{title}\n{summary}") };
+            let name = div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).line_height(px(21.))
+                .overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.to_owned());
+            let publisher = div().min_w_0().text_size(px(12.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(row_publisher(&self.stores, extension));
+            let stats = self.activation_time(extension).or_else(|| self.rating_small(extension)).or_else(|| self.install_count_small(extension));
+            let metadata = div().flex().items_center().overflow_hidden().gap(px(7.)).h(px(19.)).text_color(muted)
+                .child(publisher).children(stats.map(|stat| stat.flex_none().text_size(px(12.))));
+            let labels = div().relative().flex_1().min_w_0().flex().flex_col().justify_center().gap(px(3.))
+                .child(name).child(metadata)
+                .child(self.hover_target("catalog-summary", HoverContent::Text(tooltip), HoverOptions::action_item()));
+            div().size_full().min_w_0().flex().items_center().pr(px(10.))
+                .child(div().flex_none().mr(px(10.)).when(disabled, |icon| icon.opacity(0.5)).child(self.jde_extension_icon(extension, 42.)))
+                .child(labels)
+                .child(self.extension_actions(extension, is_selected, cx))
+        }
+        #[cfg(not(feature = "jde-ui"))]
+        {
+            let description_color = if is_selected || self.theme.kind.is_high_contrast() { None } else { Some(self.color("descriptionForeground")) };
+            let mut header = div().h(px(20.)).flex().items_center().pr(px(10.)).overflow_hidden().child(
+                div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(extension.display_name().to_owned()),
+            );
+            if extension.state == ExtensionState::Uninstalled {
+                header = header.children(self.install_count_small(extension)).children(self.rating_small(extension));
+            }
+            header = header.children(self.activation_time(extension));
+            let description = match extension.gallery.as_ref().filter(|gallery| !gallery.localized_languages.is_empty()) {
+                Some(gallery) => gallery.localized_languages.iter().map(|name| capitalize(name)).collect::<Vec<_>>().join(", "),
+                None => extension.description().to_owned(),
+            };
+            // extension.css: the description's `line-height: normal` is 15px at 13px, and the footer's 24px height leaves out its 2px padding (content-box).
+            let description = div().pr(px(8.)).line_height(px(15.)).overflow_hidden().whitespace_nowrap().text_ellipsis().when_some(description_color, |text, color| text.text_color(color)).child(description);
+            let publisher = div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(!is_selected, |text| text.text_color(if disabled { self.color("disabledForeground") } else { self.color("descriptionForeground") }))
+                .child(row_publisher(&self.stores, extension));
+            let footer = div().h(px(26.)).pt(px(2.)).pr(px(2.)).flex().items_center().justify_end().overflow_hidden().child(publisher).child(self.extension_actions(extension, is_selected, cx));
+            let icon = self.extension_icon(extension, 36.).mr(px(16.));
+            div().size_full().flex()
+                .child(div().flex().items_center().child(icon.when(disabled, |icon| icon.opacity(0.5))))
+                .child(div().flex_1().min_w_0().flex().flex_col().justify_center().overflow_hidden().child(header).child(description).child(footer))
+        }
     }
 
     /// `ExtensionIconWidget`: the installed icon, else the gallery's, else the default codicon.
@@ -395,7 +523,7 @@ impl Workbench {
     }
 
     /// `InstallCountWidget` small: the cloud-download codicon and 9.4M, 36K or the count.
-    fn install_count_small(&self, extension: &Extension) -> Option<Div> {
+    pub(super) fn install_count_small(&self, extension: &Extension) -> Option<Div> {
         let count = extension.install_count().filter(|count| *count > 0.)?;
         let label = match count {
             count if count > 1_000_000. && crate::nls::is_russian() => format!("{} млн", (count / 100_000.).floor() / 10.).replace('.', ","),
@@ -418,33 +546,34 @@ impl Workbench {
         Some(div().debug_selector(move || selector).ml(px(2.)).flex().items_center().text_size(px(11.)).child(self.icon("history", 16., 16., foreground).mr(px(2.))).child(time))
     }
 
-    /// `RatingsWidget` small: one star and the rating rounded to halves, when someone rated it.
+    /// A compact star rating with one decimal place in the catalog and half stars in the legacy list.
     fn rating_small(&self, extension: &Extension) -> Option<Div> {
         let rating = extension.rating()?;
         if extension.rating_count().unwrap_or(0.) == 0. {
             return None;
         }
-        let rating = ((rating * 2.).round() / 2.).to_string();
+        let rating = if cfg!(feature = "jde-ui") { format!("{rating:.1}") } else { ((rating * 2.).round() / 2.).to_string() };
         let rating = if crate::nls::is_russian() { rating.replace('.', ",") } else { rating };
         let star = self.color("extensionIcon.starForeground");
         Some(div().flex().items_center().text_size(px(10.4)).child(self.icon("star-full", 16., 16., star).mr(px(2.))).child(rating))
     }
 
-    /// The row's or the editor's action bar: status labels, Update, the install dropdown, Installing, and the
+    /// The row's action bar: status labels, Update, the install dropdown, Installing, and the
     /// Manage gear (extensionsList.ts `actions`).
-    pub(super) fn extension_actions(&self, extension: &Extension, in_editor: bool, cx: &mut Context<Self>) -> Div {
+    fn extension_actions(&self, extension: &Extension, selected: bool, cx: &mut Context<Self>) -> Div {
         let mut bar = div().flex().items_center().flex_none();
-        for button in self.extension_buttons(extension, in_editor) {
-            bar = bar.child(self.extension_button(button, 16., cx).ml(px(6.)));
+        for button in self.extension_buttons(extension, false) {
+            bar = bar.child(self.extension_action_button(button, 16., cfg!(feature = "jde-ui").then_some(selected), cx).ml(px(6.)));
         }
-        if extension.state == ExtensionState::Installed && !in_editor {
+        if extension.state == ExtensionState::Installed {
             let id = extension.identifier().id;
+            let catalog = cfg!(feature = "jde-ui");
             let gear = self
-                .icon("gear", 20., 16., self.foreground_or("icon.foreground"))
+                .icon("gear", if catalog { 28. } else { 20. }, 16., self.foreground_or("icon.foreground"))
                 .id(gpui::SharedString::from(format!("manage-{id}")))
                 .ml(px(6.))
-                .mt(px(2.))
-                .rounded(px(4.))
+                .rounded(px(if catalog { 9. } else { 4. }))
+                .when(catalog, |gear| gear.relative().child(self.hover_target("manage-extension", HoverContent::Text(crate::nls::tr("Manage").into()), HoverOptions::action_item())))
                 .cursor_pointer()
                 .hover(|gear| gear.bg(self.color("toolbar.hoverBackground")))
                 .on_mouse_down(
@@ -518,8 +647,16 @@ impl Workbench {
     /// actionbar.css `.action-label` 11px text; extensionActions.css `.extension-action.label` 5px padding, 14px line
     /// (16px in list rows, extension.css), extensionButton colors; a dropdown half after a separator.
     pub(super) fn extension_button(&self, button: ButtonSpec, line_height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.extension_action_button(button, line_height, None, cx)
+    }
+
+    /// Narrow rows keep the primary action. Pre-release choices remain in the inspector and context menu.
+    fn extension_action_button(&self, button: ButtonSpec, line_height: f32, row: Option<bool>, cx: &mut Context<Self>) -> Stateful<Div> {
         let page = cfg!(feature = "jde-ui") && line_height >= 34.;
+        let accent = self.foreground_or("textLink.foreground");
         let (background, foreground, hover) = match button.prominent {
+            _ if row == Some(true) => (self.theme.color("button.background"), self.foreground_or("button.foreground"), self.theme.color("button.hoverBackground")),
+            _ if row.is_some() => (Some(accent.opacity(0.09)), accent, Some(accent.opacity(0.2))),
             _ if page && button.command == "extensions.uninstall" => (self.theme.color("button.secondaryBackground"), self.foreground_or("button.secondaryForeground"), self.theme.color("button.secondaryHoverBackground")),
             _ if page => (self.theme.color("button.background"), self.foreground_or("button.foreground"), self.theme.color("button.hoverBackground")),
             true => (self.theme.color("extensionButton.prominentBackground"), self.foreground_or("extensionButton.prominentForeground"), self.theme.color("extensionButton.prominentHoverBackground")),
@@ -527,7 +664,7 @@ impl Workbench {
         };
         let border = self.theme.color("extensionButton.border");
         let enabled = !button.command.is_empty();
-        let has_dropdown = !button.dropdown.is_empty();
+        let has_dropdown = !button.dropdown.is_empty() && (row.is_none() || self.extensions_catalog_width() >= 320.);
         let command = button.command;
         let args = button.args.clone();
         let label = div()
@@ -541,7 +678,18 @@ impl Workbench {
             .overflow_hidden()
             .text_ellipsis()
             .when(enabled, |label| label.cursor_pointer().when_some(hover, |label, hover| label.hover(move |label| label.bg(hover))))
-            .child(button.label.clone())
+            .when(row.is_none(), |label| label.child(button.label.clone()))
+            .when(row.is_some(), |label| {
+                let icon = match command {
+                    "extensions.install" | "extensions.installPreRelease" => "add",
+                    "workbench.action.restartExtensionHost" => "refresh",
+                    "extensions.update" => "sync",
+                    _ => "loading",
+                };
+                label.relative().size(px(28.)).px(px(0.)).flex().items_center().justify_center()
+                    .child(self.icon(icon, 18., 16., foreground))
+                    .child(self.hover_target("catalog-action", HoverContent::Text(button.label.clone()), HoverOptions::action_item()))
+            })
             .on_click(cx.listener(move |workbench, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 if !command.is_empty() {
@@ -552,13 +700,13 @@ impl Workbench {
             .id(gpui::SharedString::from(format!("extension-action-{}-{}", button.label, button.args.first().and_then(Value::as_str).unwrap_or_default())))
             .flex()
             .items_center()
-            .rounded(px(if page { 10. } else { 4. }))
+            .rounded(px(if page || row.is_some() { 10. } else { 4. }))
             .overflow_hidden()
             .text_color(foreground)
             .when_some(background, |button, background| button.bg(background))
             .border_1()
             .border_color(border.unwrap_or(gpui::transparent_black().into()))
-            .when(page, |button| button.border_color(gpui::transparent_black()))
+            .when(page || row.is_some(), |button| button.border_color(gpui::transparent_black()))
             .child(label);
         if has_dropdown {
             let separator = self.theme.color("extensionButton.separator").unwrap_or(foreground);
@@ -788,6 +936,7 @@ fn extension_local_icon(extension: &Extension) -> Option<std::path::PathBuf> {
     Some(local.location.join(icon))
 }
 
+#[cfg(not(feature = "jde-ui"))]
 fn capitalize(name: &str) -> String {
     let mut chars = name.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()

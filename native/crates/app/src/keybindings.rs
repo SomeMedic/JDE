@@ -934,6 +934,16 @@ fn parse_default_table(os: Os) -> (Vec<Item>, Vec<Weighted>) {
             Some(weight) => weighted.push(Weighted { weight, order: weighted.len(), item }),
         }
     }
+    #[cfg(feature = "jde-ui")]
+    if os == Os::Macintosh {
+        for (key, command, when) in [
+            ("alt+cmd+x", "jde.extensions.quickSearch", "!inQuickInput && !layoutMode"),
+            ("cmd+enter", "jde.extensions.installSelection", "inQuickInput && jdeExtensionSearch"),
+        ] {
+            let rule = serde_json::json!({ "command": command, "when": when });
+            items.push(rule_item(&rule, key, true).expect("JDE extension shortcut"));
+        }
+    }
     (items, weighted)
 }
 

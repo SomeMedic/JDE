@@ -31,8 +31,13 @@ fn titles(value: &str, has_installed: bool) -> Vec<&'static str> {
 
 #[test]
 fn default_views_depend_on_installed_extensions() {
-    assert_eq!(titles("", false), ["Installed", "Popular", "Recommended"]);
-    assert_eq!(titles("", true), ["Installed", "Recommended"]);
+    if cfg!(feature = "jde-ui") {
+        assert_eq!(titles("", false), ["Recommended", "Popular"]);
+        assert_eq!(titles("", true), ["Recommended", "Popular"]);
+    } else {
+        assert_eq!(titles("", false), ["Installed", "Popular", "Recommended"]);
+        assert_eq!(titles("", true), ["Installed", "Recommended"]);
+    }
     assert_eq!(titles("@sort:name", true), ["Installed", "Recommended"]);
     assert_eq!(titles("@sort:updateDate", true), ["Installed"]);
 }
@@ -68,7 +73,10 @@ fn a_virtual_workspace_adds_its_unsupported_views() {
 #[test]
 fn views_turn_the_search_into_their_query() {
     let view = |value: &str, title: &str| visible_views(value, false, true, false).into_iter().find(|view| view.title == title).unwrap().view_query(value);
-    assert_eq!(view("", "Installed"), "@installed");
+    if !cfg!(feature = "jde-ui") {
+        assert_eq!(view("", "Installed"), "@installed");
+    }
+    assert_eq!(view("@installed", "Installed"), "@installed");
     assert_eq!(view("@sort:name", "Installed"), "@sort:name @installed");
     assert_eq!(view("", "Popular"), "");
     assert_eq!(view("", "Recommended"), "@recommended:all");

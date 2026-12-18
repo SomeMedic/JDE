@@ -129,6 +129,9 @@ impl Workbench {
                 WEBVIEW_PANEL_SCHEME if self.custom_editor_resource(&editor.document().path).is_none() => part,
                 _ if self.active_notebook_resource().is_some_and(|(scheme, _)| scheme == "untitled") => part,
                 super::modal_editor_group::PREFERENCES_EDITOR_SCHEME => part,
+                #[cfg(feature = "jde-ui")]
+                super::extension_editor::EXTENSION_EDITOR_SCHEME if editor.document().path == std::path::Path::new(super::extension_store::COLLECTIONS_PATH) =>
+                    part.child(self.extension_collections_body(window, cx)),
                 super::extension_editor::EXTENSION_EDITOR_SCHEME => part.child(self.extension_editor_body(&editor.document().path, window, cx)),
                 super::welcome_page::WALKTHROUGH_SCHEME => part.child(self.walkthrough_editor_body(&editor.document().path, window, cx)),
                 super::disassembly_view::DISASSEMBLY_SCHEME => part.child(self.disassembly_editor_body(cx)),

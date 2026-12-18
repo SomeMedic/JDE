@@ -1,47 +1,137 @@
 #!/usr/bin/env python3
-"""Make an optional drag-to-Applications image from an already signed JDE.app."""
+"""Make a drag-to-Applications image from a signed JDE or JDE Preview bundle."""
 import argparse
 import os
 from pathlib import Path
+import plistlib
+from struct import pack
 import subprocess
 import tempfile
+
+BACKGROUND = Path(__file__).resolve().parents[1] / "installer/background.tiff"
 
 
 def run(*args):
     subprocess.run(args, check=True)
 
 
-def verify(bundle):
+def verify(bundle, identifier):
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R",
-        '=identifier "dev.somemedic.jde"', bundle)
+        f'=identifier "{identifier}"', bundle)
+
+
+def background_alias(volume, cnid, volume_birth, file_birth):
+    """Carbon v2 alias for one file at the HFS+ root. Never embed the build path."""
+    def tag(number, data):
+        return pack(">HH", number, len(data)) + data + bytes(len(data) % 2)
+
+    def unicode_name(name):
+        return pack(">H", len(name)) + name.encode("utf-16be")
+
+    # Finder dates count seconds from 1904. HFS+ root catalog ID is always 2.
+    created, saved = (int(t) + 2082844800 for t in (volume_birth, file_birth))
+    name = ".background.tiff"
+    body = pack(">H28pI2shI64pII8xhh16x", 0, volume.encode(), created, b"H+", 0,
+                2, name.encode(), cnid, saved, -1, -1)
+    body += tag(0, volume.encode())
+    body += tag(16, pack(">Q", created << 16)) + tag(17, pack(">Q", saved << 16))
+    body += tag(2, f"{volume}:{name}".encode())
+    body += tag(14, unicode_name(name)) + tag(15, unicode_name(volume))
+    body += tag(18, f"/{name}".encode()) + tag(19, f"/Volumes/{volume}".encode())
+    body += tag(0xffff, b"")
+    return pack(">4xHH", len(body) + 8, 2) + body
+
+
+def finder_layout(volume, alias):
+    """Write a single immutable Finder leaf, including on headless macOS runners."""
+    window = dict(WindowBounds="{{180, 130}, {760, 492}}", ShowToolbar=False,
+                  ShowStatusBar=False, ShowPathbar=False, ShowTabView=False,
+                  ShowSidebar=False, ContainerShowSidebar=False, PreviewPaneVisibility=False)
+    icons = dict(viewOptionsVersion=1, backgroundType=2, backgroundImageAlias=alias,
+                 backgroundColorBlue=1.0, backgroundColorGreen=1.0, backgroundColorRed=1.0,
+                 arrangeBy="none", showItemInfo=False, showIconPreview=True,
+                 labelOnBottom=True, textSize=14.0, iconSize=112.0,
+                 gridOffsetX=0.0, gridOffsetY=0.0, gridSpacing=100.0,
+                 scrollPositionX=0.0, scrollPositionY=0.0)
+    # The user may have enabled Show Hidden Files. Keep housekeeping outside
+    # the artwork even then, without touching any Finder preference.
+    hidden = (".background.tiff", ".DS_Store", ".fseventsd", ".VolumeIcon.icns",
+              ".Trashes", ".Spotlight-V100", ".TemporaryItems")
+    positions = {name: (1024 + 208 * (i // 2), 128 + 192 * (i % 2))
+                 for i, name in enumerate(hidden)}
+    positions.update({volume + ".app": (190, 224), "Applications": (570, 224)})
+
+    def blob(data):
+        return b"blob" + pack(">I", len(data)) + data
+
+    entries = [(".", b"icvltypeicnv"), (".", b"vSrnlong" + pack(">I", 1))]
+    for key, options in ((b"bwsp", window), (b"icvp", icons)):
+        entries.append((".", key + blob(plistlib.dumps(options, fmt=plistlib.FMT_BINARY))))
+    for name, (x, y) in positions.items():
+        entries.append((name, b"Iloc" + blob(pack(">4I", x, y, 0xffffffff, 0xffff0000))))
+    count = len(entries)
+    page = pack(">II", 0, count)
+    for name, record in sorted(entries, key=lambda pair: (pair[0].lower(), pair[1])):
+        page += pack(">I", len(name)) + name.encode("utf-16be") + record
+    if len(page) > 4096:
+        raise ValueError("Installer layout exceeds one Finder page")
+
+    # Bud1 offsets exclude the first four bytes. Allocate a 32-byte header,
+    # a 32-byte tree descriptor, the 2 KiB directory and one 4 KiB leaf.
+    # The low five bits of each block address encode log2(capacity).
+    header = pack(">I4sIII16x", 1, b"Bud1", 2048, 2048, 2048)
+    tree = pack(">5I", 2, 0, count, 1, 4096)
+    directory = pack(">5I", 3, 0, 2048 | 11, 32 | 5, 4096 | 12).ljust(1032, b"\0")
+    directory += pack(">I5pI", 1, b"DSDB", 1)
+    for order in range(32):
+        free = 6 <= order <= 10 or 13 <= order <= 30
+        directory += pack(">II", 1, 1 << order) if free else bytes(4)
+    return ((header + tree).ljust(2052, b"\0") + directory.ljust(2048, b"\0")
+            + page.ljust(4096, b"\0"))
+
+
+def layout_for_mount(mount, volume):
+    background = (mount / ".background.tiff").stat()
+    alias = background_alias(volume, background.st_ino, mount.stat().st_birthtime,
+                             background.st_birthtime)
+    return finder_layout(volume, alias)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preview", action="store_true", help="Require a signed JDE Preview.app")
     parser.add_argument("bundle", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     app = args.bundle.resolve(strict=True)
+    volume = "JDE Preview" if args.preview else "JDE"
+    identifier = "dev.somemedic.jde.preview" if args.preview else "dev.somemedic.jde"
+    if args.preview and app.name != "JDE Preview.app":
+        parser.error("--preview requires JDE Preview.app")
+    app_name = volume + ".app"
     output = args.output.absolute()
     if output.suffix != ".dmg" or output.exists() or output.is_symlink() or app in output.resolve().parents:
         parser.error("Choose an unused .dmg path outside the application")
-    verify(app)
+    verify(app, identifier)
     icon = (app / "Contents/Resources/AppIcon.icns").read_bytes()
+    background = BACKGROUND.read_bytes()
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         root = Path(temp)
         source, mount, image = root / "source", root / "mounted", root / "JDE.dmg"
         source.mkdir()
         mount.mkdir()
-        run("/usr/bin/ditto", app, source / "JDE.app")
+        run("/usr/bin/ditto", app, source / app_name)
         (source / "Applications").symlink_to("/Applications")
         (source / ".VolumeIcon.icns").write_bytes(icon)
+        (source / ".background.tiff").write_bytes(background)
         draft = root / "draft.dmg"
-        run("/usr/bin/hdiutil", "create", "-quiet", "-volname", "JDE", "-fs", "HFS+",
+        run("/usr/bin/hdiutil", "create", "-quiet", "-volname", volume, "-fs", "HFS+",
             "-srcfolder", source, "-format", "UDRW", draft)
         # A folder's Finder flags do not propagate to the HFS+ volume root.
         run("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", mount, draft)
         try:
             run("/usr/bin/SetFile", "-a", "C", mount)
+            (mount / ".DS_Store").write_bytes(layout_for_mount(mount, volume))
         finally:
             run("/usr/bin/hdiutil", "detach", "-quiet", mount)
         run("/usr/bin/hdiutil", "convert", "-quiet", draft, "-format", "UDZO", "-o", image)
@@ -49,7 +139,11 @@ def main():
         run("/usr/bin/hdiutil", "verify", "-quiet", image)
         run("/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount, image)
         try:
-            verify(mount / "JDE.app")
+            verify(mount / app_name, identifier)
+            if (mount / ".background.tiff").read_bytes() != background:
+                raise ValueError("Invalid installer background")
+            if (mount / ".DS_Store").read_bytes() != layout_for_mount(mount, volume):
+                raise ValueError("Invalid Finder layout or background alias")
             if os.readlink(mount / "Applications") != "/Applications":
                 raise ValueError("Invalid Applications shortcut")
             flags = subprocess.check_output(["/usr/bin/GetFileInfo", "-a", mount], text=True)

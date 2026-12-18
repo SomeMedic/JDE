@@ -190,6 +190,47 @@ fn an_activated_extensions_row_shows_its_activation_time(cx: &mut TestAppContext
     assert!(cx.debug_bounds("activation-time test.timed 33ms").is_some());
 }
 
+#[cfg(feature = "jde-ui")]
+#[gpui::test]
+fn jde_catalog_segments_and_rows_use_the_extensions_viewlet(cx: &mut TestAppContext) {
+    let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
+    let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
+    let theme = load_theme(&[themes], "Dark Modern").unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        let mut workbench = Workbench::new(theme, app_root.clone(), None, Languages::new(&[]), crate::default_settings(), HostSync::new(std::sync::mpsc::channel().0), cx);
+        workbench.set_part_hidden(crate::workbench::layout::Part::SideBar, false, cx);
+        workbench.extensions_viewlet.installed = vec![ScannedExtension {
+            id: "test.catalog".into(),
+            location: app_root.join("extensions/test-catalog"),
+            description: json!({ "name": "catalog", "displayName": "Catalog", "publisher": "test", "version": "1.0.0" }).into(),
+        }];
+        workbench
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1024.), gpui::px(768.)));
+    workbench.update_in(cx, |workbench, window, cx| drop(workbench.execute_command("workbench.extensions.search", vec![json!("@updates")], window, cx)));
+    cx.run_until_parked();
+    for command in ["workbench.extensions.action.clearExtensionsSearchResults", "jde.extensions.collections", "jde.extensions.quickSearch", "workbench.extensions.action.installVSIX"] {
+        assert!(cx.debug_bounds(command).is_some(), "{command} must be accessible even when there are no updates");
+    }
+    workbench.read_with(cx, |workbench, _| {
+        assert!(workbench.extensions_more_actions().iter().any(|action| matches!(action, MenuAction::Command { id, .. } if id == "jde.extensions.bookmarks")));
+    });
+    let click = |selector: &'static str, cx: &mut gpui::VisualTestContext| {
+        let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("missing {selector}"));
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click("workbench.extensions.action.installedExtensions", cx);
+    workbench.read_with(cx, |workbench, _| assert_eq!(workbench.extensions_viewlet.search.value.trim(), "@installed"));
+    click("catalog-row-0-0", cx);
+    workbench.read_with(cx, |workbench, _| {
+        assert_eq!(workbench.extensions_viewlet.selected, Some((0, 0)));
+        assert_eq!(workbench.extension_editors.len(), 1);
+    });
+    click("workbench.extensions.action.extensionUpdates", cx);
+    workbench.read_with(cx, |workbench, _| assert_eq!(workbench.extensions_viewlet.search.value, "@updates"));
+}
+
 /// extensions.contribution.ts: with auto update off, Auto Update (Publisher) selects the publisher in
 /// `extensions.autoUpdate`'s storage; in a folder workspace, Add to and Remove from Workspace Recommendations write the
 /// folder's extensions.json (workspaceExtensionsConfig.ts `toggleRecommendation`).

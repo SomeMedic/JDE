@@ -140,6 +140,8 @@ impl Workbench {
             None if editor.document().scheme == super::local_history_actions::LOCAL_HISTORY_SCHEME => {
                 self.local_history_labels.get(&editor.document().path).cloned().unwrap_or_else(|| editor.document().name())
             }
+            #[cfg(feature = "jde-ui")]
+            None if editor.document().is(super::extension_editor::EXTENSION_EDITOR_SCHEME, std::path::Path::new(super::extension_store::COLLECTIONS_PATH)) => super::extension_store::collections_title().to_owned(),
             None if editor.document().scheme == super::extension_editor::EXTENSION_EDITOR_SCHEME => self.extension_editor_name(&editor.document().path),
             None if editor.document().scheme == super::welcome_page::WALKTHROUGH_SCHEME => self.walkthrough_editor_name(&editor.document().path),
             None if editor.document().scheme == super::disassembly_view::DISASSEMBLY_SCHEME => crate::nls::tr("Disassembly").into(),

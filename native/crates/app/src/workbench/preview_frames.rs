@@ -196,7 +196,8 @@ impl FlightPlan {
         let settings = Settings::load(Registry::with_extensions(&described), output.join("User"), Some(workspace.clone()));
         let files = crate::settings_file_icons(&extensions, &settings).unwrap();
         let icons = crate::product_icons::settings_product_icons(&extensions, &settings);
-        let theme = crate::theme::load_theme(&extensions, "JDE Moon Dust").unwrap();
+        let theme_id = std::env::var("JDE_TEST_THEME").unwrap_or_else(|_| "JDE Moon Dust".into());
+        let theme = crate::theme::load_theme(&extensions, &theme_id).unwrap();
         let handle = cx.open_window(size(px(width), px(height)), |window, cx| cx.new(|cx| {
             let mut w = Workbench::new(theme, root.clone(), Some(workspace), Languages::new(&extensions), Arc::new(Mutex::new(settings)), HostSync::new(std::sync::mpsc::channel().0), cx);
             w.color_themes = crate::theme::color_themes(&extensions).unwrap();
@@ -236,6 +237,61 @@ impl FlightPlan {
             assert_eq!(image.dimensions(), (width as u32 * 2, height as u32 * 2));
             image.save(output.join(format!("{name}{suffix}.png"))).unwrap();
         };
+        if std::env::var_os("JDE_TEST_STORE_ONLY").is_some() {
+            let live = std::env::var_os("JDE_TEST_LIVE_CATALOG").is_some();
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                use exthost::stores::{Origin, Store, StoreKind, Stores, Verify};
+                w.execute_command("workbench.action.togglePanel", vec![], window, cx);
+                if !live { w.stores = Stores::new(vec![Store {
+                    id: "fixture".into(), name: "Open VSX".into(), kind: StoreKind::VsCode,
+                    url: String::new(), enabled: true, verify: Verify::None, origin: Origin::Product,
+                }], "1.150.0"); }
+                w.execute_command("jde.extensions.quickSearch", vec![], window, cx);
+                if live {
+                    w.with_current_quick_input(window, cx, |input| input.set_value("rust".into()));
+                } else {
+                    w.preview_extension_results(window, cx);
+                }
+            }).unwrap());
+            capture("-quick", &mut cx);
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                w.dispatch_key(&gpui::Keystroke::parse("escape").unwrap(), window, cx);
+                if live {
+                    w.search_extensions("rust", window, cx);
+                    return;
+                }
+                w.stores = exthost::stores::Stores::new(vec![], "1.150.0");
+                w.search_extensions("rust", window, cx);
+                let entries = Workbench::store_demo_entries();
+                let results = entries.iter().map(|e| w.gallery_extension(e, &[])).collect::<Vec<_>>();
+                let pane = &mut w.extensions_viewlet.panes[0];
+                pane.message = None;
+                pane.no_stores = false;
+                pane.total = results.len();
+                pane.extensions = results.clone();
+                w.extensions_viewlet.selected = Some((0, 0));
+                w.open_extension_editor(results[0].clone(), false, window, cx);
+                cx.notify();
+            }).unwrap());
+            if live {
+                cx.run_until_parked();
+                cx.update(|cx| handle.update(cx, |w, window, cx| {
+                    let pane = &w.extensions_viewlet.panes[0];
+                    let index = pane.extensions.iter().position(|e| e.identifier().id.eq_ignore_ascii_case("rust-lang.rust-analyzer")).expect("Open VSX did not return rust-analyzer");
+                    let extension = pane.extensions[index].clone();
+                    w.extensions_viewlet.selected = Some((0, index));
+                    w.open_extension_editor(extension, false, window, cx);
+                }).unwrap());
+            }
+            capture("-catalog", &mut cx);
+            cx.update(|cx| handle.update(cx, |w, window, cx| {
+                if live { drop(w.execute_command("jde.extensions.collections", vec![], window, cx)); }
+                else { w.preview_extension_collections(window, cx); }
+            }).unwrap());
+            capture("-sets", &mut cx);
+            cx.update_window(handle.into(), |_, window, _| window.remove_window()).unwrap();
+            continue;
+        }
         if std::env::var_os("JDE_TEST_ENTRY_ONLY").is_some() {
             for (ms, suffix) in [(0, "return"), (106, "route"), (189, "tab"), (268, "focus"), (400, "rest")] {
                 cx.update(|cx| handle.update(cx, |w, _, cx| {

@@ -263,6 +263,17 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
             source: None,
         })
         .collect();
+    #[cfg(feature = "jde-ui")]
+    for (id, en, ru) in [
+        ("jde.extensions.quickSearch", "Quick Search", "Быстрый поиск расширений"),
+        ("jde.extensions.collections", "Browse Collections", "Наборы расширений"),
+        ("jde.extensions.bookmarks", "Show Bookmarked Extensions", "Сохранённые расширения"),
+    ] {
+        items.push(MenuItem {
+            id: id.into(), title: if crate::nls::is_russian() { ru } else { en }.into(),
+            category: Some(crate::nls::tr("Extensions").into()), description: None, when: None, precondition: None, source: None,
+        });
+    }
     // update.contribution.ts `ShowReleaseNotesAction` (f1), registered only with product.json `releaseNotesUrl`, which the reference has not.
     if crate::product::get("releaseNotesUrl").is_string() {
         let category = Some(crate::product::name_short().to_owned());

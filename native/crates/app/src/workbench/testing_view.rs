@@ -684,7 +684,7 @@ impl Workbench {
         self.context_menu.is_some() && self.testing_view.open_dropdown.is_some_and(|(open, shown)| open == id && shown == self.context_menus_shown)
     }
 
-    /// dropdownWithPrimaryActionViewItem.ts's chevron beside its primary action, overlapping it by 3px; a press
+    /// dropdownWithPrimaryActionViewItem.ts's chevron beside its primary action. A press
     /// shows `show` anchored at the chevron, which takes `toolbar.activeBackground` while it is open (style.css
     /// `.monaco-dropdown.active .action-label`).
     fn dropdown_chevron(&self, id: &'static str, bounds: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>, show: fn(&mut Self, gpui::Bounds<gpui::Pixels>, &mut Window, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
@@ -694,8 +694,7 @@ impl Workbench {
             .icon("chevron-down", 16., 12., self.foreground_or("icon.foreground"))
             .h(px(22.))
             .id(id)
-            .absolute()
-            .left(px(-3.))
+            .flex_none()
             .rounded(px(4.))
             .cursor_pointer()
             .hover(|action| action.bg(hover))
@@ -706,9 +705,8 @@ impl Workbench {
                 show(workbench, bounds.get(), window, cx);
                 workbench.testing_view.open_dropdown = Some((id, workbench.context_menus_shown));
             }));
-        // dropdown.css `margin-left: -3px` as a 13px slot: Taffy sizes a `flex: none` row without the negative margin,
-        // which pushed the view title's actions out of the side bar.
-        div().relative().flex_none().w(px(13.)).h(px(22.)).child(chevron)
+        // Keep the hit target disjoint from the primary action, even with custom icon themes.
+        div().flex_none().w(px(16.)).h(px(22.)).debug_selector(move || id.to_owned()).child(chevron)
     }
 
     /// testExplorerActions.ts `ContinuousRunTestAction`, the row's last action: shown without hover while the test

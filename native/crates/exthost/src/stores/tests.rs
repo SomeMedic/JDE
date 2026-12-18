@@ -43,6 +43,16 @@ fn entries(ids: &[&str]) -> Vec<(String, Value)> {
 }
 
 #[test]
+fn feature_manifest_respects_the_origin_store_even_when_the_asset_is_missing() {
+    let (stores, _) = merged(&product(), &json!([]));
+    let extension = GalleryExtension { id: "sample.tool".into(), store: "open-vsx".into(), ..Default::default() };
+    assert_eq!(stores.get_manifest(&extension).unwrap(), None);
+    let (disabled, _) = merged(&product(), &json!([{"id":"open-vsx","enabled":false}]));
+    assert!(disabled.get_manifest(&extension).is_err());
+    assert!(stores.get_manifest(&GalleryExtension { store: "removed".into(), ..extension }).is_err());
+}
+
+#[test]
 fn the_list_keeps_the_setting_order_and_skips_disabled_stores() {
     let user = json!([
         { "id": "off", "type": "vscode", "url": "https://off.example/gallery", "enabled": false },

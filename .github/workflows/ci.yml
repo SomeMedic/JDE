@@ -151,6 +151,7 @@ jobs:
           version=$(jq -er '.jdeVersion' port/product.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
           image="JDE-$version-macos-arm64.dmg"
+          python3 -B port/tools/test_jde_mac_image.py
           mkdir "$RUNNER_TEMP/dist"
           python3 -B port/tools/jde-mac-image "$RUNNER_TEMP/JDE.app" "$RUNNER_TEMP/dist/$image"
           cd "$RUNNER_TEMP/dist"

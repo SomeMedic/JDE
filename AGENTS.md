@@ -32,6 +32,7 @@ Rules:
 - Markdown: one paragraph per source line, no hard wrapping.
 - UI labels use title-style capitalization, as upstream's.
 - Remove temporary files and scripts made while working.
+- On the project owner's Mac, keep at most one JDE release and one JDE Preview across install and build folders. Verify each replacement before retiring the previous copy of that channel. If verification fails, discard the failed build and keep the working copy. Preserve user profiles and projects. Run only one JDE instance at a time.
 - Release channel by tag: a version or tag ending in `-insider` (`v1.148.0.1-insider`) is a pre-release, published as a GitHub pre-release; one without it (`v1.148.0.1`) is latest (stable), published as GitHub's latest release.
 - `unsafe` only in `app` and `exthost`, each block under a `// SAFETY:` comment that names the fact it relies on, its file a row of the inventory in `docs/memory-safety.md`. The check: `cargo gc clippy --workspace --all-targets --locked -- -D warnings`.
 - Speed and memory are the product: the goal is the fastest editor there is, ahead of Zed on every benchmark and lowest in RAM, with every VS Code feature (`docs/performance.md`). Every change picks the design that costs the least time and memory; one that makes a measured number worse names it and why in the report.

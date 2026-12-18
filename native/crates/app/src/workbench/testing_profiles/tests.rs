@@ -38,6 +38,8 @@ fn workbench_with(profiles: Vec<Profile>, cx: &mut TestAppContext) -> (gpui::Ent
 fn the_run_group_chevron_keeps_the_view_title_actions_in_the_side_bar(cx: &mut TestAppContext) {
     let (workbench, cx, _host) = workbench_with(vec![profile(1, "Fast", GROUP_RUN, true, false), profile(2, "Slow", GROUP_RUN, false, false)], cx);
     workbench.update_in(cx, |workbench, window, cx| {
+        // Sample the settled sidebar. GPUI's simulated clock does not advance the grid's Instant.
+        workbench.part_grid.motion.seek_ms(Some(500));
         workbench.set_part_hidden(crate::workbench::layout::Part::SideBar, false, cx);
         drop(workbench.execute_command("workbench.view.testing", Vec::new(), window, cx));
     });
@@ -46,7 +48,7 @@ fn the_run_group_chevron_keeps_the_view_title_actions_in_the_side_bar(cx: &mut T
     cx.run_until_parked();
     let title = cx.debug_bounds("side-bar-title-label").expect("the side bar title draws");
     let side_bar_right = cx.debug_bounds("testing-tree").expect("the tree draws").right();
-    for selector in ["codicon-run-all", "codicon-chevron-down", "codicon-debug-alt-small", "codicon-terminal", "codicon-ellipsis"] {
+    for selector in ["codicon-run-all", "testing-run-dropdown", "codicon-debug-alt-small", "codicon-terminal", "codicon-ellipsis"] {
         let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} draws"));
         assert!(bounds.origin.y < title.bottom() && bounds.right() < side_bar_right, "{selector} at {bounds:?}, title {title:?}");
     }
@@ -57,14 +59,21 @@ fn the_run_group_chevron_keeps_the_view_title_actions_in_the_side_bar(cx: &mut T
 fn the_run_group_chevron_is_active_while_its_menu_is_open(cx: &mut TestAppContext) {
     let (workbench, cx, _host) = workbench_with(vec![profile(1, "Fast", GROUP_RUN, true, false), profile(2, "Slow", GROUP_RUN, false, false)], cx);
     workbench.update_in(cx, |workbench, window, cx| {
+        // Sample the settled sidebar. GPUI's simulated clock does not advance the grid's Instant.
+        workbench.part_grid.motion.seek_ms(Some(500));
         workbench.set_part_hidden(crate::workbench::layout::Part::SideBar, false, cx);
         drop(workbench.execute_command("workbench.view.testing", Vec::new(), window, cx));
     });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    let chevron = cx.debug_bounds("codicon-chevron-down").expect("the chevron draws").center();
-    cx.simulate_click(chevron, gpui::Modifiers::none());
+    // The title bar, profile picker and test actions share the same chevron glyph.
+    let chevron = cx.debug_bounds("testing-run-dropdown").expect("the run profile selector draws");
+    let run = cx.debug_bounds("codicon-run-all").expect("the primary action draws");
+    assert!(chevron.left() >= run.right(), "run {run:?} overlaps chevron {chevron:?}");
+    let target = workbench.read_with(cx, |w, _| w.testing_view.run_dropdown_bounds.get());
+    assert!(target.contains(&chevron.center()), "target {target:?} misses chevron {chevron:?}");
+    cx.simulate_click(chevron.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     assert!(workbench.read_with(cx, |workbench, _| workbench.context_menu.is_some() && workbench.dropdown_open("testing-run-dropdown")));
 

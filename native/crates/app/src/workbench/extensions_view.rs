@@ -35,7 +35,7 @@ const UPDATES_CHECK_INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 /// The gallery pager's page size (`queryGallery` `pageSize`).
 const PAGE_SIZE: usize = 50;
 /// extensionsViewlet.ts `layout`: the search box's 20px and its 21px margin.
-pub(super) const SEARCH_HEADER_HEIGHT: f32 = 41.;
+pub(super) const SEARCH_HEADER_HEIGHT: f32 = if cfg!(feature = "jde-ui") { 126. } else { 41. };
 
 /// One view of the container: its id, its title and the query it shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -140,6 +140,13 @@ pub fn visible_views(value: &str, has_installed: bool, has_workspace: bool, virt
     let default_views = value.is_empty() || model::is_sort_installed_extensions_query(&query.value, &query.sort_by);
     let recommended = model::is_recommended_extensions_query(value);
     let mut views = Vec::new();
+    // JDE has an explicit Installed segment. Keep discovery available after the first install.
+    if cfg!(feature = "jde-ui") && value.is_empty() {
+        return vec![
+            ViewDescriptor::new("extensions.recommendedList", "Recommended", ViewKind::DefaultRecommended),
+            ViewDescriptor::new("workbench.views.extensions.popular", "Popular", ViewKind::Popular),
+        ];
+    }
     if default_views {
         views.push(ViewDescriptor::new("workbench.views.extensions.installed", "Installed", ViewKind::Installed));
         if !has_installed {
@@ -517,7 +524,7 @@ impl Workbench {
     }
 
     /// A gallery result as the view shows it: the installed copy's state when it is installed.
-    fn gallery_extension(&self, gallery: &GalleryExtension, local: &[Extension]) -> Extension {
+    pub(super) fn gallery_extension(&self, gallery: &GalleryExtension, local: &[Extension]) -> Extension {
         let lower = gallery.id.to_lowercase();
         if let Some(installed) = local.iter().find(|extension| extension.identifier().id.eq_ignore_ascii_case(&gallery.id)) {
             return Extension { gallery: Some(gallery.clone()), ..installed.clone() };
@@ -912,6 +919,8 @@ impl Workbench {
 
     /// `extensions.stores` changed: every view loads again from the stores now enabled.
     pub(super) fn reload_extensions_panes(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-ui")]
+        self.invalidate_store_results(cx);
         for index in 0..self.extensions_viewlet.panes.len() {
             let pane = &mut self.extensions_viewlet.panes[index];
             pane.extensions.clear();
@@ -973,7 +982,7 @@ impl Workbench {
         let expands = match pane.descriptor.kind {
             ViewKind::Outdated => true,
             ViewKind::WorkspaceRecommended => shown,
-            ViewKind::DefaultRecommended => shown && !has_installed,
+            ViewKind::DefaultRecommended => shown && (cfg!(feature = "jde-ui") || !has_installed),
             _ => false,
         };
         if expands {

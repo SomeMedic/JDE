@@ -43,6 +43,7 @@ body:
       description: See About JDE / Версия из окна «О JDE».
       options:
         # release-options:start
+        - "0.1.0-beta.3"
         - "0.1.0-beta.2"
         - "0.1.0-beta.1"
         # release-options:end

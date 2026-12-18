@@ -271,7 +271,9 @@ impl Workbench {
         input.did_hide();
         let duration = Duration::from_millis(150);
         #[cfg(feature = "jde-ui")]
-        let duration = if self.quick_inputs.palette {
+        let duration = if matches!(self.quick_inputs.owner(id), Some(Owner::ExtensionSearch)) {
+            Duration::ZERO
+        } else if self.quick_inputs.palette {
             let now = cx.background_executor().now();
             let reduced = self.is_motion_reduced();
             self.quick_inputs.curtain.turn(now, false, reduced);
@@ -400,6 +402,10 @@ impl Workbench {
             return;
         }
         context.insert("inQuickInput".into(), true.into());
+        #[cfg(feature = "jde-ui")]
+        if matches!(self.quick_inputs.owner(input.id), Some(Owner::ExtensionSearch)) {
+            context.insert("jdeExtensionSearch".into(), true.into());
+        }
         // The input box has the focus unless the list took it: `QuickPick.update` moves it there when the input box is hidden.
         context.insert("inputFocus".into(), (!input.list_focused && !input.hide_input).into());
         let kind = match input.kind {
@@ -482,6 +488,12 @@ impl Workbench {
 
     /// The widget, drawn over the workbench at the top center or where it was dragged.
     pub(super) fn quick_input_widget(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(feature = "jde-ui")]
+        if let Some(input) = self.quick_inputs.current()
+            && matches!(self.quick_inputs.owner(input.id), Some(Owner::ExtensionSearch))
+        {
+            return Some(self.extension_search_widget(input, window, cx).into_any_element());
+        }
         #[cfg(feature = "jde-ui")]
         if self.quick_inputs.palette && (self.quick_inputs.visible.is_some() || self.quick_inputs.closing.is_some()) {
             return Some(self.palette_widget(window, cx));
