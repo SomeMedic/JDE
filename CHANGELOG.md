@@ -2,7 +2,7 @@
 
 ## 0.1.0-beta.3 · сборка 4
 
-Закрытая бета для Mac с Apple Silicon и macOS 13 или новее. В разделе Assets скачайте DMG и файл SHA-256. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. macOS может заблокировать запуск.
+Открытая бета для Mac с Apple Silicon и macOS 13 или новее. В разделе Assets скачайте DMG и файл SHA-256. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. macOS может заблокировать запуск.
 
 Обновление выполняется вручную. Перед заменой JDE сохраните копию основного профиля `~/.jde`. [Установка, обновление и откат](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.3/docs/JDE-beta.md).
 

@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Contact the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic), privately through the channel you used to arrange access to [SomeMedic/JDE](https://github.com/SomeMedic/JDE). If you need a secure way to share a report, ask for one before sending technical details. Keep vulnerability reports out of issues, pull requests and discussions.
+Use [GitHub’s private vulnerability reporting form](https://github.com/SomeMedic/JDE/security/advisories/new) to contact the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic). Keep vulnerability reports out of issues, pull requests and discussions.
 
 Please include the following information when available.
 
@@ -13,7 +13,7 @@ Please include the following information when available.
 
 ## Builds and fixes
 
-JDE currently uses local development builds. Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#как-повторить).
+JDE distributes macOS beta builds through [GitHub Releases](https://github.com/SomeMedic/JDE/releases). Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#как-повторить).
 
 ## Scope
 

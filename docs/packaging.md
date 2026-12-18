@@ -94,7 +94,7 @@ The helper is the app's own executable: `app/src/main.rs` hands `app/src/update/
 
 ## What a release needs
 
-For private JDE betas, follow the [release checklist](JDE.md#выпуск-закрытой-беты). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful run for the same master SHA, verifies both assets and publishes a prerelease. It never writes an update feed.
+For JDE betas, follow the [release checklist](JDE.md#выпуск-беты). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful run for the same master SHA, verifies both assets and publishes a prerelease. It never writes an update feed.
 
 ### Legacy distribution with an update feed
 

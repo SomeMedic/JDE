@@ -38,7 +38,7 @@ These standards apply in JDE issues, pull requests, code reviews, team conversat
 
 ## Enforcement
 
-Report harassment or other unacceptable behavior privately to the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic), through the channel you used to arrange project access. Include the relevant dates and links if you can share them safely. Avoid posting personal details in issues or pull requests.
+Report harassment or other unacceptable behavior privately to the JDE maintainer, [@SomeMedic](https://github.com/SomeMedic), if you have a private contact channel. Otherwise, use the GitHub reporting form linked below. Include the relevant dates and links if you can share them safely. Avoid posting personal details in issues or pull requests.
 
 You can also [report abuse directly to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam), including when a complaint concerns the maintainer. The project will review and investigate complaints promptly and fairly.
 

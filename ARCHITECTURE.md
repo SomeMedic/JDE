@@ -188,7 +188,7 @@ The tools in `port/tools` each start with a header that states their use. The ma
 - Build inputs. The build needs the upstream checkout: `native/vscode_src.rs` resolves it for the build scripts. `app/build.rs` makes the NLS index from upstream's `localize` calls and renders the Dock icons. A few modules embed upstream files, and tests read upstream fixtures. A binary outside a package also reads the checkout at run time as its app root: `product.json`, icons and the built-in extensions.
 - Build order. For the Apple Silicon beta, use a clean Code OSS source tree, run `bun port/tools/build-exthost`, then `cargo gc build --release -p app`. `README.md` has the commands. The debug profile builds dependencies with optimization and the port's crates without (`native/Cargo.toml`).
 - Packaging. `port/tools/package-app` makes the signed macOS app and its update files. `port/tools/package-linux` makes the Linux archive. `port/tools/app-files.ts` lists the files a package ships.
-- CI. `.github/workflows/ci.yml` checks pull requests and tests master on macOS and Linux. Master builds and verifies the macOS arm64 DMG. `.github/workflows/release.yml` publishes that same artifact as a private prerelease on manual dispatch. Linux and Windows packaging remain separate manual workflows.
+- CI. `.github/workflows/ci.yml` checks pull requests and tests master on macOS and Linux. Master builds and verifies the macOS arm64 DMG. `.github/workflows/release.yml` publishes that same artifact as a prerelease in `SomeMedic/JDE` on manual dispatch. Linux and Windows packaging remain separate manual workflows.
 
 ## Cross-cutting rules
 

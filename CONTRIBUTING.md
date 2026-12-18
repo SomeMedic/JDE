@@ -2,7 +2,7 @@
 
 [JDE — Just Development Environment](README.md) is a Rust editor built with [GPUI](https://www.gpui.rs). The editor and workbench live in `native/`. Build tools, compatibility notes and patches live in `port/`. JDE uses Code-OSS 1.150.0 as its compatibility reference. The extension host runs in a separate Bun process.
 
-Work in [SomeMedic/JDE](https://github.com/SomeMedic/JDE) and target `master` for pull requests. Follow the [JDE Code of Conduct](CODE_OF_CONDUCT.md). Use the [issue templates](https://github.com/SomeMedic/JDE/issues/new/choose) for bugs and feature requests. Report potential vulnerabilities privately through the [security policy](SECURITY.md).
+Fork [SomeMedic/JDE](https://github.com/SomeMedic/JDE), make your changes on a branch and open a pull request against `master`. Follow the [JDE Code of Conduct](CODE_OF_CONDUCT.md). Use the [issue templates](https://github.com/SomeMedic/JDE/issues/new/choose) for bugs and feature requests. Report potential vulnerabilities privately through the [security policy](SECURITY.md).
 
 ## Setup
 

@@ -4,11 +4,13 @@
 
 **Создатель проекта — [Maxim Gurevich (@SomeMedic)](https://github.com/SomeMedic)**
 
-JDE — среда разработки для нашей команды. В одном окне можно редактировать код, запускать задачи и тесты, работать с Git и отлаживать программу.
+JDE — среда разработки с открытым исходным кодом. В одном окне можно редактировать код, запускать задачи и тесты, работать с Git и отлаживать программу.
 
 В основе JDE — движок **Vesper** на Rust. За отрисовку интерфейса отвечает **Halo**, графический движок на базе GPUI. Расширения используют API VS Code и работают в отдельном процессе Bun.
 
-**[JDE 0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3)** · Закрытая бета для Mac с Apple Silicon. В разделе Assets скачайте DMG и файл SHA-256. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. В пакете указана macOS 13.0 или новее. Бета использует основной профиль `~/.jde`. Перед заменой приложения сохраните резервную копию.
+**[JDE 0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3)** · Открытая бета для Mac с Apple Silicon · [Скачать DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg.sha256)
+
+Для установки требуется macOS 13.0 или новее. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. Бета использует основной профиль `~/.jde`. Перед заменой приложения сохраните резервную копию.
 
 [Установка, обновление и откат](docs/JDE-beta.md) · [Что вошло в бету](CHANGELOG.md)
 
@@ -183,7 +185,7 @@ JDE хранит настройки и расширения в собствен�
 
 ### Получить исходники
 
-Репозиторий приватный. После получения доступа можно скачать только последнюю версию ветки `master`.
+Эта команда скачает текущую версию `master` без полной истории RSCode и VS Code.
 
 ```sh
 git clone --depth 1 --branch master https://github.com/SomeMedic/JDE.git jde
@@ -219,7 +221,7 @@ codesign --verify --deep --strict output/JDE.app
 
 ## Проверки
 
-[CI](.github/workflows/ci.yml) проверяет код и собирает образ для Apple Silicon из `master`. Отдельный [процесс выпуска](.github/workflows/release.yml) берёт проверенный образ успешной сборки и публикует его по запросу в приватных GitHub Releases. [Порядок выпуска](docs/JDE.md#выпуск-закрытой-беты).
+[CI](.github/workflows/ci.yml) проверяет код и собирает образ для Apple Silicon из `master`. Отдельный [процесс выпуска](.github/workflows/release.yml) берёт проверенный образ успешной сборки и по запросу публикует его в GitHub Releases как предварительную версию. [Порядок выпуска](docs/JDE.md#выпуск-беты).
 
 Перед изменением редактора выберите подходящий сценарий в [протоколе проверок](docs/JDE.md). Для воспроизведения доступны [проверки в рабочем окне](port/tools/jde-workflows/README.md) и [замеры производительности](port/tools/jde-performance/README.md).
 

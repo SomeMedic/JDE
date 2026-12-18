@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/master' && github.event.repository.private
+    if: github.repository == 'SomeMedic/JDE' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -70,7 +70,7 @@ jobs:
           test -s "$image" && test ! -L "$image" && test ! -L "$image.sha256"
           sha256sum "$image" | cmp - "$image.sha256"
           printf 'TAG=v%s\nIMAGE=%s\nBUILD=%s\n' "$version" "$image" "$build" >> "$GITHUB_ENV"
-      - name: Publish a private prerelease only after checking both uploaded assets
+      - name: Publish a prerelease only after checking both uploaded assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -90,5 +90,6 @@ jobs:
               and any(.assets[]; .name == $image and .digest == $dmg)
               and any(.assets[]; .name == ($image + ".sha256") and .digest == $sum)'
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release edit "$TAG" --tag "$TAG" --target "$GITHUB_SHA" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
           gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
