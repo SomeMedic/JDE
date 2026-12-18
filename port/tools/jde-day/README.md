@@ -1,25 +1,20 @@
-# Рабочий день в JDE на macOS
+# Testing a developer's workday in JDE on macOS
 
-Проверка запускает указанную сборку JDE и временное расширение, которое выполняет команды редактора, обращается к языковым службам и сверяет результат с файлами, процессами и Git.
-Она использует отдельные каталоги данных, расширений, тестовые репозитории и копии проектов из [projects](projects).
-Окна открываются по одному в фоне.
-Проверка доверия отключается только для этих тестовых запусков, сам механизм доверия отдельно проверяет [jde-verify](../jde-verify).
+This suite launches the JDE build you specify. A temporary extension runs editor commands, queries language services, and checks the results against files, running processes, and Git.
 
-## Подготовка
+The suite uses isolated data and extension directories, test repositories, and copies of the [sample projects](projects). It opens one window at a time in the background. Workspace trust checks are disabled only for these test runs. [jde-verify](../jde-verify) tests workspace trust separately.
 
-Потребуются macOS, Python 3, Git, Node.js, Cargo с компонентом rust-src, Go с gopls, JDK 17, kotlinc, kotlin-language-server, Swift с SourceKit-LSP и LLDB, Dart SDK.
-Исполняемые файлы инструментов должны быть в PATH.
-Для Rust с rustup экспортируйте абсолютные пути RUSTUP_HOME и CARGO_HOME, поскольку проверка меняет HOME дочернего процесса.
-TypeScript берётся из переданной сборки.
-Версии и контрольные суммы VSIX закреплены в [jde-extensions](../jde-extensions).
-Для первоначального скачивания и установки зависимостей расширений может понадобиться сеть.
+## Prerequisites
 
-## Запуск из корня репозитория
+You need macOS, Python 3, Git, Node.js, Cargo with rust-src, Go with gopls, JDK 17, kotlinc, kotlin-language-server, Swift with SourceKit-LSP and LLDB, and the Dart SDK. Make sure the executables are on your `PATH`.
 
-Задайте APP и PREVIOUS как абсолютные пути к нынешней и прошлой сборкам JDE.app.
-Предыдущая сборка только записывает настройку во временный профиль.
-Без аргумента `--previous` проверка переноса между версиями пропускается.
-Для полного прогона используйте новый каталог отчётов и дождитесь завершения каждой команды.
+If you use rustup, export absolute paths for `RUSTUP_HOME` and `CARGO_HOME` because the suite changes `HOME` for child processes. TypeScript comes from the JDE build under test. [jde-extensions](../jde-extensions) pins VSIX versions and checksums. Downloading and installing extension dependencies for the first time may require network access.
+
+## Run from the repository root
+
+Set `APP` and `PREVIOUS` to the absolute paths of the current and previous JDE.app bundles. The previous build only writes a setting to a temporary profile. Omitting `--previous` skips the cross-version migration check.
+
+For a full run, use a fresh report directory and wait for each command to finish.
 
 ```sh
 mkdir -p output
@@ -32,30 +27,24 @@ python3 -B port/tools/jde-verify "$APP" --reports "$OUT/bundle"
 python3 -B port/tools/jde-recovery-check "$APP" --report "$OUT/recovery.json"
 ```
 
-Команда `go install` заранее готовит утилиту расширения Go для работы без сети.
-Вместо скачивания можно указать в JDE_DAY_VSCGO готовый исполняемый файл той же версии, что и golang.go в [languages.json](../jde-extensions/languages.json).
-При наличии переменной проверка сверяет имя модуля и версию и копирует утилиту только во временное расширение.
-Без неё расширение само попробует скачать vscgo при запуске и может сообщить об ошибке из-за `GOPROXY=off`, даже если проверки gopls пройдут.
+The `go install` command prepares the Go extension's helper for offline use. If you already have the executable, set `JDE_DAY_VSCGO` to its path. Its version must match `golang.go` in [languages.json](../jde-extensions/languages.json).
 
-Для точечного запуска добавьте к команде `run.py` аргумент `--only` и одно или несколько имён из таблицы.
-Для медленного компьютера можно увеличить лимит на запуск приложения через `--timeout` в секундах.
+When `JDE_DAY_VSCGO` is set, the suite verifies the module name and version and copies the helper only into the temporary extension. Otherwise, the extension tries to download vscgo at startup. With `GOPROXY=off`, it may report an error even if the gopls checks pass.
 
-| Набор | Что проверяет |
+To run selected suites, pass `--only` to `run.py` followed by one or more names from the table. On slower machines, increase the launch timeout with `--timeout` in seconds.
+
+| Suite | Coverage |
 | --- | --- |
-| operations | Создание, переименование, перемещение и три отмены, diff, индекс, локальный коммит, выборочный откат, сохранение, сброс и перенос настройки |
-| switch | Переход между двумя папками, возврат к файлу и позиции курсора при длинном пути TMPDIR |
-| runtime | Два терминала, разделение, остановка одного процесса, точка останова в Node.js, чтение значения и продолжение |
-| extensions | Установка двух версий JS Debug, отключение на один запуск, возврат и удаление |
-| python, javascript, typescript, rust, go, kotlin, swift, dart | Активация, определение, подсказка, предварительный просмотр переименования в нескольких файлах, диагностика ошибки и её отмены, тесты и запуск через задачу JDE |
+| operations | Create, rename, and move a file, undo all three operations, inspect a diff, stage changes, commit locally, revert selected changes, and save, reset, and migrate a setting |
+| switch | Switch between two folders and restore the active file and cursor position with a long `TMPDIR` path |
+| runtime | Open two terminals, split a terminal, stop one process, hit a Node.js breakpoint, inspect a value, and resume execution |
+| extensions | Install two versions of JS Debug, disable it for one session, re-enable it, and uninstall it |
+| python, javascript, typescript, rust, go, kotlin, swift, dart | Activate the extension, find a definition, request completions, preview a multi-file rename, check diagnostics after introducing and undoing an error, run tests, and launch the project through a JDE task |
 
-Успешная команда возвращает код 0.
-В `day/*.json` записаны результат каждого набора, выполненные проверки и SHA-256 исполняемого файла.
-Сопоставляйте поле `ok` и имена проверок, поскольку число записей зависит от наличия предыдущей версии и количества устанавливаемых расширений.
-В `sdks.json` сохраняется отдельный контрольный запуск тех же проектов без редактора.
-Для каждой программы ожидается вывод `220`.
-Дополнительные проверки сборки покрывают поиск, замену, применение переименования TypeScript, конфликты и восстановление сессии.
-Последняя команда принудительно завершает только тестовые процессы и проверяет восстановление черновиков и перезапуск процесса расширений.
+## Read the results
 
-Это автоматические проверки поведения приложения.
-Они не проверяют внешний вид каждого меню и не заменяют ручное прохождение интерфейса.
-Журналы могут содержать локальные пути, храните их вне Git.
+A successful command exits with code `0`. Each report in `day/*.json` records the suite result, the checks it ran, and the executable's SHA-256 digest. Check the `ok` field and the names of the checks. The number of entries varies with the availability of the previous build and the number of extensions installed.
+
+The `sdks.json` report records a separate run of the same projects outside the editor. Each program should print `220`. Additional checks on the packaged app cover search, replacement, applying a TypeScript rename, conflicts, and session restoration. The final command forcibly stops only the test processes and verifies draft recovery and extension host restart.
+
+These automated checks cover application behavior. Review the interface manually to check details such as menu appearance. Logs may contain local paths. Keep them out of Git.

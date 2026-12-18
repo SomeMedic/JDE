@@ -16,7 +16,7 @@ The words the port gave its own parts and its own way of working. A VS Code word
 
 ### Mascot
 
-**Vesper** (**Веспер** in Russian) is JDE's astronaut mascot. His gestures in the interface establish the personality of JDE's future AI agent. He shares his name with the Vesper engine.
+**Vesper** is JDE's astronaut mascot. His gestures in the interface establish the personality of JDE's future AI agent. He shares his name with the Vesper engine.
 
 Vesper is curious, quick-witted and friendly, with a gentle sense of humor. He respects the developer's concentration and takes genuine delight in their successes.
 

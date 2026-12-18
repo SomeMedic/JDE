@@ -1,26 +1,24 @@
-name: JDE bug report / Ошибка в JDE
-description: Report a problem with JDE / Сообщить о проблеме в JDE
+name: JDE bug report
+description: Report a problem with JDE
 labels: ["bug", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
         Reports in English and Russian are welcome. Redact personal data, tokens, private paths and source code from screenshots and logs.
-
-        Можно писать по-русски или по-английски. Скройте в снимках экрана и логах личные данные, токены, частные пути и закрытый код.
   - type: textarea
     id: description
     attributes:
       label: Describe your issue
-      description: Что произошло и как часто это повторяется?
-      placeholder: Describe what happened and how often.
+      description: Describe the problem and how often it happens.
+      placeholder: JDE closes every time I open a second terminal.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Как воспроизвести ошибку на тестовом проекте?
+      description: How can we reproduce this with a sample project?
       placeholder: |
         1. Open a sample project.
         2. Run the command…
@@ -31,16 +29,16 @@ body:
     id: expected
     attributes:
       label: What was the expected result?
-      description: Какого результата вы ожидали?
+      description: Describe what you expected JDE to do.
   - type: textarea
     id: screenshots
     attributes:
-      label: Screenshots or recordings / Скриншоты или запись экрана (optional)
+      label: Screenshots or recordings (optional)
   - type: dropdown
     id: app_version
     attributes:
       label: Application version
-      description: See About JDE / Версия из окна «О JDE».
+      description: Find the version in About JDE.
       options:
         # release-options:start
         - "0.1.0-beta.3"
@@ -54,13 +52,13 @@ body:
     id: other_app_version
     attributes:
       label: Other application version (optional)
-      description: Only for "Other / not listed" / Заполните, если версии нет в списке.
+      description: Fill this in if you selected "Other / not listed".
       placeholder: JDE version or commit
   - type: dropdown
     id: platform
     attributes:
       label: Platform
-      description: Select affected systems / На каких системах возникает ошибка?
+      description: Select all affected systems.
       multiple: true
       options:
         - macOS
@@ -71,13 +69,13 @@ body:
   - type: input
     id: os_version
     attributes:
-      label: OS version and processor / Версия ОС и процессор
+      label: OS version and processor
       placeholder: macOS 26.5.1, Apple M3
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
-      label: JDE environment / Окружение JDE (optional)
+      label: JDE environment (optional)
       description: Include the build number, UI language, extensions and any non-default settings related to the issue.
-      placeholder: Номер сборки, язык интерфейса, расширения и изменённые настройки, связанные с ошибкой.
+      placeholder: e.g. build 4, English interface, no extensions, default settings

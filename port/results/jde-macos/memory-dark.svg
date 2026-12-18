@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" role="img">
-<title>Память в первые 30 секунд</title><desc>Footprint всех процессов, МиБ   ·   Линия — медиана, полоса — разброс   ·   Пар запусков — 4</desc>
+<title>Memory use in the first 30 seconds</title><desc>Total footprint in MiB   ·   Lines show medians, bands show ranges   ·   4 paired runs</desc>
 <rect width="1040" height="560" rx="22" fill="#111722"/>
 <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" style="font-variant-numeric:tabular-nums">
 <path d="M47 37h26" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
 <path d="M44 47h21" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
 <path d="M41 57h16" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
-<text x="92.0" y="57.0" font-size="32" fill="#f0f3f9" text-anchor="start" font-weight="700">Память в первые 30 секунд</text>
-<text x="40.0" y="96.0" font-size="20" fill="#abb9cd" text-anchor="start" font-weight="450">Footprint всех процессов, МиБ   ·   Линия — медиана, полоса — разброс   ·   Пар запусков — 4</text>
+<text x="92.0" y="57.0" font-size="32" fill="#f0f3f9" text-anchor="start" font-weight="700">Memory use in the first 30 seconds</text>
+<text x="40.0" y="96.0" font-size="20" fill="#abb9cd" text-anchor="start" font-weight="450">Total footprint in MiB   ·   Lines show medians, bands show ranges   ·   4 paired runs</text>
 <circle cx="785.0" cy="48.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <text x="803.0" y="55.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="600">JDE</text>
 <rect x="886.0" y="40.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
@@ -20,29 +20,29 @@
 <path d="M100.0 249.0L874.0 249.0" stroke="#303b4e" stroke-width="1.5"/>
 <text x="81.0" y="255.0" font-size="18" fill="#abb9cd" text-anchor="end" font-weight="450">900</text>
 <path d="M100.0 197.0L874.0 197.0" stroke="#303b4e" stroke-width="1.5"/>
-<text x="81.0" y="203.0" font-size="18" fill="#abb9cd" text-anchor="end" font-weight="450">1 200</text>
+<text x="81.0" y="203.0" font-size="18" fill="#abb9cd" text-anchor="end" font-weight="450">1,200</text>
 <path d="M100.0 145.0L874.0 145.0" stroke="#303b4e" stroke-width="1.5"/>
-<text x="81.0" y="151.0" font-size="18" fill="#abb9cd" text-anchor="end" font-weight="450">1 500</text>
+<text x="81.0" y="151.0" font-size="18" fill="#abb9cd" text-anchor="end" font-weight="450">1,500</text>
 <text x="100.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">0</text>
 <text x="229.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">5</text>
 <text x="358.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">10</text>
 <text x="487.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">15</text>
 <text x="616.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">20</text>
 <text x="745.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">25</text>
-<text x="874.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">30 с</text>
+<text x="874.0" y="436.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">30 s</text>
 <polygon points="125.8,340.5 151.6,324.2 177.4,324.1 203.2,324.1 229.0,324.2 254.8,323.2 280.6,323.2 306.4,323.2 332.2,323.2 358.0,323.2 383.8,323.2 409.6,323.4 435.4,323.5 461.2,323.5 487.0,323.5 512.8,323.5 538.6,323.5 564.4,323.5 590.2,323.5 616.0,323.5 641.8,323.5 667.6,323.5 693.4,323.7 719.2,323.7 745.0,323.7 770.8,323.7 796.6,323.7 822.4,323.7 848.2,323.7 874.0,323.7 874.0,324.6 848.2,324.6 822.4,324.6 796.6,324.6 770.8,324.6 745.0,324.6 719.2,324.6 693.4,324.6 667.6,324.4 641.8,324.4 616.0,324.4 590.2,324.4 564.4,324.4 538.6,324.4 512.8,324.4 487.0,324.4 461.2,324.4 435.4,324.4 409.6,324.1 383.8,323.7 358.0,323.7 332.2,323.7 306.4,323.7 280.6,323.7 254.8,324.4 229.0,324.7 203.2,324.6 177.4,324.7 151.6,324.6 125.8,342.9" fill="#ff9066" opacity="0.16"/>
 <polyline points="125.8,342.6 151.6,324.4 177.4,324.4 203.2,324.3 229.0,324.4 254.8,323.6 280.6,323.4 306.4,323.4 332.2,323.4 358.0,323.4 383.8,323.4 409.6,323.8 435.4,324.0 461.2,324.0 487.0,324.0 512.8,324.0 538.6,324.0 564.4,324.0 590.2,324.0 616.0,324.0 641.8,324.0 667.6,324.1 693.4,324.1 719.2,324.1 745.0,324.1 770.8,324.1 796.6,324.1 822.4,324.1 848.2,324.1 874.0,324.1" stroke="#ff9066" stroke-width="4" stroke-linejoin="round" fill="none"/>
 <circle cx="874.0" cy="324.1" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
-<text x="894.0" y="331.1" font-size="19" fill="#ff9066" text-anchor="start" font-weight="700">466,5 МиБ</text>
+<text x="894.0" y="331.1" font-size="19" fill="#ff9066" text-anchor="start" font-weight="700">466.5 MiB</text>
 <polygon points="125.8,241.7 151.6,150.4 177.4,153.5 203.2,169.1 229.0,179.7 254.8,180.5 280.6,189.5 306.4,188.2 332.2,187.3 358.0,182.4 383.8,172.9 409.6,172.0 435.4,182.6 461.2,182.6 487.0,182.6 512.8,184.9 538.6,185.4 564.4,185.2 590.2,185.2 616.0,185.2 641.8,185.4 667.6,185.2 693.4,185.2 719.2,185.2 745.0,185.2 770.8,185.2 796.6,185.2 822.4,185.2 848.2,185.2 874.0,185.2 874.0,192.7 848.2,193.5 822.4,192.7 796.6,192.7 770.8,192.7 745.0,192.7 719.2,192.7 693.4,192.7 667.6,192.7 641.8,192.7 616.0,192.7 590.2,192.8 564.4,192.8 538.6,192.8 512.8,192.5 487.0,190.6 461.2,190.6 435.4,190.6 409.6,190.4 383.8,177.6 358.0,189.0 332.2,199.3 306.4,199.3 280.6,200.6 254.8,184.5 229.0,184.5 203.2,173.4 177.4,180.0 151.6,171.0 125.8,300.0" fill="#68bdff" opacity="0.16"/>
 <polyline points="125.8,250.0 151.6,153.3 177.4,156.4 203.2,171.3 229.0,183.4 254.8,183.3 280.6,196.6 306.4,190.0 332.2,189.4 358.0,184.8 383.8,177.2 409.6,180.7 435.4,186.1 461.2,186.1 487.0,186.5 512.8,188.1 538.6,188.6 564.4,188.6 590.2,188.6 616.0,188.6 641.8,188.6 667.6,188.6 693.4,188.6 719.2,188.6 745.0,188.6 770.8,188.6 796.6,188.6 822.4,188.6 848.2,188.6 874.0,188.6" stroke="#68bdff" stroke-width="4" stroke-linejoin="round" fill="none"/>
 <rect x="866.0" y="180.6" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="894.0" y="195.6" font-size="19" fill="#68bdff" text-anchor="start" font-weight="700">1 248,5 МиБ</text>
+<text x="894.0" y="195.6" font-size="19" fill="#68bdff" text-anchor="start" font-weight="700">1,248.5 MiB</text>
 <path d="M40.0 460.0L1000.0 460.0" stroke="#303b4e" stroke-width="1.5"/>
-<text x="40.0" y="496.0" font-size="19" fill="#abb9cd" text-anchor="start" font-weight="450">Пик за всё время</text>
-<text x="40.0" y="534.0" font-size="28" fill="#f0f3f9" text-anchor="start" font-weight="650">478  /  1 466,5 МиБ</text>
-<text x="490.0" y="534.0" font-size="28" fill="#ff9066" text-anchor="end" font-weight="700">−67,4 %</text>
-<text x="539.0" y="496.0" font-size="19" fill="#abb9cd" text-anchor="start" font-weight="450">К концу замера</text>
-<text x="539.0" y="534.0" font-size="28" fill="#f0f3f9" text-anchor="start" font-weight="650">466,5  /  1 248,5 МиБ</text>
-<text x="989.0" y="534.0" font-size="28" fill="#ff9066" text-anchor="end" font-weight="700">−62,6 %</text>
+<text x="40.0" y="496.0" font-size="19" fill="#abb9cd" text-anchor="start" font-weight="450">Peak over the full run</text>
+<text x="40.0" y="534.0" font-size="28" fill="#f0f3f9" text-anchor="start" font-weight="650">478  /  1,466.5 MiB</text>
+<text x="490.0" y="534.0" font-size="28" fill="#ff9066" text-anchor="end" font-weight="700">−67.4%</text>
+<text x="539.0" y="496.0" font-size="19" fill="#abb9cd" text-anchor="start" font-weight="450">End of run</text>
+<text x="539.0" y="534.0" font-size="28" fill="#f0f3f9" text-anchor="start" font-weight="650">466.5  /  1,248.5 MiB</text>
+<text x="989.0" y="534.0" font-size="28" fill="#ff9066" text-anchor="end" font-weight="700">−62.6%</text>
 </g></svg>

@@ -15,13 +15,14 @@ const version = JSON.parse(readFileSync(join(vscodeSrc, 'package.json'), 'utf8')
 // build/lib/i18n.ts `defaultLanguages` then `extraLanguages`, by their language pack ids.
 const packIds = ['zh-hant', 'zh-hans', 'ja', 'ko', 'de', 'fr', 'es', 'ru', 'it', 'pt-BR', 'tr', 'cs', 'pl'];
 
+const languageNames = new Intl.DisplayNames('en', { type: 'language' });
 const index = upstreamIndex();
 const ported = portStrings();
 const routed = [...ported.values()].filter(string => string.routed);
 const packs = await Promise.all(packIds.map(languagePack));
 
 const lines = [
-	`**${routed.length} of ${ported.size} UI strings of the port go through the display language (${Math.floor((routed.length / ported.size) * 100)}%).** The port takes its translations from the language packs of the ${packIds.length} languages VS Code ${version} ships, the latest on Open VSX. The rest of the UI shows English in every language. A UI string is a string the port shows that equals one of upstream's \`localize\` messages.`,
+	`**${routed.length} of ${ported.size} matching UI strings use the display language (${Math.floor((routed.length / ported.size) * 100)}%).** This estimate counts strings in the port that match a \`localize\` message in Code-OSS ${version}. The table shows how many of those strings each of the ${packIds.length} language packs from Open VSX can translate through the port's localization calls.`,
 	'',
 	'| Language | Pack | Translated |',
 	'|---|---|---|',
@@ -117,7 +118,7 @@ async function languagePack(id: string) {
 	const localization = manifest.contributes.localizations[0];
 	const main = localization.translations.find((translation: { id: string }) => translation.id === 'vscode').path.replace(/^\.\//, '');
 	const contents: Record<string, Record<string, string>> = JSON.parse(unzip(vsix, `extension/${main}`)).contents;
-	return { name: localization.localizedLanguageName, locale: localization.languageId, version: manifest.version, contents };
+	return { name: languageNames.of(id) ?? id, locale: localization.languageId, version: manifest.version, contents };
 }
 
 async function openVsx(url: string) {

@@ -1,78 +1,82 @@
-# JDE для Mac
+# JDE for Mac
 
-## Открытая бета 0.1.0-beta.3
+## Public beta 0.1.0-beta.3
 
-Сборка 4. В разделе Assets [выпуска v0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3) скачайте `JDE-0.1.0-beta.3-macos-arm64.dmg` и одноимённый файл с окончанием `.sha256` в одну папку. Автоматическое обновление отключено.
+For build 4, open the **Assets** section of [release v0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3). Download `JDE-0.1.0-beta.3-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
 
-| Что проверить | Условие |
+| What to check | Details |
 |---|---|
-| Компьютер | Mac с Apple Silicon. В меню Apple → «Об этом Mac» указан чип Apple серии M. |
-| Система | В пакете указана macOS 13.0 или новее. Тестовая среда — macOS 26.6.2. На другом Mac и на минимальной версии системы сборку пока не проверяли. |
-| Подпись | Локальная ad hoc. В сборке нет подписи Developer ID и нотариального заверения Apple. |
-| Данные | Обычная JDE и эта бета используют один каталог `~/.jde`. У отдельной JDE Preview свой каталог `~/.jde-preview`. |
+| Mac | Requires Apple silicon. Choose Apple menu → **About This Mac** and look for an Apple M-series chip. |
+| Operating system | The bundle specifies macOS 13.0 or later. Testing took place on macOS 26.6.2. The build remains untested on a second Mac and on the minimum supported version of macOS. |
+| Signing | The build has a local ad hoc signature. It lacks a Developer ID signature and Apple notarization. |
+| Data | The standard JDE app and this beta share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
 
-**Если JDE уже установлена, сначала сделайте [резервную копию](#резервная-копия).** Если раньше пользовались только JDE Preview, её настройки и расширения автоматически не переносятся.
+**If you already have JDE installed, [make a backup](#backup) first.** If you have only used JDE Preview, its settings and extensions will not transfer automatically.
 
-## Установка
+## Installation
 
-1. В Терминале откройте папку с образом и выполните `shasum -a 256 -c JDE-0.1.0-beta.3-macos-arm64.dmg.sha256`. Ожидается результат `OK` для образа из того же выпуска. При расхождении остановитесь и запросите новую копию.
-2. Откройте образ в Finder и перетащите `JDE.app` на ярлык «Программы». Если Finder предлагает заменить существующую копию, перейдите к [ручному обновлению](#ручное-обновление).
-3. Дождитесь окончания копирования и извлеките диск JDE. Откройте приложение из «Программ».
-4. Если macOS блокирует запуск, сохраните текст предупреждения и свяжитесь с автором сборки. Оставьте системную защиту включённой.
+1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.0-beta.3-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
+2. Open the disk image in Finder and drag `JDE.app` onto the **Applications** shortcut. If Finder asks you to replace an existing copy, follow the [manual update instructions](#manual-update).
+3. Wait for the copy to finish, eject the JDE disk and open the app from **Applications**.
+4. If macOS blocks the app, save the warning text and contact the build author. Leave system security protections enabled.
 
-Откройте настройки сочетанием **⌘,**. В стандартной раскладке macOS «Русская» запятая вводится через **⇧6**, поэтому нажмите **⌘⇧6**. Посмотрите в правый нижний угол основных настроек. Там указаны версия запущенного приложения и номер сборки. Те же данные есть в разделе «О JDE». Версию из терминала можно проверить командой `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. Для отчёта укажите **0.1.0-beta.3, сборка 4**. Число `1.150.0` в служебных данных обозначает совместимость API расширений с Code-OSS.
+Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.0-beta.3, build 4**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
 
-## Первый запуск без сети
+### Installing Beta 2
 
-1. Создайте пустую папку для пробы и откройте её в JDE. Для работы с локальными файлами учётная запись и установка расширений не требуются. Незнакомые проекты оставляйте в ограниченном режиме, пока не проверите их содержимое.
-2. Создайте `hello.txt`, напишите строку по-русски и по-английски и сохраните её через **⌘S**. Найдите слово в проекте через **⇧⌘F**.
-3. Выйдите через **⌘Q**. Снова откройте JDE и проверьте содержимое файла. Если восстановление окон отключено, выберите папку вручную.
+For [Beta 2, build 3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.2), download `JDE-0.1.0-beta.2-macos-arm64.dmg` and its matching `.sha256` file from **Assets**. Back up your profile and run `shasum -a 256 -c JDE-0.1.0-beta.2-macos-arm64.dmg.sha256` in the download folder. Continue with [installation](#installation) from step 2 only if the checksum matches. The same [manual update](#manual-update) and [rollback](#rollback) steps apply. Report the installed version as **0.1.0-beta.2, build 3**.
 
-Для смены языка откройте палитру команд через **⇧⌘P**, найдите **Выбрать язык интерфейса** или **Configure Display Language**, выберите язык и подтвердите перезапуск. Русский и английский уже входят в пакет.
+## First launch offline
 
-Для перехода между областями окна используйте **F6** и **⇧F6**. В настройках можно увеличить шрифт интерфейса, выбрать `workbench.reduceMotion` → `on` для сокращённого движения и `editor.accessibilitySupport` → `on` при работе с VoiceOver. См. [подробности о доступности](accessibility.md).
+1. Create an empty test folder and open it in JDE. You can work with local files without an account or extensions. Keep unfamiliar projects in Restricted Mode until you have reviewed their contents.
+2. Create `hello.txt`, type a line containing both Russian and English text and press **⌘S** to save. Press **⇧⌘F** to search the project for a word.
+3. Press **⌘Q** to quit. Reopen JDE and check the file contents. If window restoration is disabled, open the folder manually.
 
-### Если нет инструментов разработки
+To switch languages, press **⇧⌘P** to open the Command Palette, search for **Configure Display Language** in either language, select a language and confirm the restart. JDE includes both English and Russian.
 
-Для чтения, редактирования и сохранения текста SDK не нужен. Когда появится сеть, установите расширение для своего языка из раздела «Расширения». Проверьте требования проекта к версии инструментов. Расширение может использовать отдельный компилятор, интерпретатор, языковой сервер или отладчик.
+Use **F6** and **⇧F6** to move between areas of the window. In Settings, you can increase the interface font size, set `workbench.reduceMotion` to `on` to reduce motion and set `editor.accessibilitySupport` to `on` when using VoiceOver. See the [accessibility guide](accessibility.md).
 
-| Задача | Что проверить во встроенном терминале |
+### Working without developer tools
+
+You can read, edit and save text without an SDK. Once you are online, install an extension for your language from **Extensions**. Check which tool versions your project requires. An extension may rely on a separate compiler, interpreter, language server or debugger.
+
+| Task | What to check in the integrated terminal |
 |---|---|
-| Работа с репозиторием | `git --version` |
-| Запуск Python | `python3 --version` |
-| Запуск проекта на Node.js | `node --version` |
-| Сборка Rust | `cargo --version` |
-| Сборка Go, Kotlin, Swift или Dart | Для выбранного языка выполните `go version`, `kotlinc -version`, `swift --version` или `dart --version` |
+| Work with a repository | `git --version` |
+| Run Python | `python3 --version` |
+| Run a Node.js project | `node --version` |
+| Build a Rust project | `cargo --version` |
+| Build a Go, Kotlin, Swift or Dart project | Run `go version`, `kotlinc -version`, `swift --version` or `dart --version` for the language you use. |
 
-Если команда не найдена, проверьте установку инструмента и переменную `PATH` во встроенном терминале. После изменения окружения полностью закройте JDE и откройте её снова. Загрузка расширений и недостающих зависимостей проекта может потребовать сети.
+If a command is missing, check that the tool is installed and inspect `PATH` in the integrated terminal. After changing the environment, quit JDE completely and reopen it. You may need a network connection to download extensions and missing project dependencies.
 
-## Резервная копия
+## Backup
 
-1. Сохраните изменения. Важные черновики запишите в отдельные файлы. Если JDE сообщает об изменении на диске, сравните версии или сохраните свою под другим именем. Сделайте отдельную копию рабочих проектов.
-2. Завершите задачи и выйдите из JDE через **⌘Q**. Закройте другие экземпляры, которые используют тот же профиль.
-3. В Finder создайте новую папку с датой вне проектов и каталога `~/.jde`. Скопируйте туда прежнюю `JDE.app` из «Программ» через **⌘C** и **⌘V**.
-4. Нажмите **⇧⌘H**, чтобы открыть домашнюю папку, и **⇧⌘.**, чтобы показать скрытые файлы. Скопируйте папку `.jde` целиком в ту же резервную папку. Если пользовательский каталог задавался вручную, сохраните и его, включая отдельные каталоги расширений и общих данных.
-5. Проверьте, что копирование завершилось без ошибок, приложение на месте, а в копии профиля видны исходные данные, включая `User`. Если профиля ещё нет, он появится при первом запуске. Храните резервную копию приватно.
+1. Save your changes. Save important drafts as separate files. If JDE reports a change on disk, compare the versions or save yours under a different name. Back up your projects separately.
+2. Stop running tasks and press **⌘Q** to quit JDE. Close any other instances that use the same profile.
+3. In Finder, create a dated backup folder outside your projects and `~/.jde`. Use **⌘C** and **⌘V** to copy the existing `JDE.app` from **Applications** into that folder.
+4. Press **⇧⌘H** to open your home folder and **⇧⌘.** to show hidden files. Copy the entire `.jde` folder into the same backup folder. If you specified a custom user data directory, back it up too, including any separate extension and shared data directories.
+5. Check that the copy finished without errors, the app is present and the profile backup contains the original data, including `User`. If you do not have a profile yet, JDE will create one on first launch. Keep your backup private.
 
-Данные проекта обычно находятся за пределами профиля. Папка `.jde` **внутри проекта** содержит настройки этой рабочей области. Записи системной связки ключей в копию профиля не входят.
+Project data usually lives outside the profile. A `.jde` folder **inside a project** contains settings for that workspace. The profile backup excludes system keychain entries.
 
-## Ручное обновление
+## Manual update
 
-Сделайте резервную копию и оставьте JDE закрытой. Проверьте образ, как при установке. Перетащите приложение в «Программы» и подтвердите замену. Извлеките образ и откройте установленную копию. Сверьте версию, настройки, расширения и последние сохранённые файлы. До окончания проверки сохраните прежнее приложение и профиль.
+Back up JDE and keep it closed. Verify the disk image as you did during installation. Drag the app into **Applications** and confirm the replacement. Eject the disk image and open the installed copy. Check the version, settings, extensions and most recently saved files. Keep the previous app and profile until you finish these checks.
 
-## Возврат к предыдущей версии
+## Rollback
 
-1. Сохраните всё, что изменилось после обновления, в том числе новые черновики. Выйдите из JDE.
-2. В отдельную пустую папку перенесите текущие `JDE.app` и `~/.jde`. Так новые настройки и локальные снимки останутся доступны. Если каталог данных был задан вручную, используйте его исходное расположение.
-3. Скопируйте прежнюю `JDE.app` обратно в «Программы», а сохранённую папку `.jde` — в домашнюю папку. Если предыдущая версия ещё не создавала профиль, пропустите восстановление каталога. При предложении объединить папки отмените копирование и проверьте пути.
-4. Откройте прежнюю JDE и проверьте версию, параметры и файлы. Изменения в проектах на диске сохранятся. Если понадобится версия текста из резервной копии, сравните её с текущей перед записью.
+1. Save everything you have changed since updating, including new drafts. Quit JDE.
+2. Move the current `JDE.app` and `~/.jde` into a separate empty folder to preserve your new settings and local snapshots. If you specified a custom data directory, use its original location.
+3. Copy the previous `JDE.app` back into **Applications** and the backed-up `.jde` folder into your home folder. If the previous version never created a profile, skip restoring the folder. If Finder asks to merge folders, cancel the copy and check the paths.
+4. Open the previous version of JDE and check the version, settings and files. Changes to projects on disk will remain in place. If you need a version of a file from the backup, compare it with the current version before saving.
 
-## Удаление
+## Uninstalling JDE
 
-Сохраните файлы, закройте JDE и переместите только `JDE.app` из «Программ» в Корзину. Образ DMG можно убрать отдельно. Оставьте `~/.jde` и папки проектов на месте для повторной установки. Если нужно освободить место, сначала проверьте резервные копии на другом носителе.
+Save your files, quit JDE and move only `JDE.app` from **Applications** to the Trash. You can remove the DMG separately. Leave `~/.jde` and your project folders in place for reinstallation. If you need to free up space, verify your backups on another drive first.
 
-## Как сообщить о проблеме
+## Reporting an issue
 
-[Создайте отчёт об ошибке](https://github.com/SomeMedic/JDE/issues/new/choose). Укажите версию и номер сборки, чип Mac, версию macOS, язык JDE, шаги воспроизведения, ожидаемый и фактический результат. Для проблемы с расширением укажите его название и версию. Уберите из примеров токены, личные пути и закрытый код.
+[File a bug report](https://github.com/SomeMedic/JDE/issues/new/choose). Include the version and build number, Mac chip, macOS version, JDE display language, steps to reproduce, expected result and actual result. For extension issues, include the extension name and version. Remove tokens, personal file paths and private code from examples.
 
-О возможной уязвимости сообщите автору лично по [правилам безопасности](../SECURITY.md). Профиль целиком отправлять не нужно.
+Report suspected vulnerabilities privately to the author following the [security policy](../SECURITY.md). You do not need to send your entire profile.

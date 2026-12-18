@@ -4,9 +4,11 @@
 
 Fork [SomeMedic/JDE](https://github.com/SomeMedic/JDE), make your changes on a branch and open a pull request against `master`. Follow the [JDE Code of Conduct](CODE_OF_CONDUCT.md). Use the [issue templates](https://github.com/SomeMedic/JDE/issues/new/choose) for bugs and feature requests. Report potential vulnerabilities privately through the [security policy](SECURITY.md).
 
+Write project documentation in English. For user-facing changes, keep the English and Russian interface translations in sync.
+
 ## Setup
 
-Follow the [macOS build instructions](README.md#собрать-редактор-на-mac) for the toolchain and the Code-OSS checkout. The repository test wrapper also uses [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0 to limit the size of `native/target`. Install it with `cargo install cargo-gc --version 0.2.0 --locked`.
+Follow the [macOS build instructions](README.md#build-jde-on-macos) for the toolchain and the Code-OSS checkout. The repository test wrapper also uses [cargo-gc](https://cargo-gc.leostera.dev) 0.2.0 to limit the size of `native/target`. Install it with `cargo install cargo-gc --version 0.2.0 --locked`.
 
 Keep the Code-OSS checkout in `upstream/` or the directory named by `VSCODE_SRC` unchanged. Put upstream changes in `port/patches/` and JDE product settings in [port/product.json](port/product.json). The extension host build applies the patches to a copy. After changing either, rebuild from the JDE repository root.
 
@@ -15,7 +17,7 @@ bun port/tools/build-exthost
 (cd native && cargo gc build --locked --release -p app --features gpui_platform/runtime_shaders)
 ```
 
-For a first macOS bundle, see the prerequisites in [package-app](port/tools/package-app). With the default output path, launch the packaged editor with `open native/target/JDE.app`. If you already have a trusted JDE bundle, follow the [local rebuild and verification steps](docs/JDE.md#как-повторить). The [Linux packaging script](port/tools/package-linux) lists its own options.
+For a first macOS bundle, see the prerequisites in [package-app](port/tools/package-app). With the default output path, launch the packaged editor with `open native/target/JDE.app`. If you already have a trusted JDE bundle, follow the [local rebuild and verification steps](docs/JDE.md#how-to-reproduce). The [Linux packaging script](port/tools/package-linux) lists its own options.
 
 ## How the code is built
 

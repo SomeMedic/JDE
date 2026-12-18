@@ -1,10 +1,10 @@
-# Техническая сверка переноса VS Code
+# VS Code porting report
 
-Эти таблицы унаследованы вместе с журналом переноса. Проценты отражают классификацию в журнале и подсчёт переводимых строк. Для оценки готовности JDE используйте [проверки рабочих сценариев](docs/JDE.md).
+These tables come from the original porting ledger. The percentages reflect how the ledger classifies work and how the tooling counts translatable strings. To assess JDE itself, see the [workflow checks](docs/JDE.md#37-workflow-checks).
 
-## Состояние переноса
+## Porting status
 
-После изменений в журнале обновите таблицу командой `bun port/tools/readme-coverage.ts`.
+After changing the ledger, run `bun port/tools/readme-coverage.ts` to refresh the table.
 
 <!-- coverage:start -->
 **633 of 633 items done (100%).** 442 of the 442 parts of VS Code 1.150.0 the port covers match upstream 1:1. 156 more parts are left out on purpose. A part is one upstream folder: a feature, a service or a built-in extension; a work item is one row of a milestone's work (Linux, Windows, the uplift). Both are counted from the port's ledger, [port/ledger.md](port/ledger.md) and [port/ledger/](port/ledger).
@@ -48,26 +48,26 @@ pie showData
 </details>
 <!-- coverage:end -->
 
-## Локализация
+## Localization coverage
 
-Подсчёт строк зависит от версии Code-OSS и языковых пакетов. Команда `bun port/tools/readme-translation.ts` обновляет этот раздел с данными Open VSX.
+JDE ships with English and Russian. This historical comparison of upstream language packs does not measure the completeness of JDE's bundled translations. Counts depend on the Code-OSS and language pack versions. Run `bun port/tools/readme-translation.ts` to refresh the comparison with data from Open VSX.
 
 <!-- translation:start -->
-**1534 of 3162 UI strings of the port go through the display language (48%).** The port takes its translations from the language packs of the 13 languages VS Code 1.150.0 ships, the latest on Open VSX. The rest of the UI shows English in every language. A UI string is a string the port shows that equals one of upstream's `localize` messages.
+**1534 of 3162 matching UI strings use the display language (48%).** This estimate counts strings in the port that match a `localize` message in Code-OSS 1.150.0. The table shows how many of those strings each of the 13 language packs from Open VSX can translate through the port's localization calls.
 
 | Language | Pack | Translated |
 |---|---|---|
-| 中文(繁體) (zh-tw) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| 中文(简体) (zh-cn) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| 日本語 (ja) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| 한국어 (ko) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| Deutsch (de) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| français (fr) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| español (es) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| русский (ru) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| italiano (it) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| português (Brasil) (pt-br) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| Türkçe (tr) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| čeština (cs) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
-| polski (pl) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Chinese, Traditional (zh-tw) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Chinese, Simplified (zh-cn) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Japanese (ja) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Korean (ko) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| German (de) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| French (fr) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Spanish (es) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Russian (ru) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Italian (it) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Brazilian Portuguese (pt-br) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Turkish (tr) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Czech (cs) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
+| Polish (pl) | 1.148.0 | `█████████░░░░░░░░░░░` 47% |
 <!-- translation:end -->

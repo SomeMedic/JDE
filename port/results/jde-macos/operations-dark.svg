@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="695" viewBox="0 0 1040 695" role="img">
-<title>Работа в редакторе</title><desc>Время ответа API, мс   ·   Чем левее, тем быстрее   ·   Шаг по горизонтали — десятикратный</desc>
+<title>Editor operations</title><desc>Median API latency in ms   ·   Farther left is faster   ·   Each grid step represents a 10× increase</desc>
 <rect width="1040" height="695" rx="22" fill="#111722"/>
 <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" style="font-variant-numeric:tabular-nums">
 <path d="M47 37h26" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
 <path d="M44 47h21" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
 <path d="M41 57h16" stroke="#ff9066" stroke-width="6" stroke-linecap="round"/>
-<text x="92.0" y="57.0" font-size="32" fill="#f0f3f9" text-anchor="start" font-weight="700">Работа в редакторе</text>
-<text x="40.0" y="96.0" font-size="20" fill="#abb9cd" text-anchor="start" font-weight="450">Время ответа API, мс   ·   Чем левее, тем быстрее   ·   Шаг по горизонтали — десятикратный</text>
+<text x="92.0" y="57.0" font-size="32" fill="#f0f3f9" text-anchor="start" font-weight="700">Editor operations</text>
+<text x="40.0" y="96.0" font-size="20" fill="#abb9cd" text-anchor="start" font-weight="450">Median API latency in ms   ·   Farther left is faster   ·   Each grid step represents a 10× increase</text>
 <circle cx="785.0" cy="48.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <text x="803.0" y="55.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="600">JDE</text>
 <rect x="886.0" y="40.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
 <text x="912.0" y="55.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="600">VS Code</text>
 <path d="M300.0 168.0L300.0 660.0" stroke="#303b4e" stroke-width="1.5"/>
-<text x="300.0" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">0,01</text>
+<text x="300.0" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">0.01</text>
 <path d="M405.2 168.0L405.2 660.0" stroke="#303b4e" stroke-width="1.5"/>
-<text x="405.2" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">0,1</text>
+<text x="405.2" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">0.1</text>
 <path d="M510.5 168.0L510.5 660.0" stroke="#303b4e" stroke-width="1.5"/>
 <text x="510.5" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">1</text>
 <path d="M615.8 168.0L615.8 660.0" stroke="#303b4e" stroke-width="1.5"/>
@@ -23,67 +23,67 @@
 <text x="721.0" y="149.0" font-size="18" fill="#abb9cd" text-anchor="middle" font-weight="450">100</text>
 <text x="858.0" y="149.0" font-size="18" fill="#ff9066" text-anchor="end" font-weight="600">JDE</text>
 <text x="996.0" y="149.0" font-size="18" fill="#68bdff" text-anchor="end" font-weight="600">VS Code</text>
-<text x="40.0" y="200.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Ввод символа</text>
+<text x="40.0" y="200.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Type a character</text>
 <path d="M300.0 193.0L721.0 193.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M401.8 193.0L539.5 193.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="401.8" cy="193.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="531.5" y="185.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="200.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0,09</text>
-<text x="996.0" y="200.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">1,88</text>
-<text x="40.0" y="255.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Отмена ввода</text>
+<text x="858.0" y="200.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0.09</text>
+<text x="996.0" y="200.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">1.88</text>
+<text x="40.0" y="255.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Undo typing</text>
 <path d="M300.0 248.0L721.0 248.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M396.9 248.0L551.6 248.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="396.9" cy="248.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="543.6" y="240.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="255.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0,08</text>
-<text x="996.0" y="255.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">2,46</text>
-<text x="40.0" y="310.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Смена вкладки</text>
+<text x="858.0" y="255.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0.08</text>
+<text x="996.0" y="255.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">2.46</text>
+<text x="40.0" y="310.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Switch tabs</text>
 <path d="M300.0 303.0L721.0 303.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M599.3 303.0L634.4 303.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="599.3" cy="303.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="626.4" y="295.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="310.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">6,98</text>
-<text x="996.0" y="310.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">15,03</text>
-<text x="40.0" y="365.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Сохранение 64 КиБ</text>
+<text x="858.0" y="310.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">6.98</text>
+<text x="996.0" y="310.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">15.03</text>
+<text x="40.0" y="365.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Save a 64 KiB file</text>
 <path d="M300.0 358.0L721.0 358.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M576.6 358.0L604.3 358.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="576.6" cy="358.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="596.3" y="350.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="365.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">4,24</text>
-<text x="996.0" y="365.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">7,78</text>
-<text x="40.0" y="420.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Поиск 1 000 файлов</text>
+<text x="858.0" y="365.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">4.24</text>
+<text x="996.0" y="365.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">7.78</text>
+<text x="40.0" y="420.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Find 1,000 files</text>
 <path d="M300.0 413.0L721.0 413.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M598.8 403.0L611.4 423.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="598.8" cy="403.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="603.4" y="415.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="420.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">6,9</text>
-<text x="996.0" y="420.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">9,1</text>
-<text x="40.0" y="475.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Определение TS</text>
+<text x="858.0" y="420.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">6.9</text>
+<text x="996.0" y="420.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">9.1</text>
+<text x="40.0" y="475.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">TypeScript definition</text>
 <path d="M300.0 468.0L721.0 468.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M475.7 458.0L488.6 478.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="475.7" cy="458.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="480.6" y="470.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="475.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0,47</text>
-<text x="996.0" y="475.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">0,62</text>
-<text x="40.0" y="530.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Подсказки TS</text>
+<text x="858.0" y="475.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">0.47</text>
+<text x="996.0" y="475.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">0.62</text>
+<text x="40.0" y="530.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">TypeScript completion</text>
 <path d="M300.0 523.0L721.0 523.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M558.4 513.0L559.6 533.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="558.4" cy="513.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="551.6" y="525.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="530.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">2,85</text>
-<text x="996.0" y="530.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">2,93</text>
-<text x="40.0" y="585.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Ссылки на символ TS</text>
+<text x="858.0" y="530.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">2.85</text>
+<text x="996.0" y="530.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">2.93</text>
+<text x="40.0" y="585.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">TypeScript references</text>
 <path d="M300.0 578.0L721.0 578.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M515.5 568.0L522.7 588.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="515.5" cy="568.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="514.7" y="580.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="585.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">1,12</text>
-<text x="996.0" y="585.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">1,31</text>
-<text x="40.0" y="640.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Открытие 10 МиБ</text>
+<text x="858.0" y="585.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">1.12</text>
+<text x="996.0" y="585.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">1.31</text>
+<text x="40.0" y="640.0" font-size="21" fill="#f0f3f9" text-anchor="start" font-weight="450">Open a 10 MiB file</text>
 <path d="M300.0 633.0L721.0 633.0" stroke="#303b4e" stroke-width="1.5"/>
 <path d="M708.1 623.0L717.1 643.0" stroke="#abb9cd" stroke-width="2.5"/>
 <circle cx="708.1" cy="623.0" r="8" fill="#ff9066" stroke="#111722" stroke-width="2"/>
 <rect x="709.1" y="635.0" width="16" height="16" rx="3" fill="#68bdff" stroke="#111722" stroke-width="2"/>
-<text x="858.0" y="640.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">75,48</text>
-<text x="996.0" y="640.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">91,91</text>
+<text x="858.0" y="640.0" font-size="21" fill="#ff9066" text-anchor="end" font-weight="650">75.48</text>
+<text x="996.0" y="640.0" font-size="21" fill="#68bdff" text-anchor="end" font-weight="650">91.91</text>
 </g></svg>

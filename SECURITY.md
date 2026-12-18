@@ -13,7 +13,7 @@ Please include the following information when available.
 
 ## Builds and fixes
 
-JDE distributes macOS beta builds through [GitHub Releases](https://github.com/SomeMedic/JDE/releases). Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#как-повторить).
+JDE distributes macOS beta builds through [GitHub Releases](https://github.com/SomeMedic/JDE/releases). Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#how-to-reproduce).
 
 ## Scope
 

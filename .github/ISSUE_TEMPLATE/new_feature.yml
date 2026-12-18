@@ -1,48 +1,46 @@
-name: JDE feature request / Предложение для JDE
-description: Suggest an improvement / Предложить улучшение
+name: JDE feature request
+description: Suggest an improvement to JDE
 labels: ["feat", "needs-triage"]
 body:
   - type: markdown
     attributes:
       value: |
         Write in English or Russian. Remove private code, paths, credentials and personal information from examples and attachments.
-
-        Пишите на русском или английском. Уберите из примеров и вложений закрытый код, пути, ключи доступа и личные данные.
   - type: input
     id: summary
     attributes:
-      label: Summary / Идея в одном предложении
+      label: Short summary
     validations:
       required: true
   - type: textarea
     id: motivation
     attributes:
-      label: Workflow / Задача
-      description: What do you do today and what gets in the way? Как вы решаете задачу сейчас и что мешает?
+      label: Workflow
+      description: How do you handle this task today? What gets in the way?
     validations:
       required: true
   - type: textarea
     id: proposed_solution
     attributes:
-      label: Expected behaviour / Как должно работать
-      description: Describe the steps, outcome and alternatives. Опишите шаги, результат и возможные варианты.
+      label: Expected behavior
+      description: Describe the steps, the expected outcome, and any alternatives you considered.
   - type: dropdown
     id: platform
     attributes:
-      label: Platform / Платформа
+      label: Platform
       multiple: true
       options:
         - macOS (Apple Silicon)
         - macOS (Intel)
         - Windows
         - Linux
-        - All / Все
+        - All
   - type: input
     id: related_issues
     attributes:
-      label: Related issues or PRs / Связанные задачи или PR
+      label: Related issues or pull requests
       placeholder: "#123, #456"
   - type: textarea
     id: mockups
     attributes:
-      label: Examples or screenshots / Примеры или скриншоты
+      label: Examples or screenshots

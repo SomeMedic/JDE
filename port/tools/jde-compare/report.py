@@ -11,29 +11,29 @@ from xml.sax.saxutils import escape
 APPS = ("JDE", "VSCode")
 DEFAULT_PAIRS = range(1, 7)
 OPERATIONS = {
-    "type": ("Ввод символа", 20),
-    "undo": ("Отмена ввода", 20),
-    "switch": ("Смена вкладки", 20),
-    "save": ("Сохранение 64 КиБ", 10),
-    "find": ("Поиск 1 000 файлов", 10),
-    "definition": ("Определение TS", 10),
-    "completion": ("Подсказки TS", 10),
-    "references": ("Ссылки на символ TS", 10),
-    "large": ("Открытие 10 МиБ", 1),
+    "type": ("Type a character", 20),
+    "undo": ("Undo typing", 20),
+    "switch": ("Switch tabs", 20),
+    "save": ("Save a 64 KiB file", 10),
+    "find": ("Find 1,000 files", 10),
+    "definition": ("TypeScript definition", 10),
+    "completion": ("TypeScript completion", 10),
+    "references": ("TypeScript references", 10),
+    "large": ("Open a 10 MiB file", 1),
 }
 LAUNCH = {
-    "window_s": ("Первое окно", "с"),
-    "ready_s": ("Спад нагрузки CPU", "с"),
-    "cpu_s": ("Время CPU до спада", "с"),
-    "idle_pct": ("Простой, доля ядра", "%"),
-    "quit_s": ("Закрытие", "с"),
-    "peak_footprint_mib": ("Пик footprint", "МиБ"),
-    "footprint_mib": ("Footprint в конце", "МиБ"),
-    "exthost_mib": ("Из них хост расширений", "МиБ"),
-    "peak_rss_mib": ("Пик суммы RSS", "МиБ"),
-    "rss_mib": ("Сумма RSS в конце", "МиБ"),
+    "window_s": ("Time to first window", "s"),
+    "ready_s": ("Time to low CPU load", "s"),
+    "cpu_s": ("CPU time to low load", "s"),
+    "idle_pct": ("Idle CPU use (one core)", "%"),
+    "quit_s": ("Time to quit", "s"),
+    "peak_footprint_mib": ("Peak footprint", "MiB"),
+    "footprint_mib": ("Final footprint", "MiB"),
+    "exthost_mib": ("Extension host footprint", "MiB"),
+    "peak_rss_mib": ("Peak total RSS", "MiB"),
+    "rss_mib": ("Final total RSS", "MiB"),
 }
-ACTIVE = {"peak_mib": ("Пик за рабочий сценарий", "МиБ"), "end_mib": ("В конце сценария", "МиБ")}
+ACTIVE = {"peak_mib": ("Peak workload footprint", "MiB"), "end_mib": ("Final workload footprint", "MiB")}
 
 
 def check(condition, message):
@@ -110,10 +110,10 @@ def grid(folder, data, pairs=DEFAULT_PAIRS, seconds=90):
 
 
 def fmt(x, digits=2):
-    value = f"{x:,.{digits}f}".replace(",", " ")
+    value = f"{x:,.{digits}f}"
     if "." in value:
         value = value.rstrip("0").rstrip(".")
-    return value.replace(".", ",").replace("-", "−")
+    return value.replace("-", "−")
 
 
 def pair(data, key):
@@ -124,19 +124,19 @@ def delta(a, b):
     if not b:
         return "—"
     change = (a / b - 1) * 100
-    return ("+" if change > 0 else "−" if change < 0 else "") + fmt(abs(change), 1) + " %"
+    return ("+" if change > 0 else "−" if change < 0 else "") + fmt(abs(change), 1) + "%"
 
 
 def table(data, metrics):
-    print("| Метрика | JDE | VS Code | Разница |")
+    print("| Metric | JDE | VS Code | Difference |")
     print("| :--- | ---: | ---: | ---: |")
     for key, (title, unit) in metrics.items():
         a, b = pair(data, key)
-        change = delta(a, b) if unit != "%" else fmt(a - b) + " п. п."
+        change = delta(a, b) if unit != "%" else fmt(a - b) + " percentage points"
         cells = []
         for app in APPS:
             values = data[key, app]
-            digits = 3 if unit == "с" else 2
+            digits = 3 if unit == "s" else 2
             row = [fmt(x, digits) for x in (median(values), min(values), max(values))]
             cells.append(f"{row[0]} ({row[1]}–{row[2]})")
         print(f"| {title}, {unit} | {cells[0]} | {cells[1]} | {change} |")
@@ -183,8 +183,8 @@ class Chart:
 
 
 def highlights(folder, data, dark):
-    c = Chart(dark, 358, "Ввод, отмена и вкладки",
-              "Медиана задержки API, мс   ·   Множитель показывает отношение времени VS Code к JDE")
+    c = Chart(dark, 358, "Typing, undo and tab switching",
+              "Median API latency in ms   ·   Each multiplier is the VS Code time divided by the JDE time")
     c.line(40, 121, 1000, 121)
     for i, key in enumerate(("undo", "type", "switch")):
         left = 40 + i * 331
@@ -204,8 +204,8 @@ def highlights(folder, data, dark):
 def footprint(folder, data, series, dark):
     seconds = len(series["JDE"])
     runs = len(series["JDE"][0])
-    c = Chart(dark, 560, f"Память в первые {seconds} секунд",
-              f"Footprint всех процессов, МиБ   ·   Линия — медиана, полоса — разброс   ·   Пар запусков — {runs}")
+    c = Chart(dark, 560, f"Memory use in the first {seconds} seconds",
+              f"Total footprint in MiB   ·   Lines show medians, bands show ranges   ·   {runs} paired runs")
     high = max(max(row) for values in series.values() for row in values)
     step = max(50, ceil(high / 250) * 50)
     x = lambda s: 100 + s * 774 / seconds
@@ -215,7 +215,7 @@ def footprint(folder, data, series, dark):
         c.line(x(0), level, x(seconds), level)
         c.text(81, level + 6, fmt(i * step), 18, c.muted, "end")
     for sec in range(0, seconds + 1, {90: 15, 30: 5, 15: 3}[seconds]):
-        c.text(x(sec), 436, str(sec) + (" с" if sec == seconds else ""), 18, c.muted, "middle")
+        c.text(x(sec), 436, str(sec) + (" s" if sec == seconds else ""), 18, c.muted, "middle")
     for app, color in zip(APPS, (c.a, c.b)):
         values = series[app]
         def points(fn):
@@ -228,19 +228,19 @@ def footprint(folder, data, series, dark):
         c.mark(x(seconds), y(end), color)
         gap = y(end) - y(median(series["VSCode" if app == "JDE" else "JDE"][-1]))
         adjust = 0 if abs(gap) >= 26 else (14 if gap > 0 or (gap == 0 and app == "VSCode") else -14)
-        c.text(894, y(end) + 7 + adjust, fmt(end) + " МиБ", 19, color, weight=700)
+        c.text(894, y(end) + 7 + adjust, fmt(end) + " MiB", 19, color, weight=700)
     c.line(40, 460, 1000, 460)
-    for left, label, key in [(40, "Пик за всё время", "peak_footprint_mib"), (539, "К концу замера", "footprint_mib")]:
+    for left, label, key in [(40, "Peak over the full run", "peak_footprint_mib"), (539, "End of run", "footprint_mib")]:
         a, b = pair(data, key)
         c.text(left, 496, label, 19, c.muted)
-        c.text(left, 534, f"{fmt(a)}  /  {fmt(b)} МиБ", 28, weight=650)
+        c.text(left, 534, f"{fmt(a)}  /  {fmt(b)} MiB", 28, weight=650)
         c.text(left + 450, 534, delta(a, b), 28, c.a, "end", 700)
     c.write(folder, "memory", dark)
 
 
 def launch(folder, data, dark):
-    c = Chart(dark, 556, "Окно, нагрузка и выход",
-              "Медианы в секундах   ·   Своя шкала от нуля в каждой паре   ·   Справа — разница с VS Code")
+    c = Chart(dark, 556, "Startup, CPU use and shutdown",
+              "Medians in seconds   ·   Each pair has its own scale from zero   ·   Difference vs. VS Code")
     for i, key in enumerate(("window_s", "ready_s", "cpu_s", "quit_s")):
         y = 172 + i * 108
         c.line(40, y - 53, 1000, y - 53)
@@ -249,14 +249,14 @@ def launch(folder, data, dark):
         for value, color, center in zip(values, (c.a, c.b), (y - 17, y + 17)):
             width = 446 * value / max(values)
             c.parts.append(f'<rect x="295" y="{center-9}" width="{width:.2f}" height="18" rx="5" fill="{color}"/>')
-            c.text(310 + width, center + 7, fmt(value, 3) + " с", 20, color, weight=600)
+            c.text(310 + width, center + 7, fmt(value, 3) + " s", 20, color, weight=600)
         c.text(998, y + 8, delta(*values), 25, c.ink, "end", 650)
     c.write(folder, "launch", dark)
 
 
 def operations(folder, data, dark):
-    c = Chart(dark, 695, "Работа в редакторе",
-              "Время ответа API, мс   ·   Чем левее, тем быстрее   ·   Шаг по горизонтали — десятикратный")
+    c = Chart(dark, 695, "Editor operations",
+              "Median API latency in ms   ·   Farther left is faster   ·   Each grid step represents a 10× increase")
     values = [pair(data, key) for key in OPERATIONS]
     low = floor(log10(min(map(min, values))))
     high = max(low + 1, ceil(log10(max(map(max, values)))))
@@ -303,11 +303,12 @@ def main():
     metrics = [*LAUNCH, *OPERATIONS, *ACTIVE, "type_p95", "undo_p95", "switch_p95"]
     wins = [key for key in metrics if pair(data, key)[0] < pair(data, key)[1]]
     losses = [key for key in metrics if pair(data, key)[0] > pair(data, key)[1]]
-    print(f"Пар запусков — {runs}. Меньшая медиана у JDE — {len(wins)}, у VS Code — {len(losses)}, "
-          f"равны — {len(metrics) - len(wins) - len(losses)}.\n")
+    ties = len(metrics) - len(wins) - len(losses)
+    print(f"Across {runs} paired runs, JDE had the lower median on {len(wins)} metrics and VS Code on {len(losses)}, "
+          f"with {ties} {'tie' if ties == 1 else 'ties'}.\n")
     table(data, LAUNCH)
-    table(data, {k: (v[0], "мс") for k, v in OPERATIONS.items()} | ACTIVE)
-    table(data, {k + "_p95": (label + " · p95", "мс") for k, (label, n) in OPERATIONS.items() if n == 20})
+    table(data, {k: (v[0], "ms") for k, v in OPERATIONS.items()} | ACTIVE)
+    table(data, {k + "_p95": (label + " · p95", "ms") for k, (label, n) in OPERATIONS.items() if n == 20})
 
 
 if __name__ == "__main__":

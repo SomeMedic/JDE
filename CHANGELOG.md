@@ -1,60 +1,60 @@
-# История изменений JDE
+# JDE changelog
 
-## 0.1.0-beta.3 · сборка 4
+## 0.1.0-beta.3 · build 4
 
-Открытая бета для Mac с Apple Silicon и macOS 13 или новее. В разделе Assets скачайте DMG и файл SHA-256. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. macOS может заблокировать запуск.
+This public beta requires an Apple silicon Mac running macOS 13 or later. Download the DMG and its SHA-256 checksum from **Assets**. This build has an ad hoc signature and lacks both a Developer ID signature and Apple notarization. macOS may block the first launch.
 
-Обновление выполняется вручную. Перед заменой JDE сохраните копию основного профиля `~/.jde`. [Установка, обновление и откат](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.3/docs/JDE-beta.md).
+Updates are manual. Back up your main `~/.jde` profile before replacing JDE. See [installation, updates, and rollback](https://github.com/SomeMedic/JDE/blob/master/docs/JDE-beta.md).
 
-### Что нового
+### What's new
 
-- В каталоге появились карточки расширений, закладки профиля, разделы установленных расширений и обновлений. Быстрый поиск открывается по ⌥⌘X. Return показывает карточку, ⌘Return запрашивает установку.
-- В 34 наборах доступны 74 разных расширения. Можно выбрать только нужные. JDE проверяет доступность совместимых версий в выбранном магазине и пропускает уже установленные пакеты. Остановить очередь можно после текущей установки.
-- У кнопок запуска и выбора профиля тестов отдельные области нажатия.
-- В Finder значок приложения и папка «Программы» расположены по сторонам от Веспера. Перетащите приложение по стрелке. Системные настройки Finder сохраняются.
+- The marketplace now has extension cards, per-profile bookmarks, and separate sections for installed extensions and updates. Press **⌥⌘X** to open quick search, **Return** to see an extension's details, or **⌘Return** to request installation.
+- Choose from 74 distinct extensions across 34 collections. Install just the ones you need. JDE checks the selected marketplace for compatible versions and skips installed packages. You can stop the queue after the current installation finishes.
+- The buttons for running tests and choosing a test profile now have separate click targets.
+- In Finder, Vesper stands between the JDE icon and the Applications folder. Drag the app in the direction of the arrow. The installer leaves your Finder preferences unchanged.
 
-## 0.1.0-beta.2 · сборка 3
+## 0.1.0-beta.2 · build 3
 
-Первая закрытая бета в GitHub Releases для Mac с Apple Silicon. В пакете указана macOS 13 или новее. Тестировали на macOS 26.6.2. Скачайте DMG и файл SHA-256 из Assets. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. macOS может заблокировать запуск. Обновление выполняется вручную.
+Beta 2 was the first private beta distributed through GitHub Releases for Apple silicon Macs. The bundle requires macOS 13 or later. We tested it on macOS 26.6.2. Download the DMG and its SHA-256 checksum from **Assets**. This build has an ad hoc signature and lacks both a Developer ID signature and Apple notarization. macOS may block the first launch. Updates are manual.
 
-Перед заменой приложения сохраните копию профиля `~/.jde`. [Установка и возврат к предыдущей версии](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.2/docs/JDE-beta.md).
+Back up your `~/.jde` profile before replacing the app. See [installation and rollback for Beta 2](https://github.com/SomeMedic/JDE/blob/master/docs/JDE-beta.md#installing-beta-2).
 
-В сборку вошли рабочее окно JDE, пять тем, русский и английский интерфейсы, встроенный терминал, Git, отладка, расширения и восстановление черновиков. Для языковых функций могут потребоваться отдельные SDK. [Результаты измерений](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.2/README.md#что-изменилось-в-бете-2).
+This build includes the JDE workbench, five themes, English and Russian interfaces, an integrated terminal, Git, debugging, extensions, and draft recovery. Some language features require separate SDKs. See the [Beta 2 benchmark results](https://github.com/SomeMedic/JDE/blob/master/README.md#whats-new-in-beta-2).
 
-### Изменения после локальной беты 1
+### Changes since the local Beta 1 build
 
-- В пустой области редактора фоновая анимация плавно останавливается после четырёх секунд покоя. Движение мыши над редактором или возврат в окно возобновляет её с того же места.
-- Редактор учитывает разделители строк и абзацев Unicode при открытии и правках. Ввод, вставка, отмена и повтор больше не требуют поиска этих символов по всему документу.
-- Для пересчёта позиций курсора и передачи изменений расширениям JDE сохраняет длины строк в единицах UTF-16. При редактировании обновляются длины затронутых строк. Смена формата перевода строк сбрасывает сохранённые смещения.
-- Поиск ссылок, цветовых кодов и слов для автодополнения выполняется в фоне. Редактор передаёт текст небольшими порциями и отменяет подготовку данных, если документ успел измениться.
-- Тест клавиатурного ввода теперь проверяет первую, среднюю и последнюю непустую строки файла. Он измеряет время до события расширения. Время вывода символа на дисплей в замер не входит.
+- In an empty editor, the background animation eases to a stop after four seconds of inactivity. Moving the pointer over the editor or returning to the window resumes the animation where it left off.
+- The editor tracks Unicode line and paragraph separators when opening and editing a file. Typing, pasting, undoing, and redoing no longer require a full scan for those characters.
+- JDE caches line lengths in UTF-16 code units to recalculate cursor positions and send changes to extensions. Edits update only the affected lines. Changing the line ending format clears the cached offsets.
+- JDE searches for links, color codes, and completion candidates in the background. The editor sends text in small chunks and cancels preparation if the document changes.
+- The keyboard input test now covers the first, middle, and last nonempty lines of a file. Timing ends when the extension receives the change event. The test does not measure when the character appears on screen.
 
-## 0.1.0-beta.1 · сборка 2
+## 0.1.0-beta.1 · build 2
 
-Первая закрытая бета JDE для Mac с Apple Silicon. Пакет предназначен для локальной проверки. Публикации на GitHub Releases нет.
+The first private JDE beta for Apple silicon Macs was a local test build. We did not publish it on GitHub Releases.
 
-[Установка и первый запуск](docs/JDE-beta.md#установка) · [Резервная копия и откат](docs/JDE-beta.md#резервная-копия) · [Сообщить об ошибке](docs/JDE-beta.md#как-сообщить-о-проблеме)
+[Installation and first launch](docs/JDE-beta.md#installation) · [Backup and rollback](docs/JDE-beta.md#backup) · [Report an issue](docs/JDE-beta.md#reporting-an-issue)
 
-### Что входит в бету
+### What's included
 
-- Рабочее окно с деревом файлов, поиском по проекту, вкладками, встроенным терминалом и настраиваемыми панелями. Можно сразу открыть локальный проект без регистрации.
-- Пять тем JDE, собственные шрифты и значки, выбор размера и гарнитуры интерфейса. В настройках есть предпросмотр, основные параметры и расширенный режим. Версия и номер сборки остаются видны внизу основных настроек при прокрутке.
-- Русский и английский интерфейсы. Переведены служебные сообщения о больших файлах, конфликтах сохранения, запуске оболочки, задачах, профилях и установке расширений.
-- Поиск и замена в нескольких файлах, базовые операции Git, задачи, отладка и управление расширениями. Набор языковых функций зависит от установленных инструментов.
-- Сравнение версий при конфликте, восстановление черновиков из локальных снимков, сохранение сессии и перезапуск процесса расширений. Улучшена плавность прокрутки больших документов.
-- Сборка приложения из исходников и установочный образ для Finder. Интерфейс JDE включён в основную сборку. Для экспериментов с отдельным профилем доступна конфигурация Preview.
+- The workbench includes a file tree, project search, tabs, an integrated terminal, and configurable panels. Open a local project without creating an account.
+- Choose from five JDE themes, custom fonts and icons, and adjustable interface fonts and sizes. Settings include a preview, basic options, and an advanced mode. The version and build number remain visible at the bottom of basic settings as you scroll.
+- The interface supports English and Russian, including messages about large files, save conflicts, shell startup, tasks, profiles, and extension installation.
+- Search and replace across files, basic Git operations, tasks, debugging, and extension management are available. Language features depend on the tools you install.
+- JDE can compare conflicting versions, restore drafts from local snapshots, save sessions, and restart the extension host. Scrolling through large files is smoother.
+- You can build the app from source and create a Finder disk image. The standard build includes the JDE interface. Use the Preview configuration to experiment with a separate profile.
 
-### Исправления перед бетой
+### Fixes before Beta 1
 
-- При переносе нижней панели вправо или влево редактор учитывает её минимальную ширину. Дерево файлов сохраняет заданную ширину, если в окне хватает места.
-- Повторное событие создания того же файла в macOS передаётся как изменение. Замена файла другим и повторное создание после удаления по-прежнему учитываются.
+- When you move the bottom panel to either side, the editor respects its minimum width. The file tree keeps its configured width when there is enough room.
+- On macOS, JDE treats a duplicate file creation event as a change. It still detects file replacement and recreation after deletion.
 
-### Ограничения
+### Limitations
 
-- Эта бета использует основной профиль `~/.jde`. Перед заменой установленной JDE сохраните прежнее приложение, профиль и проекты. Обновление выполняется вручную.
-- Подпись локальная, без Developer ID и нотариального заверения Apple. macOS может заблокировать запуск. Проверка на другом Mac в этот этап не входит.
-- После аварийного завершения возможна потеря изменений, внесённых после последнего готового снимка. Сохраняйте важные правки на диск.
-- При открытом проекте без вкладок анимированный фон может надолго сохранять нагрузку на процессор. В одном из замеров нагрузка оставалась выше порога простоя все три минуты наблюдения.
-- В больших документах часть подсветки и навигации может отключаться. При непрерывном вводе в файл на 100 МиБ расширения получали события об изменениях с медианной задержкой 1,16 с. Измеряли время до события расширения. Задержку вывода символа на экран этот тест не измеряет.
-- Вывод внешних программ и собственные сообщения расширений могут оставаться на языке поставщика.
-- В базовый пакет не включены языковые SDK и запланированные [дополнительные модули](ROADMAP.md#десять-модулей). Версия API для расширений — `1.150.0`.
+- This beta uses your main `~/.jde` profile. Back up the existing app, profile, and projects before replacing JDE. Updates are manual.
+- The build has a local ad hoc signature and lacks both a Developer ID signature and Apple notarization. macOS may block the first launch. This round of testing did not include a second Mac.
+- If JDE crashes, you may lose changes made after the last completed snapshot. Save important edits to disk.
+- With a project open and no tabs, the animated background can keep CPU usage high. In one run, CPU usage stayed above the idle threshold for the full three minutes.
+- JDE may disable some highlighting and navigation features in large files. During continuous typing in a 100 MiB file, extensions received change events after a median delay of 1.16 s. This test measured time to the extension event and did not measure when the character appeared on screen.
+- External programs and extensions may display messages in the language their authors use.
+- The base package excludes language SDKs and the planned [optional modules](ROADMAP.md#ten-modules). The extension API version is `1.150.0`.

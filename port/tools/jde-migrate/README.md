@@ -1,47 +1,49 @@
-# Перенос настроек в новый профиль JDE
+# Migrate settings to a new JDE profile
 
-Инструмент работает локально на macOS и Linux со стандартной библиотекой Python 3.10 или новее. Он обращается только к двум явно указанным путям, не ищет установленные редакторы, не запускает JDE и не обращается к сети.
+This tool runs locally on macOS and Linux with Python 3.10 or later and its standard library. It accesses only the two paths you specify. It does not look for installed editors, start JDE, or connect to the network.
 
-## Как перенести настройки
+## Migrate your settings
 
-Закройте редактор, которому принадлежит источник. Выберите профиль с каталогом `User` и новый путь вне источника. Родитель нового пути должен существовать. Указывайте фактические пути без символьных ссылок, включая родительские каталоги. На macOS для временных профилей используйте `/private/tmp`.
+Close the editor that owns the source profile. Choose a profile containing a `User` directory and a new destination outside the source. The destination's parent directory must already exist. Use real paths with no symbolic links in any component, including parent directories. On macOS, use `/private/tmp` for temporary profiles.
 
-Замените примеры путей своими. Из корня проекта сначала запустите проверку. Она выведет число файлов и общий размер, не создавая каталогов.
+From the repository root, run the following command with your own paths for a dry run. It reports the file count and total size without creating any directories.
 
 ```sh
 python3 port/tools/jde-migrate/migrate.py --source "/path/to/profile" --destination "/path/to/new-jde"
 ```
 
-Просмотрите исходные файлы самостоятельно, особенно параметры расширений, сочетания клавиш с командами и фрагменты с переменными. Для переноса повторите команду с флагом `--apply`. Проверка выполнится заново.
+Review the source files, especially extension settings, keybindings that run commands, and snippets that use variables. To copy the files, rerun the command with `--apply`. The tool repeats all checks before copying.
 
 ```sh
 python3 port/tools/jde-migrate/migrate.py --source "/path/to/profile" --destination "/path/to/new-jde" --apply
 ```
 
-После успешного копирования укажите новый каталог при запуске JDE через `--user-data-dir`. Для возврата к прежнему профилю закройте JDE и запустите прежнюю сборку с прежним каталогом данных. Исходные файлы сохраняются.
+After the copy succeeds, pass the new directory to JDE with `--user-data-dir`. To revert, close JDE and launch the previous build with the original data directory. The tool leaves the source files intact.
 
-## Что копируется
+## What gets copied
 
-- `User/settings.json` и `User/keybindings.json`, если они есть.
-- Только обычные файлы `*.json` и `*.code-snippets` непосредственно в `User/snippets`.
-- Исходные байты, включая UTF-8 BOM, комментарии JSONC, завершающие запятые и окончания строк. Каталоги создаются с правами не шире `0700`, файлы — `0600`.
+- `User/settings.json` and `User/keybindings.json`, if present.
+- Regular `*.json` and `*.code-snippets` files directly inside `User/snippets`.
+- The original bytes, including any UTF-8 BOM, JSONC comments, trailing commas, and line endings. Permissions are at most `0700` for new directories and `0600` for new files.
 
-Исключены расширения, вложенные профили, резервные копии, история, хранилища рабочих областей и расширений, списки доверенных проектов, системная связка ключей и файлы авторизации. Если нужен другой профиль, укажите отдельно подготовленный источник с нужным каталогом `User`.
+The tool excludes extensions, nested profiles, backups, history, workspace and extension storage, trusted project lists, the system keychain, and authentication files. To migrate a different profile, prepare a separate source containing the relevant `User` directory.
 
-## Когда инструмент остановится
+## When migration stops
 
-- Целевой путь занят, включая пустой каталог или неработающую ссылку. Слияние и перезапись не предусмотрены.
-- Среди выбранных объектов есть символьная ссылка, файл с несколькими жёсткими ссылками, специальный файл, вложенный каталог или неизвестный файл в `snippets`.
-- Нет подходящих файлов, обнаружены ошибки UTF-8 или JSONC, повторяющиеся ключи, несовместимая структура либо превышен лимит в 512 файлов, 8 МиБ на файл или 32 МиБ в сумме.
-- Обнаружены характерные имена параметров с секретами, настройки доверия, заголовки авторизации, токены известных форматов, закрытые ключи, адреса с учётными данными или другие подозрительные строки. Проверяются также комментарии и декодированные JSON-строки. Значения в сообщения об ошибках не выводятся.
+- The destination already exists, even as an empty directory or a broken symbolic link. The tool never merges or overwrites profiles.
+- The selection includes a symbolic link, a file with multiple hard links, a special file, a nested directory, or an unrecognized file in `snippets`.
+- The tool finds no eligible files, invalid UTF-8 or JSONC, duplicate keys, or an incompatible structure. It also stops if the selection exceeds 512 files, 8 MiB per file, or 32 MiB in total.
+- The tool detects setting names associated with secrets, trust settings, authorization headers, recognizable token formats, private keys, URLs containing credentials, or other suspicious strings. It also checks comments and decoded JSON strings. Error messages omit the values.
 
-Проверка секретов эвристическая. Возможны ложные срабатывания и пропуски нестандартных или замаскированных значений. Инструмент не оценивает безопасность команд и кода в сниппетах. Переносите только проверенные данные из доверенного источника. При отказе подготовьте отдельную очищенную копию исходных файлов и повторите проверку.
+Secret detection uses heuristics. It may flag harmless content or miss unusual or disguised values. The tool cannot assess whether commands or code in snippets are safe. Migrate only data you have reviewed from a trusted source. If a check fails, prepare a separate, sanitized copy of your source files and retry.
 
-Все файлы проверяются до создания каталога назначения. При ошибке записи инструмент пытается убрать только созданные им файлы и пустые каталоги. При аварийном завершении процесса или ошибке очистки часть нового профиля может остаться на диске. Проверьте её перед повторной попыткой и выберите новый путь. Коды завершения — `0` при успехе, `1` при отказе или ошибке файловой системы и `2` при неверных аргументах.
+The tool checks all files before creating the destination. If a write fails, it tries to remove only the files and empty directories it created. A crash or cleanup failure may leave a partial profile on disk. Inspect it and choose a new destination before retrying.
 
-## Автопроверка
+Exit code `0` indicates success, `1` indicates a failed check or filesystem error, and `2` indicates invalid arguments.
 
-Тесты работают исключительно с синтетическими профилями во временных каталогах.
+## Automated tests
+
+The tests use only synthetic profiles in temporary directories.
 
 ```sh
 python3 -B -m unittest discover -s port/tools/jde-migrate -v

@@ -1,80 +1,80 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.0-beta.3, сборка 4** — [открытая бета для Mac с Apple Silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3). [Установка из DMG, обновление и откат](JDE-beta.md) · [Что входит в бету](../CHANGELOG.md).
+**JDE 0.1.0-beta.3, build 4** is a [public beta for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3). [Install from a DMG, update or roll back](JDE-beta.md) · [What's in the beta](../CHANGELOG.md).
 
-База форка — RSCode `f8fa477fa15` с исходной историей. Код редактора и оболочки написан на Rust с GPUI. Расширения исполняются в отдельном процессе Bun. Автор JDE — Maxim Gurevich (@SomeMedic). Техническая сверка с исходным проектом хранится в [PORTING.md](../PORTING.md).
+Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
-## Локальный запуск
+## Running JDE locally
 
-После установки запустите `/Applications/JDE.app`. При сборке по инструкции ниже приложение находится в `output/JDE.app`. Версию такой сборки можно проверить из корня проекта командой `output/JDE.app/Contents/Resources/app/bin/jde --version`. Бета использует существующий основной профиль JDE. Профиль RSCode автоматически не копируется. Для выборочного импорта есть [режим проверки и перенос в новую папку](../port/tools/jde-migrate/README.md).
+After installation, launch `/Applications/JDE.app`. If you follow the build instructions below, the app is in `output/JDE.app`. To check the version of that build, run `output/JDE.app/Contents/Resources/app/bin/jde --version` from the repository root. The beta uses your existing main JDE profile. JDE does not copy your RSCode profile automatically. To import selected data, [preview the changes and migrate to a new folder](../port/tools/jde-migrate/README.md).
 
-Локальная подпись ad hoc позволяет проверить целостность приложения на машине сборки. Подтверждение разработчика для распространения и нотариальное заверение Apple требуют отдельной подписи. Канал обновлений отключён. Перед откатом следует закрыть JDE и сохранить отдельную копию пользовательских данных. Сохранённая прежняя версия приложения сама по себе не откатывает профиль.
+The local ad hoc signature lets you verify the app's integrity on the build machine. Verifying the developer's identity for distribution and obtaining Apple notarization require a separate signature. The update channel is disabled. Before rolling back, quit JDE and save a separate copy of your user data. Restoring the previous app alone leaves the profile unchanged.
 
-## Язык интерфейса
+## Display language
 
-Язык задаётся в порядке приоритета флагом `--locale ru` или `--locale en`, полем `locale` файла `argv.json` текущего профиля и языком системы. Русские региональные варианты, например `ru-RU`, включают русский интерфейс. Неизвестный язык даёт английский. Команда **Использовать язык системы** сбрасывает сохранённый выбор. Смена языка вступает в силу при перезапуске. Если отменить предложенный перезапуск, сохранённый выбор останется прежним.
+JDE checks the `--locale ru` or `--locale en` flag first, then the `locale` field in the current profile's `argv.json`, then the system language. Regional variants of Russian such as `ru-RU` select the Russian interface. Unrecognized languages default to English. Run **Clear Display Language Preference** to return to the system language. A language change takes effect on restart. If you cancel the restart prompt, JDE keeps the previous preference.
 
-Встроенные переводы работают без сети. Содержимое проектов, ключи настроек, идентификаторы команд и названия пользовательских профилей сохраняются. Язык вывода программ в терминале, собственных окон операционной системы и текстов сторонних расширений зависит от их поставщиков. Хост расширений передаёт выбранный язык через `vscode.env.language`.
+Built-in translations work offline. Changing the language leaves project contents, settings keys, command IDs and user profile names intact. Terminal programs, native system dialogs and third-party extensions manage their own translations. The extension host exposes the selected language through `vscode.env.language`.
 
-Русские ресурсы и их происхождение описаны в [каталоге локализации](../native/i18n/ru/README.md). Для проверки изменённых строк запустите в `native` команду `cargo test --locked --workspace --features gpui_platform/runtime_shaders -- russian_ nls localization language_packs`. На Mac отдельно проверьте смену языка в новом профиле, отмену перезапуска, поиск команд на двух языках, содержимое меню и сохранение имён файлов со скобками.
+The [localization directory](../native/i18n/ru/README.md) documents the Russian resources and their sources. To check changes to translated strings, run `cargo test --locked --workspace --features gpui_platform/runtime_shaders -- russian_ nls localization language_packs` from `native`. On a Mac, also test switching languages in a new profile, canceling the restart, searching for commands in both languages, checking menu labels and saving files with parentheses in their names.
 
-## Магазин расширений
+## Extension marketplace
 
-Откройте «Расширения» сочетанием ⌘⇧X. В разделе «Все» есть рекомендации и популярные расширения. Соседние разделы показывают установленные расширения и обновления. Откройте карточку, чтобы прочитать описание, посмотреть доступные команды или сохранить расширение в закладки текущего профиля. Закладки открываются через меню «…» в заголовке каталога.
+Press **⌘⇧X** to open **Extensions**. The **All** tab shows recommendations and popular extensions. The other tabs show **Installed** extensions and **Updates**. Open an extension card to read its description, view available commands or bookmark it for the current profile. To view your bookmarks, use the **…** menu in the catalog header.
 
-Кнопка «Наборы» внизу панели открывает 34 подборки из 74 разных расширений. На первой странице видны Rust, веб, Python и DevOps. Выберите категорию «Языки», «Веб», «Инструменты», «Данные» или «Инфраструктура». Если в категории больше четырёх наборов, листайте страницы стрелками. У расширений могут быть общие зависимости. Для некоторых инструментов отдельно потребуется установить SDK.
+Select **Collections** at the bottom of the panel to browse 34 collections containing 74 distinct extensions. The first page features Rust, Web, Python and DevOps. Choose **Languages**, **Web**, **Tools**, **Data** or **Infrastructure**. Use the arrows to change pages in categories with more than four collections. Extensions can share dependencies. Some tools require a separate SDK installation.
 
-Перед установкой снимите отметки с ненужных пакетов. JDE проверяет доступность в выбранном магазине, пропускает уже установленные расширения и сохраняет запросы доверия издателю. Остановка прерывает очередь после текущего пакета. Для локального файла используйте кнопку VSIX.
+Before installing, clear the checkboxes for any packages you do not need. JDE checks availability in the selected marketplace, skips extensions you already have and still prompts you to trust publishers. If you stop the installation queue, JDE finishes the current package first. To install from a local file, select **VSIX**.
 
-Нажмите ⌥⌘X для быстрого поиска поверх редактора. Выберите строку стрелками ↑ и ↓. Return открывает карточку, ⌘Return запрашивает установку доступного расширения, Esc возвращает в редактор. Команда «Быстрый поиск расширений» доступна и через палитру команд.
+Press **⌥⌘X** to open Quick Search over the editor. Use **↑** and **↓** to select a result. **Return** opens the extension card, **⌘Return** requests installation of an available extension and **Esc** returns to the editor. You can also run **Extensions: Quick Search** from the Command Palette.
 
-## Протокол проверки 37 пунктов
+## 37 workflow checks
 
-Нумерация сохранена из первоначального аудита. Длительный прогон №28 исключён по решению владельца. ИИ, облачные аккаунты и вход в ассистенты отложены. Пункты №19 и 22 относятся к общим панелям расширений, №37 охватывает локальный профиль и доверие. Результаты для macOS не подтверждают работу на других платформах.
+The checks retain their original audit numbers. The project owner excluded the long-running test in item 28. AI features, cloud accounts and assistant sign-in are deferred. Items 19 and 22 cover general extension panels. Item 37 covers the local profile and workspace trust. The results apply only to macOS.
 
-| № | Сценарий | Что изменено и как это проверять |
+| No. | Scenario | Changes and verification |
 |---|---|---|
-| 01 | Внешняя запись того же размера | SHA-256 исходных байтов проверяется перед заменой. При конфликте буфер остаётся изменённым, доступно сравнение. Проверяется через API и тесты сохранения. Между финальной проверкой и системной заменой остаётся короткое окно гонки с несогласованным писателем. |
-| 02 | Неполная запись | Файл создаётся рядом, синхронизируется и переименовывается. Тесты имитируют исчерпание места, отказ и прерывание. Проверяются Unix-права и символьная ссылка. Для нескольких жёстких ссылок нужен Save As. Привилегированная ветка проверяется без реального запроса пароля. |
-| 03 | Восстановление поверх нового текста | Копия хранит исходный отпечаток. Тест меняет оригинал до и после снимка, перезапускает редактор и проверяет обе версии. |
-| 04 | Разные документы | Тесты охватывают скрытые и несохранённые документы, настройки, виртуальные модели и защиту закрытия при проблемах резервирования. Для стороннего редактора нужен его собственный сценарий восстановления. |
-| 05 | Настройки | Ошибка чтения блокирует перезапись. Проверяются битые байты, отсутствующий файл и восстановление после исправления. |
-| 06 | Кодировка | Проверка представимости предшествует записи. Для Windows-1251 и Windows-1252 предусмотрены переход на UTF-8 и отмена. Нужна проверка всех системных диалогов на целевых ОС. |
-| 07 | Сохранить как | Асинхронный обработчик доводит операцию до результата. Проверки включают смену активной вкладки, отмену и отказ форматтера. |
-| 08 | Отмена до отладки | Отмена и ошибка ввода до сборки не запускают прежний артефакт. Сценарий сверяет запуск адаптера и маркеры. |
-| 09 | Зависимости | До исполнения проверяются отсутствующие задачи и циклы. Сценарии проверяют отказ зависимости и отсутствие маркера родителя. |
-| 10 | Несколько корней | Задачи и составной запуск используют правильные папки. В двух корнях даны одинаковые имена задач. |
-| 11 | Аварийное завершение | Проверки с остановкой через 1, 3, 5 и 15 секунд, без пауз при вводе и со штатным выходом. Любая правка после последнего готового снимка может быть потеряна. |
-| 12 | Активация | Проверяются точное имя и glob `workspaceContains` при первом запуске и после перезапуска. |
-| 13 | Ввод расширения | Тесты проверяют передачу через `default:type` и историю Undo. Для VSCodeVim 1.33.1 проверены режим вставки, кириллица, Escape и отмена. |
-| 14 | Страницы | Команды перемещения и выделения через API. Отдельно проверены клавиши Page Down и Page Up на документе из 600 строк. |
-| 15 | Масштаб | Команды, меню и клавиатура. Тест GPUI проверяет масштаб, размеры и координаты мыши после увеличения. |
-| 16 | Завершение задач | Сверяются активные задачи, коды выхода и однократное завершение фонового наблюдения. |
-| 17 | Git | Добавление worktree без перезапуска, два индекса, два корня и перезапуск хоста. Ответ о доверии ресурсу не должен блокироваться ожиданием файлового провайдера. |
-| 18 | Длинная строка в diff | Регрессия для роста строки с 50 до 250 символов. Проверяются горизонтальное смещение и перенос. |
-| 19 | Фокус WebView | Нативный тест защищает фокус при обновлении панели. Проверка WebKit сверяет состояние поля и порядок обновлений после переходов между редактором и панелью. |
-| 20 | Быстрое исправление | Провайдер получает документ после уведомления об открытии. Проверяются первые два запроса. |
-| 21 | Доверие и панели | Сверяются состояние API и видимость дерева в ограниченном и доверенном окне. Отдельный тест GPUI проверяет выдачу и отзыв доверия. |
-| 22 | Встроенная панель | Проверяются обмен сообщениями, политика содержимого и повторное отображение. Тестовое расширение пересоздаёт панель, использует одноразовый nonce и проверяет, что скрипт без разрешения не запустился. |
-| 23 | Пустое окно | Проверены штатный выход и запуск без папки с двумя группами и разными позициями курсора. |
-| 24 | Перетаскивание | Тесты проверяют цель над миникартой, конец второй группы и сохранение истории редактирования. |
-| 25 | Длинные строки | Устранены повторные проходы по началу строки. Тестируются Unicode, массовая замена и единый шаг отмены. |
-| 26 | Большой документ | Для 10, 50 и 100 МиБ измеряются открытие, правка, RSS, смена вкладки и Undo. Содержимое резервной копии проверяется по SHA-256. |
-| 27 | Поток терминала | Ограничены очередь и объём вывода за кадр. Проверка двух PTY включает Ctrl+C, ввод, последние байты и статусы завершения. |
-| 29 | Git и Problems | Тест `jde_large_list_frames` измеряет подготовку, прокрутку и изменение списка на 100, 1 000 и 10 000 строк. В безоконном режиме нет реального вывода кадра на дисплей. |
-| 30 | Rust | Два крейта, ссылки, hover, переход, переименование с проверкой внутри макроса, rustfmt, тест под курсором, CodeLLDB и восстановление rust-analyzer. Требуется rust-src выбранной версии. |
-| 31 | TypeScript и JavaScript | Псевдонимы, ссылки, автоимпорт, диагностика после внешней правки, предпросмотр и запись переименования, Node с картой исходников и просмотром локальной переменной. |
-| 32 | Инструменты команды | Проверки разделяют распознавание 42 типов, работу 18 инструментов через задачи, активацию расширений и реальные запросы к языковым серверам. Набор запускается в изолированных профилях. Для Swift проверяется пакет SwiftPM. Для Go и Kotlin нужны gopls и kotlin-language-server в PATH. |
-| 33 | Git целиком | Fetch с локального bare-репозитория, stage и discard отдельных фрагментов, разрешение конфликта, отмена слияния, переключение ветки и связанные деревья. Состояние сверяется с Git CLI. |
-| 34 | Внешние изменения | Открытые и изменённые вкладки, удаление и перемещение, выбор 128 из 256 правок, отмена по файлам. Проверено, что длительная команда после перезапуска не запускается снова. Диалог общей отмены для нескольких файлов не входит в эту проверку. |
-| 35 | Правки и поиск | Мультикурсор, строки, Undo/Redo, CRLF, кириллица и пробелы в путях, предпросмотр замены и исключения. В окне JDE проверены вставка русского и английского текста, ⌘Z, ⇧⌘Z и ⌘S. В отдельной проверке ввода через Control + пробел сменили русскую раскладку на ABC и обратно. Нажатия одних и тех же клавиш дали на диске `фыasфы`. |
-| 36 | Перезапуск служб | Прерывание терминала и rust-analyzer, перезапуск TypeScript и хоста расширений при изменённой вкладке. При аварии хоста вложенный вызов сохраняет сигнал обрыва. Проверена кнопка Restart Extension Host в уведомлении. |
-| 37 | Вход и доверие | Изолированы профиль и схема `jde://`. Проверены ограниченный режим и доверие. Git работает с локальным удалённым репозиторием независимо от аккаунтов расширений. |
-| 38 | Версия и откат | Защита guard1 включена в исходники. Проверяются подпись, идентификатор и сохранение предыдущей версии. Для сборки macOS перед архивированием обязательны проверки ниже. Проверка переноса выполняется только на синтетических данных. |
+| 01 | External write of the same size | JDE checks the SHA-256 hash of the original bytes before replacing the file. On a conflict, the buffer stays modified and you can compare versions. API and save tests cover this behavior. Another process can still write to the file in the brief interval between the final check and the system's file replacement. |
+| 02 | Partial write | JDE creates a file in the same directory, syncs it and renames it. Tests simulate running out of space, access denial and interruption. They also check Unix permissions and symbolic links. Files with multiple hard links require Save As. The privileged path is tested without an actual password prompt. |
+| 03 | Restoring a draft after newer edits | The backup stores the original fingerprint. The test changes the original file before and after the snapshot, restarts the editor and checks both versions. |
+| 04 | Different document types | Tests cover hidden and unsaved documents, settings, virtual models and safeguards against closing when a backup fails. Third-party editors need their own recovery scenarios. |
+| 05 | Settings | A read error blocks overwrites. Tests cover invalid bytes, a missing file and recovery after a fix. |
+| 06 | Encoding | JDE checks whether the encoding can represent the text before writing. For Windows-1251 and Windows-1252, users can switch to UTF-8 or cancel. All native dialogs still need testing on the target operating systems. |
+| 07 | Save As | The asynchronous handler waits for the operation to finish. Checks cover switching the active tab, cancellation and formatter failure. |
+| 08 | Cancellation before debugging | If the user cancels or an input error occurs before the build, JDE will not launch an older artifact. The scenario checks whether the adapter starts and inspects the markers. |
+| 09 | Task dependencies | JDE checks for missing tasks and dependency cycles before execution. Tests check that a failed dependency leaves no marker for the parent task. |
+| 10 | Multi-root workspaces | Tasks and compound launch configurations use the correct folders. The test defines tasks with identical names in two roots. |
+| 11 | Crash recovery | Tests stop the app after 1, 3, 5 and 15 seconds and also cover continuous typing and normal shutdown. Any edit after the last completed snapshot may be lost. |
+| 12 | Extension activation | Tests check exact filenames and glob patterns for `workspaceContains` on first launch and after a restart. |
+| 13 | Extension input | Tests check input forwarding through `default:type` and Undo history. Checks with VSCodeVim 1.33.1 covered insert mode, Cyrillic input, Escape and Undo. |
+| 14 | Page navigation | API tests cover movement and selection commands. Separate checks used the Page Down and Page Up keys in a 600-line document. |
+| 15 | Zoom | Checks cover commands, menus and keyboard shortcuts. A GPUI test verifies the zoom level, dimensions and mouse coordinates after zooming in. |
+| 16 | Task completion | Tests check active tasks, exit codes and whether background monitoring finishes exactly once. |
+| 17 | Git | Checks cover adding a worktree without restarting, two indexes, two roots and an extension host restart. The resource trust response must not wait for the file provider. |
+| 18 | Long line in a diff | A regression test grows a line from 50 to 250 characters and checks horizontal offset and wrapping. |
+| 19 | WebView focus | A native test checks that refreshing the panel preserves focus. A WebKit check verifies the input field state and update order after switching between the editor and the panel. |
+| 20 | Quick Fix | The provider receives the document after the open notification. Tests check the first two requests. |
+| 21 | Trust and panels | Checks compare API state and tree visibility in restricted and trusted windows. A separate GPUI test grants and revokes trust. |
+| 22 | Embedded panel | Checks cover messaging, content security policy and showing the panel again. A test extension recreates the panel, uses a single-use nonce and verifies that an unauthorized script did not run. |
+| 23 | Empty window | Checks covered a normal quit and relaunch without an open folder, with two editor groups and different cursor positions. |
+| 24 | Drag and drop | Tests check the drop target over the minimap, the end of the second group and preservation of edit history. |
+| 25 | Long lines | JDE avoids repeated scans from the start of the line. Tests cover Unicode, bulk replacement and undoing the replacement in one step. |
+| 26 | Large documents | Measurements cover opening, editing, RSS, tab switching and Undo for 10, 50 and 100 MiB files. A SHA-256 check verifies backup contents. |
+| 27 | Terminal output | The queue and output per frame are bounded. Tests with two PTYs cover Ctrl+C, input, the final bytes of output and exit statuses. |
+| 29 | Git and Problems | The `jde_large_list_frames` test measures preparation, scrolling and updates for lists with 100, 1,000 and 10,000 rows. Headless runs omit frame presentation on a physical display. |
+| 30 | Rust | Checks cover two crates, references, hover, navigation, renaming inside a macro, rustfmt, running the test at the cursor, CodeLLDB and rust-analyzer recovery. The selected toolchain requires the matching rust-src component. |
+| 31 | TypeScript and JavaScript | Checks cover aliases, references, auto-imports, diagnostics after external edits, previewing and applying a rename, and inspecting a local variable in Node with a source map. |
+| 32 | Team tools | Separate checks cover recognition of 42 file types, running 18 tools through tasks, extension activation and real requests to language servers. It runs in isolated profiles. Swift checks use a SwiftPM package. Go and Kotlin require gopls and kotlin-language-server on PATH. |
+| 33 | Full Git workflow | Fetch from a local bare repository, stage and discard individual hunks, resolve a conflict, abort a merge, switch branches and work with linked worktrees. Compare the resulting state with the Git CLI. |
+| 34 | External changes | Checks cover open and modified tabs, deletion and moves, selecting 128 of 256 edits and undoing changes per file. A check confirmed that a long-running command did not run again after a restart. The shared Undo dialog for multiple files is outside this check. |
+| 35 | Editing and search | Checks cover multiple cursors, line operations, Undo/Redo, CRLF, paths containing Cyrillic characters and spaces, replacement previews and exclusions. Tests in the JDE window covered inserting Russian and English text, ⌘Z, ⇧⌘Z and ⌘S. A separate input check used Control + Space to switch from the Russian layout to ABC and back. Pressing the same keys produced `фыasфы` on disk. |
+| 36 | Service restarts | Checks interrupt the terminal and rust-analyzer and restart TypeScript and the extension host while a tab has unsaved changes. A nested call retains the disconnect signal if the host crashes. The notification's Restart Extension Host button was also tested. |
+| 37 | Sign-in and trust | The profile and `jde://` scheme are isolated. Checks cover Restricted Mode and workspace trust. Git works with a local remote repository independently of extension accounts. |
+| 38 | Version and rollback | The source includes the guard1 check. Checks cover the signature, identifier and retention of the previous version. The checks below are mandatory before archiving the macOS build. Migration tests use only synthetic data. |
 
-## Как повторить
+## How to reproduce
 
-Подготовьте [окружение macOS](../README.md#собрать-редактор-на-mac). Запускайте команды из корня репозитория. При первом запуске упаковщик создаёт отдельную папку зависимостей с помощью pnpm 12.16.0. Для проверки с чистого листа выберите новый путь для `JDE_MAC_RUNTIME` и новый выходной каталог. Исходники Code-OSS служат входом для сборки. Имя файла Cargo `rscode` сохранено для старых скриптов, в приложении исполняемый файл называется `jde`.
+[Set up the macOS build environment](../README.md#build-jde-on-macos). Run these commands from the repository root. On the first run, the packager uses pnpm 12.16.0 to create a separate dependency directory. For a clean build, choose a new path for `JDE_MAC_RUNTIME` and a new output directory. The build uses Code-OSS source files as input. Cargo keeps the binary name `rscode` for compatibility with older scripts. The executable inside the app is named `jde`.
 
 ```sh
 export JDE_MAC_RUNTIME="${CARGO_TARGET_DIR:-$PWD/native/target}/jde-mac-runtime"
@@ -86,7 +86,7 @@ python3 -B port/tools/jde-recovery-check output/JDE.app --report output/recovery
 python3 -B port/tools/jde-verify output/JDE.app
 ```
 
-Для проверки перехода с установленной сборки 1 на бету и обратно закройте JDE и выполните команды ниже по очереди. Сценарий обновления работает с копиями приложений, временным профилем, тестовым расширением и черновиками. Сценарий ввода требует разрешения macOS на управление через универсальный доступ. Он отправляет клавиши только запущенному тестовому процессу и измеряет время до события расширения, без учёта вывода кадра на экран.
+To test upgrading from installed build 1 to the beta and rolling back, quit JDE and run the following commands in order. The upgrade script uses copies of the apps, a temporary profile, a test extension and drafts. The input script requires Accessibility permission in macOS. It sends keystrokes only to the running test process and measures the time until the extension event, excluding the time to present the frame on screen.
 
 ```sh
 python3 -B port/tools/jde-beta-upgrade /Applications/JDE.app output/JDE.app --report output/upgrade.json
@@ -95,26 +95,26 @@ python3 -B port/tools/jde-stack/keys.py output/JDE.app/Contents/MacOS/jde --size
 python3 -B port/tools/jde-stack/keys.py output/JDE.app/Contents/MacOS/jde --size 100 --position end --report output/keys-end.json
 ```
 
-Упаковщик проверяет идентичность профиля, подпись, нативные модули и поиск ссылок TypeScript после правок. Пакет перемещается на свободное место назначения после проверок. Параметр `SOURCE_DATE_EPOCH` задаёт дату сборки в секундах Unix. Локальная подпись и отметки инструментов сборки могут отличаться между запусками.
+The packager verifies profile identity, the signature, native modules and TypeScript reference searches after edits. Once the checks pass, it moves the bundle to an unused destination. Set `SOURCE_DATE_EPOCH` to specify the build date in Unix seconds. The local signature and build tool timestamps can vary between runs.
 
-### Версия и профили
+### Version and profiles
 
-В `port/product.json` поле `jdeVersion` задаёт версию продукта, а `release` — номер сборки. Значение `version` (`1.150.0`) задаёт совместимость с API Code-OSS. Для отчёта о бете указывайте `0.1.0-beta.3` и сборку `4`. Обновление `--local` выполняется вручную. При [возврате к прежней версии](JDE-beta.md#возврат-к-предыдущей-версии) важно сохранить обе версии приложения и обе копии данных.
+In `port/product.json`, `jdeVersion` specifies the product version and `release` specifies the build number. The `version` field (`1.150.0`) sets Code-OSS API compatibility. In beta reports, use `0.1.0-beta.3` and build `4`. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
 
-Основная сборка включает `jde-ui` по умолчанию и хранит данные в `~/.jde`. [Отдельная Preview](../port/preview/README.md) использует тот же интерфейс, собственный идентификатор и `~/.jde-preview`. В новой рабочей папке JDE создаёт `.jde`. Конфигурация существующего проекта читается по ключам с возрастающим приоритетом `.vscode`, `.vsrustium`, `.rscode`, `.jde`. Уже существующие файлы задач и отладки остаются на месте.
+The main build enables `jde-ui` by default and stores data in `~/.jde`. The [separate Preview app](../port/preview/README.md) uses the same interface, its own identifier and `~/.jde-preview`. In a new workspace folder, JDE creates `.jde`. For existing projects, JDE reads settings from `.vscode`, `.vsrustium`, `.rscode` and `.jde` in that order. Later entries take precedence for each key. Existing task and debug files stay in place.
 
-Для импорта до первого запуска закройте оба приложения. Сначала посмотрите сводку без записи. Можно заменить `preview15` на `rscode` или путь к каталогу данных с папкой User. При существующей папке назначения выберите новую через `--destination`. Повторный запуск с `--apply` переносит настройки, сочетания клавиш и сниппеты основного и именованных профилей. Расширения, доверие к папкам, секреты в системном хранилище и состояние окон остаются за пределами импорта. Проверьте пользовательские настройки перед переносом.
+To import data before first launch, close both apps. Start by reviewing the summary without writing any files. You can replace `preview15` with `rscode` or the path to a data directory containing a **User** folder. If the destination already exists, specify a new one with `--destination`. Run the command again with `--apply` to import settings, keybindings and snippets for the main profile and any named profiles. The import excludes extensions, workspace trust decisions, secrets in the system keychain and window state. Review your user settings before migrating.
 
 ```sh
 python3 -B port/tools/jde-migrate-profile --source preview15
 python3 -B port/tools/jde-migrate-profile --source preview15 --apply
 ```
 
-Для отмены импорта закройте JDE и выполните `python3 -B port/tools/jde-migrate-profile --rollback --apply` с тем же каталогом назначения. Импортированный профиль вместе с последующими правками перемещается в резервный каталог. Исходный профиль остаётся на месте.
+To undo the import, quit JDE and run `python3 -B port/tools/jde-migrate-profile --rollback --apply` with the same destination directory. The tool moves the imported profile, including any subsequent changes, to a backup directory. The source profile stays in place.
 
-### Тесты
+### Tests
 
-Для полного набора тестов оставьте стандартный профиль `cargo test`. В профиле `--release` GPUI отключает `debug_selector` в `native/vendor/gpui-fast/crates/gpui/src/elements/div.rs`, и тесты не получают координаты для проверки интерфейса. Для замеров и проверки готового приложения используйте сборку `--release`.
+Use the default `cargo test` profile for the full test suite. In the `--release` profile, GPUI disables `debug_selector` in `native/vendor/gpui-fast/crates/gpui/src/elements/div.rs`, so the tests cannot retrieve coordinates for UI checks. Use a `--release` build for benchmarks and verification of the packaged app.
 
 ```sh
 (cd native && cargo test --locked --workspace --features gpui_platform/runtime_shaders --no-fail-fast -- --test-threads=1)
@@ -127,7 +127,7 @@ python3 -B -m unittest discover -s port/tools/jde-migrate
 git diff --check
 ```
 
-[Сценарии разработки](../port/tools/jde-workflows/README.md) и [замеры](../port/tools/jde-performance/README.md) используют временные файлы. Графические проверки выполняются последовательно. Если открыт JDE, они останавливаются до запуска второго экземпляра. Подготовленные для проверки расширения и SDK не устанавливаются в основной профиль. Источники и контрольные суммы записаны в `port/tools/jde-extensions/run.py` и `port/tools/jde-extensions/languages.json`.
+The [development workflows](../port/tools/jde-workflows/README.md) and [benchmarks](../port/tools/jde-performance/README.md) use temporary files. GUI checks run one at a time. If JDE is open, they stop before launching a second instance. Test extensions and SDKs stay outside the main profile. Sources and checksums are recorded in `port/tools/jde-extensions/run.py` and `port/tools/jde-extensions/languages.json`.
 
 ```sh
 bin=output/JDE.app/Contents/MacOS/jde
@@ -137,11 +137,11 @@ python3 port/tools/jde-stack/run.py "$bin" --extensions "$TEST_OUTPUT/lang/exten
 python3 port/tools/jde-stack/run.py "$bin" --sdk --report "$TEST_OUTPUT/sdk.json"
 ```
 
-Сценарий `jde-verify` проверяет локальную подпись, перенос, основные рабочие сценарии, Git worktree, восстановление и большие файлы. Любая ошибка прерывает упаковку. Перед распространением дополнительно нужны проверка SDK и отладчиков, ручные проверки интеграций и доверенная подпись. Автоматического выпуска при отправке коммита нет.
+The `jde-verify` script checks the local signature, migration, core workflows, Git worktrees, recovery and large files. Any failure stops packaging. Distribution also requires SDK and debugger checks, manual integration tests and a trusted signature. Pushing a commit does not trigger a release.
 
-### Выпуск беты
+### Releasing a beta
 
-1. Сверьте `jdeVersion` и номер сборки `release` в `port/product.json` с версией приложения в Cargo, первым разделом `CHANGELOG.md`, инструкцией и списком версий в форме ошибки. Для беты используйте формат `0.1.0-beta.3`. Повторно применять опубликованный тег нельзя.
-2. Отправьте проверенный коммит в `master`. Дождитесь успешного завершения [CI](../.github/workflows/ci.yml). CI проверяет приложение, монтирует DMG для проверки и сохраняет образ и контрольную сумму на семь дней. Если срок истёк, заново запустите CI для текущего коммита.
-3. В GitHub Actions выберите [Release JDE beta](../.github/workflows/release.yml) → Run workflow → `master`. Укажите числовой идентификатор успешного запуска CI из адреса `actions/runs/…`. Через CLI ту же операцию выполняет `gh workflow run release.yml --ref master -f run_id=ID`.
-4. Проверьте статус Pre-release, тег, коммит и оба файла в GitHub Releases. Выпуск доступен только для текущего коммита `master` в `SomeMedic/JDE`. Процесс сравнивает SHA-256 до и после загрузки, публикует предварительную версию и проверяет, что тег указывает на этот коммит. При ошибке после загрузки проверьте оставшийся черновик перед повтором. Сборка распространяется с подписью ad hoc и ручным обновлением.
+1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app version in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use the format `0.1.0-beta.3` for betas. Never reuse a published tag.
+2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image and checksum for seven days. If the artifacts expire, rerun CI for the current commit.
+3. In GitHub Actions, choose [Release JDE beta](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
+4. In GitHub Releases, verify the **Pre-release** status, tag, commit and both files. Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the prerelease and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.

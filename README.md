@@ -2,201 +2,201 @@
 
 *Next step ahead of IDE*
 
-**Создатель проекта — [Maxim Gurevich (@SomeMedic)](https://github.com/SomeMedic)**
+**Created by [Maxim Gurevich (@SomeMedic)](https://github.com/SomeMedic)**
 
-JDE — среда разработки с открытым исходным кодом. В одном окне можно редактировать код, запускать задачи и тесты, работать с Git и отлаживать программу.
+JDE is an open-source development environment. Edit code, run tasks and tests, work with Git, and debug your application in one window.
 
-В основе JDE — движок **Vesper** на Rust. За отрисовку интерфейса отвечает **Halo**, графический движок на базе GPUI. Расширения используют API VS Code и работают в отдельном процессе Bun.
+JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3)** · Открытая бета для Mac с Apple Silicon · [Скачать DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg.sha256)
+**[JDE 0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3)** · Public beta for Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-0.1.0-beta.3-macos-arm64.dmg.sha256)
 
-Для установки требуется macOS 13.0 или новее. Сборка подписана ad hoc, без Developer ID и нотариального заверения Apple. Бета использует основной профиль `~/.jde`. Перед заменой приложения сохраните резервную копию.
+JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. The beta uses your main `~/.jde` profile. Back it up before replacing the app.
 
-[Установка, обновление и откат](docs/JDE-beta.md) · [Что вошло в бету](CHANGELOG.md)
+[Install, update, or roll back](docs/JDE-beta.md) · [Release notes](CHANGELOG.md)
 
-[Дорожная карта](ROADMAP.md) · [Первый запуск](#первый-запуск) · [Работа с проектом](#работа-с-проектом) · [Сборка](#собрать-редактор-на-mac) · [Проверки](#проверки) · [Участие в проекте](#участие-в-проекте) · [Лицензия](#основа-и-лицензия)
+[Roadmap](ROADMAP.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
-## Что изменилось в бете 3
+## What's new in Beta 3
 
-Откройте [магазин расширений](docs/JDE.md#магазин-расширений) через **⇧⌘X**. Теперь в нём можно сохранять закладки, смотреть обновления и выбирать пакеты из 34 наборов. В них 74 разных расширения для языков, баз данных, веб-разработки и инфраструктуры. Устанавливать весь набор необязательно.
+Press **⇧⌘X** to open the [extension marketplace](docs/JDE.md#extension-marketplace). You can now bookmark extensions, check for updates, and choose from 34 curated collections. They cover 74 distinct extensions for programming languages, databases, web development, and infrastructure. Install just the ones you need.
 
-**⌥⌘X** открывает быстрый поиск поверх редактора. Нажмите **Return**, чтобы посмотреть карточку, или **⌘Return**, чтобы запросить установку. В новом образе DMG Веспер показывает, куда перетащить JDE.
+Press **⌥⌘X** to search for extensions without leaving the editor. Press **Return** to see details or **⌘Return** to request installation. In the new DMG, Vesper shows you where to drag JDE.
 
-## Что изменилось в бете 2
+## What's new in Beta 2
 
-На MacBook с Apple M3 Pro проверили два сценария отдельно от сравнения с VS Code. В проекте Code-OSS без открытого документа анимация плавно останавливается после четырёх секунд покоя. [Все четыре запуска после прогрева](port/results/jde-macos/beta2/empty-editor.tsv) вышли на низкую нагрузку за 6,42–6,52 с. На интервале с 20-й по 30-ю секунду медиана CPU всех процессов JDE составила **0,8% одного ядра**.
+We tested two scenarios on a MacBook with an Apple M3 Pro, separately from the VS Code comparison. With the Code-OSS project open and no document selected, the background animation eases to a stop after four seconds of inactivity. [All four runs after warm-up](port/results/jde-macos/beta2/empty-editor.tsv) reached low CPU load in 6.42–6.52 s. From 20 to 30 seconds after launch, median CPU usage across all JDE processes was **0.8% of one core**.
 
-В [тесте ввода](port/results/jde-macos/beta2/input.csv) в начале файла на 100 МиБ медиана от отправки клавиши macOS до события расширения снизилась с **1 172 до 5,7 мс**. На каждую версию пришлось по 24 нажатия с интервалом 50 мс. По всем пяти сериям беты 2 в начале, середине и конце файла медиана составила **6,7 мс**, 95-й процентиль — **18,6 мс**, максимум — **73,4 мс**. Тест использует строки по 1 023 символа ASCII с переводом строки LF и не измеряет время до появления символа на дисплее.
+In the [typing test](port/results/jde-macos/beta2/input.csv) at the start of a 100 MiB file, median latency from sending a keystroke through macOS to receiving the extension event fell from **1,172 ms to 5.7 ms**. We sent 24 keystrokes per version, 50 ms apart. Across all five Beta 2 runs at the start, middle, and end of the file, the median was **6.7 ms**, the 95th percentile was **18.6 ms**, and the maximum was **73.4 ms**. Each line contained 1,023 ASCII characters followed by LF. The test did not measure when the character appeared on screen.
 
-## JDE и VS Code на одном Mac
+## JDE and VS Code on the same Mac
 
-Мы сравнили JDE **0.1.0-beta.1** и VS Code **1.150.0** на Apple M3 Pro с 18 ГиБ памяти. Первое окно появлялось за **570 и 360 мс** соответственно. К концу замера запуска редакторы вместе с дочерними процессами занимали **466,5 и 1 248,5 МиБ**. Здесь и далее мы приводим медианы, первой указываем JDE.
+We compared JDE **0.1.0-beta.1** with VS Code **1.150.0** on an Apple M3 Pro with 18 GiB of memory. The first window appeared after **570 ms in JDE and 360 ms in VS Code**. At the end of the startup test, the editors and their child processes used **466.5 MiB and 1,248.5 MiB**, respectively. We report medians throughout, with JDE first.
 
-Из 24 показателей у JDE медиана ниже по **22**, у VS Code — по **2**. VS Code быстрее показал первое окно и использовал меньше процессорного времени в простое.
+JDE had the lower median on **22 of 24 metrics**. VS Code led on the other **two**. It displayed the first window sooner and used less CPU time at idle.
 
-**Пустой редактор в бете 1.** В отдельной серии с анимированным фоном JDE нагрузка на CPU снизилась через 77,51 с в первом зачётном запуске. Во втором за 180 с порог так и не был достигнут. Серию остановили по тайм-ауту. В таблицах ниже приведён рабочий сценарий с открытым `README.md`. Эти результаты нельзя переносить на пустое окно.
+**Empty editor in Beta 1.** In a separate test with JDE's animated background, CPU usage reached the low-load threshold after 77.51 s on the first measured run. The second run timed out at 180 s before reaching that threshold, ending the series. The tables below cover a working session with `README.md` open. The results do not apply to an empty editor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="port/results/jde-macos/highlights-dark.svg">
-  <img src="port/results/jde-macos/highlights.svg" width="100%" alt="Медианы JDE и VS Code. Отмена ввода — 0,08 и 2,46 мс, ввод символа — 0,09 и 1,88 мс, смена вкладки — 6,98 и 15,03 мс.">
+  <img src="port/results/jde-macos/highlights.svg" width="100%" alt="Median times for JDE and VS Code. Undo typing took 0.08 and 2.46 ms, typing a character took 0.09 and 1.88 ms, and switching tabs took 6.98 and 15.03 ms.">
 </picture>
 
-Время редактирования измеряли до ответа API или события изменения документа. При отдельной проверке ввода в JDE 0.1.0-beta.1 на 100 МиБ медианная задержка от отправки клавиши до события расширения составила 1,16 с. Время до появления символа на экране эти проверки не измеряют.
+We timed editing operations until the API returned or the document changed. In a separate typing test with a 100 MiB file in JDE 0.1.0-beta.1, the median delay from sending a keystroke to receiving the extension event was 1.16 s. Neither test measured when the character appeared on screen.
 
-### Память
+### Memory
 
-Оба редактора открывали один и тот же проект Code-OSS и его файл `README.md`. Медианы пикового потребления памяти составили **478 и 1 466,5 МиБ**. Разница между JDE и VS Code на пике составила −67,4 %, к концу замера — −62,6 %.
+Both editors opened the same Code-OSS project and its `README.md` file. Median peak memory footprints were **478 MiB and 1,466.5 MiB**. JDE used 67.4% less memory at peak and 62.6% less at the end of the test.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="port/results/jde-macos/memory-dark.svg">
-  <img src="port/results/jde-macos/memory.svg" width="100%" alt="Первые 30 секунд, JDE и VS Code. За весь замер медианы пиков составили 478 и 1 466,5 МиБ, в конце — 466,5 и 1 248,5 МиБ.">
+  <img src="port/results/jde-macos/memory.svg" width="100%" alt="Memory use over the first 30 seconds. Across the full test, median peaks were 478 MiB for JDE and 1,466.5 MiB for VS Code. Final footprints were 466.5 and 1,248.5 MiB.">
 </picture>
 
-### Запуск и выход
+### Startup and shutdown
 
-JDE первой показала окно в 1 из 4 пар, VS Code — в 3. Совпадений по времени — 0. Появление окна и спад нагрузки на процессор измеряли отдельно. Оба события могут произойти до завершения индексации.
+JDE displayed the first window sooner in one of four pairs, and VS Code did so in three. There were no ties. We measured time to first window and time to low CPU load separately. Both can occur before indexing finishes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="port/results/jde-macos/launch-dark.svg">
-  <img src="port/results/jde-macos/launch.svg" width="100%" alt="Первое окно — 570 и 360 мс, спад нагрузки — 2,5 и 4,31 с, выход — 1,19 и 1,595 с.">
+  <img src="port/results/jde-macos/launch.svg" width="100%" alt="JDE and VS Code showed their first windows in 570 and 360 ms, reached low CPU load in 2.5 and 4.31 s, and quit in 1.19 and 1.595 s.">
 </picture>
 
 <details>
-<summary><strong>Все показатели запуска и памяти</strong> · медиана (минимум–максимум)</summary>
+<summary><strong>All startup and memory metrics</strong> · median (minimum–maximum)</summary>
 
-| Метрика | JDE | VS Code | Разница |
+| Metric | JDE | VS Code | Difference |
 | :--- | ---: | ---: | ---: |
-| Первое окно, с | 0,57 (0,45–0,61) | 0,36 (0,33–0,53) | +58,3 % |
-| Спад нагрузки CPU, с | 2,5 (2,18–3,17) | 4,31 (4,16–11,51) | −42 % |
-| Время CPU до спада, с | 1,79 (1,77–1,8) | 6,555 (6,31–8,11) | −72,7 % |
-| Простой, доля ядра, % | 6,8 (6,4–7,1) | 2,6 (2,4–2,8) | 4,2 п. п. |
-| Закрытие, с | 1,19 (1,12–1,25) | 1,595 (1,53–1,8) | −25,4 % |
-| Пик footprint, МиБ | 478 (475–478) | 1 466,5 (1 443–1 484) | −67,4 % |
-| Footprint в конце, МиБ | 466,5 (464–469) | 1 248,5 (1 225–1 268) | −62,6 % |
-| Из них хост расширений, МиБ | 117,5 (117–121) | 192 (191–206) | −38,8 % |
-| Пик суммы RSS, МиБ | 519 (515–520) | 1 843,5 (1 764–1 904) | −71,8 % |
-| Сумма RSS в конце, МиБ | 516 (498–520) | 1 605 (1 563–1 612) | −67,9 % |
+| Time to first window, s | 0.57 (0.45–0.61) | 0.36 (0.33–0.53) | +58.3% |
+| Time to low CPU load, s | 2.5 (2.18–3.17) | 4.31 (4.16–11.51) | −42% |
+| CPU time to low load, s | 1.79 (1.77–1.8) | 6.555 (6.31–8.11) | −72.7% |
+| Idle CPU use (one core), % | 6.8 (6.4–7.1) | 2.6 (2.4–2.8) | 4.2 percentage points |
+| Time to quit, s | 1.19 (1.12–1.25) | 1.595 (1.53–1.8) | −25.4% |
+| Peak footprint, MiB | 478 (475–478) | 1,466.5 (1,443–1,484) | −67.4% |
+| Final footprint, MiB | 466.5 (464–469) | 1,248.5 (1,225–1,268) | −62.6% |
+| Extension host footprint, MiB | 117.5 (117–121) | 192 (191–206) | −38.8% |
+| Peak total RSS, MiB | 519 (515–520) | 1,843.5 (1,764–1,904) | −71.8% |
+| Final total RSS, MiB | 516 (498–520) | 1,605 (1,563–1,612) | −67.9% |
 
 </details>
 
-### Редактирование и TypeScript
+### Editing and TypeScript
 
-В проекте из 1 002 файлов TypeScript проверили девять операций. Из 36 попарных сравнений JDE оказалась быстрее в 34, VS Code — в 2. Совпадений по времени — 0.
+We tested nine operations in a project with 1,002 TypeScript files. JDE was faster in 34 of 36 paired comparisons and VS Code in two. There were no ties.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="port/results/jde-macos/operations-dark.svg">
-  <img src="port/results/jde-macos/operations.svg" width="100%" alt="Сравнение девяти операций через API. Сохранение 64 КиБ — 4,24 и 7,78 мс, открытие 10 МиБ — 75,48 и 91,91 мс.">
+  <img src="port/results/jde-macos/operations.svg" width="100%" alt="Nine operations measured through the extension API. JDE and VS Code saved 64 KiB in 4.24 and 7.78 ms and opened 10 MiB in 75.48 and 91.91 ms.">
 </picture>
 
 <details>
-<summary><strong>Все показатели рабочего сценария</strong> · медиана (минимум–максимум)</summary>
+<summary><strong>All editing workload metrics</strong> · median (minimum–maximum)</summary>
 
-| Метрика | JDE | VS Code | Разница |
+| Metric | JDE | VS Code | Difference |
 | :--- | ---: | ---: | ---: |
-| Ввод символа, мс | 0,09 (0,08–0,11) | 1,88 (1,48–2,14) | −95,1 % |
-| Отмена ввода, мс | 0,08 (0,06–0,1) | 2,46 (1,67–3,34) | −96,6 % |
-| Смена вкладки, мс | 6,98 (5,96–7,72) | 15,03 (14,36–15,13) | −53,5 % |
-| Сохранение 64 КиБ, мс | 4,24 (3,88–7,2) | 7,78 (6,54–8,93) | −45,5 % |
-| Поиск 1 000 файлов, мс | 6,9 (6,29–6,98) | 9,1 (8,16–9,62) | −24,1 % |
-| Определение TS, мс | 0,47 (0,41–0,56) | 0,62 (0,54–0,68) | −24,6 % |
-| Подсказки TS, мс | 2,85 (2,58–3,21) | 2,93 (2,79–3,25) | −2,5 % |
-| Ссылки на символ TS, мс | 1,12 (1,02–1,38) | 1,31 (1,13–1,5) | −14,6 % |
-| Открытие 10 МиБ, мс | 75,48 (73,54–78,22) | 91,91 (87,04–98,34) | −17,9 % |
-| Пик за рабочий сценарий, МиБ | 837 (833–841) | 1 797,5 (1 790–1 813) | −53,4 % |
-| В конце сценария, МиБ | 739 (718–742) | 1 480 (1 468–1 690) | −50,1 % |
+| Type a character, ms | 0.09 (0.08–0.11) | 1.88 (1.48–2.14) | −95.1% |
+| Undo typing, ms | 0.08 (0.06–0.1) | 2.46 (1.67–3.34) | −96.6% |
+| Switch tabs, ms | 6.98 (5.96–7.72) | 15.03 (14.36–15.13) | −53.5% |
+| Save a 64 KiB file, ms | 4.24 (3.88–7.2) | 7.78 (6.54–8.93) | −45.5% |
+| Find 1,000 files, ms | 6.9 (6.29–6.98) | 9.1 (8.16–9.62) | −24.1% |
+| TypeScript definition, ms | 0.47 (0.41–0.56) | 0.62 (0.54–0.68) | −24.6% |
+| TypeScript completion, ms | 2.85 (2.58–3.21) | 2.93 (2.79–3.25) | −2.5% |
+| TypeScript references, ms | 1.12 (1.02–1.38) | 1.31 (1.13–1.5) | −14.6% |
+| Open a 10 MiB file, ms | 75.48 (73.54–78.22) | 91.91 (87.04–98.34) | −17.9% |
+| Peak workload footprint, MiB | 837 (833–841) | 1,797.5 (1,790–1,813) | −53.4% |
+| Final workload footprint, MiB | 739 (718–742) | 1,480 (1,468–1,690) | −50.1% |
 
-Для ввода, отмены и переключения вкладок отдельно показываем 95-й процентиль задержки. В каждом запуске берём 19-е из 20 значений в порядке возрастания, затем считаем медиану этих значений.
+We also report the 95th percentile of latency for typing, undoing an edit, and switching tabs. We sort the 20 measurements from each run in ascending order, take the 19th value, and report the median of those values across runs.
 
-| Метрика | JDE | VS Code | Разница |
+| Metric | JDE | VS Code | Difference |
 | :--- | ---: | ---: | ---: |
-| Ввод символа · p95, мс | 2,94 (0,17–6,47) | 4,84 (4,16–8,13) | −39,3 % |
-| Отмена ввода · p95, мс | 0,14 (0,12–5,91) | 4,96 (4,65–10,16) | −97,1 % |
-| Смена вкладки · p95, мс | 14 (9,43–14,32) | 18,19 (16,74–18,84) | −23 % |
+| Type a character · p95, ms | 2.94 (0.17–6.47) | 4.84 (4.16–8.13) | −39.3% |
+| Undo typing · p95, ms | 0.14 (0.12–5.91) | 4.96 (4.65–10.16) | −97.1% |
+| Switch tabs · p95, ms | 14 (9.43–14.32) | 18.19 (16.74–18.84) | −23% |
 
 </details>
 
 <details>
-<summary><strong>Условия, методика и повторный запуск</strong></summary>
+<summary><strong>Test environment, methodology, and reproduction steps</strong></summary>
 
-### Что запускали
+### Test environment
 
-| Условие | Значение |
+| Parameter | Value |
 | :--- | :--- |
-| Дата | 2026-12-17 |
-| Mac | Apple M3 Pro, 11 ядер CPU, 18 ГиБ памяти, macOS 26.6.2 (25G83) |
-| JDE | Локальная сборка `0.1.0-beta.1`, SHA-256 исполняемого файла начинается с `4d47982bce4b` |
-| VS Code | Сборка Microsoft 1.150.0, [c1c08d4](https://github.com/microsoft/vscode/commit/c1c08d4bc39acf595a956a93846b9cd257d466af) |
-| Встроенные расширения | Число манифестов в JDE и VS Code — 92 и 96. Версии TypeScript — 6.0.3 и 6.0.3. В JDE [изменён поиск ссылок](port/patches/ts-locations-server.patch). |
-| Профили | Отдельные временные каталоги данных, общих настроек и расширений. [Общие настройки](port/tools/jde-compare/settings.json) отключают обновления, телеметрию, стартовую страницу и ИИ. |
+| Date | 2026-12-17 |
+| Mac | Apple M3 Pro, 11 CPU cores, 18 GiB of memory, macOS 26.6.2 (25G83) |
+| JDE | Local build of `0.1.0-beta.1`. The executable's SHA-256 digest starts with `4d47982bce4b`. |
+| VS Code | Microsoft build 1.150.0, [c1c08d4](https://github.com/microsoft/vscode/commit/c1c08d4bc39acf595a956a93846b9cd257d466af) |
+| Built-in extensions | JDE shipped with 92 extension manifests and VS Code with 96. Both used TypeScript 6.0.3. JDE includes a [patch for finding references](port/patches/ts-locations-server.patch). |
+| Profiles | Each editor used separate temporary directories for data, settings, and extensions. The [shared settings](port/tools/jde-compare/settings.json) disabled updates, telemetry, the startup page, and AI. |
 
-В каждой из двух серий сначала прогрели оба редактора, затем провели четыре зачётные пары запусков. В нечётных парах первой стартовала JDE, в чётных — VS Code. Каждый экземпляр закрывали перед следующим запуском. Файловый кеш macOS оставался прогретым. Размер окна выбирал каждый редактор по умолчанию. Для тестовых каталогов отключали проверку доверия рабочей области. Пользовательские проекты и профили не участвовали.
+In each of the two test series, we warmed up both editors and then measured four pairs of runs. JDE ran first in odd-numbered pairs and VS Code in even-numbered pairs. We closed each instance before starting the next one. The macOS file cache stayed warm. Each editor chose its default window size. We disabled workspace trust checks for the test directories and used no personal projects or profiles.
 
-Повышенная нагрузка на память по данным macOS отмечена в 0 из 16 зачётных запусков. В таблицы вошли все результаты.
+macOS reported elevated memory pressure in 0 of 16 measured runs. The tables include all results.
 
-### Как считали время и память
+### How we measured time and memory
 
-- **Запуск.** Одна и та же папка с исходниками [Code-OSS 1.150.0](https://github.com/microsoft/vscode/commit/c1c08d4bc39acf595a956a93846b9cd257d466af), 22 369 обычных файлов и одна символическая ссылка. В обоих редакторах при запуске открывали корневой `README.md`. В каждой IDE один чистый профиль на всю серию. [Измеритель окна](port/tools/bench-window.swift) ждал появления окна процесса шире 400 пунктов. При закрытии учитывалось время с запроса выхода до завершения процессов.
-- **CPU.** [Сценарий запуска](port/tools/bench) определяет начало первого двухсекундного интервала после появления окна, когда в каждой из четырёх проб по 0,5 с затрачено меньше 0,05 с CPU. Это косвенный признак спада нагрузки. Время CPU суммируется по живым на этот момент процессам. Простой измеряется в процентах одного ядра за 10 с, начиная с 20-й секунды или позже, если нагрузка ещё не спала.
-- **Память.** [Измеритель macOS](port/tools/bench-memory.swift) считывает `ri_phys_footprint` и RSS у процесса редактора и его потомков каждые 250 мс и при изменениях дерева. Пик — максимальная одновременная сумма за один опрос. RSS может учитывать общие страницы несколько раз. На графике для каждой целой секунды взят ближайший опрос. В таблице приведены пик за весь запуск и последняя проба перед выходом, которая может быть позже 30-й секунды.
-- **Редактирование.** [Тестовый модуль](port/tools/jde-compare/probe.js) работает через API расширений. При каждом запуске [сценарий](port/tools/jde-compare/run.py) создаёт новый проект и чистый профиль. Операции начинаются не раньше чем через 15 с. Время ввода и отмены считается до события изменения документа. Сохранение завершается ответом API, затем модуль сверяет файл на диске. Поиск проверяет полный список из 1 000 путей. Запросы TypeScript выполняются после получения ожидаемой диагностики и проверяют ответы на двух связанных файлах.
-- **Повторы.** В каждом запуске по 20 измерений ввода, отмены и переключения вкладок, по 10 сохранений, поисков и запросов каждого вида к TypeScript. Первое повторение каждого цикла исключено. Текстовый файл размером 10 МиБ открывается один раз за запуск с проверкой всего содержимого. Финальная память измеряется спустя 3 с после проверки. Для повторяющихся действий сначала берётся медиана внутри запуска, затем медиана зачётных запусков.
-- **Разница.** Для времени и памяти считаем `(медиана JDE / медиана VS Code − 1) × 100 %`. Множитель на первом графике равен отношению медианы VS Code к медиане JDE. Все расчёты выполняем до округления. Для доли CPU показываем разницу в процентных пунктах. Диапазон от минимума до максимума описывает разброс запусков.
+- **Startup.** Both editors opened the root `README.md` from the same [Code-OSS 1.150.0](https://github.com/microsoft/vscode/commit/c1c08d4bc39acf595a956a93846b9cd257d466af) source tree with 22,369 regular files and one symbolic link. Each editor used one clean profile for the entire series. The [window timer](port/tools/bench-window.swift) waited for the process to show a window wider than 400 points. We timed shutdown from the quit request until the processes exited.
+- **CPU.** The [startup script](port/tools/bench) identifies the first two-second interval after the window appears in which each of four consecutive half-second samples uses less than 0.05 s of CPU time. The start of that interval serves as a proxy for low CPU load. CPU time is the sum across processes still running at that point. We measure idle usage as a percentage of one core over 10 seconds, starting at the 20-second mark or later if CPU load is still high.
+- **Memory.** The [macOS sampler](port/tools/bench-memory.swift) reads `ri_phys_footprint` and RSS for the editor and its descendants every 250 ms and whenever the process tree changes. The peak is the highest combined reading in a single sample. RSS can count shared pages more than once. The chart uses the sample closest to each whole second. The table shows the peak over the full run and the last sample before quitting, which can fall after the 30-second mark.
+- **Editing.** The [probe](port/tools/jde-compare/probe.js) uses the extension API. The [runner](port/tools/jde-compare/run.py) creates a fresh project and profile for each run and waits at least 15 seconds before starting. Typing and undo timings end at the document change event. Save timings end when the API returns, after which the probe checks the file on disk. File search must return all 1,000 expected paths. TypeScript requests start after the expected diagnostics arrive and verify results across two linked files.
+- **Repetitions.** Each run measures typing, undo, and tab switching 20 times each, and saving, file search, and each type of TypeScript request 10 times each. We discard the first iteration of each loop. Each run opens a 10 MiB text file once and checks its entire contents. We measure the final memory footprint three seconds later. For repeated actions, we take the median within each run and then the median across measured runs.
+- **Differences.** For time and memory, we use `(JDE median / VS Code median − 1) × 100%`. The multiplier in the first chart divides the VS Code median by the JDE median. We round only after calculating the results. For CPU usage, we report the difference in percentage points. The minimum and maximum show the range across runs.
 
-### Как повторить
+### How to reproduce
 
-Нужны обе сборки, чистый архив исходников Code-OSS 1.150.0 или Git-клон с указанной ревизией, Swift из Xcode Command Line Tools, Python 3.11+, Git и ripgrep. Закройте обе IDE. Пример из корня JDE использует `output/JDE.app`, `/Applications/Visual Studio Code.app` и `upstream/`. Тестовые окна получают фокус.
+You need both builds, a clean source archive of Code-OSS 1.150.0 or a Git checkout at the specified revision, Swift from Xcode Command Line Tools, Python 3.11 or later, Git, and ripgrep. Close both editors. Run this example from the JDE repository root with `output/JDE.app`, `/Applications/Visual Studio Code.app`, and `upstream/` in place. The test windows take focus.
 
 ```sh
 JDE_BIN="$PWD/output/JDE.app/Contents/MacOS/jde" JDE_COMPARE_MODE=beta bash port/tools/jde-compare/compare.sh "$PWD/upstream"
 ```
 
-Команда печатает путь к новому каталогу с замерами, а затем строит графики и выводит таблицы. Для повторной отрисовки этих данных достаточно `python3 -B port/tools/jde-compare/report.py port/results/jde-macos`.
+The command prints the path to the new results directory, generates the charts, and prints the tables. To regenerate the charts and tables from the data in this repository, run `python3 -B port/tools/jde-compare/report.py port/results/jde-macos`.
 
 </details>
 
-**Данные и инструменты** · [Условия](port/results/jde-macos/series.json) · [Запуски](port/results/jde-macos/startup.tsv) · [Память по секундам](port/results/jde-macos/memory.csv) · [Все повторы операций](port/results/jde-macos/actions.csv) · [Сценарий сравнения](port/tools/jde-compare/compare.sh)
+**Data and tools** · [Environment](port/results/jde-macos/series.json) · [Startup runs](port/results/jde-macos/startup.tsv) · [Memory by second](port/results/jde-macos/memory.csv) · [All operation samples](port/results/jde-macos/actions.csv) · [Comparison script](port/tools/jde-compare/compare.sh)
 
-Эти результаты относятся к двум конкретным сборкам на одном Mac с работающими фоновыми приложениями. На других проектах, с пользовательскими расширениями или после перезагрузки цифры могут отличаться.
+These results apply to two specific builds on one Mac with other applications running in the background. Results may differ on other projects, with user-installed extensions, or after a reboot.
 
-## Первый запуск
+## First launch
 
-Если у вас есть готовая сборка, откройте `JDE.app` и выберите папку проекта. В рабочей копии после локальной сборки приложение можно запустить из корня репозитория.
+Open `JDE.app` and choose a project folder. If you built JDE locally, run the following command from the repository root.
 
 ```sh
 open output/JDE.app
 ```
 
-Интерфейс JDE доступен на русском и английском. Оба языка входят в сборку. При первом запуске JDE выбирает русский для русскоязычной системы и английский для остальных. Чтобы сменить язык, нажмите **⌘⇧P**, найдите **Выбрать язык интерфейса** или **Configure Display Language**, выберите язык и подтвердите перезапуск. Английские названия встроенных команд можно искать и в русском интерфейсе.
+JDE includes English and Russian. On first launch, JDE selects Russian on Russian-language systems and English everywhere else. To switch languages, press **⌘⇧P**, search for **Configure Display Language**, choose a language, and confirm the restart. You can search for built-in commands by their English names even when the interface is in Russian.
 
-JDE хранит настройки и расширения в собственном профиле. Перенос настроек можно [сначала проверить на копии](port/tools/jde-migrate/README.md). Автообновление выключено. В Git хранятся исходники, готовое приложение собирается отдельно.
+JDE stores settings and extensions in its own profile. You can [try migrating your settings on a copy](port/tools/jde-migrate/README.md) first. Automatic updates are off. The Git repository contains the source code. You can download a prebuilt app or build it yourself.
 
-## Работа с проектом
+## Working with a project
 
-| Сценарий | Что делает JDE |
+| Scenario | How JDE handles it |
 | --- | --- |
-| Файл изменился на диске | Перед записью редактор сверяет содержимое с исходной версией. При конфликте можно сравнить изменения, сохранив свой текст в открытой вкладке. |
-| Редактор аварийно закрылся | JDE восстанавливает черновики из локальных снимков. Последние правки после снимка могут потеряться. |
-| В проекте несколько папок | Задачи и конфигурации отладки учитывают корневую папку. Git показывает изменения в связанных рабочих деревьях. |
-| Нужно проверить правку | Можно запустить тест под курсором, поставить точку останова и посмотреть значения переменных. Для этого нужны инструменты и расширения выбранного языка. |
+| A file changes on disk | Before saving, JDE compares the file on disk with the original version. If they conflict, you can compare changes while keeping your edits in the open tab. |
+| The editor crashes | JDE restores drafts from local snapshots. You may lose edits made after the last snapshot. |
+| The workspace contains several folders | Tasks and debug configurations use the relevant workspace root. Git shows changes in linked worktrees. |
+| You want to check a change | Run the test at the cursor, set a breakpoint, and inspect variables. Install the tools and extensions for your language first. |
 
-Для Rust мы проверяем rust-analyzer, Cargo и CodeLLDB. Для JavaScript и TypeScript — навигацию между пакетами, переименование символов и отладку Node.js. Для Python, Go, Kotlin, Swift, Dart и Dockerfile есть [список проверенных версий расширений](port/tools/jde-extensions/languages.json). Языковые серверы и SDK устанавливаются отдельно.
+For Rust, we test rust-analyzer, Cargo, and CodeLLDB. For JavaScript and TypeScript, we check cross-package navigation, symbol renaming, and Node.js debugging. See the [list of tested extension versions](port/tools/jde-extensions/languages.json) for Python, Go, Kotlin, Swift, Dart, and Dockerfile support. Install language servers and SDKs separately.
 
-## Разработка JDE
+## Developing JDE
 
-### Получить исходники
+### Get the source code
 
-Эта команда скачает текущую версию `master` без полной истории RSCode и VS Code.
+This command checks out the latest version of `master` without downloading the full RSCode and VS Code history.
 
 ```sh
 git clone --depth 1 --branch master https://github.com/SomeMedic/JDE.git jde
 cd jde
 ```
 
-Для изучения истории изменений выполните `git fetch --unshallow origin` в таком клоне. Если нужна вся история сразу, уберите `--depth 1` из команды клонирования.
+To retrieve the full history later, run `git fetch --unshallow origin` in that checkout. To get it up front, omit `--depth 1` from the clone command.
 
-### Собрать редактор на Mac
+### Build JDE on macOS
 
-На Mac с Apple Silicon нужны Xcode с инструментами сборки, Rust 1.100.1 с rust-src, Bun 1.4.5, Node.js 24, Zig 0.17.1, jq и Python 3.11+. Запускайте команды из корня JDE. При наличии чистой копии Code-OSS 1.150.0 пропустите клонирование и укажите её путь в `VSCODE_SRC`.
+On an Apple silicon Mac, install Xcode and its command line tools, Rust 1.100.1 with rust-src, Bun 1.4.5, Node.js 24, Zig 0.17.1, jq, and Python 3.11 or later. Run these commands from the JDE repository root. If you already have a clean checkout of Code-OSS 1.150.0, skip the clone and set `VSCODE_SRC` to that directory.
 
 ```sh
 git clone --depth 1 --branch 1.150.0 https://github.com/microsoft/vscode.git upstream
@@ -208,39 +208,39 @@ OUT="$PWD/output/JDE.app" bun port/tools/package-app --local
 codesign --verify --deep --strict output/JDE.app
 ```
 
-[Упаковщик](port/tools/package-app) собирает встроенные расширения и нативные модули из исходников с версиями зависимостей из pnpm-lock.yaml. Для первой сборки нужен доступ в сеть. Старое приложение не требуется. Для повторной упаковки задайте новый свободный путь в `OUT`. [Версии, перенос профиля и проверка восстановления](docs/JDE.md#как-повторить).
+The [packaging tool](port/tools/package-app) builds the bundled extensions and native modules from source using the dependency versions pinned in `pnpm-lock.yaml`. The first build requires network access. You can build without an existing copy of the app. For each subsequent build, set `OUT` to a new, unused path. See [versioning, profile migration, and recovery checks](docs/JDE.md#how-to-reproduce).
 
-### Карта проекта
+### Repository layout
 
-| Где искать | Что там находится |
+| Location | Contents |
 | --- | --- |
-| [Редактор](native/crates/app/src/editor) и [рабочее окно](native/crates/app/src/workbench) | Ввод, вкладки, команды, панели и диалоги |
-| [Файлы](native/crates/files), [поиск](native/crates/search) и [хранилище](native/crates/storage) | Чтение и запись, поиск по проекту и локальные данные |
-| [Хост расширений](native/crates/exthost) и [адаптация Code-OSS](port/patches) | Связь между редактором и расширениями |
-| [Конфигурация продукта](port/product.json) | Название, авторство, идентификаторы и ссылки JDE |
+| [Editor](native/crates/app/src/editor) and [workbench](native/crates/app/src/workbench) | Input, tabs, commands, panels, and dialogs |
+| [Files](native/crates/files), [search](native/crates/search), and [storage](native/crates/storage) | File I/O, project search, and local data |
+| [Extension host](native/crates/exthost) and [Code-OSS patches](port/patches) | Communication between the editor and extensions |
+| [Product configuration](port/product.json) | JDE's name, authorship, identifiers, and links |
 
-## Проверки
+## Checks
 
-[CI](.github/workflows/ci.yml) проверяет код и собирает образ для Apple Silicon из `master`. Отдельный [процесс выпуска](.github/workflows/release.yml) берёт проверенный образ успешной сборки и по запросу публикует его в GitHub Releases как предварительную версию. [Порядок выпуска](docs/JDE.md#выпуск-беты).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. On request, a separate [release workflow](.github/workflows/release.yml) takes the verified image from a successful build and publishes it as a GitHub prerelease. See [Releasing a beta](docs/JDE.md#releasing-a-beta).
 
-Перед изменением редактора выберите подходящий сценарий в [протоколе проверок](docs/JDE.md). Для воспроизведения доступны [проверки в рабочем окне](port/tools/jde-workflows/README.md) и [замеры производительности](port/tools/jde-performance/README.md).
+Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 
-Обязательную проверку готового приложения запускайте с закрытой JDE. Она использует временные профили и открывает тестовые окна по очереди.
+Close JDE before running the required check on the packaged app. It uses temporary profiles and opens one test window at a time.
 
 ```sh
 python3 port/tools/jde-verify output/JDE.app
 ```
 
-## Участие в проекте
+## Contributing
 
-Перед первой правкой прочитайте [руководство для участников JDE](CONTRIBUTING.md) и [кодекс поведения](CODE_OF_CONDUCT.md). Для изменений интерфейса сверяйтесь с [требованиями к доступности](docs/accessibility.md).
+Before your first change, read the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). For UI changes, follow the [accessibility guidelines](docs/accessibility.md).
 
-В [сообщении об ошибке](https://github.com/SomeMedic/JDE/issues/new/choose) укажите версию JDE из окна «О программе», шаги воспроизведения, ожидаемый и фактический результат. Уберите из примера токены и данные рабочих проектов.
+When [reporting a bug](https://github.com/SomeMedic/JDE/issues/new/choose), include the version shown in **About JDE**, steps to reproduce the problem, and the expected and actual results. Remove tokens and private project data from your example.
 
-Если ошибка затрагивает безопасность, сообщите о ней конфиденциально по [инструкции JDE](SECURITY.md).
+For security issues, follow the [private reporting instructions](SECURITY.md).
 
-## Основа и лицензия
+## Credits and license
 
-В основе JDE лежат порт на Rust, созданный Artur Rok, и исходный код [Visual Studio Code](https://github.com/microsoft/vscode) от Microsoft. Сведения об исходных проектах, авторские уведомления и условия MIT для соответствующих компонентов собраны в [NOTICE.txt](NOTICE.txt).
+JDE builds on Artur Rok's Rust port and Microsoft's [Visual Studio Code](https://github.com/microsoft/vscode) source code. [NOTICE.txt](NOTICE.txt) lists the upstream projects, copyright notices, and MIT license terms for the relevant components.
 
-Лицензия JDE — [Apache License 2.0](LICENSE.txt).
+JDE is licensed under the [Apache License 2.0](LICENSE.txt).
