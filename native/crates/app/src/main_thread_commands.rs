@@ -100,6 +100,10 @@ fn route(proxy: &str, method: &str) -> Option<(Path, Handler)> {
         ("MainThreadTask", _) => (Forwarded, |workbench, request, window, cx| workbench.handle_task_request(request, window, cx)),
         ("MainThreadCommands", "$registerCommand") => (Forwarded, |workbench, request, _, _| {
             let id = arg(&request, 0).as_str().unwrap_or_default().to_owned();
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            if id.starts_with("jde.module.") || id.starts_with("jde.modules.") {
+                return Outcome::error("Reserved JDE module command");
+            }
             let handler_id = id.clone();
             let registration = workbench.commands.register(id.clone(), move |workbench, args, _, _| {
                 let mut call_args = vec![json!(handler_id)];
@@ -126,6 +130,10 @@ fn route(proxy: &str, method: &str) -> Option<(Path, Handler)> {
         }),
         ("MainThreadCommands", "$executeCommand") => (Forwarded, |workbench, request, window, cx| {
             let id = arg(&request, 0).as_str().unwrap_or_default().to_owned();
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            if id.starts_with("jde.module.") || id.starts_with("jde.modules.") {
+                return Outcome::error("Reserved JDE module command");
+            }
             let args = arg(&request, 1).as_array().cloned().unwrap_or_default();
             let retry = arg(&request, 2).as_bool().unwrap_or(false);
             if retry && !args.is_empty() && workbench.commands.get(&id).is_none() {

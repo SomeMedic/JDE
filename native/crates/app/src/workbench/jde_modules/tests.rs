@@ -1,0 +1,469 @@
+use super::*;
+use ::jde_modules::{Manifest, Permission, Surface, Text};
+use serde_json::json;
+
+pub(super) fn sample() -> Installed {
+    let title = Text {
+        en: "Run Sample".into(),
+        ru: "Запустить пример".into(),
+    };
+    Installed {
+        manifest: Manifest {
+            id: "sample.test".into(),
+            name: Text {
+                en: "Sample".into(),
+                ru: "Пример".into(),
+            },
+            description: title.clone(),
+            version: "1.2.3".into(),
+            protocol: 1,
+            jde: "*".into(),
+            os: "macos".into(),
+            arch: "aarch64".into(),
+            permissions: vec![
+                Permission::ReadProject,
+                Permission::RunProcess,
+                Permission::Connections,
+            ],
+            requires: vec!["git".into()],
+            commands: vec![Command {
+                id: "run".into(),
+                title,
+                surface: Surface::Message,
+                shortcut: Some("cmd+alt+g".into()),
+            }],
+            settings: vec![],
+        },
+        public_key: "fa".repeat(32),
+        enabled: true,
+        previous: None,
+    }
+}
+
+#[test]
+fn permissions_and_dependencies_are_disclosed_in_both_languages() {
+    let module = sample();
+    let review = || review::package_detail(&module.manifest, &module.public_key, Some(2817));
+    let large = || review::package_detail(&module.manifest, &module.public_key, Some(18_388_920));
+    assert!(large().contains("18.4 MB (18388920 bytes)"));
+    let detail = review();
+    for field in [
+        "sample.test",
+        "1.2.3",
+        "fafafafa",
+        "git",
+        "2817",
+        "Read project files",
+        "jde-module allow-tool",
+        "jde-module connect",
+    ] {
+        assert!(detail.contains(field), "missing {field}");
+    }
+    let _russian = crate::nls::test_pack::russian();
+    assert!(large().contains("18,4 МБ (18388920 байт)"));
+    let detail = review();
+    for field in [
+        "Читать файлы проекта",
+        "Внешние зависимости",
+        "2817 байт",
+        "Ключ издателя",
+    ] {
+        assert!(detail.contains(field), "missing {field}");
+    }
+}
+
+#[test]
+fn updates_use_version_precedence_instead_of_build_labels() {
+    assert!(manager::newer("1.10.0", "1.9.0"));
+    assert!(manager::newer("1.0.0", "1.0.0-beta.3"));
+    assert!(!manager::newer("1.0.0+build.2", "1.0.0+build.1"));
+    assert!(!manager::newer("1.0.0-beta.1", "1.0.0"));
+    assert!(!manager::newer("invalid", "1.0.0"));
+}
+
+#[test]
+fn settings_preserve_string_content_and_reject_wrong_number_types() {
+    assert_eq!(
+        review::setting_value(&json!(""), " 42 "),
+        Some(json!(" 42 "))
+    );
+    assert_eq!(review::setting_value(&json!(0), "-3.5"), Some(json!(-3.5)));
+    for invalid in ["null", "true", "[]", "NaN", "\"3\""] {
+        assert!(review::setting_value(&json!(0), invalid).is_none());
+    }
+}
+
+#[gpui::test]
+fn profile_commands_shortcuts_and_pickers_are_revocable(cx: &mut gpui::TestAppContext) {
+    let root = std::path::Path::new(env!("VSCODE_SRC")).to_owned();
+    let theme = crate::theme::load_theme(
+        &[exthost::scan::scan_extension(&root.join("extensions/theme-defaults"), true).unwrap()],
+        "Dark Modern",
+    )
+    .unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        Workbench::new(
+            theme,
+            root.clone(),
+            None,
+            crate::languages::Languages::new(&[]),
+            crate::default_settings(),
+            crate::host_sync::HostSync::new(std::sync::mpsc::channel().0),
+            cx,
+        )
+    });
+    let _russian = crate::nls::test_pack::russian();
+    workbench.update_in(cx, |w, window, cx| {
+        let id = "jde.module.sample.test:run";
+        assert!(w.commands.get(MANAGE).is_some());
+        assert!(w.commands.get(CANCEL).is_some());
+        w.replace_modules(vec![sample()], window, cx);
+        let indirect = w.commands.get(id).unwrap();
+        assert!(matches!(indirect(w, vec![], window, cx), Outcome::Ready(Err(_))));
+        assert!(w.modules.running.is_none());
+        assert!(!w.keybindings.resolver.lookup_keybindings(id).is_empty());
+        w.set_command_palette_menu(w.quick_access.menu.clone());
+        let titles: Vec<_> = w.quick_access.menu.iter().filter(|item| item.id == id).map(|item| item.title.as_str()).collect();
+        assert_eq!(titles, ["Запустить пример"]);
+        w.module_home(Vec::new(), window, cx);
+        let picker = w.quick_inputs.current().unwrap();
+        assert!(picker.match_on_description && picker.match_on_detail);
+        assert!(matches!(&picker.items()[0], crate::quick_input::Entry::Item(row) if row.label == "Пример"));
+        w.replace_modules(vec![Installed { enabled: false, ..sample() }], window, cx);
+        assert!(w.commands.get(id).is_none());
+        assert!(w.keybindings.resolver.lookup_keybindings(id).is_empty());
+        assert!(!w.quick_access.menu.iter().any(|entry| entry.id == id));
+        let cancel = Arc::new(AtomicBool::new(false));
+        w.modules.running = Some(Running { cancel: cancel.clone(), notification: None, invocation: true, prompt: None });
+        w.clear_module_profile(window, cx);
+        assert!(cancel.load(Ordering::Acquire));
+        assert!(w.modules.installed.is_empty());
+    });
+}
+
+#[gpui::test]
+fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
+    cx: &mut gpui::TestAppContext,
+) {
+    let root = std::path::Path::new(env!("VSCODE_SRC")).to_owned();
+    let theme = crate::theme::load_theme(
+        &[exthost::scan::scan_extension(&root.join("extensions/theme-defaults"), true).unwrap()],
+        "Dark Modern",
+    )
+    .unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        Workbench::new(
+            theme,
+            root,
+            None,
+            crate::languages::Languages::new(&[]),
+            crate::default_settings(),
+            crate::host_sync::HostSync::new(std::sync::mpsc::channel().0),
+            cx,
+        )
+    });
+    let home = std::env::temp_dir().join(format!("jde-empty-modules-{}", std::process::id()));
+    assert!(!home.exists());
+    workbench.update_in(cx, |w, window, cx| {
+        let current = storage::profiles::to_profile(
+            "clean",
+            "Clean",
+            &home,
+            &home,
+            &Default::default(),
+            None,
+        );
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current,
+            workspace: None,
+        });
+        drop(w.execute_command(MANAGE, vec![], window, cx));
+    });
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| {
+        let picker = w.quick_inputs.current_mut().unwrap();
+        assert!(picker.title.as_deref().unwrap().contains("Clean"));
+        let install = usize::from(manager::orbit_key().is_some());
+        assert_eq!(picker.items().len(), install + 1);
+        if install > 0 {
+            assert!(matches!(&picker.items()[0], crate::quick_input::Entry::Item(row) if row.label == manager::install_orbit_title()));
+        }
+        picker.set_active_items(&[install as i64]);
+        picker.accept_from_ui();
+        w.flush_quick_input_events(window, cx);
+    });
+    cx.run_until_parked();
+    workbench.update(cx, |w, cx| {
+        let prompt = &w.dialogs.first().unwrap().dialog;
+        assert_eq!(prompt.inputs.len(), 2);
+        assert!(prompt.inputs.iter().all(|field| field.value.is_empty()));
+        w.close_custom_dialog(prompt.cancel.unwrap(), cx);
+    });
+    cx.run_until_parked();
+    assert!(!home.exists());
+}
+
+#[gpui::test]
+fn prompts_return_only_explicit_text_or_list_choices(cx: &mut gpui::TestAppContext) {
+    let root = std::path::Path::new(env!("VSCODE_SRC")).to_owned();
+    let theme = crate::theme::load_theme(
+        &[exthost::scan::scan_extension(&root.join("extensions/theme-defaults"), true).unwrap()],
+        "Dark Modern",
+    )
+    .unwrap();
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        Workbench::new(
+            theme,
+            root,
+            None,
+            crate::languages::Languages::new(&[]),
+            crate::default_settings(),
+            crate::host_sync::HostSync::new(std::sync::mpsc::channel().0),
+            cx,
+        )
+    });
+    let request = |items| {
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        (
+            Event::Prompt {
+                module: "sample.probe".into(),
+                label: "Answer".into(),
+                items,
+                reply,
+            },
+            result,
+        )
+    };
+    let (event, name) = request(Vec::new());
+    let (overlap, dismissed) = request(Vec::new());
+    workbench.update_in(cx, |w, window, cx| {
+        w.modules.running = Some(Running {
+            cancel: Arc::new(AtomicBool::new(false)),
+            notification: None,
+            invocation: true,
+            prompt: None,
+        });
+        w.module_prompt(event, window, cx);
+        w.module_prompt(overlap, window, cx);
+        assert!(dismissed.try_recv().unwrap().is_none());
+        assert_eq!(w.dialogs.len(), 1);
+        assert!(w.dialogs[0].dialog.message.contains("sample.probe"));
+        w.dialogs[0].inputs[0].input.value = "Test".into();
+        w.close_custom_dialog(0, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(name.try_recv().unwrap().as_deref(), Some("Test"));
+    let (event, color) = request(vec!["Blue".into(), "Green".into()]);
+    workbench.update_in(cx, |w, window, cx| {
+        w.module_prompt(event, window, cx);
+        let picker = w.quick_inputs.current_mut().unwrap();
+        picker.set_active_items(&[1]);
+        picker.accept_from_ui();
+        w.flush_quick_input_events(window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(color.try_recv().unwrap().as_deref(), Some("Green"));
+    let (event, dismissed) = request(Vec::new());
+    workbench.update_in(cx, |w, window, cx| {
+        w.module_prompt(event, window, cx);
+        w.close_custom_dialog(1, cx);
+    });
+    cx.run_until_parked();
+    assert!(dismissed.try_recv().unwrap().is_none());
+}
+
+/// Opt in only with the locally built workspace fixture. Uses a new key and
+/// profile on each run. The terminal has an in-memory PTY, never a user shell.
+#[gpui::test]
+#[ignore = "set JDE_MODULE_TEST_PROBE to the absolute path of the SDK test probe"]
+fn signed_probe_survives_crash(cx: &mut gpui::TestAppContext) {
+    use ::jde_modules::{catalog, package};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+    let binary =
+        PathBuf::from(std::env::var_os("JDE_MODULE_TEST_PROBE").expect("JDE_MODULE_TEST_PROBE"));
+    assert!(binary.is_absolute());
+    let executable = fs::read(binary).unwrap();
+    let secret = package::generate_key().unwrap();
+    let key = package::public_key(&secret).unwrap();
+    let home = std::env::temp_dir().join(format!(
+        "jde-gpui-module-{}-{}",
+        std::process::id(),
+        &key[..12]
+    ));
+    fs::create_dir(&home).unwrap();
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _fixture = Fixture(home.clone());
+    let mut manifest = sample().manifest;
+    manifest.id = "sample.probe".into();
+    manifest.arch = std::env::consts::ARCH.into();
+    manifest.permissions.clear();
+    manifest.requires.clear();
+    manifest.commands[0].id = "crash".into();
+    manifest.commands[0].shortcut = Some("cmd+alt+g".into());
+    manifest.commands.push(Command {
+        id: "ping".into(),
+        title: Text {
+            en: "Ping".into(),
+            ru: "Пинг".into(),
+        },
+        surface: Surface::Tab,
+        shortcut: Some("cmd+alt+p".into()),
+    });
+    let bytes = package::pack(&manifest, &executable, &secret).unwrap();
+    let metadata = catalog::sign_entry(&manifest, &bytes, "probe.jdemod", &secret).unwrap();
+    fs::write(home.join("probe.jdemod"), bytes).unwrap();
+    let source = home.join("probe.jdemod.json");
+    fs::write(&source, metadata).unwrap();
+    let profile = home.join("User");
+    let manager = Manager::new(profile.join("modules"), env!("CARGO_PKG_VERSION").into());
+    manager.add_catalog(source.to_str().unwrap(), &key).unwrap();
+    let entry = manager.catalog(&AtomicBool::new(false)).unwrap().remove(0);
+    let doc = home.join("draft.txt");
+    fs::write(&doc, "draft").unwrap();
+    let root = Path::new(env!("VSCODE_SRC")).to_owned();
+    let theme = crate::theme::load_theme(
+        &[exthost::scan::scan_extension(&root.join("extensions/theme-defaults"), true).unwrap()],
+        "Dark Modern",
+    )
+    .unwrap();
+    let (sender, _receiver) = std::sync::mpsc::channel();
+    let (workbench, cx) = cx.add_window_view(|_, cx| {
+        let settings = crate::default_settings();
+        let mut w = Workbench::new(
+            theme,
+            root,
+            None,
+            crate::languages::Languages::new(&[]),
+            settings,
+            crate::host_sync::HostSync::new(sender),
+            cx,
+        );
+        let current = storage::profiles::to_profile(
+            "probe",
+            "Probe",
+            &profile,
+            &profile,
+            &Default::default(),
+            None,
+        );
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current,
+            workspace: None,
+        });
+        w
+    });
+    workbench.update_in(cx, |w, window, cx| {
+        w.review_module(entry, window, cx);
+        assert!(
+            w.dialogs[0]
+                .dialog
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("sample.probe")
+        );
+        assert!(w.modules.installed.is_empty());
+        w.close_custom_dialog(0, cx);
+    });
+    cx.run_until_parked();
+    let (terminal, history) = workbench.update_in(cx, |w, window, cx| {
+        assert_eq!(w.modules.installed.len(), 1);
+        let id = w.quick_inputs.current().unwrap().id;
+        w.hide_quick_input_by_id(id, window, cx);
+        let terminal = w.add_terminal(
+            crate::terminal::ShellLaunchConfig {
+                extension_pty: true,
+                ..Default::default()
+            },
+            None,
+            window,
+            cx,
+        );
+        w.terminal_data(terminal, "line\r\n".repeat(90).as_bytes(), window, cx);
+        let history = w
+            .terminal_view
+            .instance(terminal)
+            .unwrap()
+            .term
+            .history_size();
+        assert!(history > 0);
+        w.open_file(doc.clone(), true, window, cx);
+        (terminal, history)
+    });
+    cx.run_until_parked();
+    cx.simulate_input("unsaved ");
+    let text = workbench.update_in(cx, |w, window, cx| {
+        let editor = w.editors.active().unwrap();
+        assert!(editor.is_dirty());
+        let text = editor.document().lines.join("\n");
+        assert!(text.contains("unsaved"));
+        w.dispatch_key(&gpui::Keystroke::parse("alt-cmd-g").unwrap(), window, cx);
+        assert!(w.modules.running.is_some());
+        text
+    });
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| {
+        assert!(w.modules.running.is_none());
+        assert!(
+            w.notifications
+                .model
+                .items
+                .iter()
+                .any(|item| item.severity == Severity::Error)
+        );
+        let editor = w.editors.active().unwrap();
+        assert!(editor.is_dirty());
+        assert_eq!(editor.document().lines.join("\n"), text);
+        assert_eq!(w.terminal_view.group_instances(), vec![vec![terminal]]);
+        assert_eq!(
+            w.terminal_view
+                .instance(terminal)
+                .unwrap()
+                .term
+                .history_size(),
+            history
+        );
+        w.dispatch_key(&gpui::Keystroke::parse("alt-cmd-p").unwrap(), window, cx);
+        assert!(w.modules.running.is_some());
+    });
+    cx.run_until_parked();
+    let path = Path::new("jde-module:sample.probe:ping");
+    workbench.update_in(cx, |w, window, cx| {
+        let editor = w.editors.active().unwrap();
+        assert!(editor.document().is(crate::output::OUTPUT_SCHEME, path));
+        assert_eq!(editor.document().lines.join("\n"), "pong");
+        w.change_modules(
+            |manager| manager.set_enabled("sample.probe", false),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    workbench.update_in(cx, |w, window, cx| {
+        assert!(!w.modules.installed[0].enabled);
+        assert!(w.commands.get("jde.module.sample.probe:ping").is_none());
+        assert!(
+            w.editors
+                .model(crate::output::OUTPUT_SCHEME, path)
+                .is_none()
+        );
+        assert_eq!(
+            w.terminal_view
+                .instance(terminal)
+                .unwrap()
+                .term
+                .history_size(),
+            history
+        );
+        w.clear_module_profile(window, cx);
+    });
+    assert_eq!(fs::read_to_string(doc).unwrap(), "draft");
+}

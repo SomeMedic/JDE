@@ -25,8 +25,16 @@ const letter = '<path d="M2.8 18.8 7.6 5.7Q8.2 4.1 8.8 5.7L13.6 18.8M4.6 14H11.8
 const typeIcon = path => svg('<g stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">'+letter+'<path d="'+path+'"/></g>');
 entries.push(['jde.ui.fontFamily', typeIcon('M15.5 11Q21 9 21 13V19M21 14H18Q15.6 14 15.6 16.5Q15.6 20.7 21 17.7')]);
 entries.push(['jde.ui.fontSize', typeIcon('M18.5 5.2V18.8M16 7.6L18.5 5.2L21 7.6M16 16.4L18.5 18.8L21 16.4')]);
-entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 assert.equal(entries.length, 2151);
+const pebble = path.join(__dirname, '../icons/pebble');
+for (const name of fs.readdirSync(pebble).filter(file => /^orbit(?:-[\w-]+)?\.svg$/.test(file))) {
+    const key = 'jde.' + name.slice(0,-4).replace('-', '.');
+    const drawing = fs.readFileSync(path.join(pebble, name), 'utf8').trim();
+    assert(!/[\t\n]/.test(drawing));
+    entries.push([key, drawing]);
+}
+entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+assert.equal(entries.length, 2167);
 assert.equal(new Set(entries.map(([,drawing])=>drawing)).size, entries.length);
 assert(shapes.settings);
 const output = [['',svg(shapes.settings)], ...entries].map(pair=>pair.join('\t')+'\n').join('');

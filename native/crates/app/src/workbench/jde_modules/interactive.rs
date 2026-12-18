@@ -1,0 +1,248 @@
+//! Bridge for an interactive, signed module. Never interpret messages as commands.
+//! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
+use super::{Event, Workbench, review, tr};
+use ::jde_modules::{Permission, ViewInput, broker};
+use gpui::{ClipboardItem, Context, Window};
+use serde_json::{Value, json};
+use std::sync::{Arc, atomic::Ordering};
+
+pub(super) struct View {
+    module: String,
+    pub(super) orbit: bool,
+    input: ViewInput,
+    pub(super) closed: bool,
+}
+
+impl Workbench {
+    pub(super) fn module_ui_event(
+        &mut self,
+        event: Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            Event::OpenView {
+                title,
+                module,
+                html,
+                input,
+                reply,
+            } => {
+                let result = self.open_module_panel(&title, &html, window, cx);
+                if result.is_ok() {
+                    self.modules.view = Some(View {
+                        orbit: module == super::manager::ORBIT
+                            && self.modules.installed.iter().any(super::rail::is_orbit),
+                        module,
+                        input,
+                        closed: false,
+                    });
+                    if let Some(key) = self
+                        .modules
+                        .running
+                        .as_mut()
+                        .and_then(|job| job.notification.take())
+                    {
+                        self.close_notification(key, window, cx);
+                    }
+                }
+                let _ = reply.try_send(result);
+            }
+            Event::PostMessage { message, reply } => {
+                let _ = reply.try_send(self.post_module_panel(message));
+            }
+            _ => self.module_prompt(event, window, cx),
+        }
+    }
+
+    pub(in crate::workbench) fn module_panel_closed(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = &mut self.modules.view {
+            view.closed = true;
+            self.cancel_module_invocation();
+            cx.notify();
+        }
+    }
+
+    fn view_notice(&mut self, body: &str) {
+        let _ = self.post_module_panel(json!({"kind":"notice","body":body}));
+    }
+
+    pub(in crate::workbench) fn module_panel_event(
+        &mut self,
+        message: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = &self.modules.view else {
+            return;
+        };
+        let Some(job) = &self.modules.running else {
+            return;
+        };
+        if view.closed || job.cancel.load(Ordering::Acquire) {
+            return;
+        }
+        let module = view.module.clone();
+        let cancel = Arc::clone(&job.cancel);
+        let action = message["action"].as_str().unwrap_or_default();
+        match action {
+            "export" => {
+                let Some(body) = message["body"].as_str().map(String::from) else {
+                    return;
+                };
+                let name = message["name"]
+                    .as_str()
+                    .filter(|n| {
+                        n.len() <= 160
+                            && n.ends_with(".json")
+                            && !n.starts_with('.')
+                            && !n.contains(['/', '\\'])
+                            && !n.contains(char::is_control)
+                    })
+                    .unwrap_or("collection.json");
+                let path = cx.prompt_for_new_path(std::path::Path::new(""), Some(name));
+                cx.spawn(async move |this, cx| {
+                    let Ok(Ok(Some(path))) = path.await else {
+                        return;
+                    };
+                    if cancel.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            use std::io::Write;
+                            use std::os::unix::fs::OpenOptionsExt;
+                            // Never overwrite an existing file or follow a destination symlink.
+                            let mut file = std::fs::OpenOptions::new()
+                                .create_new(true)
+                                .write(true)
+                                .mode(0o600)
+                                .open(path)?;
+                            file.write_all(body.as_bytes())
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, _| {
+                        if !cancel.load(Ordering::Acquire) {
+                            this.view_notice(if result.is_ok() {
+                                tr("Exported", "Экспорт завершён")
+                            } else {
+                                tr(
+                                    "Export failed. Choose a new filename.",
+                                    "Не удалось сохранить. Выберите новое имя файла.",
+                                )
+                            });
+                        }
+                    });
+                })
+                .detach();
+            }
+            "copy" => {
+                let Some(text) = message["body"].as_str().map(String::from) else {
+                    return;
+                };
+                let dialog = review::dialog(
+                    tr("Copy to Clipboard?", "Скопировать в буфер обмена?"),
+                    format!("{}\n{}", module, text.chars().take(240).collect::<String>()),
+                    tr("Copy", "Скопировать"),
+                );
+                self.module_dialog(
+                    dialog,
+                    move |_, _, _, cx| {
+                        if !cancel.load(Ordering::Acquire) {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        }
+                    },
+                    window,
+                    cx,
+                );
+            }
+            "connect" | "disconnect" => {
+                if !self.modules.installed.iter().any(|i| {
+                    i.enabled
+                        && i.manifest.id == module
+                        && i.manifest.permissions.contains(&Permission::Connections)
+                }) || !self.workspace_trust.is_trusted()
+                {
+                    return;
+                }
+                let Some(manager) = self.module_manager() else {
+                    return;
+                };
+                let name = message["name"].as_str().unwrap_or_default().to_owned();
+                let origin = message["origin"].as_str().unwrap_or_default().to_owned();
+                let secret = message["token"].as_str().unwrap_or_default().to_owned();
+                if name.len() > 80
+                    || origin.len() > 2048
+                    || name.contains(char::is_control)
+                    || origin.contains(char::is_control)
+                {
+                    return;
+                }
+                let remove = action == "disconnect";
+                let dialog = review::dialog(
+                    if remove {
+                        tr("Remove Connection?", "Удалить подключение?")
+                    } else {
+                        tr(
+                            "Save Bearer Token in Keychain?",
+                            "Сохранить токен в связке ключей?",
+                        )
+                    },
+                    format!("{module} · {name}\n{origin}"),
+                    if remove {
+                        tr("Remove", "Удалить")
+                    } else {
+                        tr("Save", "Сохранить")
+                    },
+                );
+                self.module_dialog(
+                    dialog,
+                    move |_, _, _, cx| {
+                        if cancel.load(Ordering::Acquire) {
+                            return;
+                        }
+                        cx.spawn(async move |this, cx| {
+                            let outcome = cx.background_executor().spawn(async move {
+                                let root = manager.profile_root();
+                                if remove {
+                                    broker::remove_connection(root, &module, &name)?;
+                                } else {
+                                    broker::set_connection(root, &module, &name, &origin, &secret)?;
+                                }
+                                broker::list_connections(root, &module)
+                            }).await;
+                            let _ = this.update(cx, |this, _| {
+                                if cancel.load(Ordering::Acquire) {
+                                    return;
+                                }
+                                match outcome {
+                                    Ok(connections) => {
+                                        let _ = this.post_module_panel(json!({
+                                            "kind": "connections",
+                                            "connections": connections
+                                        }));
+                                    }
+                                    Err(_) => this.view_notice(tr(
+                                        "Could not update Keychain. Check the connection name and HTTPS origin.",
+                                        "Не удалось обновить связку ключей. Проверьте имя и HTTPS-адрес.",
+                                    )),
+                                }
+                            });
+                        }).detach();
+                    },
+                    window,
+                    cx,
+                );
+            }
+            _ => {
+                if view.input.send(message).is_err() {
+                    self.view_notice(tr(
+                        "The module is busy. Try again.",
+                        "Модуль занят. Повторите попытку.",
+                    ));
+                }
+            }
+        }
+    }
+}

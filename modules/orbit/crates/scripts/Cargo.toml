@@ -1,0 +1,10 @@
+[package]
+name = "orbit-scripts"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+serde_json = "1"

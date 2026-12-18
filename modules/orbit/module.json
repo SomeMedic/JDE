@@ -1,0 +1,15 @@
+{
+  "id": "jde.orbit",
+  "version": "0.3.0",
+  "protocol": 1,
+  "jde": ">=0.1.0-beta.4, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {"en":"Orbit","ru":"Orbit"},
+  "description": {
+    "en":"Build and test API requests, organize collections and inspect live connections.",
+    "ru":"Создавайте и проверяйте запросы к API, собирайте коллекции и следите за соединениями."
+  },
+  "permissions": ["interactive","outbound","network","connections","loopback_listener","run_process"],
+  "commands": [{"id":"open","title":{"en":"Open API Client","ru":"Открыть клиент API"},"surface":"tab"}]
+}

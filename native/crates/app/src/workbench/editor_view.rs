@@ -1215,6 +1215,10 @@ impl Workbench {
         if document.scheme == TERMINAL_EDITOR_SCHEME {
             return self.terminal_editor_icon(editor, line_height, foreground);
         }
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if document.scheme == WEBVIEW_PANEL_SCHEME && let Some(icon) = self.module_document_icon(&document.path, line_height, foreground) {
+            return Some(icon);
+        }
         if let Some(icon) = self.webview_icon(&document.path) {
             return Some(div().flex().items_center().h(px(line_height)).child(gpui::img(icon.to_path_buf()).size(px(16.))));
         }

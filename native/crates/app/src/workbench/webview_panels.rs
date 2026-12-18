@@ -102,6 +102,12 @@ impl Workbench {
     pub(crate) fn handle_webview_request(&mut self, method: &str, args: &[Value], window: &mut Window, cx: &mut Context<Self>) -> Outcome {
         let arg = |index: usize| args.get(index).cloned().unwrap_or(Value::Null);
         let handle = arg(0).as_str().unwrap_or_default().to_owned();
+        // The extension host supplies its own handles. It cannot create, mutate,
+        // post to, reveal or dispose of a module's private editor.
+        let target = if method == "$createWebviewPanel" { args.get(1).and_then(Value::as_str).unwrap_or_default() } else { &handle };
+        if webview::is_module_panel(target) {
+            return Outcome::Ready(Ok(json!(false)));
+        }
         match method {
             "$createWebviewPanel" => self.create_webview_panel(args, window, cx),
             "$registerSerializer" => {
@@ -486,6 +492,20 @@ impl Workbench {
 
     /// webviewElement.ts `on(...)` handlers, with mainThreadWebviews.ts forwarding to the extension host.
     fn handle_webview_event(&mut self, event: WebviewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Never let an offline panel reach the file service, opener, command
+        // dispatcher, extension menus, state store or extension message fallback.
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if webview::is_module_panel(&event.id) {
+            if event.read.is_some() || self.webview_panel_mut(&event.id).is_none() {
+                return;
+            }
+            match event.channel.as_str() {
+                "webview-ready" | "did-focus" | "did-blur" => {}
+                "onmessage" => return self.receive_module_panel_message(&event.data, window, cx),
+                "module-load-failed" | "fatal-error" | "no-csp-found" => return self.module_panel_failed(window, cx),
+                _ => return,
+            }
+        }
         if let Some(read) = event.read {
             let bytes = self.host.read_file(read.resource);
             return cx.spawn(async move |_, _| (read.respond)(bytes.await.ok().and_then(Result::ok))).detach();
@@ -648,12 +668,16 @@ impl Workbench {
 
     /// Run from `editors_changed`: panels whose editor closed are disposed, tabs get titles, and the host hears
     /// where each panel shows (`updateWebviewViewStates`).
-    pub(super) fn sync_webview_panels(&mut self) {
+    pub(super) fn sync_webview_panels(&mut self, _cx: &mut Context<Self>) {
         let editors = &self.editors;
         let (open, closed): (Vec<WebviewPanel>, Vec<WebviewPanel>) =
             std::mem::take(&mut self.webview_panels.panels).into_iter().partition(|panel| panel.scheme == WEBVIEW_VIEW_SCHEME || editors.all_tabs().any(|editor| panel.shows(editor)));
         self.webview_panels.panels = open;
         self.release_hidden_webview_panels();
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if closed.iter().any(|panel| webview::is_module_panel(&panel.handle)) {
+            self.module_panel_closed(_cx);
+        }
         let closed: Vec<WebviewPanel> = closed.into_iter().filter(|panel| panel.is_extensions()).collect();
         for panel in &closed {
             self.host.send("ExtHostWebviewPanels", "$onDidDisposeWebviewPanel", vec![json!(panel.handle)]);
@@ -674,6 +698,9 @@ impl Workbench {
                         custom_resource: Some(custom.resource.clone()),
                         custom_text: panel.scheme != WEBVIEW_PANEL_SCHEME,
                     },
+                    // Track the placeholder as an opaque tab so it never becomes a
+                    // text document. Its title, origin and handle stay private.
+                    None if webview::is_module_panel(&panel.handle) => WebviewTab { label: "JDE".into(), view_type: panel.view_type.clone(), custom_resource: None, custom_text: false },
                     // Images Preview is no webview input upstream (TabInputKind.UnknownInput); the release notes'
                     // view type has no extension prefix.
                     None if panel.carousel.is_some() || panel.is_release_notes() => WebviewTab { label: panel.title.clone(), view_type: panel.view_type.clone(), custom_resource: None, custom_text: false },
@@ -744,13 +771,13 @@ impl Workbench {
             });
         }
         self.commands.register("workbench.action.webview.openDeveloperTools", |workbench, _, _, _| {
-            for webview in workbench.webview_panels.panels.iter().filter_map(|panel| panel.webview.as_ref()) {
+            for webview in workbench.webview_panels.panels.iter().filter(|panel| !webview::is_module_panel(&panel.handle)).filter_map(|panel| panel.webview.as_ref()) {
                 webview.open_inspector();
             }
             Outcome::done()
         });
         self.commands.register("workbench.action.webview.reloadWebviewAction", |workbench, _, _, _| {
-            for panel in &mut workbench.webview_panels.panels {
+            for panel in workbench.webview_panels.panels.iter_mut().filter(|panel| !webview::is_module_panel(&panel.handle)) {
                 panel.update_content();
             }
             Outcome::done()
@@ -939,7 +966,7 @@ impl WebviewPanel {
 
     /// A panel an extension made, not a built-in page (media preview, Images Preview).
     fn is_extensions(&self) -> bool {
-        self.media.is_none() && self.carousel.is_none()
+        self.media.is_none() && self.carousel.is_none() && !webview::is_module_panel(&self.handle)
     }
 
     /// One side of a side by side custom editor diff: the diff, not this webview, is the active editor.

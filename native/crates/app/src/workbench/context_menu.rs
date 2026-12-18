@@ -72,6 +72,9 @@ impl MenuLevel {
 }
 
 pub struct ContextMenu {
+    /// Only a menu created by the native Modules button can launch a module.
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(super) module_menu: Option<gpui::UniformListScrollHandle>,
     #[cfg(feature = "jde-ui")]
     paint: super::floating::MenuPaint,
     /// The root menu and its open submenus; keys go to the last.
@@ -176,6 +179,8 @@ impl Workbench {
         self.editor_groups.title_menu_group = None;
         self.keybindings_editor.more_menu_open = false;
         self.context_menu = Some(ContextMenu {
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            module_menu: None,
             #[cfg(feature = "jde-ui")]
             paint: super::floating::MenuPaint::new(cx),
             levels: vec![MenuLevel { actions, origin, width, focused: None, parent: None, content: false, scroll: Default::default() }],
@@ -308,7 +313,7 @@ impl Workbench {
     /// The pointer reached item `index` of `level`, or left the menus (`None`): a submenu item opens its submenu
     /// after 250ms if the pointer stays, any other move closes the submenu of that level after 750ms unless the
     /// pointer went back to its item.
-    fn context_menu_hover(&mut self, level: usize, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn context_menu_hover(&mut self, level: usize, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.context_menu.as_mut() else { return };
         menu.keyboard_navigation = false;
         for (at, open) in menu.levels.iter_mut().enumerate() {
@@ -467,6 +472,13 @@ impl Workbench {
             "tab" => {}
             _ => return false,
         }
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if let Some(menu) = self.context_menu.as_ref()
+            && let (Some(scroll), Some(index)) = (&menu.module_menu, menu.levels[0].focused)
+            && index + 1 < menu.levels[0].actions.len()
+        {
+            scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        }
         if let Some(level) = self.context_menu.as_ref().and_then(|menu| menu.levels.last())
             && let (Some(scroll), Some(index)) = (level.scroll.get(), level.focused)
         {
@@ -478,6 +490,10 @@ impl Workbench {
     /// `ActionRunner.run`: a disabled item does nothing; else the menu hides and the command runs with its args.
     pub(super) fn run_context_menu_item(&mut self, level: usize, index: usize, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.context_menu.as_ref() else { return };
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if menu.module_menu.is_some() {
+            return self.run_module_menu_item(index, alt, window, cx);
+        }
         if opens_beside(&menu.levels[level].actions[index]) {
             // `SubmenuMenuActionViewItem.onClick`: a click opens the submenu.
             return self.open_context_submenu(level, index, true, window, cx);
@@ -545,6 +561,10 @@ impl Workbench {
     }
 
     fn context_menu_panel(&self, menu: &ContextMenu, level: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if let Some(scroll) = &menu.module_menu {
+            return self.module_menu_panel(menu, scroll, window, cx);
+        }
         let open = &menu.levels[level];
         let viewport = window.viewport_size();
         let height = menu_height(&open.actions);

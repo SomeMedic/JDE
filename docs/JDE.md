@@ -1,6 +1,6 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.0-beta.3, build 4** is a [public beta for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3). [Install from a DMG, update or roll back](JDE-beta.md) · [What's in the beta](../CHANGELOG.md).
+**JDE 0.1.0-beta.4, build 5** is a [public beta for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4). [Install from a DMG, update or roll back](JDE-beta.md) · [What's in the beta](../CHANGELOG.md).
 
 Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
@@ -99,7 +99,7 @@ The packager verifies profile identity, the signature, native modules and TypeSc
 
 ### Version and profiles
 
-In `port/product.json`, `jdeVersion` specifies the product version and `release` specifies the build number. The `version` field (`1.150.0`) sets Code-OSS API compatibility. In beta reports, use `0.1.0-beta.3` and build `4`. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+In `port/product.json`, `jdeVersion` specifies the product version and `release` specifies the build number. The `version` field (`1.150.0`) sets Code-OSS API compatibility. In beta reports, use `0.1.0-beta.4` and build `5`. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
 
 The main build enables `jde-ui` by default and stores data in `~/.jde`. The [separate Preview app](../port/preview/README.md) uses the same interface, its own identifier and `~/.jde-preview`. In a new workspace folder, JDE creates `.jde`. For existing projects, JDE reads settings from `.vscode`, `.vsrustium`, `.rscode` and `.jde` in that order. Later entries take precedence for each key. Existing task and debug files stay in place.
 
@@ -141,7 +141,9 @@ The `jde-verify` script checks the local signature, migration, core workflows, G
 
 ### Releasing a beta
 
-1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app version in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use the format `0.1.0-beta.3` for betas. Never reuse a published tag.
-2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image and checksum for seven days. If the artifacts expire, rerun CI for the current commit.
+Configure the [Orbit signing identity](../modules/orbit/README.md#publish-from-this-repository) before building the release candidate. The editor embeds the public key from the repository variable. Only the signing step receives the private key from Actions secrets.
+
+1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app and module manager versions in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use the format `0.1.0-beta.4` for betas. Never reuse a published tag.
+2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image, terminal runner, checksums, tested Orbit binary and public key for seven days. If the artifacts expire, rerun CI for the current commit.
 3. In GitHub Actions, choose [Release JDE beta](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
-4. In GitHub Releases, verify the **Pre-release** status, tag, commit and both files. Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the prerelease and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.
+4. In GitHub Releases, verify the **Pre-release** status, tag, commit and all six assets (DMG, terminal runner, their two checksums, signed Orbit package and signed catalog). Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the prerelease and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.

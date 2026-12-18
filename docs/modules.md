@@ -1,0 +1,178 @@
+# JDE modules and Rust SDK
+
+JDE Beta 4 for macOS includes the module manager. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+
+A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
+
+## Install Orbit
+
+On Apple silicon, a release with a configured publisher key offers **Modules → Install Orbit**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Orbit](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
+
+## Use the manager
+
+1. Open **Manage JDE Modules** from the Command Palette, the shared **Modules** button on the activity bar or the modules action in the Extensions header. The Russian command is **Управление модулями JDE**. This works independently of the extension marketplace.
+2. Select **Add a Module Source**. Supply an absolute local path to a catalog JSON file or an HTTPS URL and the publisher's 64-character hexadecimal Ed25519 public key. Verify the key through a separate trusted channel. Adding a source records a pin for this profile.
+3. Select **Browse Catalog and Updates** to fetch metadata. Open an entry to review identity, version, package size, dependencies and access. Cancel to leave the existing installation alone. Install only software from publishers you trust.
+4. Open an installed entry to run a command or change its settings. Commands also appear under their localized titles in the palette. Suggested shortcuts have lower priority than existing JDE shortcuts and user overrides. Use **Cancel Module Operation** to stop a job.
+5. Update or roll back from the manager. New access requires approval on both paths. Disabling a module removes its commands, shortcuts and result views. Uninstalling offers to keep local data or purge it. Removing a catalog source stops discovery from that source and leaves installed packages intact.
+
+Profiles keep independent source pins, packages, settings and storage. The manager uses the active profile's `modules` directory. For the default profile this is normally `~/.jde/User/modules`. Pass the exact directory to the CLI. Reopen Manage JDE Modules after changes from another window or the CLI. Project configuration cannot install a module or approve access.
+
+## Build a first module
+
+Use Rust 2024 and the toolchain pinned by this checkout. Run these commands from the repository root on a Mac. They create an isolated profile, package, key and source tree in a private temporary directory. If you already set `CARGO_TARGET_DIR`, point `cli` to that directory's `debug/jde-module`.
+
+```sh
+(cd native && cargo build --locked -p jde-modules --bin jde-module)
+cli="$PWD/native/target/debug/jde-module"
+demo="$(mktemp -d)"
+profile="$demo/profile/modules"
+"$cli" init demo.hello "$demo/hello" "$PWD/native/crates/jde-module-sdk"
+cargo build --manifest-path "$demo/hello/Cargo.toml" --target-dir "$demo/build"
+key="$("$cli" keygen "$demo/publisher.key")"
+"$cli" pack "$demo/hello/module.json" "$demo/build/debug/jde-module-example" \
+    "$demo/publisher.key" "$demo/hello.jdemod"
+"$cli" --root "$profile" source add "$demo/hello.jdemod.json" "$key"
+"$cli" --root "$profile" catalog
+"$cli" --root "$profile" install demo.hello 0.1.0
+"$cli" --root "$profile" invoke demo.hello hello
+"$cli" --root "$profile" invoke demo.hello hello --ru
+```
+
+The two commands return `"Hello from JDE!"` and `"Привет от JDE!"`. To try the same artifact in the workbench, add the generated `hello.jdemod.json` and the printed public key to a test profile. Keep the private key out of source control and away from catalog hosting. A real publisher should maintain its signing identity separately from disposable test keys.
+
+```sh
+"$cli" --root "$profile" disable demo.hello
+"$cli" --root "$profile" enable demo.hello
+"$cli" --root "$profile" remove demo.hello --purge
+"$cli" --root "$profile" source remove "$demo/hello.jdemod.json"
+```
+
+The temporary directory still contains your sources and private key. Remove it once you are done. The README statistics module in `port/tools/jde-modules/example/src/main.rs::main` demonstrates typed settings, progress, reading a project document, persistent state and localized results. Its [manifest](../port/tools/jde-modules/example/module.json) targets Apple silicon. The companion probe is for automated testing only.
+
+## Write commands
+
+Call `serve` once from `main`. The SDK reads the handshake, supplies a `Context` and an `Invocation` and writes the result. Reserve stdin and stdout for the transport. Keep user data and secrets out of diagnostics. JDE discards child stderr.
+
+```rust
+use jde_module_sdk::{json, serve};
+
+fn main() -> std::io::Result<()> {
+    serve(|ctx, task| {
+        if task.command != "hello" {
+            return Err("unknown_command".into());
+        }
+        let ru = task.is_russian();
+        let Some(name) = ctx.prompt(if ru { "Ваше имя" } else { "Your name" })? else {
+            return Ok(json!(null));
+        };
+        ctx.check_cancelled()?;
+        let greeting = if ru { "Привет" } else { "Hello" };
+        Ok(json!(format!("{greeting}, {name}!")))
+    })
+}
+```
+
+The example can replace the starter's main function. To exercise prompts without a window, pass `--answers '["Ada"]'` to `invoke`. The CLI dismisses unanswered prompts. Treat both answers and `--args` JSON as untrusted input. Never pass credentials through either option.
+
+### Manifest
+
+`jde-module-sdk/src/manifest.rs::Manifest` validates the declarations and rejects unknown fields. All IDs are lowercase ASCII letters, digits, dots, underscores or hyphens, at most 80 bytes, with alphanumeric endpoints and no consecutive dots. Choose a stable, publisher-qualified module ID.
+
+| Field | Contract |
+| --- | --- |
+| `id`, `version`, `protocol` | Stable module ID, semantic version and integer protocol version, currently `1`. Bump the package version for each update. |
+| `jde`, `os`, `arch` | Semver requirement and exact Rust target OS and architecture names. The default `*` includes prereleases. Explicit requirements must opt into the desired beta. |
+| `name`, `description` | Objects with `en` and `ru` plain text. Both are required. |
+| `requires` | Names of external tools or services that the user provisions separately. These entries never install or authorize software. |
+| `permissions` | Requested host capabilities listed below. The package needs approval for every new capability. |
+| `commands` | Each command has a unique `id`, bilingual `title`, optional `shortcut` such as `cmd+alt+shift+r` and optional `surface`. JDE registers `jde.module.<module>:<command>`. |
+| `settings` | Each setting has an `id`, bilingual `title` and a string, number or boolean `default`. Changing a setting to JSON `null` through the CLI resets it. Unknown or incompatible overrides stay out of the invocation. |
+
+### API and interaction
+
+| SDK operation | Behavior |
+| --- | --- |
+| `task.command`, `task.args`, `task.setting::<T>(id)` | Handle a declared command, decode JSON arguments and read effective settings for this invocation. |
+| `task.is_russian()`, `ctx.allows(permission)` | Choose the display language and inspect the negotiated grants. The host checks access on each operation. |
+| `ctx.progress(percent, message)`, `ctx.check_cancelled()` | Report 0–100 percent and check for cancellation during long computations. |
+| `ctx.prompt(label)`, `ctx.choose(label, items)` | Request non-secret text or a searchable choice. Dismissal returns `None`. A choice is one of the original strings. Up to 100 unique choices and eight prompts per call chain. |
+| `ctx.load(key)`, `ctx.store(key, value)` | Store JSON in the module's private profile namespace. Missing keys return null. Total storage is bounded to 512 KiB. Use a schema version when changing your data format. |
+| `ctx.available(module, command)`, `ctx.invoke(module, command, args)` | Discover and invoke another module through the host. A nested result goes to the caller. |
+| `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
+
+The `message` surface uses notifications for short results. `panel` and `tab` use the Output panel and a read-only editor respectively. Text renders directly and structured JSON renders as text. Each command replaces its previous snapshot in memory. Long messages open a tab. For an interactive tab, call `ctx.open_view` in a top-level invocation with the interactive permission. Use the returned receiver for incoming messages. A nested call cannot open a view. There are no persistent module daemons.
+
+### Interactive editor
+
+See `modules/orbit/src/main.rs::template` and `modules/orbit/ui/app.js` for the two sides. Embed resources in the executable. Start the UTF-8 document with `<!DOCTYPE html><html><head><!--CSP-->` and give trusted inline scripts the attribute `nonce="JDE_NONCE"`. JDE supplies the Content Security Policy and a fresh nonce. The template is limited to 800 KiB. Use the host bridge for JSON messages. Install the message listener before announcing readiness.
+
+```js
+const host = acquireVsCodeApi();
+window.addEventListener('message', ({ data }) => {
+    if (data.kind === 'status') document.querySelector('output').textContent = data.body;
+});
+host.postMessage({ action: 'ready' });
+```
+
+JDE reserves `copy`, `export`, `connect` and `disconnect` actions for host-controlled clipboard, file and credential interactions. Use your own actions for other messages. Render data as text. Never interpret response content as HTML or commands. The tab keeps its context when hidden. On close, profile switch or trust loss, release resources and exit. The CLI has no interactive tab surface.
+
+### Access and trust
+
+The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folder if it is local. In restricted mode or without a local root, commands can use their own storage and UI but have no file, HTTPS, tool or credential access. A module requesting direct outbound or listening sockets cannot start in a restricted workspace. CLI runs require both `--project DIR` and `--trusted` for those operations. Use a disposable project for testing.
+
+| Permission | Host operation and limits |
+| --- | --- |
+| `read_project` | `ctx.read(relative_path)` returns UTF-8 text and its SHA-256 digest. The file is the on-disk version. Unsaved editor text is outside this API. |
+| `write_project` | `ctx.write(relative_path, text, expected)` creates a file with `None` or compares a digest from a read with `Some(digest)`. On `conflict`, show the user the difference or read again. Never retry a write blindly. |
+| `interactive` | A trusted, offline tab with the module's own script and an isolated event channel. |
+| `outbound` | Native network clients can initiate IP connections, including to local services. Unix sockets require a separate exact path grant. |
+| `loopback_listener` | Allow a local listener for incoming requests. Orbit binds its webhook and mock server to IPv4 loopback. |
+| `network` | `ctx.http(url, method, body, connection)` supports HTTPS GET, POST, PUT, PATCH, DELETE and OPTIONS. The host uses the system curl without redirects or ambient configuration. Granting this capability allows outbound requests to HTTPS hosts. |
+| `connections` | In addition to `network`, authorize a named bearer credential for one HTTPS origin. The host retrieves the token from macOS Keychain. Use a narrowly scoped token and trust the destination service. |
+| `run_process` | `ctx.run(program, args)` needs a separate approval for an exact executable, digest and argument vector. JDE clears the inherited environment. The approved program runs with the user's OS rights in the project directory. Verify tools and project-controlled configuration carefully. |
+| `invoke_module` | The target must be enabled and its required permissions a subset of the caller's. Delegation to modules that use connections or approved tools is blocked. |
+
+Use `jde-module --root DIR allow-tool ID PROGRAM EXE [ARG...]` to approve a specific tool. Revoke with `revoke-tool ID PROGRAM`. For a connection, pipe a token from a trusted secret source to `jde-module --root DIR connect ID NAME HTTPS_ORIGIN`. Use `disconnect ID NAME` to revoke it. Use `allow-mcp` and `revoke-mcp` for stdio servers, and `allow-socket` and `revoke-socket` for local Unix sockets. A tool grant does not authorize an MCP conversation. Orbit can also request a Keychain connection through the editor. Do not put secrets in settings, command arguments, the storage API or prompt text. Canceling a command cannot undo work already performed by a remote service or an external tool.
+
+### Call another module
+
+The test probe in `port/tools/jde-modules/example/src/bin/jde-module-probe.rs::main` shows how a caller with `read_project` and `invoke_module` can reuse the command from `sample.readme`.
+
+```rust
+if ctx.available("sample.readme", "summary")? {
+    return ctx.invoke("sample.readme", "summary", jde_module_sdk::Value::Null);
+}
+Ok(jde_module_sdk::json!("unavailable"))
+```
+
+A missing peer stays uninstalled. Treat availability as a hint and handle errors from the invocation itself. Use a fallback that is safe after a partial failure. Never repeat a request that may already have changed external state. Version your own JSON arguments and results when publishing an integration.
+
+## Packages and isolation
+
+`jde-modules/src/catalog.rs::sign_entry` signs the original metadata payload. A catalog contains an `entries` array of signed payloads under a single pinned publisher key. To serve several versions, combine their entries and keep each referenced package beside the JSON under its original filename. Use a new filename for each version. The host accepts up to 16 sources, 256 entries per catalog and 1 MiB per index. Both the CLI and the workbench filter out incompatible targets, JDE versions and protocol revisions before download. A broken source cannot supply partially verified entries.
+
+`jde-modules/src/package.rs::pack` writes `JDEMOD01`, a big-endian manifest length, the SHA-256 executable digest, the JSON manifest, an Ed25519 signature over the preceding bytes and one executable. The package is limited to 128 MiB. There are no install scripts. The manager checks the signed entry, exact size, package digest, publisher, platform, protocol and compatibility. The staged executable is checked again before switching generations in `jde-modules/src/package/store.rs::Store`. The previous generation remains available for rollback. Existing module data belongs to the pinned identity until purged. Rollback switches code and declarations. It cannot reverse changes to user data or external systems.
+
+`jde-modules/src/runtime.rs::Session` starts the verified executable through macOS `sandbox-exec` with a restrictive policy. An unsupported launcher or policy fails closed. This depends on a [deprecated macOS utility](https://keith.github.io/xcode-man-pages/sandbox-exec.1.html) and an OS-provided loader profile. Revalidate each macOS release before distribution. A signature identifies the publisher. Review the publisher, the code and the grants before running native software. This launcher has no Windows implementation.
+
+The SDK and host exchange newline-delimited JSON over private pipes. `jde-module-sdk/src/protocol.rs::HostFrame` sends `hello` with the protocol and capabilities. `ModuleFrame` answers `ready`. The host sends `invoke` with command, arguments, settings and locale. A child can emit progress or make numbered calls starting at one. Each call receives a reply. A final `done` and clean exit finish the command. The manager rejects malformed or oversized frames, cycles and privilege escalation. No command is automatically replayed.
+
+Each frame is limited to 1 MiB. File and HTTP text have a 128 KiB budget, as does combined tool output. A chain can use up to eight processes at a time and 512 broker calls. Interactive message delivery and tab-local load and store operations do not consume that budget. The initial handshake has five seconds. The command deadline is five minutes, extended to 24 hours for a successfully opened interactive tab. After cancellation the host allows 250 ms for exit before killing a stuck process. One foreground job runs per window and a module has one invocation lease per profile across windows and the CLI. Changes to workspace trust or profile cancel active invocations.
+
+## Check a change
+
+Run from the repository root on macOS with the editor's normal build prerequisites. The integration checks generate disposable signing keys and profiles. They do not use production credentials or a hosted catalog.
+
+```sh
+export CARGO_TARGET_DIR="$PWD/native/target"
+port/tools/cargo-test -p jde-module-sdk
+port/tools/cargo-test -p jde-modules
+(cd native && cargo build --locked -p jde-modules --bin jde-module)
+cargo build --locked --manifest-path port/tools/jde-modules/example/Cargo.toml --bins
+python3 -B port/tools/jde-modules/check.py --cli "$CARGO_TARGET_DIR/debug/jde-module" --example "$CARGO_TARGET_DIR/debug/jde-readme"
+export JDE_MODULE_TEST_PROBE="$CARGO_TARGET_DIR/debug/jde-module-probe"
+(cd native && cargo test --locked -p app --features gpui_platform/runtime_shaders -- --include-ignored --test-threads=1 jde_module)
+```
+
+The CLI check includes profile isolation, consent, both languages, prompts, peer calls, cancellation, disabled peers, crash recovery, package corruption, update permissions, conflicts, rollback and data retention. The GPUI probe approves a signed package, starts it through a shortcut and checks a dirty editor and test terminal across a crash. For an optional live HTTPS test, pass `--live-https` to the Python check. It requests the public example.com page without credentials. For an optional macOS Keychain round trip, run `cargo test --locked -p jde-modules --lib -- disposable_profile_keychain_round_trip --ignored` from the native workspace. It uses a synthetic value under a fresh profile and deletes the entry. Test each production service and its authorization separately before distribution.

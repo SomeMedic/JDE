@@ -453,3 +453,26 @@ fn keybindings_troubleshooting_logs_to_the_window_log(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&log).unwrap(), lines, "nothing logs once troubleshooting is off");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
+#[gpui::test]
+fn jde_module_results_are_replaced_in_memory_and_removed_together(cx: &mut TestAppContext) {
+    use ::jde_modules::Surface;
+    let (workbench, cx, _rx, dir) = open(cx);
+    workbench.update_in(cx, |w, window, cx| {
+        w.show_module_result("sample.test", "run", "Example".into(), Surface::Panel, json!("first"), window, cx);
+    });
+    assert_eq!(model_text(&workbench, cx), "first");
+    workbench.update_in(cx, |w, window, cx| {
+        w.show_module_result("sample.test", "run", "Example".into(), Surface::Panel, json!("второй"), window, cx);
+    });
+    assert_eq!(model_text(&workbench, cx), "второй");
+    workbench.update_in(cx, |w, window, cx| {
+        w.show_module_result("sample.test", "open", "Example".into(), Surface::Tab, json!({"value": 2}), window, cx);
+        assert!(w.editors.active().unwrap().document().is(OUTPUT_SCHEME, Path::new("jde-module:sample.test:open")));
+        w.close_module_results("sample.test", window, cx);
+        assert!(w.output.channels.iter().all(|c| c.snapshot.is_none()));
+        assert!(w.editors.model(OUTPUT_SCHEME, Path::new("jde-module:sample.test:open")).is_none());
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}

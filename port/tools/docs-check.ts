@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 const root = process.argv[2] ?? join(import.meta.dir, '../..');
 const crates = join(root, 'native/crates');
 const crateNames = existsSync(crates) ? readdirSync(crates) : [];
-const roots = ['native', 'port', 'docs', '.github', '.agents', ...crateNames];
+const roots = ['native', 'modules', 'port', 'docs', '.github', '.agents', ...crateNames];
 const errors = new Set<string>();
 
 const resolve = (path: string) => [join(root, path), join(crates, path)].find(existsSync);

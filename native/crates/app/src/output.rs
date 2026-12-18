@@ -48,6 +48,8 @@ pub struct OutputChannel {
     pub user: bool,
     /// A compound log's sources (`MultiFileOutputChannelModel`); `file` is unused then.
     pub sources: Vec<compound::Source>,
+    /// Ephemeral module output is never written to an extension's log file.
+    pub(crate) snapshot: Option<std::sync::Arc<str>>,
     start: u64,
     end: u64,
 }
@@ -112,7 +114,7 @@ impl Default for Output {
 
 impl OutputChannel {
     pub fn new(id: String, label: String, file: PathBuf, log: bool) -> Self {
-        OutputChannel { id, label, file, log, language_id: None, extension_id: None, user: false, sources: Vec::new(), start: 0, end: 0 }
+        OutputChannel { id, label, file, log, language_id: None, extension_id: None, user: false, sources: Vec::new(), snapshot: None, start: 0, end: 0 }
     }
 
     /// The language of the channel's model (`createOutputChannelModel`).
@@ -143,6 +145,11 @@ impl OutputChannel {
     /// `FileContentProvider.doWatch` and `getContent`: what the file gained since the last read; a file shorter than
     /// what was read restarts the channel at 0. A file not written yet reads as empty.
     pub fn read_appended(&mut self) -> Content {
+        if let Some(text) = &self.snapshot {
+            let rest = text.get(self.end as usize..).unwrap_or_default();
+            self.end = text.len() as u64;
+            return Content::Append(rest.to_owned());
+        }
         if !self.sources.is_empty() {
             return self.read_sources();
         }

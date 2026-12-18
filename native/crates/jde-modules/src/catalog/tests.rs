@@ -1,0 +1,329 @@
+use super::*;
+use crate::package;
+use serde_json::json;
+use std::fs;
+
+struct TestSource {
+    dir: tempfile::TempDir,
+    root: PathBuf,
+    index: String,
+    binary: Vec<u8>,
+    secret: String,
+    public: String,
+}
+
+fn manifest() -> Manifest {
+    serde_json::from_value(json!({
+        "id":"dev.greet","version":"0.1.0","protocol":jde_module_sdk::PROTOCOL,
+        "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+        "name":{"en":"Greeting","ru":"Приветствие"},
+        "description":{"en":"Test command","ru":"Тестовая команда"},
+        "commands":[{"id":"greet","title":{"en":"Hello","ru":"Привет"}}]
+    }))
+    .unwrap()
+}
+
+const NAME: &str = "module.jdemod";
+static RUN: AtomicBool = AtomicBool::new(false);
+static CANCEL: AtomicBool = AtomicBool::new(true);
+
+impl TestSource {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("modules");
+        let index = dir.path().join("catalog.json").to_str().unwrap().to_owned();
+        let secret = package::generate_key().unwrap();
+        let public = package::public_key(&secret).unwrap();
+        let binary = package::pack(&manifest(), b"fake binary", &secret).unwrap();
+        fs::write(
+            &index,
+            sign_entry(&manifest(), &binary, NAME, &secret).unwrap(),
+        )
+        .unwrap();
+        add_catalog(&root, &index, &public).unwrap();
+        Self {
+            dir,
+            root,
+            index,
+            binary,
+            secret,
+            public,
+        }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.dir.path().join(NAME)
+    }
+}
+
+#[test]
+fn manager_filters_incompatible_entries_before_review_or_download() {
+    let source = TestSource::new();
+    let manager = crate::Manager::new(source.root.clone(), "0.1.0-beta.3".into());
+    assert_eq!(manager.catalog(&RUN).unwrap().len(), 1);
+    for index in 0..3 {
+        let mut sample = manifest();
+        match index {
+            0 => sample.protocol += 1,
+            1 => sample.jde = ">=99.0.0".into(),
+            _ => sample.arch = "other".into(),
+        }
+        fs::write(
+            &source.index,
+            sign_entry(&sample, &source.binary, NAME, &source.secret).unwrap(),
+        )
+        .unwrap();
+        assert!(manager.catalog(&RUN).unwrap().is_empty());
+        let (shown, failed) = manager.catalog_with_errors(&RUN).unwrap();
+        assert!(shown.is_empty());
+        assert_eq!(failed, 0);
+    }
+}
+
+#[test]
+fn listing_does_not_read_package_and_fetch_requires_matching_publisher_digest_and_pin() {
+    let source = TestSource::new();
+    let mut entry = list(&source.root, &RUN).unwrap().pop().unwrap();
+    assert_eq!(entry.manifest, manifest());
+    assert_eq!(entry.size, source.binary.len() as u64);
+    assert_eq!(entry.public_key, source.public);
+    assert!(fetch(&entry, &RUN).is_err());
+    fs::write(source.file(), &source.binary).unwrap();
+    assert_eq!(fetch(&entry, &RUN).unwrap(), source.binary);
+    let mut tampered = source.binary.clone();
+    tampered[0] ^= 1;
+    fs::write(source.file(), &tampered).unwrap();
+    assert!(fetch(&entry, &RUN).is_err());
+    fs::write(source.file(), &source.binary).unwrap();
+    entry.manifest.id = "spoof".to_string();
+    assert!(fetch(&entry, &RUN).is_err());
+    entry.manifest = manifest();
+    assert!(fetch(&entry, &CANCEL).is_err());
+    assert!(list(&source.root, &CANCEL).is_err());
+    remove_catalog(&source.root, &source.index).unwrap();
+    assert!(fetch(&entry, &RUN).is_err());
+    assert!(list(&source.root, &RUN).unwrap().is_empty());
+}
+
+#[test]
+fn reject_tampered_catalog_wrong_signer_and_in_place_repinning() {
+    let source = TestSource::new();
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(add_catalog(&source.root, &source.index, &other).is_err());
+    let json = fs::read_to_string(&source.index).unwrap();
+    fs::write(&source.index, json.replace("Greeting", "Tampered")).unwrap();
+    assert!(list(&source.root, &RUN).is_err());
+    fs::write(&source.index, json).unwrap();
+    remove_catalog(&source.root, &source.index).unwrap();
+    add_catalog(&source.root, &source.index, &other).unwrap();
+    assert!(list(&source.root, &RUN).is_err());
+    let (entries, failed) = list_with_errors(&source.root, &RUN).unwrap();
+    assert_eq!(failed, 1);
+    assert!(entries.is_empty());
+}
+
+#[test]
+fn list_other_sources_when_one_is_offline_and_never_change_catalog_on_cancellation() {
+    let source = TestSource::new();
+    let offline = source.dir.path().join("missing.json");
+    add_catalog(&source.root, offline.to_str().unwrap(), &source.public).unwrap();
+    let (entries, failed) = list_with_errors(&source.root, &RUN).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(failed, 1);
+    assert!(list(&source.root, &RUN).is_err());
+    assert!(list_with_errors(&source.root, &CANCEL).is_err());
+    assert_eq!(sources(&source.root).unwrap().len(), 2);
+}
+
+#[test]
+fn prohibit_paths_credentials_redirects_and_ambiguous_names() {
+    let source = TestSource::new();
+    for invalid in [
+        "http://example.org/catalog.json",
+        "ftp://example.org/catalog.json",
+        "https://user@example.org/catalog.json",
+        "https://example.org/catalog.json?key=secret",
+        "https://example.org/catalog.json#fragment",
+        "catalog.json",
+        "file:///tmp/catalog.json",
+        "/tmp/file.json\n",
+    ] {
+        assert!(
+            add_catalog(&source.root, invalid, &source.public).is_err(),
+            "{invalid}"
+        );
+    }
+    for file in [
+        "../../outside.jdemod",
+        "a/.jdemod",
+        ".jdemod",
+        "/tmp/data.jdemod",
+        "f%2F.jdemod",
+        "https://example.org/module.jdemod",
+        "a.jdemod#x",
+        "a.jdemod?key=x",
+        "",
+    ] {
+        assert!(sign_entry(&manifest(), &source.binary, file, &source.secret).is_err());
+    }
+    assert!(add_catalog(&source.root, "https://example.org/catalog.json", "bad").is_err());
+    assert!(
+        add_catalog(
+            &source.root,
+            "https://example.org/catalog.json",
+            &"0".repeat(64)
+        )
+        .is_err()
+    );
+    add_catalog(
+        &source.root,
+        "https://example.org/catalog.json",
+        &source.public,
+    )
+    .unwrap();
+    assert_eq!(sources(&source.root).unwrap().len(), 2);
+    let example = "https://example.org/catalog.json";
+    assert!(download(example, example, 100, &CANCEL).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn refuse_profile_or_lock_symlinks_and_leave_existing_pins_untouched() {
+    let source = TestSource::new();
+    let link = source.dir.path().join("linked-profile");
+    std::os::unix::fs::symlink(&source.root, &link).unwrap();
+    assert!(sources(&link).is_err());
+    assert!(remove_catalog(&link, &source.index).is_err());
+    let lock = source.root.join(".catalogs.lock");
+    fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(source.root.join("catalogs.json"), &lock).unwrap();
+    assert!(remove_catalog(&source.root, &source.index).is_err());
+    assert_eq!(list(&source.root, &RUN).unwrap().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn reject_symlinked_artifacts_and_oversized_indexes() {
+    let source = TestSource::new();
+    let entry = list(&source.root, &RUN).unwrap().pop().unwrap();
+    let target = source.dir.path().join("target");
+    fs::write(&target, &source.binary).unwrap();
+    std::os::unix::fs::symlink(&target, source.file()).unwrap();
+    assert!(fetch(&entry, &RUN).is_err());
+    File::create(source.index)
+        .unwrap()
+        .set_len(MAX_INDEX as u64 + 1)
+        .unwrap();
+    assert!(list(&source.root, &RUN).is_err());
+}
+
+#[test]
+fn redirects_are_limited_to_the_official_orbit_index_and_its_own_https_asset() {
+    let source =
+        "https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-Orbit.jdemod.json";
+    let package = source.strip_suffix(".json").unwrap();
+    let args = |source: &str, url: &str| {
+        download_command(source, url, 8192)
+            .get_args()
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+    };
+    for url in [source, package] {
+        let options = args(source, url);
+        assert_eq!(options[0], "-q");
+        assert!(options.iter().any(|arg| arg == "--location"));
+        for pair in [
+            ["--proto", "=https"],
+            ["--proto-redir", "=https"],
+            ["--max-redirs", "4"],
+        ] {
+            assert!(options.windows(2).any(|chunk| chunk == pair));
+        }
+    }
+    for other in [
+        source.replace("github.com", "github.com.example.org"),
+        source.replace("SomeMedic", "another-account"),
+        source.replace("v0.1.0-beta.3", "latest"),
+        source.replace("v0.1.0-beta.3", "v1.0.0/extra"),
+        source.replace("JDE-Orbit", "custom"),
+        format!("{source}?other"),
+    ] {
+        for url in [&*other, source, package] {
+            assert!(!args(&other, url).iter().any(|arg| arg == "--location"));
+        }
+    }
+    assert!(
+        !args(source, &package.replace("Orbit", "Other"))
+            .iter()
+            .any(|arg| arg == "--location")
+    );
+}
+
+#[test]
+fn orbit_updates_follow_the_app_version_without_repinning_or_resubscribing() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), "0.1.0-beta.3".into());
+    let initial = manager.sources().unwrap();
+    manager
+        .follow_orbit_release("0.1.0-beta.3", &f.public)
+        .unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+    assert!(
+        manager
+            .orbit_release("0.1.0-beta.3", &f.public, &CANCEL)
+            .is_err()
+    );
+    assert!(manager.orbit_release("../latest", &f.public, &RUN).is_err());
+    assert!(manager.orbit_release("0.1.0-beta.3", "bad", &RUN).is_err());
+    assert_eq!(manager.sources().unwrap(), initial);
+
+    let old = pin_orbit(&f.root, "0.1.0-beta.3", &f.public.to_uppercase(), true).unwrap();
+    assert_eq!(
+        old,
+        "https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.3/JDE-Orbit.jdemod.json"
+    );
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_orbit_release("0.2.0", &other).is_err());
+    assert!(pin_orbit(&f.root, "0.2.0", &other, true).is_err());
+    assert_eq!(read_pins(&f.root).unwrap().get(&old), Some(&f.public));
+    manager.follow_orbit_release("0.2.0", &f.public).unwrap();
+    let next = old.replace("v0.1.0-beta.3", "v0.2.0");
+    let pins = read_pins(&f.root).unwrap();
+    assert_eq!(pins.len(), 2);
+    assert_eq!(pins.get(&next), Some(&f.public));
+    assert_eq!(pins.get(&f.index), Some(&f.public));
+    assert!(!pins.contains_key(&old));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_orbit_release("0.3.0", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
+fn signed_orbit_review_is_bound_to_the_index_publisher_filename_and_entry_point() {
+    let f = TestSource::new();
+    let source = pin_orbit(&f.root, "0.1.0-beta.3", &f.public, true).unwrap();
+    let mut orbit = manifest();
+    orbit.id = "jde.orbit".into();
+    orbit.commands[0].id = "open".into();
+    let parse = |manifest: &Manifest, file: &str, secret: &str| {
+        let bytes = sign_entry(manifest, &f.binary, file, secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    let entry = parse(&orbit, ORBIT_FILE, &f.secret).unwrap().pop().unwrap();
+    assert_eq!(entry.manifest, orbit);
+    assert_eq!(entry.source, source);
+    assert_eq!(entry.public_key, f.public);
+    assert!(parse(&orbit, NAME, &f.secret).is_err());
+    assert!(parse(&orbit, ORBIT_FILE, &package::generate_key().unwrap()).is_err());
+    let mut wrong = orbit.clone();
+    wrong.id = "another.module".into();
+    assert!(parse(&wrong, ORBIT_FILE, &f.secret).is_err());
+    orbit.commands[0].id = "other".into();
+    assert!(parse(&orbit, ORBIT_FILE, &f.secret).is_err());
+    // Removing the publisher between review and consent must stop the fetch before any I/O to GitHub.
+    remove_catalog(&f.root, &source).unwrap();
+    assert_eq!(
+        fetch(&entry, &RUN).unwrap_err(),
+        "Module source is no longer trusted"
+    );
+}

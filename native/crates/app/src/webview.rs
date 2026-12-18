@@ -49,6 +49,14 @@ const HOST_SITE: &str = "vscode-webview.vscode-cdn.net";
 /// `window.origin` of the Electron workbench, which index.html hashes into the host name.
 const PARENT_ORIGIN: &str = "vscode-file://vscode-app";
 const MESSAGE_HANDLER: &str = "vscodeWebviewHost";
+/// Reserved by the workbench, never accepted as an extension's panel handle.
+pub(crate) const MODULE_PANEL_PREFIX: &str = "jde-module-panel-";
+
+pub(crate) fn is_module_panel(id: &str) -> bool {
+    cfg!(all(feature = "jde-ui", target_os = "macos")) && id.starts_with(MODULE_PANEL_PREFIX)
+}
+
+pub(crate) const MODULE_MESSAGE_LIMIT: usize = 900 * 1024;
 /// WebKit blocks every http load in the https host page, loopback included, where Chromium lets loopback through (the
 /// Simple Browser's dev servers). With `http` registered secure, these content rules block the rest: http stays loopback
 /// only. A rule ends at `(:port)?/` so `http://localhost:1@evil.com/` (a user name) does not match. WebView2 is Chromium.
@@ -142,6 +150,11 @@ impl Webview {
             Some(pending) => pending.push(script),
             None => self.native.evaluate(&script),
         }
+    }
+
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(crate) fn pending_count(&self) -> usize {
+        self.pending.as_ref().map_or(0, Vec::len)
     }
 
     /// The host page posted `webview-ready`: messages queued before go out now.
@@ -243,6 +256,11 @@ struct Resources {
 impl Resources {
     /// A `{ channel, data }` text the bridge script posted to the native message handler.
     fn receive(&self, text: &str) {
+        // The bridge JSON-encodes an already serialized message, escaping quotes and
+        // backslashes again. Reject oversized envelopes before parsing or queueing them.
+        if is_module_panel(&self.id) && text.len() > MODULE_MESSAGE_LIMIT * 2 + 256 {
+            return;
+        }
         if let Some(event) = host_message(&self.id, text) {
             let _ = self.events.unbounded_send(event);
         }
@@ -484,7 +502,10 @@ fn host_page_url(id: &str, origin: &str, extension_id: &str, desktop_scheme: boo
         ("origin", origin),
         ("swVersion", "1"),
         ("extensionId", extension_id),
-        ("platform", "electron"),
+        // pre/index.html handleInnerKeydown delegates clipboard shortcuts to Electron.
+        // Offline modules cannot dispatch host commands. Let WebKit handle the user's
+        // native copy, cut and paste instead, without granting script clipboard access.
+        ("platform", if is_module_panel(id) { "web" } else { "electron" }),
         ("vscode-resource-base-authority", RESOURCE_AUTHORITY),
         ("parentOrigin", PARENT_ORIGIN),
         ("mountId", id),
@@ -883,6 +904,15 @@ const FIND_SCRIPT: &str = r#"(theme, icons) => {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn module_panel_keeps_native_clipboard_keys_without_enabling_host_commands() {
+        let module = host_page_url("jde-module-panel-123", "private", "", true);
+        assert!(module.contains("&platform=web&"));
+        assert!(module.contains("&disableServiceWorker=true"));
+        let extension = host_page_url("panel", "private", "demo.ext", true);
+        assert!(extension.contains("&platform=electron&"));
+    }
 
     #[test]
     fn desktop_webview_origin_is_isolated_and_matches_the_host_page_hash() {

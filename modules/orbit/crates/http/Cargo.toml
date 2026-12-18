@@ -1,0 +1,15 @@
+[package]
+name = "orbit-http"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+cookie_store = { version = "0.22.1", default-features = false }
+orbit-auth = { path = "../auth" }
+psl = "2"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "http2", "multipart", "gzip", "deflate", "json", "cookies"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "net", "time"] }

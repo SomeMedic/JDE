@@ -1,0 +1,13 @@
+[package]
+name = "jde-readme"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+default-run = "jde-readme"
+
+# Build like an external module. Neither executable belongs to the IDE workspace.
+[workspace]
+
+[dependencies]
+jde-module-sdk = { path = "../../../../native/crates/jde-module-sdk" }

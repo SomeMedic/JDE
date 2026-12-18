@@ -298,6 +298,11 @@ impl Workbench {
     /// mainThreadWorkspace.ts `$onDidGrantWorkspaceTrust`.
     fn workspace_trust_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let trusted = self.workspace_trust.is_trusted();
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if !trusted {
+            self.cancel_module_invocation();
+            self.dismiss_module_prompt(window, cx);
+        }
         let before = self.model_creation_options();
         let change = self.settings.lock().unwrap().update_workspace_trust(trusted);
         if trusted {

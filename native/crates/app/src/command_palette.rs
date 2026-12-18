@@ -268,6 +268,10 @@ pub fn menu(extensions: &[ScannedExtension]) -> Vec<MenuItem> {
         ("jde.extensions.quickSearch", "Quick Search", "Быстрый поиск расширений"),
         ("jde.extensions.collections", "Browse Collections", "Наборы расширений"),
         ("jde.extensions.bookmarks", "Show Bookmarked Extensions", "Сохранённые расширения"),
+        #[cfg(target_os = "macos")]
+        ("jde.modules.manage", "Manage JDE Modules", "Управление модулями JDE"),
+        #[cfg(target_os = "macos")]
+        ("jde.modules.cancel", "Cancel Module Operation", "Отменить операцию модуля"),
     ] {
         items.push(MenuItem {
             id: id.into(), title: if crate::nls::is_russian() { ru } else { en }.into(),

@@ -68,6 +68,8 @@ impl Workbench {
         cx.update_global(|service: &mut UserDataProfilesService, _| service.set_window_profile(window, Some(&state.current)));
         // userDataProfilesHandler.ts `unsetProfileForWorkspace` on close: a transient profile no other window runs goes.
         cx.on_release(move |workbench, cx| {
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            workbench.cancel_module_invocation();
             let reloading = workbench.user_data_profiles.reloading;
             let removed = cx.update_global(|service: &mut UserDataProfilesService, _| {
                 service.set_window_profile(window, None);
@@ -79,6 +81,8 @@ impl Workbench {
         })
         .detach();
         self.user_data_profiles.state = Some(state);
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        self.load_module_profile(cx);
         self.user_data_profiles.editor.name_focus = Some(cx.focus_handle());
         self.profiles_changed(cx);
     }
@@ -338,6 +342,11 @@ impl Workbench {
     fn update_current_profile(&mut self, profile: Profile, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.user_data_profiles.state.as_mut() else { return };
         let previous = std::mem::replace(&mut state.current, profile.clone());
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if previous.location != profile.location {
+            self.clear_module_profile(window, cx);
+            self.load_module_profile(cx);
+        }
         let window_id = cx.entity_id();
         let removed = cx.update_global(|service: &mut UserDataProfilesService, _| {
             service.set_window_profile(window_id, Some(&profile));

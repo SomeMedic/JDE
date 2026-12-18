@@ -1,5 +1,24 @@
 # JDE changelog
 
+## 0.1.0-beta.4 · build 5
+
+Beta 4 brings optional native modules to JDE. The editor works on its own. Install [Orbit 0.3.0](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/modules/orbit/README.md) when you want to test APIs alongside your code.
+
+### Get started
+
+1. Download `JDE-0.1.0-beta.4-macos-arm64.dmg` and its `.sha256` file from **Assets**. This beta requires an Apple silicon Mac with macOS 13 or later. Updates are manual. [Back up your profile before replacing JDE](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/docs/JDE-beta.md#backup).
+2. To add Orbit, open a trusted project, choose **Modules → Install Orbit** and review the requested permissions. JDE verifies the signed catalog and package for this release. You can leave both `.jdemod` files on GitHub.
+3. Choose **Modules → Orbit · API** to send your first request. Pin Orbit to the activity bar for direct access.
+
+### What's new
+
+- The module manager handles installation, permissions, updates, rollback and removal per profile. Developers can build their own tools with the [Rust SDK](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/docs/modules.md).
+- Orbit supports HTTP, GraphQL, WebSocket, gRPC, MQTT, Kafka and more. Import Postman v2.1 collections, run approved scripts, inspect responses, create local mocks and test loopback services under load. [Compatibility limits](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/modules/orbit/README.md#known-compatibility-limits) apply.
+- For terminal and CI workflows, [orbit-run](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/modules/orbit/CLI.md) is a separate download with JSON, JUnit XML and offline HTML reports.
+- JDE now uses Wasmtime 48.0.12 for WebAssembly grammars.
+
+The macOS binaries use ad hoc signatures and lack Developer ID signing and Apple notarization. macOS may block the first launch. The module publisher signature is separate from Apple signing.
+
 ## 0.1.0-beta.3 · build 4
 
 This public beta requires an Apple silicon Mac running macOS 13 or later. Download the DMG and its SHA-256 checksum from **Assets**. This build has an ad hoc signature and lacks both a Developer ID signature and Apple notarization. macOS may block the first launch.

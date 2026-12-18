@@ -68,6 +68,8 @@ The built-in pages (media preview, release notes, image carousel) take `onmessag
 
 The roots come from the extension host, which already added the defaults (`app/src/workbench/webview_panels.rs::local_resource_roots`); `$setOptions` replaces them on the live webview. Scripts and forms are the `allowScripts` and `allowForms` options of the `content` message (`update_content`), which the unchanged host page turns into its iframe sandbox. The same message carries `cspSource`; the page reports HTML without a policy as `no-csp-found`, forwarded as `$onMissingCsp`.
 
+The [JDE module editor](modules.md) on macOS uses the same host page with a private handle, an independent tab URI and a fresh nonpersistent WebKit store. `app/src/workbench/jde_modules/panel.rs::offline_html` installs the policy before module content. `app/src/webview/macos.rs::ModuleLoad` permits only the initial host page and its empty frame. WebKit content rules block external loads, and the scheme handler rejects HTTPS before resource lookup or network fallback. The extension host sees an opaque JDE tab. It cannot address the panel or receive its messages. Closing the last tab ends the invocation. No serializer restores it.
+
 Three more rules sit outside `serve`:
 
 - Plain `http` loads only from loopback on WebKit (`app/src/webview.rs::HTTP_LOOPBACK_ONLY_RULES`), which is what Chromium allows in an https page.

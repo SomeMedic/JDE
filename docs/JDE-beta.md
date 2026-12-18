@@ -1,8 +1,8 @@
 # JDE for Mac
 
-## Public beta 0.1.0-beta.3
+## Public beta 0.1.0-beta.4
 
-For build 4, open the **Assets** section of [release v0.1.0-beta.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3). Download `JDE-0.1.0-beta.3-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
+For build 5, open the **Assets** section of [release v0.1.0-beta.4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4). Download `JDE-0.1.0-beta.4-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
 
 | What to check | Details |
 |---|---|
@@ -15,12 +15,20 @@ For build 4, open the **Assets** section of [release v0.1.0-beta.3](https://gith
 
 ## Installation
 
-1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.0-beta.3-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
+1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.0-beta.4-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
 2. Open the disk image in Finder and drag `JDE.app` onto the **Applications** shortcut. If Finder asks you to replace an existing copy, follow the [manual update instructions](#manual-update).
 3. Wait for the copy to finish, eject the JDE disk and open the app from **Applications**.
 4. If macOS blocks the app, save the warning text and contact the build author. Leave system security protections enabled.
 
-Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.0-beta.3, build 4**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
+Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.0-beta.4, build 5**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
+
+### Optional API client
+
+Beta 4 includes the module manager. Open a trusted project and choose **Modules → Install Orbit**. Review the permissions, then choose **Modules → Orbit · API**. JDE retrieves the signed package from the matching release. No manual download of the catalog or module is required. The [command-line runner](../modules/orbit/CLI.md) is a separate download for people who run collections outside JDE.
+
+### Installing Beta 3
+
+For [Beta 3, build 4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.3), use the matching `JDE-0.1.0-beta.3-macos-arm64.dmg` and checksum. Beta 3 predates the module manager. Follow the same backup and manual installation steps as above.
 
 ### Installing Beta 2
 

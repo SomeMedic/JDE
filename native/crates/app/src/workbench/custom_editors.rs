@@ -1138,7 +1138,7 @@ impl Workbench {
                         let _ = workbench.update(cx, |workbench, cx| workbench.custom_text_editor_navigation_resolved(&handle, answer, cx));
                     }
                 }
-                let _ = workbench.update(cx, |workbench, _| {
+                let _ = workbench.update(cx, |workbench, cx| {
                     if let Err(error) = result {
                         eprintln!("[custom editor] {view_type}: {error}");
                         workbench.show_resolve_failure(&handle, &view_type);
@@ -1147,7 +1147,7 @@ impl Workbench {
                         workbench.apply_custom_editor_options(&handle, &options);
                         let _ = reply.send(Ok(Value::Null));
                     }
-                    workbench.sync_webview_panels();
+                    workbench.sync_webview_panels(cx);
                 });
             })
             .detach();

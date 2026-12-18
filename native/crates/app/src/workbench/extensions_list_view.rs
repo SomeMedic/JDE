@@ -213,18 +213,21 @@ impl Workbench {
     fn extensions_catalog_footer(&self, cx: &mut Context<Self>) -> Div {
         let width = self.extensions_catalog_width();
         let ru = crate::nls::is_russian();
+        let remaining = if cfg!(all(feature = "jde-ui", target_os = "macos")) { width - 90. } else { width };
         let actions = [
-            ("jde.extensions.collections", "extensions", if ru { "Наборы" } else { "Collections" }, width >= 206.),
-            ("jde.extensions.quickSearch", "search", if ru { "Быстрый поиск" } else { "Quick Search" }, width >= 245.),
-            ("workbench.extensions.action.installVSIX", "archive", "VSIX", width >= 236.),
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            ("jde.modules.manage", "package", if ru { "Модули" } else { "Modules" }, width >= 190.),
+            ("jde.extensions.collections", "extensions", if ru { "Наборы" } else { "Collections" }, remaining >= 206.),
+            ("jde.extensions.quickSearch", "search", if ru { "Быстрый поиск" } else { "Quick Search" }, remaining >= 245.),
+            ("workbench.extensions.action.installVSIX", "archive", "VSIX", remaining >= 236.),
         ];
         let color = self.foreground_or("textLink.foreground");
         let hover = self.color("toolbar.hoverBackground");
         let buttons = actions.into_iter().map(|(command, icon, label, show_label)| {
             let title = if label == "VSIX" { crate::nls::tr("Install from VSIX...") } else { label };
-            let label = if command == "jde.extensions.collections" && !ru && width < 345. {
+            let label = if command == "jde.extensions.collections" && !ru && remaining < 345. {
                 "Sets"
-            } else if command == "jde.extensions.quickSearch" && width < 335. {
+            } else if command == "jde.extensions.quickSearch" && remaining < 335. {
                 if ru { "Поиск" } else { "Search" }
             } else {
                 label

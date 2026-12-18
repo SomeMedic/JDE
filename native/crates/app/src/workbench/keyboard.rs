@@ -138,6 +138,8 @@ impl Workbench {
     /// The Command Palette's items, whose `resource ==` clauses of the reference's profile name the port's
     /// keybindings.json once it is known (`with_keybindings_resource`).
     pub fn set_command_palette_menu(&mut self, menu: Vec<MenuItem>) {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        let menu = self.modules.with_commands(menu);
         let Some(file) = &self.keybindings.user_file else {
             self.quick_access.menu = menu;
             return;
@@ -156,8 +158,11 @@ impl Workbench {
         self.rebuild_resolver();
     }
 
-    fn rebuild_resolver(&mut self) {
-        self.keybindings.resolver = Resolver::new(self.keybindings.defaults.clone(), self.keybindings.overrides.clone());
+    pub(super) fn rebuild_resolver(&mut self) {
+        let defaults = self.keybindings.defaults.clone();
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        let defaults = self.modules.with_shortcuts(defaults);
+        self.keybindings.resolver = Resolver::new(defaults, self.keybindings.overrides.clone());
         self.keybindings.generation += 1;
     }
 
@@ -325,6 +330,10 @@ impl Workbench {
                     cx.stop_propagation();
                 }
                 self.log_keybinding(&format!("+ Invoking command {command}."));
+                #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+                if self.pick_module_command(&command, window, cx) {
+                    return true;
+                }
                 self.keybindings.dispatching = Some(command.clone());
                 let outcome = self.execute_command(&command, args.into_iter().collect(), window, cx);
                 self.keybindings.dispatching = None;

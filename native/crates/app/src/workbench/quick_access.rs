@@ -581,6 +581,10 @@ impl Workbench {
         };
         self.quick_access.history.push(&id);
         self.save_command_history();
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if self.pick_module_command(&id, window, cx) {
+            return;
+        }
         let outcome = self.execute_command(&id, Vec::new(), window, cx);
         show_failure(label, outcome, window, cx);
     }

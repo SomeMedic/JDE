@@ -1,0 +1,615 @@
+//! Reuse JDE's searchable, keyboard-accessible quick picks for every level.
+//! Picking a package only opens its review. No executable runs during discovery.
+use super::{Manager, Workbench, tr};
+use crate::quick_input::{self, Item, Kind, QuickInput};
+use ::jde_modules::{Entry, Setting};
+use gpui::{Context, Window};
+use semver::Version;
+use serde_json::Value;
+
+type Pick = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
+
+pub(super) const ORBIT: &str = "jde.orbit";
+
+pub(super) fn orbit_key() -> Option<&'static str> {
+    option_env!("JDE_MODULE_PUBLIC_KEY")
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+}
+
+pub(super) fn install_orbit_title() -> &'static str {
+    tr("Install Orbit", "Установить Orbit")
+}
+
+struct Row {
+    item: Item,
+    pick: Pick,
+}
+
+impl Row {
+    fn new(
+        icon: &str,
+        label: impl Into<String>,
+        pick: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Self {
+        Self {
+            item: Item {
+                icon: Some(icon.into()),
+                label: label.into(),
+                ..Default::default()
+            },
+            pick: Box::new(pick),
+        }
+    }
+
+    fn description(mut self, text: impl Into<String>) -> Self {
+        self.item.description = Some(text.into());
+        self
+    }
+
+    fn detail(mut self, text: impl Into<String>) -> Self {
+        self.item.detail = Some(text.into());
+        self
+    }
+
+    fn back() -> Self {
+        Row::new(
+            "arrow-left",
+            tr("Back to Modules", "К списку модулей"),
+            Workbench::open_modules,
+        )
+    }
+}
+
+fn display(value: &Value) -> String {
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
+}
+
+pub(super) fn newer(candidate: &str, installed: &str) -> bool {
+    match (Version::parse(candidate), Version::parse(installed)) {
+        (Ok(next), Ok(old)) => next.cmp_precedence(&old).is_gt(),
+        _ => false,
+    }
+}
+
+impl Workbench {
+    pub(super) fn offers_orbit_install(&self) -> bool {
+        orbit_key().is_some()
+            && !self
+                .modules
+                .installed
+                .iter()
+                .any(|m| m.manifest.id == ORBIT)
+    }
+
+    // Both the manager and rail require a direct user choice before the first
+    // connection. Package bytes still wait for review_module's separate consent.
+    pub(super) fn install_orbit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = orbit_key().filter(|_| self.offers_orbit_install()) else {
+            return;
+        };
+        self.module_job(
+            Some((
+                tr("Checking the Orbit Release…", "Проверка выпуска Orbit…").into(),
+                false,
+            )),
+            move |manager, cancel, _| manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel),
+            |w, entry, window, cx| w.review_module(entry, window, cx),
+            window,
+            cx,
+        );
+    }
+
+    fn pick_module_row(
+        &mut self,
+        title: String,
+        rows: Vec<Row>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut picker = QuickInput::new(0, Kind::QuickPick);
+        picker.title = Some(title);
+        picker.placeholder =
+            Some(tr("Search modules and actions", "Найти модуль или действие").into());
+        picker.match_on_description = true;
+        picker.match_on_detail = true;
+        picker.sort_by_label = false;
+        let (items, picks): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut row)| {
+                row.item.handle = index as i64;
+                (quick_input::Entry::Item(row.item), row.pick)
+            })
+            .unzip();
+        picker.set_items(items);
+        let picked = self.choose(picker, window, cx);
+        let profile = self.modules.profile;
+        cx.spawn_in(window, async move |workbench, cx| {
+            let Ok(Ok(value)) = picked.await else { return };
+            let Some(index) = value.as_u64() else { return };
+            let Some(pick) = picks.into_iter().nth(index as usize) else {
+                return;
+            };
+            let _ = workbench.update_in(cx, |workbench, window, cx| {
+                if profile == workbench.modules.profile {
+                    pick(workbench, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn open_modules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.module_job(
+            None,
+            |manager, _, _| Ok((manager.installed()?, manager.sources()?)),
+            |workbench, (installed, sources), window, cx| {
+                workbench.replace_modules(installed, window, cx);
+                workbench.module_home(sources, window, cx);
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn module_home(
+        &mut self,
+        sources: Vec<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ru = crate::nls::is_russian();
+        let mut rows = Vec::new();
+        if !sources.is_empty() {
+            rows.push(
+                Row::new(
+                    "cloud-download",
+                    tr("Browse Catalog and Updates", "Каталог и обновления"),
+                    Self::browse_modules,
+                )
+                .detail(tr(
+                    "Check signed packages from your sources",
+                    "Проверить подписанные пакеты из ваших источников",
+                )),
+            );
+        }
+        for module in &self.modules.installed {
+            let manifest = &module.manifest;
+            let name = manifest.name.get(ru);
+            let id = manifest.id.clone();
+            let status = if module.enabled {
+                tr("Enabled", "Включён")
+            } else {
+                tr("Disabled", "Отключён")
+            };
+            rows.push(
+                Row::new(
+                    if module.enabled {
+                        "package"
+                    } else {
+                        "circle-slash"
+                    },
+                    name,
+                    move |workbench, window, cx| workbench.module_actions(&id, window, cx),
+                )
+                .description(format!("{} · {status} · {}", manifest.version, manifest.id))
+                .detail(manifest.description.get(ru)),
+            );
+        }
+        if self.offers_orbit_install() {
+            rows.push(
+                Row::new("cloud-download", install_orbit_title(), Self::install_orbit).detail(tr(
+                    "Review the signed API client from the official JDE release on GitHub",
+                    "Проверить подписанный API-клиент из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
+        rows.push(
+            Row::new(
+                "add",
+                tr("Add a Module Source", "Добавить источник модулей"),
+                Self::add_module_source,
+            )
+            .detail(tr(
+                "A signed .jdemod.json file or HTTPS URL and the publisher’s public key",
+                "Файл .jdemod.json или ссылка HTTPS и открытый ключ издателя",
+            )),
+        );
+        if !sources.is_empty() {
+            rows.push(Row::new(
+                "list-unordered",
+                tr("Manage Sources", "Настроить источники"),
+                move |workbench, window, cx| workbench.module_sources(sources, window, cx),
+            ));
+        }
+        let title = tr("JDE Modules", "Модули JDE");
+        let profile = self
+            .user_data_profiles
+            .state
+            .as_ref()
+            .map(|state| state.current.name.as_str())
+            .unwrap_or_default();
+        self.pick_module_row(format!("{title} · {profile}"), rows, window, cx);
+    }
+
+    fn module_sources(
+        &mut self,
+        sources: Vec<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut rows = Vec::new();
+        for (location, key) in sources {
+            rows.push(
+                Row::new("link", location.clone(), move |workbench, window, cx| {
+                    workbench.remove_module_source(location, window, cx)
+                })
+                .detail(format!(
+                    "{} · {key}",
+                    tr("Remove Source", "Удалить источник")
+                )),
+            );
+        }
+        rows.push(Row::new(
+            "add",
+            tr("Add Source", "Добавить источник"),
+            Self::add_module_source,
+        ));
+        rows.push(Row::back());
+        self.pick_module_row(
+            tr("Module Sources", "Источники модулей").into(),
+            rows,
+            window,
+            cx,
+        );
+    }
+
+    fn browse_modules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.module_job(
+            Some((
+                tr("Checking module sources…", "Проверка источников модулей…").into(),
+                false,
+            )),
+            |manager, cancel, _| {
+                if let Some(key) = orbit_key() {
+                    manager.follow_orbit_release(env!("CARGO_PKG_VERSION"), key)?;
+                }
+                manager.catalog_with_errors(cancel)
+            },
+            |workbench, (catalog, errors), window, cx| {
+                workbench.module_catalog(catalog, errors, window, cx)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn module_catalog(
+        &mut self,
+        catalog: Vec<Entry>,
+        errors: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if errors != 0 {
+            self.notify_warning(format!(
+                "{} · {errors}",
+                tr(
+                    "Unavailable or invalid sources",
+                    "Недоступные или недействительные источники"
+                )
+            ));
+        }
+        let ru = crate::nls::is_russian();
+        let mut rows = Vec::new();
+        let mut hidden = false;
+        for entry in catalog {
+            let manifest = &entry.manifest;
+            let current = self
+                .modules
+                .installed
+                .iter()
+                .find(|module| module.manifest.id == manifest.id);
+            if let Some(module) = current {
+                if module.public_key != entry.public_key {
+                    hidden = true;
+                    continue;
+                }
+                if module.manifest != *manifest
+                    && !newer(&manifest.version, &module.manifest.version)
+                {
+                    continue;
+                }
+            }
+            let title = manifest.name.get(ru).to_owned();
+            let detail = manifest.description.get(ru).to_owned();
+            let id = manifest.id.clone();
+            let version = &manifest.version;
+            let row = if let Some(module) = current.filter(|module| module.manifest == *manifest) {
+                let description = format!(
+                    "{version} · {} · {}",
+                    tr("Installed", "Установлен"),
+                    module.manifest.id
+                );
+                Row::new("check", title, move |w, window, cx| {
+                    w.module_actions(&id, window, cx)
+                })
+                .description(description)
+            } else {
+                let description = match current {
+                    Some(old) => format!("{} → {version} · {id}", old.manifest.version),
+                    None => format!("{version} · {id}"),
+                };
+                Row::new("cloud-download", title, move |w, window, cx| {
+                    w.review_module(entry, window, cx)
+                })
+                .description(description)
+            };
+            rows.push(row.detail(detail));
+        }
+        if hidden {
+            self.notify_warning(tr(
+                "Some packages were hidden because their publisher key changed.",
+                "Некоторые пакеты скрыты из-за изменения ключа издателя.",
+            ));
+        }
+        if rows.is_empty() {
+            rows.push(
+                Row::new(
+                    "refresh",
+                    tr("Try Again", "Повторить"),
+                    Self::browse_modules,
+                )
+                .detail(tr(
+                    "No verified packages available",
+                    "Доступных проверенных пакетов нет",
+                )),
+            );
+        }
+        rows.push(Row::back());
+        self.pick_module_row(
+            tr("Module Catalog", "Каталог модулей").into(),
+            rows,
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn module_actions(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(module) = self
+            .modules
+            .installed
+            .iter()
+            .find(|module| module.manifest.id == id)
+        else {
+            return;
+        };
+        let manifest = &module.manifest;
+        let ru = crate::nls::is_russian();
+        let mut rows = Vec::new();
+        if module.enabled {
+            for command in &manifest.commands {
+                let id = id.to_owned();
+                let action = command.id.clone();
+                let mut row = Row::new("play", command.title.get(ru), move |w, window, cx| {
+                    w.run_module(&id, &action, serde_json::json!({}), window, cx)
+                });
+                row.item.description = command.shortcut.clone();
+                rows.push(row);
+            }
+            let id = id.to_owned();
+            rows.push(Row::new(
+                "json",
+                tr("Run with JSON Arguments…", "Запустить с аргументами JSON…"),
+                move |w, window, cx| w.module_arguments(&id, window, cx),
+            ));
+        }
+        if !manifest.settings.is_empty() {
+            let id = id.to_owned();
+            rows.push(Row::new(
+                "settings-gear",
+                tr("Module Settings", "Настройки модуля"),
+                move |w, window, cx| w.module_settings(&id, window, cx),
+            ));
+        }
+        let info = module.clone();
+        rows.push(Row::new(
+            "shield",
+            tr("Permissions and Requirements", "Разрешения и зависимости"),
+            move |w, window, cx| w.module_info(info, window, cx),
+        ));
+        let enabled = module.enabled;
+        let toggle = id.to_owned();
+        rows.push(Row::new(
+            if enabled { "circle-slash" } else { "check" },
+            if enabled {
+                tr("Disable", "Отключить")
+            } else {
+                tr("Enable", "Включить")
+            },
+            move |w, window, cx| {
+                w.change_modules(
+                    move |manager| manager.set_enabled(&toggle, !enabled),
+                    window,
+                    cx,
+                )
+            },
+        ));
+        if let Some(previous) = &module.previous {
+            let rollback = module.clone();
+            rows.push(
+                Row::new(
+                    "history",
+                    tr("Roll Back…", "Вернуть предыдущую версию…"),
+                    move |w, window, cx| w.rollback_module(rollback, window, cx),
+                )
+                .description(previous.version.clone()),
+            );
+        }
+        let remove = id.to_owned();
+        rows.push(Row::new(
+            "trash",
+            tr("Uninstall…", "Удалить…"),
+            move |w, window, cx| w.uninstall_module(remove, window, cx),
+        ));
+        rows.push(Row::back());
+        self.pick_module_row(
+            format!("{} · {}", manifest.name.get(ru), manifest.version),
+            rows,
+            window,
+            cx,
+        );
+    }
+
+    fn module_arguments(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(module) = self
+            .modules
+            .installed
+            .iter()
+            .find(|module| module.enabled && module.manifest.id == id)
+        else {
+            return;
+        };
+        let ru = crate::nls::is_russian();
+        let rows = module
+            .manifest
+            .commands
+            .iter()
+            .map(|command| {
+                let id = id.to_owned();
+                let action = command.id.clone();
+                let title = command.title.get(ru).to_owned();
+                Row::new("json", title.clone(), move |workbench, window, cx| {
+                    let mut input = QuickInput::new(0, Kind::InputBox);
+                    input.title = Some(title);
+                    input.prompt = Some(
+                        tr(
+                            "Enter JSON arguments. Do not enter credentials.",
+                            "Введите аргументы JSON без паролей и токенов.",
+                        )
+                        .into(),
+                    );
+                    input.set_value("{}".into());
+                    let profile = workbench.modules.profile;
+                    let value = workbench.ask_input(input, window, cx);
+                    cx.spawn_in(window, async move |workbench, cx| {
+                        let Ok(Ok(Value::String(value))) = value.await else {
+                            return;
+                        };
+                        let _ = workbench.update_in(cx, |workbench, window, cx| {
+                            if profile != workbench.modules.profile {
+                                return;
+                            }
+                            match serde_json::from_str::<Value>(&value) {
+                                Ok(args) => workbench.run_module(&id, &action, args, window, cx),
+                                Err(_) => {
+                                    workbench.notify_error(tr(
+                                        "Invalid JSON arguments.",
+                                        "Неверные аргументы JSON.",
+                                    ));
+                                    cx.notify();
+                                }
+                            }
+                        });
+                    })
+                    .detach();
+                })
+                .description(command.id.clone())
+            })
+            .collect();
+        self.pick_module_row(
+            tr("Choose a Command", "Выберите команду").into(),
+            rows,
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn module_settings(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(module) = self
+            .modules
+            .installed
+            .iter()
+            .find(|module| module.manifest.id == id)
+        else {
+            return;
+        };
+        let settings = module.manifest.settings.clone();
+        let id = id.to_owned();
+        let worker_id = id.clone();
+        self.module_job(
+            None,
+            move |manager, _, _| manager.settings(&worker_id),
+            move |w, values, window, cx| {
+                let ru = crate::nls::is_russian();
+                let mut rows = Vec::new();
+                for setting in settings {
+                    let id = id.clone();
+                    let title = setting.title.get(ru).to_owned();
+                    let value = values.get(&setting.id).unwrap_or(&setting.default).clone();
+                    let description = display(&value);
+                    rows.push(
+                        Row::new("settings", title, move |w, window, cx| {
+                            w.edit_module_setting(id, setting, value, window, cx)
+                        })
+                        .description(description),
+                    );
+                }
+                rows.push(Row::new(
+                    "arrow-left",
+                    tr("Back to Module", "Назад к модулю"),
+                    move |w, window, cx| w.module_actions(&id, window, cx),
+                ));
+                w.pick_module_row(
+                    tr("Module Settings", "Настройки модуля").into(),
+                    rows,
+                    window,
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn save_module_setting(
+        &mut self,
+        id: String,
+        setting: Setting,
+        value: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let worker_id = id.clone();
+        self.module_job(
+            None,
+            move |manager, _, _| manager.set_setting(&worker_id, &setting.id, value),
+            move |w, (), window, cx| w.module_settings(&id, window, cx),
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn change_modules(
+        &mut self,
+        change: impl FnOnce(Manager) -> Result<(), String> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.module_job(
+            None,
+            move |manager, _, _| change(manager),
+            |w, (), window, cx| w.open_modules(window, cx),
+            window,
+            cx,
+        );
+    }
+}

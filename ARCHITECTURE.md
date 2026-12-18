@@ -33,6 +33,10 @@ Extensions start more processes (git, language servers). Those are children of t
 
 **Invariant:** the GPUI main thread never waits for another process. Every wait for the extension host, a pty, ripgrep or the disk is on a different thread or in an async task.
 
+### Optional module processes on macOS
+
+The [module manager and SDK](docs/modules.md) are independent of the extension host. The workbench loads signed declarations for the active profile in the background. Only a user gesture or a delegated request for an enabled command starts a module process. `jde-modules/src/runtime.rs::Session` owns the command stack. Each child has its own sandbox, bounded pipes, cancellation and lifetime. The broker performs privileged operations and the workbench owns the views. The host never links a downloaded module into the JDE binary.
+
 ## Code map
 
 ### Crates
@@ -42,6 +46,8 @@ Extensions start more processes (git, language servers). Those are children of t
 | Crate | Owns | Upstream |
 |---|---|---|
 | `app` | The binary: the workbench, the editor, the terminal, the webviews, the platform glue. | `src/vs/workbench`, `src/vs/editor`, `src/vs/code`, parts of `src/vs/platform` |
+| `jde-module-sdk` | Public Rust API, bilingual manifest, typed messages and process entry point. | JDE-specific |
+| `jde-modules` | Profile manager, signed catalogs, package storage, macOS runtime, broker and developer CLI. | JDE-specific |
 | `exthost` | The parent side of the extension host: process start, framing, RPC, the session, the MainThread calls that need no window, extension scan, install and the extension stores, HTTP requests. | `src/vs/workbench/services/extensions`, `src/vs/workbench/api/browser`, `src/vs/platform/extensionManagement` |
 | `config` | Settings: the registry, the layers and their merge, JSON with comments, JSON edits, variables, workspaces, URIs. | `src/vs/platform/configuration`, `src/vs/base/common/json.ts`, `src/vs/base/common/uri.ts` |
 | `files` | The file service over providers, the disk, text encodings, globs, the file watcher, file operations with undo. | `src/vs/platform/files`, `src/vs/base/common/glob.ts` |
@@ -119,6 +125,12 @@ GPUI gives entities (state the app context owns), a `render` function per view t
 - Tests. A `#[gpui::test]` gets a `TestAppContext` with a deterministic scheduler. A test builds a `Workbench` in a test window, sends keys and clicks, and asserts on state or on element bounds (`debug_bounds`). The skill in `.agents/skills/gpui-test` covers seeds and scheduler failures.
 
 **Invariant:** user-visible behavior goes through a command. A click handler calls `execute_command`, so the keybinding, the menu item and the extension API reach the same code.
+
+## Optional module processes
+
+The native workbench registers signed declarations without launching executables. The shared Modules menu and optional pins use the current profile. `native/crates/jde-modules/src/runtime.rs::Session` owns the verified process, capability checks, cancellation and bounded JSON pipes. `native/crates/app/src/workbench/jde_modules/panel.rs` isolates interactive tabs from extension-host commands, remote navigation and session restoration. Closing a tab ends its invocation.
+
+[Orbit](modules/orbit/README.md) builds in its own Cargo workspace. Only its executable links its transport and database clients. The editor can discover it through a release-scoped signed catalog. [The module contract](docs/modules.md) covers publisher pins, trust and data boundaries.
 
 ## Extension host bridge
 

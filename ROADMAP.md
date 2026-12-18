@@ -6,13 +6,13 @@
 
 ## Where we are today
 
-**[JDE 0.1.0-beta.3, build 4](CHANGELOG.md) is in public beta for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. The beta uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.0-beta.4, build 5](CHANGELOG.md) is in public beta for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. The beta uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal for the beta is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred the stable release, Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
 **Agreed goals** include a standalone core IDE, ten modules available as separate downloads, a choice of tools on first launch, and first-party extensions and modules written in Rust wherever practical. Our priority platforms are macOS and Windows.
 
-**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. All ten modules remain on the roadmap.
+**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. The first module is available for beta testing.
 
 ## Next steps
 
@@ -20,10 +20,12 @@ We’re testing [installation from a disk image, offline startup, manual updates
 | --- | --- | --- |
 | 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in the beta. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
 | 2. JDE identity | The main build uses the JDE application name, the `jde` command, the `~/.jde` profile, and its own product version. | Check names in Finder, the UI, the CLI, and error reports. Verify that upgrades and rollbacks preserve the profile, projects, and extensions. |
-| 3. Standalone Vesper | Gradually move editor and project operations behind explicit interfaces so they can run independently of Halo rendering and the JDE window. | A small test application without the JDE UI uses Vesper to open a project, read and edit a file, handle an external change, and save the result safely. |
-| 4. Modules and SDK | Build the module manager, catalog, JDE Module SDK, and protocol for communicating with the core. | Install, invoke, update, roll back, disable, and remove a test package. Force the module process to quit and verify that open documents and terminal sessions remain intact. |
-| 5. First launch | Let users choose tools on first launch and revisit that choice in Settings. | Complete setup offline without an account. When choosing packages, review the contents and download size, interrupt installation, and resume later. |
-| 6–11. Optional tools | Test the architecture with an API client first, followed by Git and the AI agent. Then add tools for data, infrastructure, and the remaining workflows. | Test each module’s end-to-end workflow on its own and alongside other modules. Repeat the relevant checks after removing it. |
+| 4. Modules and SDK | Beta 4 includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
+| 6–11. Optional tools | Start with the API client, then Git and the AI agent. Follow with data, infrastructure and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
+| 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
+| 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
+
+Phase numbers are stable references. The table follows the current order of work. Beta 4 ships the module manager. Orbit is the first of ten planned optional tools.
 
 ### Current interface work
 
@@ -39,7 +41,7 @@ Existing projects can still use settings in `.rscode`, `.vsrustium`, and `.vscod
 
 | Component | Responsibilities |
 | --- | --- |
-| JDE core | Files and projects, editing, search, the terminal, basic Git operations, tasks and tests, debugging, settings, and extension management. The module manager is planned for phase 4. |
+| JDE core | Files and projects, editing, search, the terminal, basic Git operations, tasks and tests, debugging, settings, and extension management. Development builds for macOS include the module manager. |
 | Vesper | The Rust engine behind the editor and workspace. We plan to make it usable independently of the JDE application. |
 | Halo | The GPUI-based graphics engine handles rendering, UI components, themes, typography, and motion. |
 | Extensions | We maintain compatibility with the VS Code API and run extensions in a separate process. We plan to develop first-party Rust extensions for popular languages and tools over time. |
@@ -53,23 +55,22 @@ We’re considering Python, JavaScript, TypeScript, Rust, Go, Kotlin, Swift, and
 
 ## Installing modules
 
-The planned catalog will show each module’s purpose, version, supported platform, download size, dependencies, and requested permissions. Installation will apply to the selected profile. Opening a project with someone else’s configuration must never trigger downloads or grant permissions on its own.
+The [module guide](docs/modules.md) covers the macOS manager introduced in Beta 4. A clean profile starts without catalog sources, downloaded packages or module processes.
 
-1. **Choosing a package.** The manager will check compatibility with the JDE version, operating system, CPU architecture, and SDK protocol. A separate list will identify the external programs and services that specific features require.
-2. **Verification and installation.** The manager will verify the signature and checksum before running the package and stage the new version separately. If the package is corrupt, the user cancels, or the connection drops, the installed version must keep working.
-3. **Activation.** A module will start the first time someone uses one of its features or when a rule the user explicitly selected applies. An installed module should not keep its own process running while idle.
-4. **Operation and recovery.** Long-running operations will show progress and support cancellation. If a tool crashes, JDE will offer to restart just that tool. Before retrying an operation with external side effects, JDE must determine whether it already took effect.
-5. **Updates.** Modules will update independently of JDE. Any additional permissions will require fresh consent. We’ll test rolling back to a previous version with compatible data.
-6. **Disabling and removing modules.** Disabling a module will remove its commands and panels and stop its background processes. On removal, users will decide separately whether to keep local data. Project files and external resources must remain intact.
+1. **Discovery.** Select **Install Orbit** in a build with the publisher key to use the signed catalog attached to that JDE release. For other publishers, add a local or HTTPS catalog and its independently verified Ed25519 public key. JDE shows the publisher key, version, package size, dependencies and permissions before installation.
+2. **Installation.** The manager checks the signed manifest, digest, platform, CPU, protocol and JDE version. It stages the new generation before committing a profile change.
+3. **Activation.** An explicit command launches a sandboxed process for one invocation. The host relays progress, prompts, cancellation and the final result.
+4. **Recovery.** A crash ends the invocation. The next command starts a fresh process. Tools must reconcile any uncertain side effects before offering to retry.
+5. **Maintenance.** Users review new permissions, update independently of the editor and can switch back to the previous version. On removal they choose whether to retain profile data.
 
 ### JDE Module SDK contract
 
-- **Communication.** We propose a versioned protocol between JDE and individual module processes. It will define compatible formats for commands, events, results, and errors, along with cancellation rules and capability negotiation at startup.
-- **Shared UI.** Modules will register commands, panels, tabs, keyboard shortcuts, and settings. Halo will provide consistent styling, keyboard navigation, and reduced motion. Each module will supply English and Russian strings.
-- **Project access.** We’ll define separate permissions for reading, writing, network access, running commands, and using selected connections. Access will respect folder trust. On each operating system, we’ll test process isolation and enforcement of access restrictions separately.
-- **Credentials.** The operating system’s secure store will hold credentials. Settings and project files will contain references to those entries. Logs, exports, and diagnostic reports must exclude keys, passwords, and tokens.
-- **Integration between modules.** One tool can offer an action from another through a registered command. If the other tool is unavailable, the original operation must still work. JDE must never install the other module automatically.
-- **First-party Rust packages.** We’ll write the logic, integrations, and components in Rust wherever practical. We’ll document any required engines, drivers, system services, and their licenses separately and check that the base build excludes these dependencies.
+- **Communication.** Protocol v1 uses bounded JSON messages over anonymous pipes. Handshake, cancellation, progress, typed requests and replies are independent of the Rust compiler ABI.
+- **Shared UI.** The workbench owns commands, shortcuts, settings, input dialogs, lists and message, panel or read-only tab results. Interactive modules can open an isolated offline WebView and exchange JSON messages. Modules supply English and Russian strings.
+- **Project access.** The broker checks trust and separate permissions for reading, writing, HTTPS, approved tools and named connections. Test isolation independently on each operating system.
+- **Credentials.** On macOS, the broker retrieves an origin-bound token from Keychain. Keep secrets out of module arguments, settings, messages and output.
+- **Integration.** Check command availability and handle missing peers. Delegation cannot expand permissions or borrow another module's credentials or tools. JDE never downloads a missing peer automatically.
+- **First-party Rust packages.** The sample and test probe are separate Rust executables. Document every production tool's engines, drivers, services and licenses when building that tool.
 
 ## First launch
 
@@ -86,13 +87,13 @@ After the “Liftoff” animation, users will be able to set up their environmen
 | Mobile development | Git, API, Documents |
 | Custom | Choose modules and extensions individually |
 
-Users will choose languages and extensions separately. Enabling AI, signing in to a provider, and sharing project context will each require an explicit choice. The catalog will show only versions available to install. Until the first module ships, we’ll use test packages to verify onboarding.
+Users will choose languages and extensions separately. Enabling AI, signing in to a provider, and sharing project context will each require an explicit choice. The catalog will show only versions available to install. Onboarding is deferred until several production modules are available.
 
 ## Ten modules
 
-### Phase 6. JDE API
+### Phase 6. JDE API · Orbit
 
-**Inspired by Postman.** We’ll start with an HTTP client, collections, environments, authentication settings, and request history. Later additions include GraphQL, WebSocket, response checks, and collection runs. This will be the first practical test of how the SDK handles networking, secrets, tabs, data storage, and cancellation.
+[Orbit](modules/orbit/README.md) 0.3.0 ships separately from the editor and has its own Rust workspace in this repository. It includes HTTP, GraphQL, socket and streaming transports, gRPC, message brokers, MCP, data requests, collections, environments and response checks. This version includes nested collections, a sandbox for approved scripts, response visualizations, local mock servers, bounded loopback load tests and a [terminal runner](modules/orbit/CLI.md). The module guide lists protocol limits, remaining compatibility gaps and release prerequisites. The editor provides the shared Modules menu and a per-profile optional pin. A first-launch picker remains deferred until more tools are ready.
 
 **Acceptance test.** Create a request to a local service, use an environment variable, check the response, and save the collection. Run it again in another profile with that profile’s keys. Verify that exporting the collection leaves secrets in the original profile.
 
@@ -160,7 +161,7 @@ The SQL and NoSQL modules will share components for choosing connections, storin
 
 ## Release checks
 
-For the first beta, we’re testing JDE core on Mac. Module scenarios start in phase 4 with the first test package. We’ll record Windows results separately once work on that platform begins.
+Release checks for JDE core and the first test packages currently target macOS. We’ll record Windows results separately once work on that platform begins.
 
 | Check | Acceptance criteria |
 | --- | --- |

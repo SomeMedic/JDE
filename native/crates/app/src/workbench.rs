@@ -91,6 +91,10 @@ mod explorer_find;
 mod explorer_keyboard;
 mod extension_editor;
 mod extension_store;
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
+mod jde_module_results;
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
+mod jde_modules;
 #[cfg(feature = "jde-ui")]
 mod extension_collections;
 mod extension_features;
@@ -593,6 +597,8 @@ pub struct Workbench {
     #[cfg(feature = "jde-ui")]
     extension_search: extension_store::Search,
     pub extensions_viewlet: extensions_view::ExtensionsViewlet,
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    modules: jde_modules::State,
     pub extension_editors: Vec<extension_editor::ExtensionEditor>,
     /// `MenuRegistry`.
     pub menus: Vec<crate::menus::MenuItem>,
@@ -1054,6 +1060,8 @@ impl Workbench {
             #[cfg(feature = "jde-ui")]
             extension_search: Default::default(),
             extensions_viewlet: extensions_view::ExtensionsViewlet::new(cx),
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            modules: jde_modules::State::default(),
             extension_editors: Vec::new(),
             menus: crate::menus::workbench_menus(),
             context_menu: None,
@@ -1283,6 +1291,8 @@ impl Workbench {
         workbench.register_extensions_view_commands();
         #[cfg(feature = "jde-ui")]
         workbench.register_extension_store_commands();
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        workbench.register_module_commands();
         workbench.register_view_focus_commands();
         workbench.register_part_navigation_commands();
         workbench.register_move_view_actions();
@@ -1451,7 +1461,7 @@ impl Workbench {
         self.sync_preferences_editors(cx);
         self.load_search_editor_widget();
         self.find_editor_changed();
-        self.sync_webview_panels();
+        self.sync_webview_panels(cx);
         // extHostDocumentsAndEditors.ts must know this model before language feature providers
         // (including automatic code actions) try to resolve its URI in the extension host.
         self.send_notebook_changes();
@@ -1949,8 +1959,11 @@ impl Workbench {
             let compact = self.jde_compact_layout || self.compact_density();
             let gap = if compact { 10. } else { 17. };
             // The halo extends past its button. Keep the padding inside the scroll clip.
-            let items = self.action_bar("activity", true, div().flex().flex_col().items_center().py(px(5.)).gap(px(gap))
-                .children(items.into_iter().map(|(_, item)| item.flex_none().active(|style| style.opacity(0.72)))), cx);
+            let items = div().flex().flex_col().items_center().py(px(5.)).gap(px(gap))
+                .children(items.into_iter().map(|(_, item)| item.flex_none().active(|style| style.opacity(0.72))));
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            let items = items.children(self.module_rail_items(hover, window, cx));
+            let items = self.action_bar("activity", true, items, cx);
             let hover_color = self.color("modernActivityBarItem.hoverBackground");
             let mut utilities = div().flex_none().flex().flex_col().gap(px(gap));
             for (key, glyph, label, command) in [

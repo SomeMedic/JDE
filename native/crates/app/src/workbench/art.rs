@@ -439,6 +439,7 @@ fn preview_individual_pebble_glyphs_and_extension_fallback() {
         assert_eq!(glyph(key), svg);
         last = key;
     }
-    assert_eq!(drawings.len(), 2151);
+    assert_eq!(drawings.len(), 2167);
+    assert_ne!(glyph("jde.orbit"), glyph(""));
     assert_eq!(glyph("custom.extension.future"), glyph(""));
 }

@@ -79,7 +79,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$tarball"
           echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  $RUNNER_TEMP/$tarball" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny" --manifest-path native/Cargo.toml --locked check advisories
+          deny="$RUNNER_TEMP/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny"
+          "$deny" --manifest-path native/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/orbit/Cargo.toml --locked check advisories
 
   # clippy::undocumented_unsafe_blocks and the leftover lints of native/Cargo.toml, every rustc warning denied.
   # Runs with upstream-mode=source (no pnpm/node_modules/build-exthost) and its own warm Rust cache.
@@ -121,9 +123,28 @@ jobs:
       - name: Test the extension host protocol against patched sources
         if: github.event_name != 'pull_request'
         run: bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json ./port/patches/ipc.net.test.ts
+      - name: Check the optional Orbit workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/orbit-target"
+          manifest=../modules/orbit/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -p jde-orbit -p orbit-http -p orbit-realtime -p orbit-rpc -p orbit-auth -p orbit-scripts -- --check
+          cargo clippy --locked --manifest-path "$manifest" --workspace --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest" --workspace
+          node --check ../modules/orbit/ui/app.js
+          for script in ../modules/orbit/ui/*.cjs; do node --check "$script"; done
+          node ../modules/orbit/ui/icon-check.cjs --check
+          # The built-in catalog URL comes from the JDE Cargo version.
+          version=$(jq -er '.jdeVersion' ../port/product.json)
+          for crate in app jde-modules; do
+            grep -Fxq "version = \"$version\"" "crates/$crate/Cargo.toml"
+          done
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
+        env:
+          JDE_MODULE_PUBLIC_KEY: ${{ vars.JDE_MODULE_PUBLIC_KEY }}
         run: cargo build --release -p app --locked --features gpui_platform/runtime_shaders
       - name: Package the default JDE build from source
         if: github.event_name != 'pull_request'
@@ -157,7 +178,26 @@ jobs:
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 "$image" > "$image.sha256"
           shasum -a 256 -c "$image.sha256"
-      - name: Retain the tested image and checksum for manual release
+      - name: Verify the exact Orbit binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        env:
+          JDE_MODULE_PUBLIC_KEY: ${{ vars.JDE_MODULE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/orbit/Cargo.toml --target-dir "$RUNNER_TEMP/orbit-target" -p jde-orbit
+          export JDE_ORBIT_BIN="$RUNNER_TEMP/orbit-target/release/jde-orbit"
+          codesign --verify --strict "$JDE_ORBIT_BIN"
+          cargo test --locked -p jde-modules --test orbit -- --ignored --exact orbit_signed_interactive_roundtrip
+          cp "$JDE_ORBIT_BIN" "$RUNNER_TEMP/dist/jde-orbit"
+          runner="$RUNNER_TEMP/orbit-target/release/orbit-run"
+          codesign --verify --strict "$runner"
+          "$runner" --help | grep -q 'orbit-run COLLECTION'
+          cp "$runner" "$RUNNER_TEMP/dist/orbit-run-macos-arm64"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 orbit-run-macos-arm64 > orbit-run-macos-arm64.sha256
+          printf '%s' "$JDE_MODULE_PUBLIC_KEY" > "$RUNNER_TEMP/dist/orbit.pub"
+      - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -222,3 +262,12 @@ jobs:
       - name: cargo test
         working-directory: native
         run: cargo test --workspace --locked --no-fail-fast --features gpui_platform/runtime_shaders -- --test-threads=1
+      - name: Verify the module SDK, signed packages and isolated commands
+        working-directory: native
+        run: |
+          export CARGO_TARGET_DIR="$PWD/target"
+          cargo build --locked -p jde-modules --bin jde-module
+          cargo build --locked --manifest-path ../port/tools/jde-modules/example/Cargo.toml --bins
+          python3 -B ../port/tools/jde-modules/check.py --cli "$CARGO_TARGET_DIR/debug/jde-module" --example "$CARGO_TARGET_DIR/debug/jde-readme"
+          export JDE_MODULE_TEST_PROBE="$CARGO_TARGET_DIR/debug/jde-module-probe"
+          cargo test --locked -p app --features gpui_platform/runtime_shaders -- --ignored --exact workbench::jde_modules::tests::signed_probe_survives_crash

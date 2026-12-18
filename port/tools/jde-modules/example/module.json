@@ -1,0 +1,37 @@
+{
+  "id": "sample.readme",
+  "version": "1.0.0",
+  "protocol": 1,
+  "jde": ">=0.1.0-beta.4, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {
+    "en": "README statistics",
+    "ru": "Статистика README"
+  },
+  "description": {
+    "en": "Count lines and words in a project document. Only the counts are saved in this profile.",
+    "ru": "Подсчёт строк и слов в документе проекта. В профиле сохраняются только результаты подсчёта."
+  },
+  "permissions": ["read_project"],
+  "commands": [
+    {
+      "id": "summary",
+      "title": { "en": "Count Lines and Words", "ru": "Подсчитать строки и слова" },
+      "surface": "tab",
+      "shortcut": "cmd+alt+shift+r"
+    },
+    {
+      "id": "last",
+      "title": { "en": "Show Last Count", "ru": "Показать последний результат" },
+      "surface": "message"
+    }
+  ],
+  "settings": [
+    {
+      "id": "document",
+      "title": { "en": "Document Path in Project", "ru": "Путь к документу в проекте" },
+      "default": "README.md"
+    }
+  ]
+}

@@ -18,9 +18,18 @@ use objc2::{AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly
 use objc2_app_kit::{NSView, NSWindow};
 use objc2_foundation::{NSData, NSDictionary, NSError, NSHTTPURLResponse, NSObjectNSKeyValueCoding, NSOperationQueue, NSPoint, NSRect, NSSize, NSString, NSURLResponse, NSURLSession, NSURLSessionConfiguration};
 use objc2_web_kit::{WKContentRuleList, WKContentRuleListStore, WKScriptMessage, WKScriptMessageHandler, WKURLSchemeHandler, WKURLSchemeTask, WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration};
+use objc2_web_kit::{WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKWebsiteDataStore};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{BRIDGE_SCRIPT, HTTP_LOOPBACK_ONLY_RULES, MESSAGE_HANDLER, Resources, Response, Webview};
+
+/// A module has no network access through its editor, including loopback. The
+/// scheme handler below also rejects every HTTPS load before the NSURLSession fallback.
+const MODULE_RULES: &str = r#"[
+    { "trigger": { "url-filter": ".*" }, "action": { "type": "block" } },
+    { "trigger": { "url-filter": "^vscode-webview:" }, "action": { "type": "ignore-previous-rules" } },
+    { "trigger": { "url-filter": "^data:" }, "action": { "type": "ignore-previous-rules" } }
+]"#;
 
 /// The native view of a webview, which `place` shows.
 pub type View = Retained<WKWebView>;
@@ -175,7 +184,13 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     let desktop = url.starts_with("vscode-webview://");
     let url = objc2_foundation::NSURL::URLWithString(&NSString::from_str(&url)).expect("host page URL");
     let desktop_host = desktop.then(|| url.host().expect("host page has a hash").to_string());
-    let handler = SchemeHandler::new(mtm, SchemeState { resources: resources.clone(), desktop_host, tasks: RefCell::default(), session: OnceLock::new() });
+    let offline = super::is_module_panel(&resources.id);
+    let module_load = offline.then(|| RefCell::new(ModuleLoad::Host));
+    let handler = SchemeHandler::new(mtm, SchemeState { resources: resources.clone(), desktop_host, module_load, tasks: RefCell::default(), session: OnceLock::new() });
+    if offline {
+        // SAFETY: main thread. A fresh configuration retains its private store before making the view.
+        unsafe { configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm)) };
+    }
     // SAFETY: allow_https_scheme_handler ran, so WebKit takes a handler for https instead of raising; the configuration retains `handler`.
     unsafe { configuration.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&*handler)), &NSString::from_str("https")) };
     if desktop {
@@ -194,10 +209,10 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     // A frame goes fullscreen only with its `allow=fullscreen` (`WebviewOptions.allowFullscreen`, index.html), as in
     // Electron, where element fullscreen is on; WebKit's default is off.
     // SAFETY: main thread; `preferences` is the configuration's, and the setter exists from macOS 12.3 (the app needs 13.0).
-    unsafe { configuration.preferences().setElementFullscreenEnabled(true) };
+    unsafe { configuration.preferences().setElementFullscreenEnabled(!offline) };
     // SAFETY: a getter on the configuration made above, on the main thread.
     let content = unsafe { configuration.userContentController() };
-    let bridge = MessageHandler::new(mtm, resources);
+    let bridge = MessageHandler::new(mtm, resources.clone());
     // SAFETY: main thread; the controller retains `bridge` and the script, and MESSAGE_HANDLER is added once per configuration.
     unsafe {
         content.addScriptMessageHandler_name(ProtocolObject::from_ref(&*bridge), &NSString::from_str(MESSAGE_HANDLER));
@@ -206,20 +221,33 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     }
     // SAFETY: main thread; the view copies `configuration`.
     let view = unsafe { WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), NSRect::ZERO, &configuration) };
+    if offline {
+        // SAFETY: main thread. The view's copied configuration retains the scheme
+        // handler for the full lifetime of this weak navigation delegate.
+        unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*handler))) };
+    }
     let no = objc2_foundation::NSNumber::new_bool(false);
     let no: &objc2::runtime::AnyObject = &no;
     // SAFETY: `drawsBackground` is a key WKWebView answers (private, macOS 10.12+) with an NSNumber; main thread.
     unsafe {
         // The page background shows until the host page paints, as the transparent iframe does upstream.
         view.setValue_forKey(Some(no), &NSString::from_str("drawsBackground"));
-        view.setInspectable(true);
+        view.setInspectable(!offline);
     }
 
     let request = objc2_foundation::NSURLRequest::requestWithURL(&url);
     let loading = view.clone();
+    let (identifier, rules) = if offline { ("jde-module-offline", MODULE_RULES) } else { ("http-loopback-only", HTTP_LOOPBACK_ONLY_RULES) };
     let loaded = RcBlock::new(move |rules: *mut WKContentRuleList, error: *mut NSError| {
         // SAFETY: WebKit passes a rule list or an error.
-        let rules = unsafe { rules.as_ref() }.unwrap_or_else(|| panic!("HTTP_LOOPBACK_ONLY_RULES: {:?}", unsafe { error.as_ref() }));
+        let Some(rules) = (unsafe { rules.as_ref() }) else {
+            if offline {
+                resources.receive(r#"{"channel":"module-load-failed"}"#);
+                return;
+            }
+            // SAFETY: WebKit supplies a valid error or null for this callback.
+            panic!("HTTP_LOOPBACK_ONLY_RULES: {:?}", unsafe { error.as_ref() });
+        };
         // SAFETY: WebKit calls this on the main thread with `rules` non-null (checked above).
         unsafe {
             content.addContentRuleList(rules);
@@ -229,7 +257,7 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     // SAFETY: `mtm` proves the main thread.
     let store = unsafe { WKContentRuleListStore::defaultStore(mtm) }.expect("a default content rule list store");
     // SAFETY: the store copies the block; the strings are alive for the call.
-    unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&NSString::from_str("http-loopback-only")), Some(&NSString::from_str(HTTP_LOOPBACK_ONLY_RULES)), Some(&loaded)) };
+    unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&NSString::from_str(identifier)), Some(&NSString::from_str(rules)), Some(&loaded)) };
     // The scheme and message handlers are retained by the configuration the view copied.
     view
 }
@@ -451,9 +479,31 @@ impl MessageHandler {
     }
 }
 
+/// pre/index.html creates one same-origin fake.html iframe and writes the module
+/// into it. No navigation (including a reload) is needed after those two loads.
+enum ModuleLoad {
+    Host,
+    Frame,
+    Sealed,
+}
+
+impl ModuleLoad {
+    fn allow(&mut self, host: &str, main: bool, url: &str) -> bool {
+        let Some(path) = url.strip_prefix("vscode-webview://").and_then(|rest| rest.strip_prefix(host)) else { return false };
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        *self = match (&*self, main, path) {
+            (Self::Host, true, "/index.html") => Self::Frame,
+            (Self::Frame, false, "/fake.html") => Self::Sealed,
+            _ => return false,
+        };
+        true
+    }
+}
+
 struct SchemeState {
     resources: Rc<Resources>,
     desktop_host: Option<String>,
+    module_load: Option<RefCell<ModuleLoad>>,
     /// Loads in flight; a task WebKit stopped is dropped here and must get no more callbacks.
     tasks: RefCell<HashMap<usize, Retained<ProtocolObject<dyn WKURLSchemeTask>>>>,
     session: OnceLock<Retained<NSURLSession>>,
@@ -468,6 +518,25 @@ define_class!(
 
     // SAFETY: the superclass is NSObject, which implements NSObjectProtocol.
     unsafe impl NSObjectProtocol for SchemeHandler {}
+
+    // SAFETY: the method has WKNavigationDelegate's selector and signature. It
+    // calls WebKit's decision block exactly once, synchronously on the main thread.
+    unsafe impl WKNavigationDelegate for SchemeHandler {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_navigation(&self, _web_view: &WKWebView, action: &WKNavigationAction, decide: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
+            // SAFETY: WebKit supplies the action for this callback. The getters return
+            // retained references and an absent frame means a new window, always denied.
+            let (main, url) = unsafe {
+                (action.targetFrame().map(|frame| frame.isMainFrame()), action.request().URL().and_then(|url| url.absoluteString()))
+            };
+            let state = self.ivars();
+            let allow = match (&state.module_load, &state.desktop_host, main, url) {
+                (Some(load), Some(host), Some(main), Some(url)) => load.borrow_mut().allow(host, main, &url.to_string()),
+                _ => false,
+            };
+            decide.call((if allow { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
+        }
+    }
 
     // SAFETY: the methods below have the selectors and signatures WKURLSchemeHandler declares.
     unsafe impl WKURLSchemeHandler for SchemeHandler {
@@ -496,10 +565,14 @@ impl SchemeHandler {
         let Some(url) = request.URL() else { return respond(task, (404, Vec::new(), Vec::new())) };
         let host = url.host().map(|host| host.to_string().to_ascii_lowercase()).unwrap_or_default();
         let path = url.path().map(|path| path.to_string()).unwrap_or_default();
+        let state = self.ivars();
+        let desktop = url.scheme().is_some_and(|scheme| scheme.to_string() == "vscode-webview");
+        if state.module_load.is_some() && !(desktop && matches!(path.as_str(), "/index.html" | "/fake.html")) {
+            return respond(task, (403, Vec::new(), Vec::new()));
+        }
         // Only this panel's host assets are available on the desktop scheme. Never pass a request
         // on it to the network or to extension resource handlers. HTTPS still enforces localResourceRoots.
-        if url.scheme().is_some_and(|scheme| scheme.to_string() == "vscode-webview") {
-            let state = self.ivars();
+        if desktop {
             if state.desktop_host.as_deref() != Some(&host) {
                 return respond(task, (404, Vec::new(), Vec::new()));
             }
@@ -507,7 +580,6 @@ impl SchemeHandler {
         }
         let query = url.query().map(|query| crate::uri::percent_decode(&query.to_string())).unwrap_or_default();
         let range = request.valueForHTTPHeaderField(&NSString::from_str("Range")).map(|range| range.to_string());
-        let state = self.ivars();
         let key = task as *const _ as usize;
         state.tasks.borrow_mut().insert(key, task.retain());
         let this = self.retain();
@@ -591,4 +663,30 @@ extern "C-unwind" fn handles_url_scheme(class: &AnyClass, selector: Sel, scheme:
     // SAFETY: the original implementation of the same method.
     let original: extern "C-unwind" fn(&AnyClass, Sel, &NSString) -> Bool = unsafe { std::mem::transmute(original) };
     original(class, selector, scheme)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn module_panel_allows_only_the_two_bootstrap_navigations() {
+        let mut load = ModuleLoad::Host;
+        let origin = "private";
+        let host = super::super::parent_origin_hash(super::super::PARENT_ORIGIN, origin);
+        let index = super::super::host_page_url("jde-module-panel-id", origin, "", true);
+        let frame = format!("vscode-webview://{host}/fake.html?id=jde-module-panel-id");
+        assert!(!load.allow(&host, true, "https://example.com/"));
+        assert!(!load.allow(&host, true, "command:workbench.action.reloadWindow"));
+        assert!(!load.allow(&host, true, &format!("vscode-webview://{host}.other/index.html")));
+        assert!(!load.allow(&host, false, &frame));
+        assert!(load.allow(&host, true, &index));
+        assert!(!load.allow(&host, true, &index));
+        assert!(!load.allow(&host, true, &frame));
+        assert!(!load.allow(&host, false, "file:///tmp/test"));
+        assert!(load.allow(&host, false, &frame));
+        assert!(!load.allow(&host, false, &frame));
+        assert!(!load.allow(&host, true, &index));
+        assert!(!load.allow(&host, false, "data:text/html,test"));
+    }
 }
