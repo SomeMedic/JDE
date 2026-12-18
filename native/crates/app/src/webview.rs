@@ -906,9 +906,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn module_panel_keeps_native_clipboard_keys_without_enabling_host_commands() {
+    fn only_supported_module_panels_keep_native_clipboard_keys() {
         let module = host_page_url("jde-module-panel-123", "private", "", true);
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         assert!(module.contains("&platform=web&"));
+        // Without the module host, the reserved prefix must not change shortcut routing.
+        #[cfg(not(all(feature = "jde-ui", target_os = "macos")))]
+        assert!(module.contains("&platform=electron&"));
         assert!(module.contains("&disableServiceWorker=true"));
         let extension = host_page_url("panel", "private", "demo.ext", true);
         assert!(extension.contains("&platform=electron&"));
