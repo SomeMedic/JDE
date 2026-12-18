@@ -604,6 +604,8 @@ fn toggling_the_activity_bar_restores_its_location(cx: &mut TestAppContext) {
 fn preview_rail_keeps_search_second_and_opens_actual_views(cx: &mut TestAppContext) {
     use crate::workbench::search_view::SideBarView;
     let (workbench, cx) = open(None, &stores(), cx);
+    // Keep clicking real targets halfway through the 184 ms sidebar reveal.
+    workbench.read_with(cx, |w, _| w.part_grid.motion.seek_ms(Some(92)));
     let mut previous = None;
     for (selector, view) in [
         ("workbench.view.explorer", SideBarView::Explorer),
@@ -677,6 +679,8 @@ fn preview_rail_routes_all_eight_buttons_by_click_and_enter_in_both_languages(ap
         for keyboard in [false, true] {
             let (workbench, cx) = open(None, &stores(), app);
             workbench.read_with(cx, |w, _| {
+                // Route input on the settled grid so its parent cannot change between press and release.
+                w.part_grid.motion.seek_ms(Some(215));
                 let order = w.activity_bar_containers();
                 assert_eq!(order[1], ("workbench.view.search", crate::nls::tr("Search")));
                 assert_eq!(order[1].1 != "Search", russian);
@@ -724,6 +728,8 @@ fn preview_rail_respects_profile_order_hidden_views_and_extension_registered_aft
         crate::nls::set_ui_russian(reopened);
         let (workbench, cx) = open(None, &stores, app);
         workbench.update(cx, |w, cx| {
+            // Finish the reveal before measuring the reordered buttons, including after profile restore.
+            w.part_grid.motion.seek_ms(Some(215));
             assert!(!w.activity_bar_containers().iter().any(|(id, _)| *id == EXTENSION));
             w.set_tree_views(std::slice::from_ref(&extension), cx);
             cx.notify();
@@ -749,7 +755,7 @@ fn preview_rail_respects_profile_order_hidden_views_and_extension_registered_aft
         assert!(cx.debug_bounds(DEBUG).is_none());
         activate_rail_button(&workbench, cx, "activity", SEARCH, reopened);
         activate_rail_button(&workbench, cx, "activity", EXTENSION, reopened);
-        assert!(workbench.read_with(cx, |w, _| w.side_bar_visible() && w.side_bar_view == SideBarView::Contributed(EXTENSION)));
+        assert!(workbench.read_with(cx, |w, _| w.side_bar_visible() && w.side_bar_view == SideBarView::Contributed(EXTENSION)), "{EXTENSION} reopened={reopened}");
         cx.update(|window, _| window.remove_window());
     }
 }
