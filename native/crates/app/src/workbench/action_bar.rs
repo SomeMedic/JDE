@@ -28,6 +28,8 @@ pub(super) struct ActionBars {
 struct DrawnItem {
     focus: FocusHandle,
     bounds: Bounds<Pixels>,
+    /// Fixed actions take part in keyboard navigation but cannot anchor a view drop.
+    fixed: bool,
 }
 
 impl Workbench {
@@ -45,6 +47,15 @@ impl Workbench {
     }
 
     pub(super) fn action_bar_item_with_tab_stop(&self, bar: &'static str, key: &str, own_tab_stop: bool, item: Stateful<Div>, cx: &App) -> Stateful<Div> {
+        self.tracked_bar_item(bar, key, own_tab_stop, false, item, cx)
+    }
+
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(super) fn fixed_activity_item(&self, key: &str, item: Stateful<Div>, cx: &App) -> Stateful<Div> {
+        self.tracked_bar_item("activity", key, false, true, item, cx)
+    }
+
+    fn tracked_bar_item(&self, bar: &'static str, key: &str, own_tab_stop: bool, fixed: bool, item: Stateful<Div>, cx: &App) -> Stateful<Div> {
         let focus = self.action_bar_focus(bar, key, cx);
         // A compact toolbar button has a 24-point target independent of its 16-point
         // glyph. Keep the text labels and terminal session title at their natural width.
@@ -74,7 +85,7 @@ impl Workbench {
             .track_focus(&focus.clone().tab_stop(tab_stop))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .child(
-                canvas(move |bounds, _, _| drawn.borrow_mut().entry(bar).or_default().push(DrawnItem { focus, bounds }), move |bounds, _, window, _| {
+                canvas(move |bounds, _, _| drawn.borrow_mut().entry(bar).or_default().push(DrawnItem { focus, bounds, fixed }), move |bounds, _, window, _| {
                     if let Some(border) = border.filter(|_| !own_indicator && painted.is_focused(window)) {
                         window.paint_quad(outline(bounds, border, BorderStyle::Solid));
                     }
@@ -143,18 +154,20 @@ impl Workbench {
         self.action_bars.drawn.borrow()[bar].iter().find(|item| item.focus == focus).expect("an item the last frame drew").bounds
     }
 
-    /// The span of the bar's items the last frame drew.
+    /// Span of the drawn view containers, excluding fixed commands at either end.
     pub(super) fn drawn_action_bar_extent(&self, bar: &'static str) -> Option<Bounds<Pixels>> {
         let drawn = self.action_bars.drawn.borrow();
         let items = drawn.get(bar)?;
-        Some(items.first()?.bounds.union(&items.last()?.bounds))
+        let first = items.iter().find(|item| !item.fixed)?;
+        let last = items.iter().rfind(|item| !item.fixed)?;
+        Some(first.bounds.union(&last.bounds))
     }
 
-    /// The key of the first or last item the last frame drew in the bar.
+    /// The key of the drawn view container that hosts the insertion line.
     pub(super) fn drawn_action_bar_end(&self, bar: &'static str, first: bool) -> Option<String> {
         let drawn = self.action_bars.drawn.borrow();
-        let items = drawn.get(bar)?;
-        let focus = &if first { items.first() } else { items.last() }?.focus;
+        let mut items = drawn.get(bar)?.iter().filter(|item| !item.fixed);
+        let focus = &if first { items.next() } else { items.next_back() }?.focus;
         self.action_bars.handles.borrow().iter().find(|((handle_bar, _), handle)| *handle_bar == bar && *handle == focus).map(|((_, key), _)| key.clone())
     }
 

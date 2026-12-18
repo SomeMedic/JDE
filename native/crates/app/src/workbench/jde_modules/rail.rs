@@ -205,7 +205,7 @@ impl Workbench {
                     .on_a11y_action(Action::Click, move |_, window, cx| {
                         let _ = entity.update(cx, |w, cx| activate(w, window, cx));
                     });
-                self.action_bar_item("activity", &key, button, cx)
+                self.fixed_activity_item(&key, button, cx)
             })
             .collect()
     }
@@ -634,6 +634,34 @@ mod tests {
         w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
             current: storage::profiles::to_profile(id, id, &home, &home, &Default::default(), None),
             workspace: None,
+        });
+    }
+
+    #[gpui::test]
+    fn module_buttons_keep_keyboard_focus_without_moving_the_drop_line(app: &mut TestAppContext) {
+        let stores = stores();
+        let (w, cx) = open(None, &stores, app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "drop");
+            w.replace_modules(vec![sample()], window, cx);
+        });
+        click(BUTTON, cx);
+        let end = w.read_with(cx, |w, _| {
+            w.drawn_action_bar_end("activity", false).unwrap()
+        });
+        assert_ne!(end, BUTTON);
+        click("module-pin-0", cx);
+        let button = cx.debug_bounds(BUTTON).unwrap();
+        w.read_with(cx, |w, cx| {
+            assert_eq!(
+                w.drawn_action_bar_end("activity", false).as_deref(),
+                Some(end.as_str())
+            );
+            assert!(w.drawn_action_bar_extent("activity").unwrap().bottom() <= button.top());
+            let items = w.drawn_action_bar_items("activity");
+            for key in [BUTTON, "jde-module-sample.test"] {
+                assert!(items.contains(&w.action_bar_focus("activity", key, cx)));
+            }
         });
     }
 
