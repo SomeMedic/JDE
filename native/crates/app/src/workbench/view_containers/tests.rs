@@ -363,7 +363,14 @@ fn a_container_dropped_on_the_panel_opens_focused(cx: &mut TestAppContext) {
     workbench.update_in(cx, |workbench, window, cx| workbench.drop_composite(crate::workbench::extensions_view::VIEWLET_ID, Part::Panel, None, window, cx));
     workbench.update_in(cx, |workbench, window, _| assert!(workbench.extensions_viewlet.search_focus.is_focused(window)));
     cx.update(|window, cx| drop(window.draw(cx)));
-    assert!(cx.debug_bounds("pane-header-workbench.views.extensions.installed").is_some());
+    if cfg!(feature = "jde-ui") {
+        // The default catalog shows discovery panes. Installed has its own segment.
+        assert!(cx.debug_bounds("pane-header-extensions.recommendedList").is_some());
+        assert!(cx.debug_bounds("pane-header-workbench.views.extensions.popular").is_some());
+        assert!(cx.debug_bounds("workbench.extensions.action.installedExtensions").is_some());
+    } else {
+        assert!(cx.debug_bounds("pane-header-workbench.views.extensions.installed").is_some());
+    }
 }
 
 /// viewsExtensionPoint.ts `viewsContainers.panel`: the container is a panel tab, not an activity bar item, its views
