@@ -14,6 +14,7 @@ use reqwest::{
 };
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
+use time::{OffsetDateTime, macros::format_description};
 
 fn required<'a>(auth: &'a Value, key: &str) -> Result<&'a str> {
     auth[key]
@@ -111,9 +112,11 @@ pub fn prepare_signed(request: &mut Request, auth: &Value) -> Result<Option<Requ
             format!("{prefix} {token}")
         }
         "edgegrid" => {
-            let stamp = chrono::DateTime::<chrono::Utc>::from(SystemTime::now())
-                .format("%Y%m%dT%H:%M:%S+0000")
-                .to_string();
+            let stamp = OffsetDateTime::now_utc()
+                .format(format_description!(
+                    "[year][month][day]T[hour]:[minute]:[second]+0000"
+                ))
+                .map_err(|_| "Invalid system clock")?;
             mac::edgegrid(request, auth, &stamp, &nonce()?)?
         }
         "oauth1" | "hawk" => {

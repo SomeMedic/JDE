@@ -1,7 +1,6 @@
 //! AWS Signature Version 4 header authentication for buffered HTTP bodies.
 //! Sign the transport's final bytes, never the editable source or a multipart stream.
 use super::{Result, parse_url};
-use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use reqwest::{
     Request, Url,
@@ -10,7 +9,7 @@ use reqwest::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
-use std::time::SystemTime;
+use time::{OffsetDateTime, macros::format_description};
 use url::Position;
 
 fn hash(bytes: impl AsRef<[u8]>) -> String {
@@ -69,9 +68,11 @@ fn header(value: &str) -> Result<HeaderValue> {
 }
 
 pub fn sign_aws(request: &mut Request, credentials: &Value) -> Result<()> {
-    let now = DateTime::<Utc>::from(SystemTime::now())
-        .format("%Y%m%dT%H%M%SZ")
-        .to_string();
+    let now = OffsetDateTime::now_utc()
+        .format(format_description!(
+            "[year][month][day]T[hour][minute][second]Z"
+        ))
+        .map_err(|_| "Invalid system clock")?;
     sign(request, credentials, &now)
 }
 

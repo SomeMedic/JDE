@@ -286,9 +286,8 @@ fn configure(opts: &Value, url: &Url, secure: bool, id: &str) -> Result<(Client,
         .ok_or("Missing broker address")?
         .trim_matches(['[', ']']);
     let port = url.port().unwrap_or(if secure { 8883 } else { 1883 });
-    let keep = Duration::from_secs(number(opts, "keepAlive", 60, u16::MAX.into())?);
-    if v5 && keep.as_secs() < 5 {
-        // rumqttc's MQTT 5 setter panics on smaller values.
+    let keep = number(opts, "keepAlive", 60, u16::MAX.into())? as u16;
+    if v5 && keep < 5 {
         return Err("MQTT 5 keepAlive must be at least 5 seconds".into());
     }
     let transport = if secure {
