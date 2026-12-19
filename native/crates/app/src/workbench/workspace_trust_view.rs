@@ -125,21 +125,17 @@ impl Workbench {
     /// mainThreadWorkspace.ts `$requestWorkspaceTrust`: WorkspaceTrustRequestHandler's modal dialog. Callers
     /// arriving while a request is open share its answer.
     pub(crate) fn request_workspace_trust(&mut self, options: &Value, window: &mut Window, cx: &mut Context<Self>) -> Outcome {
-        if self.workspace_trust.is_trusted() {
-            return Outcome::Ready(Ok(json!(true)));
-        }
-        let (sender, receiver) = oneshot::channel();
-        self.workspace_trust.requests.push(sender);
-        if self.workspace_trust.requests.len() > 1 || self.workspace_trust.startup_prompt_open {
-            return Outcome::Pending(receiver);
-        }
+        self.request_workspace_trust_if(options, None, |_| true, window, cx)
+    }
+
+    fn workspace_trust_dialog(&self, options: &Value) -> CustomDialog {
         let workspace_language = self.workspace().is_none_or(|workspace| workspace.file.is_some());
         let (message, trust_label) = match workspace_language {
             true => (crate::nls::tr("Do you trust the authors of the files in this workspace?"), crate::nls::tr("Trust Workspace & Continue")),
             false => (crate::nls::tr("Do you trust the authors of the files in this folder?"), crate::nls::tr("Trust Folder & Continue")),
         };
         let details = options["message"].as_str().unwrap_or(crate::nls::tr("A feature you are trying to use may be a security risk if you do not trust the source of the files or folders you currently have open."));
-        let dialog = CustomDialog {
+        CustomDialog {
             icon: "shield",
             message: message.into(),
             detail: None,
@@ -156,13 +152,35 @@ impl Workbench {
                 DialogButton { label: crate::nls::tr("Cancel").into(), detail: None },
             ],
             cancel: Some(2),
-        };
+        }
+    }
+
+    /// An action tied to a specific project or profile can expire while its prompt is open.
+    pub(super) fn request_workspace_trust_if(
+        &mut self,
+        options: &Value,
+        custom: Option<CustomDialog>,
+        current: impl FnOnce(&Self) -> bool + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Outcome {
+        if self.workspace_trust.is_trusted() {
+            return Outcome::Ready(Ok(json!(true)));
+        }
+        let (sender, receiver) = oneshot::channel();
+        self.workspace_trust.requests.push(sender);
+        if self.workspace_trust.requests.len() > 1 || self.workspace_trust.startup_prompt_open {
+            return Outcome::Pending(receiver);
+        }
+        let dialog = custom.unwrap_or_else(|| self.workspace_trust_dialog(options));
+        let cancel = dialog.cancel;
         let answer = self.show_custom_dialog(dialog, cx);
         cx.spawn_in(window, async move |workbench, cx| {
-            let Ok(DialogResult { button, .. }) = answer.await else { return };
+            let button = answer.await.ok().map(|answer| answer.button);
             let _ = workbench.update_in(cx, |workbench, window, cx| match button {
-                0 => workbench.complete_workspace_trust_request(window, cx),
-                1 => {
+                _ if button == cancel || !current(workbench) => workbench.resolve_workspace_trust_requests(Value::Null),
+                Some(0) => workbench.complete_workspace_trust_request(window, cx),
+                Some(1) => {
                     workbench.resolve_workspace_trust_requests(Value::Null);
                     workbench.execute_command(MANAGE_TRUST_COMMAND_ID, Vec::new(), window, cx);
                 }

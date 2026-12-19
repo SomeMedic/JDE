@@ -2,6 +2,13 @@ use super::*;
 use ::jde_modules::{Manifest, Permission, Surface, Text};
 use serde_json::json;
 
+struct Fixture(std::path::PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub(super) fn sample() -> Installed {
     let title = Text {
         en: "Run Sample".into(),
@@ -79,6 +86,230 @@ fn updates_use_version_precedence_instead_of_build_labels() {
     assert!(!manager::newer("1.0.0+build.2", "1.0.0+build.1"));
     assert!(!manager::newer("1.0.0-beta.1", "1.0.0"));
     assert!(!manager::newer("invalid", "1.0.0"));
+}
+
+fn orbit() -> Installed {
+    let mut module = sample();
+    if let Some(key) = manager::orbit_key() {
+        module.public_key = key.into();
+    }
+    module.manifest.id = manager::ORBIT.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module.manifest.permissions = vec![Permission::Interactive];
+    module.manifest.requires.clear();
+    module.manifest.commands[0].id = "open".into();
+    module.manifest.commands[0].surface = Surface::Tab;
+    module
+}
+
+#[test]
+fn orbit_auto_open_requires_the_expected_publisher_and_interactive_command() {
+    let module = orbit();
+    let key = module.public_key.as_str();
+    let eligible =
+        |manifest: &Manifest, pin: Option<&str>| manager::can_open_orbit(manifest, key, pin);
+    assert!(eligible(&module.manifest, Some(key)));
+    assert!(eligible(&module.manifest, None));
+    assert!(!eligible(&module.manifest, Some("different signer")));
+    let mut manifest = module.manifest;
+    manifest.commands[0].surface = Surface::Message;
+    assert!(!eligible(&manifest, Some(key)));
+    manifest.commands[0].surface = Surface::Tab;
+    manifest.permissions.clear();
+    assert!(!eligible(&manifest, Some(key)));
+}
+
+fn restrict_project(w: &mut Workbench) {
+    use crate::workspace_trust::{Startup, WorkspaceTrust};
+    let trust = WorkspaceTrust::new(
+        Arc::new(std::sync::Mutex::new(storage::Storage::in_memory())),
+        Startup {
+            enabled: true,
+            workspace: w.workspace(),
+            empty_window_trusted: false,
+            workspace_storage: &mut w.workspace_storage.lock().unwrap(),
+            user_data: std::path::Path::new(""),
+        },
+    );
+    w.workspace_trust = trust;
+    assert!(!w.workspace_trust.is_trusted());
+}
+
+#[gpui::test]
+fn orbit_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpui::TestAppContext) {
+    use crate::workbench::part_grid::tests::{open, stores};
+    let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
+    let (w, cx) = open(Some(folder), &stores(), app);
+    w.update(cx, |w, _| restrict_project(w));
+    for action in ["cancel", "disable", "profile", "project"] {
+        w.update_in(cx, |w, window, cx| {
+            w.replace_modules(vec![orbit()], window, cx);
+            for _ in 0..2 {
+                w.run_module(manager::ORBIT, "open", json!({}), window, cx);
+            }
+            assert_eq!(w.dialogs.len(), 1);
+            assert_eq!(w.workspace_trust.requests.len(), 1);
+            let prompt = &w.dialogs[0].dialog;
+            assert_eq!(prompt.buttons.len(), 2);
+            assert_eq!(prompt.cancel, Some(1));
+            assert!(prompt.buttons[0].label.contains("Orbit"));
+            assert!(prompt.detail.as_ref().unwrap().contains("theme-defaults"));
+            match action {
+                "disable" => w.replace_modules(
+                    vec![Installed {
+                        enabled: false,
+                        ..orbit()
+                    }],
+                    window,
+                    cx,
+                ),
+                "profile" => w.clear_module_profile(window, cx),
+                "project" => w.folder = None,
+                _ => {}
+            }
+            let button = if action == "cancel" {
+                w.dialogs[0].dialog.cancel.unwrap()
+            } else {
+                0
+            };
+            w.close_custom_dialog(button, cx);
+        });
+        cx.run_until_parked();
+        w.read_with(cx, |w, _| {
+            assert!(!w.workspace_trust.is_trusted(), "{action}");
+            assert!(w.modules.pending_trust.is_none());
+            assert!(w.modules.running.is_none());
+            assert!(w.workspace_trust.requests.is_empty());
+        });
+    }
+}
+
+#[gpui::test]
+fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    use crate::workbench::part_grid::tests::{open, stores};
+    use ::jde_modules::{catalog, package};
+    use std::fs;
+
+    let secret = package::generate_key().unwrap();
+    let key = package::public_key(&secret).unwrap();
+    let home = std::env::temp_dir().join(format!("jde-orbit-install-{}", &key[..16]));
+    fs::create_dir(&home).unwrap();
+    let _fixture = Fixture(home.clone());
+    let folder = home.join("project");
+    fs::create_dir(&folder).unwrap();
+    let (w, cx) = open(Some(folder), &stores(), app);
+    let manager = w.update(cx, |w, _| {
+        restrict_project(w);
+        let user = home.join("User");
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current: storage::profiles::to_profile(
+                "local",
+                "Local",
+                &user,
+                &user,
+                &Default::default(),
+                None,
+            ),
+            workspace: None,
+        });
+        w.module_manager().unwrap()
+    });
+    let manifest = orbit().manifest;
+    let bytes = package::pack(&manifest, b"inert fixture", &secret).unwrap();
+    let index = home.join("orbit.json");
+    fs::write(home.join("orbit.jdemod"), &bytes).unwrap();
+    fs::write(
+        &index,
+        catalog::sign_entry(&manifest, &bytes, "orbit.jdemod", &secret).unwrap(),
+    )
+    .unwrap();
+    let source = index.to_str().unwrap();
+    let run = AtomicBool::new(false);
+    assert!(manager.pinned_local_catalog(source, &key, &run).is_err());
+    manager.add_catalog(source, &key).unwrap();
+    assert!(
+        manager
+            .pinned_local_catalog("orbit.json", &key, &run)
+            .is_err()
+    );
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.pinned_local_catalog(source, &other, &run).is_err());
+    let entry = manager
+        .pinned_local_catalog(source, &key, &run)
+        .unwrap()
+        .remove(0);
+    w.update_in(cx, |w, window, cx| {
+        w.review_module(entry.clone(), window, cx);
+        let dialog = &w.dialogs[0].dialog;
+        assert!(dialog.message.contains(&manifest.version));
+        assert!(dialog.detail.as_ref().unwrap().contains(manager::ORBIT));
+        assert_eq!(
+            dialog.buttons[0].label.contains("Orbit"),
+            manager::orbit_key().is_none()
+        );
+        let cancel = w.dialogs[0].dialog.cancel.unwrap();
+        w.close_custom_dialog(cancel, cx);
+    });
+    cx.run_until_parked();
+    assert!(manager.installed().unwrap().is_empty());
+    // A locally signed preview can also exercise the exact Install Orbit
+    // action from a fresh profile. No release catalog is fetched in tests.
+    let preview = cfg!(feature = "jde-preview")
+        && option_env!("JDE_PREVIEW_ORBIT_INDEX").is_some()
+        && manager::orbit_key().is_some();
+    if preview {
+        manager.remove_catalog(source).unwrap();
+        assert!(manager.sources().unwrap().is_empty());
+        w.update_in(cx, |w, window, cx| w.install_orbit(window, cx));
+        cx.run_until_parked();
+    }
+    w.update_in(cx, |w, window, cx| {
+        if preview {
+            assert_eq!(w.dialogs.len(), 1);
+            assert!(w.dialogs[0].dialog.buttons[0].label.contains("Orbit"));
+        } else {
+            w.review_module(entry, window, cx);
+        }
+        w.close_custom_dialog(0, cx);
+    });
+    cx.run_until_parked();
+    w.update_in(cx, |w, window, cx| {
+        assert_eq!(w.modules.installed.len(), 1);
+        assert!(!w.workspace_trust.is_trusted());
+        if !preview && manager::orbit_key().is_some() {
+            // Our ephemeral test signer differs from the release pin. Explicit
+            // launch is still allowed via the user's own signed catalog.
+            assert!(w.dialogs.is_empty());
+            let picker = w.quick_inputs.current().unwrap().id;
+            w.hide_quick_input_by_id(picker, window, cx);
+            w.run_module(manager::ORBIT, "open", json!({}), window, cx);
+        }
+        assert_eq!(w.dialogs.len(), 1);
+        assert!(w.modules.pending_trust.is_some());
+        assert!(w.modules.running.is_none());
+    });
+    // Simulate another window disabling the package while the prompt is open.
+    // The automatic invocation reaches the real manager but cannot run the fixture.
+    manager.set_enabled(manager::ORBIT, false).unwrap();
+    w.update(cx, |w, cx| w.close_custom_dialog(0, cx));
+    cx.run_until_parked();
+    w.read_with(cx, |w, _| {
+        assert!(w.workspace_trust.is_trusted());
+        assert!(w.modules.pending_trust.is_none());
+        assert!(w.modules.running.is_none());
+        let disabled = errors::describe("Module is disabled");
+        assert_eq!(
+            w.notifications
+                .model
+                .items
+                .iter()
+                .filter(|n| n.message.raw == disabled)
+                .count(),
+            1
+        );
+    });
 }
 
 #[test]
@@ -294,12 +525,6 @@ fn signed_probe_survives_crash(cx: &mut gpui::TestAppContext) {
         &key[..12]
     ));
     fs::create_dir(&home).unwrap();
-    struct Fixture(PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
     let _fixture = Fixture(home.clone());
     let mut manifest = sample().manifest;
     manifest.id = "sample.probe".into();

@@ -43,8 +43,33 @@ pub(super) struct State {
     // counter also prevents startup reads from undoing a later mutation.
     profile: u64,
     inventory: u64,
+    pending_trust: Option<ModuleContext>,
     running: Option<Running>,
     view: Option<interactive::View>,
+}
+
+// An explicit user gesture belongs to the project and module inventory it
+// started in. Never carry it over to a replacement package or another profile.
+struct ModuleContext {
+    profile: u64,
+    inventory: u64,
+    workspace: Option<config::workspace::Workspace>,
+}
+
+impl ModuleContext {
+    fn capture(w: &Workbench) -> Self {
+        Self {
+            profile: w.modules.profile,
+            inventory: w.modules.inventory,
+            workspace: w.workspace().cloned(),
+        }
+    }
+
+    fn matches(&self, w: &Workbench) -> bool {
+        self.profile == w.modules.profile
+            && self.inventory == w.modules.inventory
+            && self.workspace.as_ref() == w.workspace()
+    }
 }
 
 struct Running {
@@ -135,6 +160,7 @@ impl Workbench {
             Outcome::done()
         });
         self.commands.register(CANCEL, |workbench, _, window, cx| {
+            workbench.modules.pending_trust = None;
             if let Some(job) = &workbench.modules.running {
                 job.cancel.store(true, Ordering::Release);
             }
@@ -165,6 +191,7 @@ impl Workbench {
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.modules.profile += 1;
+        self.modules.pending_trust = None;
         if self.modules.view.take().is_some() {
             self.close_module_panel(window, cx);
         }
@@ -385,8 +412,13 @@ impl Workbench {
                     return;
                 }
                 match result {
-                    Ok(value) if !cancelled || !invocation => finish(workbench, value, window, cx),
+                    Ok(value) if !cancelled => finish(workbench, value, window, cx),
                     _ if cancelled => {
+                        // Cancellation may race a successful package commit. Reconcile
+                        // the inventory without showing a picker or starting code.
+                        if !invocation && result.is_ok() {
+                            workbench.load_module_profile(cx);
+                        }
                         workbench.notify(Notification::new(
                             Severity::Info,
                             tr("Module operation cancelled.", "Операция модуля отменена."),
@@ -468,12 +500,67 @@ impl Workbench {
                 )
             })
         {
-            let _ = self.execute_command(
-                super::workspace_trust_view::MANAGE_TRUST_COMMAND_ID,
-                vec![],
+            if self.modules.pending_trust.is_some() || self.modules.running.is_some() {
+                return;
+            }
+            let profile = self.modules.profile;
+            let module = module.to_owned();
+            let dialogs = self.dialogs.len();
+            let custom = self
+                .workspace()
+                .filter(|_| command.id == "open" && rail::is_orbit(installed))
+                .map(review::orbit_trust_dialog);
+            let Outcome::Pending(answer) = self.request_workspace_trust_if(
+                &Value::Null,
+                custom,
+                move |w| {
+                    profile == w.modules.profile
+                        && w.modules
+                            .pending_trust
+                            .as_ref()
+                            .is_some_and(|context| context.matches(w))
+                },
                 window,
                 cx,
-            );
+            ) else {
+                return;
+            };
+            // A shared startup request already owns its own focus policy.
+            if self.dialogs.len() > dialogs {
+                self.guard_destructive_choice(0);
+            }
+            self.modules.pending_trust = Some(ModuleContext::capture(self));
+            cx.spawn_in(window, async move |workbench, cx| {
+                let approved = matches!(answer.await, Ok(Ok(Value::Bool(true))));
+                let _ = workbench.update_in(cx, |w, window, cx| {
+                    if profile != w.modules.profile {
+                        return;
+                    }
+                    let Some(context) = w.modules.pending_trust.take() else {
+                        return;
+                    };
+                    if approved && context.matches(w) && w.workspace_trust.is_trusted() {
+                        w.run_module(&module, &command.id, args, window, cx);
+                    }
+                });
+            })
+            .detach();
+            return;
+        }
+        if command.id == "open"
+            && rail::is_orbit(installed)
+            && self
+                .modules
+                .view
+                .as_ref()
+                .is_some_and(|view| view.orbit && !view.closed)
+            && let Some(panel) = self
+                .webview_panels
+                .panels
+                .iter()
+                .find(|p| crate::webview::is_module_panel(&p.handle))
+        {
+            self.reveal_webview_panel(&panel.handle.clone(), &Value::Null, window, cx);
             return;
         }
         let id = module.to_owned();

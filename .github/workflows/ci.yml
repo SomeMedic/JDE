@@ -25,7 +25,7 @@ defaults:
 # Debug info is most of target/'s size and nothing in CI reads it; without it the Rust caches fit the 10 GB limit.
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
-  # Match the tested Apple Silicon beta profile. Keep the release linker within runner memory.
+  # Match the tested Apple Silicon profile. Keep the release linker within runner memory.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
   CARGO_PROFILE_RELEASE_DEBUG: 0
@@ -140,6 +140,8 @@ jobs:
           for crate in app jde-modules; do
             grep -Fxq "version = \"$version\"" "crates/$crate/Cargo.toml"
           done
+          orbit_version=$(jq -er '.version' ../modules/orbit/module.json)
+          grep -Fxq "version = \"$orbit_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -170,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(jq -er '.jdeVersion' port/product.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || exit 1
           image="JDE-$version-macos-arm64.dmg"
           python3 -B port/tools/test_jde_mac_image.py
           mkdir "$RUNNER_TEMP/dist"

@@ -1,15 +1,19 @@
 # Orbit for JDE
 
-Orbit is the optional API client for JDE on Apple silicon. The editor owns the Modules menu, permissions, tab and profile. A separate Rust process runs the protocols. The tab uses an offline HTML, CSS and JavaScript interface bundled in that executable. Both the editor and Orbit live in this repository. JDE Beta 4 introduces the module manager and supports Orbit 0.3.0.
+Orbit is the optional API client for JDE on Apple silicon. The editor owns the Modules menu, permissions, tab and profile. A separate Rust process runs the protocols. The tab uses an offline HTML, CSS and JavaScript interface bundled in that executable. Both the editor and Orbit live in this repository. JDE 0.1.0 offers Orbit 0.4.0 through its module manager.
 
 ## Install and open
 
-1. Install JDE by dragging it into Applications. Open a trusted local project.
+1. Install JDE by dragging it into Applications. Open a local project.
 2. In a release built with the publisher key, select **Modules → Install Orbit** on the activity bar. JDE retrieves the small signed catalog for this version. Review the publisher, size and permissions before accepting the download.
-3. Choose **Modules → Orbit · API**. Pin it to the activity bar for direct access. Closing the tab ends the process. Switching to a source file keeps the session alive.
-4. Use **Manage JDE Modules** to browse updates, disable, roll back or remove Orbit for this profile. Remove the catalog source too if you no longer want it included in manual update checks.
+3. If the approval button says **Install and Open Orbit**, JDE opens the tab automatically after installation. For a restricted project, review the path and choose **Trust and Open Orbit** only if you trust its authors. Cancelling leaves the project restricted. To open Orbit later, or in Beta 4, choose **Modules → Orbit · API**. You can pin it to the activity bar for direct access. Closing the tab ends the process. Switching to a source file keeps the session alive.
+4. To update Orbit after upgrading JDE, choose **Manage JDE Modules → Browse Catalog and Updates**. The manager also lets you disable, roll back or remove Orbit for this profile. Remove the catalog source too if you no longer want it included in manual update checks.
 
 The Russian equivalents are **Модули**, **Установить Orbit** and **Управление модулями JDE**. A local build without a publisher key uses **Add a Module Source** instead. The editor runs without Orbit and startup does not fetch the module. First-launch module selection is scheduled after several modules are available.
+
+## Navigate the Orbit tab
+
+Open **Collections** to search requests and folders without resizing the editor. Press Enter to open the first match or Escape to dismiss the list. Use the same toolbar for history, the mock server, imports, new requests, environments and settings. The project file tree stays available alongside the tab. When several requests are open, switch between them in the row below the toolbar.
 
 ## Try a request
 

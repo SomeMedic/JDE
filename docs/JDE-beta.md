@@ -1,30 +1,36 @@
 # JDE for Mac
 
-## Public beta 0.1.0-beta.4
+## Stable release 0.1.0
 
-For build 5, open the **Assets** section of [release v0.1.0-beta.4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4). Download `JDE-0.1.0-beta.4-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
+For build 6, open the **Assets** section of [release v0.1.0](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0). Download `JDE-0.1.0-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
 
 | What to check | Details |
 |---|---|
 | Mac | Requires Apple silicon. Choose Apple menu → **About This Mac** and look for an Apple M-series chip. |
-| Operating system | The bundle specifies macOS 13.0 or later. Testing took place on macOS 26.6.2. The build remains untested on a second Mac and on the minimum supported version of macOS. |
+| Operating system | The bundle specifies macOS 13.0 or later. The build remains untested on a second Mac and on the minimum supported version of macOS. |
 | Signing | The build has a local ad hoc signature. It lacks a Developer ID signature and Apple notarization. |
-| Data | The standard JDE app and this beta share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
+| Data | JDE 0.1.0 and previous betas share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
 
 **If you already have JDE installed, [make a backup](#backup) first.** If you have only used JDE Preview, its settings and extensions will not transfer automatically.
 
 ## Installation
 
-1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.0-beta.4-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
+1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.0-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
 2. Open the disk image in Finder and drag `JDE.app` onto the **Applications** shortcut. If Finder asks you to replace an existing copy, follow the [manual update instructions](#manual-update).
 3. Wait for the copy to finish, eject the JDE disk and open the app from **Applications**.
 4. If macOS blocks the app, save the warning text and contact the build author. Leave system security protections enabled.
 
-Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.0-beta.4, build 5**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
+Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.0, build 6**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
 
 ### Optional API client
 
-Beta 4 includes the module manager. Open a trusted project and choose **Modules → Install Orbit**. Review the permissions, then choose **Modules → Orbit · API**. JDE retrieves the signed package from the matching release. No manual download of the catalog or module is required. The [command-line runner](../modules/orbit/CLI.md) is a separate download for people who run collections outside JDE.
+Open a local project, choose **Modules → Install Orbit**, review permissions and select **Install and Open Orbit**. For a restricted project, check the path and choose **Trust and Open Orbit** only if you trust the authors. If you cancel, you can reopen Orbit from **Modules → Orbit · API**.
+
+To update an existing Orbit installation, choose **Manage JDE Modules → Browse Catalog and Updates** in JDE 0.1.0 and review Orbit 0.4.0. JDE fetches the signed package from the matching release. The [command-line runner](../modules/orbit/CLI.md) is a separate download.
+
+### Installing Beta 4
+
+For [Beta 4, build 5](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4), download `JDE-0.1.0-beta.4-macos-arm64.dmg` and its matching checksum. That release offers Orbit 0.3.0. Open it manually after installation from **Modules → Orbit · API**.
 
 ### Installing Beta 3
 

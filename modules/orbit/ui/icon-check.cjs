@@ -102,7 +102,7 @@ async function check(browser) {
     await page.locator('.welcome .primary').click();
     const href = selector => page.locator(selector + ' use').first().getAttribute('href');
     assert.equal(await href('.brand'),'#i-orbit');
-    assert.equal(await href('aside button:has-text("Mock Server")'),'#i-orbit-mock');
+    assert.equal(await href('.topbar .nav-mock'),'#i-orbit-mock');
     assert.equal(await href('.method-button'),'#i-orbit-http');
     await page.locator('.method-button').click();
     const popup = page.locator('dialog.popup');

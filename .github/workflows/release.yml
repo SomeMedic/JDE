@@ -1,5 +1,5 @@
-name: Release JDE beta
-run-name: Release JDE beta from CI ${{ inputs.run_id }}
+name: Release JDE
+run-name: Release JDE from CI ${{ inputs.run_id }}
 
 on:
   workflow_dispatch:
@@ -34,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID" |
             jq -e --arg sha "$GITHUB_SHA" --arg repo "$GH_REPO" '
               .path == ".github/workflows/ci.yml" and .head_repository.full_name == $repo
@@ -62,7 +62,9 @@ jobs:
           set -euo pipefail
           version=$(jq -er '.jdeVersion' port/product.json)
           build=$(jq -er '.release' port/product.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ && "$build" =~ ^[1-9][0-9]*$ ]]
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ && "$build" =~ ^[1-9][0-9]*$ ]] || exit 1
+          prerelease=false
+          if [[ "$version" == *-beta.* ]]; then prerelease=true; fi
           test "$(grep -m1 '^## ' CHANGELOG.md)" = "## $version · build $build"
           image="JDE-$version-macos-arm64.dmg"
           awk '/^## / { if (++section == 2) exit; next } section == 1' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
@@ -73,7 +75,7 @@ jobs:
           sha256sum "$image" | cmp - "$image.sha256"
           test -s orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64.sha256
           sha256sum orbit-run-macos-arm64 | cmp - orbit-run-macos-arm64.sha256
-          printf 'TAG=v%s\nIMAGE=%s\nBUILD=%s\n' "$version" "$image" "$build" >> "$GITHUB_ENV"
+          printf 'TAG=v%s\nIMAGE=%s\nBUILD=%s\nPRERELEASE=%s\n' "$version" "$image" "$build" "$prerelease" >> "$GITHUB_ENV"
       - name: Build the signing tool without access to the release key
         working-directory: native
         run: cargo build --locked -p jde-modules --bin jde-module
@@ -93,7 +95,7 @@ jobs:
           unset JDE_MODULE_SIGNING_KEY
           native/target/debug/jde-module pack modules/orbit/module.json "$dest/jde-orbit" "$key" "$dest/JDE-Orbit.jdemod" |
             jq -e --arg key "$public" '.public_key == $key'
-      - name: Publish a prerelease only after checking every uploaded asset
+      - name: Publish the selected channel only after checking every uploaded asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -102,18 +104,20 @@ jobs:
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
           gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" |
             jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
-          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease --latest=false \
+          channel=(--latest)
+          if [[ "$PRERELEASE" == true ]]; then channel=(--prerelease --latest=false); fi
+          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
             --target "$GITHUB_SHA" --title "JDE ${TAG#v} · macOS Apple Silicon · build $BUILD" \
             --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets |
-            jq -e --arg sha "$GITHUB_SHA" --arg image "$IMAGE" \
+            jq -e --arg sha "$GITHUB_SHA" --arg image "$IMAGE" --argjson prerelease "$PRERELEASE" \
               --arg orbit "sha256:$(sha256sum JDE-Orbit.jdemod | cut -d' ' -f1)" \
               --arg index "sha256:$(sha256sum JDE-Orbit.jdemod.json | cut -d' ' -f1)" \
               --arg cli "sha256:$(sha256sum orbit-run-macos-arm64 | cut -d' ' -f1)" \
               --arg cli_sum "sha256:$(sha256sum orbit-run-macos-arm64.sha256 | cut -d' ' -f1)" \
               --arg dmg "sha256:$(sha256sum "$IMAGE" | cut -d' ' -f1)" \
               --arg sum "sha256:$(sha256sum "$IMAGE.sha256" | cut -d' ' -f1)" '
-              .isDraft and .isPrerelease and .targetCommitish == $sha and (.assets | length) == 6
+              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 6
               and any(.assets[]; .name == "orbit-run-macos-arm64" and .digest == $cli)
               and any(.assets[]; .name == "orbit-run-macos-arm64.sha256" and .digest == $cli_sum)
               and any(.assets[]; .name == "JDE-Orbit.jdemod" and .digest == $orbit)
@@ -121,6 +125,10 @@ jobs:
               and any(.assets[]; .name == $image and .digest == $dmg)
               and any(.assets[]; .name == ($image + ".sha256") and .digest == $sum)'
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release edit "$TAG" --tag "$TAG" --target "$GITHUB_SHA" --draft=false --prerelease --latest=false
+          gh release edit "$TAG" --tag "$TAG" --target "$GITHUB_SHA" --draft=false "${channel[@]}"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" --json url,isDraft,isPrerelease |
+            jq -er --argjson prerelease "$PRERELEASE" 'select(.isDraft == false and .isPrerelease == $prerelease) | .url' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$PRERELEASE" == false ]]; then
+            test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TAG"
+          fi

@@ -26,7 +26,7 @@ async function check(browser) {
     const saved = async () => (await latest('persist')).state;
     const submit = () => page.locator('dialog .primary').click();
     const paste = async input => {
-        await page.locator('.sidehead .tool').nth(1).click();
+        await page.locator('.nav-import').click();
         await page.locator('dialog textarea').fill(typeof input === 'string' ? input : JSON.stringify(input));
         await submit();
     };
@@ -53,7 +53,7 @@ async function check(browser) {
     assert.equal(anonymousRequests[0].body,'');
     assert.equal(anonymousRequests[0].examples,undefined);
     assert.deepEqual(anonymousRequests[0].params.map(v=>v.value),['','']);
-    await page.locator('.sidehead .tool').nth(1).click();
+    await page.locator('.nav-import').click();
     await page.locator('dialog textarea').fill(JSON.stringify(archive));
     await page.getByLabel('Include HAR payloads').check();
     await submit();
@@ -215,10 +215,12 @@ async function check(browser) {
     assert.equal(paths.requests[0].examples[1].body,'');
     assert.equal(paths.variables[1].on,false);
     assert(!JSON.stringify(paths).includes('private-'));
+    await page.locator('.nav-collections').click();
     assert.equal(await page.locator('.tree .folder').count(),3);
     await page.locator('.tree .folder').first().click();
     assert.equal(await page.locator('.tree .leaf').count(),1);
     await page.locator('.tree .folder').first().click();
+    await page.keyboard.press('Escape');
     await page.locator('.page .tabs button').filter({hasText:'Examples'}).click();
     await page.locator('summary').first().click();
     assert.equal(await page.locator('details .sample').first().innerText(),'{"visible":true}');
@@ -256,12 +258,14 @@ async function check(browser) {
     assert(!JSON.stringify(again).includes('private-'));
     await init();
     await paste(again);
+    await page.locator('.nav-collections').click();
     await page.locator('.tree .leaf').nth(1).click();
     await page.locator('.send').click();
     const plain = await latest('run');
     assert.equal(plain.request.url,'https://example.test/items/two?filter=global');
     assert.deepEqual(plain.request.headers,{'X-State':'global'});
     await post({kind:'result',id:plain.id,status:200,body:''});
+    await page.locator('.nav-collections').click();
     await page.locator('.tree .collection').first().click();
     await page.locator('.page .tabs button').filter({hasText:'Authorization'}).click();
     await page.getByLabel('Collection or folder').selectOption({index:2});
@@ -277,6 +281,7 @@ async function check(browser) {
     await approve();
     await page.getByLabel('Collection or folder').selectOption({index:2});
     await approve();
+    await page.locator('.nav-collections').click();
     await page.locator('.tree .leaf').first().click();
     await page.locator('.request-panel .tabs button').filter({hasText:'Scripts'}).click();
     await approve();

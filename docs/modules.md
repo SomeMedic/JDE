@@ -1,12 +1,14 @@
 # JDE modules and Rust SDK
 
-JDE Beta 4 for macOS includes the module manager. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE 0.1.0 for macOS includes the module manager. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
 ## Install Orbit
 
 On Apple silicon, a release with a configured publisher key offers **Modules → Install Orbit**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Orbit](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
+
+**Install and Open Orbit** combines the first installation and the request to open the editor. Project trust remains a separate decision. If the project is restricted, check the project path before accepting **Trust and Open Orbit**. Canceling at this point keeps the installed module and leaves the project restricted. Switching projects or profiles interrupts the pending launch. Selecting a running Orbit instance returns to its existing tab.
 
 ## Use the manager
 

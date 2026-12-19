@@ -6,26 +6,26 @@
 
 ## Where we are today
 
-**[JDE 0.1.0-beta.4, build 5](CHANGELOG.md) is in public beta for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. The beta uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.0, build 6](CHANGELOG.md) is the first stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
-We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal for the beta is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred the stable release, Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
+We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
 **Agreed goals** include a standalone core IDE, ten modules available as separate downloads, a choice of tools on first launch, and first-party extensions and modules written in Rust wherever practical. Our priority platforms are macOS and Windows.
 
-**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. The first module is available for beta testing.
+**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. The first module is available as a separate download.
 
 ## Next steps
 
 | Phase | Work | How we’ll verify it |
 | --- | --- | --- |
-| 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in the beta. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
+| 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in JDE. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
 | 2. JDE identity | The main build uses the JDE application name, the `jde` command, the `~/.jde` profile, and its own product version. | Check names in Finder, the UI, the CLI, and error reports. Verify that upgrades and rollbacks preserve the profile, projects, and extensions. |
-| 4. Modules and SDK | Beta 4 includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
+| 4. Modules and SDK | JDE includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
 | 6–11. Optional tools | Start with the API client, then Git and the AI agent. Follow with data, infrastructure and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
 | 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
 | 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
 
-Phase numbers are stable references. The table follows the current order of work. Beta 4 ships the module manager. Orbit is the first of ten planned optional tools.
+Phase numbers are stable references. The table follows the current order of work. JDE ships the module manager. Orbit is the first of ten planned optional tools.
 
 ### Current interface work
 
@@ -93,7 +93,7 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 ### Phase 6. JDE API · Orbit
 
-[Orbit](modules/orbit/README.md) 0.3.0 ships separately from the editor and has its own Rust workspace in this repository. It includes HTTP, GraphQL, socket and streaming transports, gRPC, message brokers, MCP, data requests, collections, environments and response checks. This version includes nested collections, a sandbox for approved scripts, response visualizations, local mock servers, bounded loopback load tests and a [terminal runner](modules/orbit/CLI.md). The module guide lists protocol limits, remaining compatibility gaps and release prerequisites. The editor provides the shared Modules menu and a per-profile optional pin. A first-launch picker remains deferred until more tools are ready.
+[Orbit](modules/orbit/README.md) 0.4.0 ships separately from the editor and has its own Rust workspace in this repository. It includes HTTP, GraphQL, socket and streaming transports, gRPC, message brokers, MCP, data requests, collections, environments and response checks. This version includes nested collections, a sandbox for approved scripts, response visualizations, local mock servers, bounded loopback load tests and a [terminal runner](modules/orbit/CLI.md). The module guide lists protocol limits, remaining compatibility gaps and release prerequisites. The editor provides the shared Modules menu and a per-profile optional pin. A first-launch picker remains deferred until more tools are ready.
 
 **Acceptance test.** Create a request to a local service, use an environment variable, check the response, and save the collection. Run it again in another profile with that profile’s keys. Verify that exporting the collection leaves secrets in the original profile.
 

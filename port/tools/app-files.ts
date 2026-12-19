@@ -281,7 +281,7 @@ export async function installNodeGyp() {
 
 // Finder requires three numeric components. Keep the beta label in JDE and the CLI.
 export function macBundleVersion(version: string): string {
-	const parts = /^(\d+\.\d+\.\d+)(?:-beta\.[1-9]\d*)?$/.exec(version);
+	const parts = /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-beta\.[1-9]\d*)?$/.exec(version);
 	if (!parts) throw new Error('Expected a numeric JDE version or a numbered beta');
 	return parts[1];
 }

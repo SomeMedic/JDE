@@ -41,6 +41,7 @@ body:
       description: Find the version in About JDE.
       options:
         # release-options:start
+        - "0.1.0 - latest"
         - "0.1.0-beta.4"
         - "0.1.0-beta.3"
         - "0.1.0-beta.2"
@@ -79,4 +80,4 @@ body:
     attributes:
       label: JDE environment (optional)
       description: Include the build number, UI language, extensions and any non-default settings related to the issue.
-      placeholder: e.g. build 5, English interface, no extensions, default settings
+      placeholder: e.g. build 6, English interface, no extensions, default settings

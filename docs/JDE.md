@@ -1,12 +1,12 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.0-beta.4, build 5** is a [public beta for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4). [Install from a DMG, update or roll back](JDE-beta.md) · [What's in the beta](../CHANGELOG.md).
+**JDE 0.1.0, build 6** is the [first stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0). [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
 
 Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
 ## Running JDE locally
 
-After installation, launch `/Applications/JDE.app`. If you follow the build instructions below, the app is in `output/JDE.app`. To check the version of that build, run `output/JDE.app/Contents/Resources/app/bin/jde --version` from the repository root. The beta uses your existing main JDE profile. JDE does not copy your RSCode profile automatically. To import selected data, [preview the changes and migrate to a new folder](../port/tools/jde-migrate/README.md).
+After installation, launch `/Applications/JDE.app`. If you follow the build instructions below, the app is in `output/JDE.app`. To check the version of that build, run `output/JDE.app/Contents/Resources/app/bin/jde --version` from the repository root. JDE uses your existing main JDE profile. JDE does not copy your RSCode profile automatically. To import selected data, [preview the changes and migrate to a new folder](../port/tools/jde-migrate/README.md).
 
 The local ad hoc signature lets you verify the app's integrity on the build machine. Verifying the developer's identity for distribution and obtaining Apple notarization require a separate signature. The update channel is disabled. Before rolling back, quit JDE and save a separate copy of your user data. Restoring the previous app alone leaves the profile unchanged.
 
@@ -86,7 +86,7 @@ python3 -B port/tools/jde-recovery-check output/JDE.app --report output/recovery
 python3 -B port/tools/jde-verify output/JDE.app
 ```
 
-To test upgrading from installed build 1 to the beta and rolling back, quit JDE and run the following commands in order. The upgrade script uses copies of the apps, a temporary profile, a test extension and drafts. The input script requires Accessibility permission in macOS. It sends keystrokes only to the running test process and measures the time until the extension event, excluding the time to present the frame on screen.
+To test upgrading from installed build 1 to the new build and rolling back, quit JDE and run the following commands in order. The upgrade script uses copies of the apps, a temporary profile, a test extension and drafts. The input script requires Accessibility permission in macOS. It sends keystrokes only to the running test process and measures the time until the extension event, excluding the time to present the frame on screen.
 
 ```sh
 python3 -B port/tools/jde-beta-upgrade /Applications/JDE.app output/JDE.app --report output/upgrade.json
@@ -99,7 +99,11 @@ The packager verifies profile identity, the signature, native modules and TypeSc
 
 ### Version and profiles
 
-In `port/product.json`, `jdeVersion` specifies the product version and `release` specifies the build number. The `version` field (`1.150.0`) sets Code-OSS API compatibility. In beta reports, use `0.1.0-beta.4` and build `5`. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.0` and build `6`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+
+JDE and Orbit use [Semantic Versioning](https://semver.org/) independently. Write three numbers without leading zeros. A compatible fix increments the patch number (JDE `0.1.1` or Orbit `0.4.1`). A new feature increments the minor number and resets the patch number (JDE `0.2.0` or Orbit `0.5.0`, then `0.6.0`).
+
+The stable download channel and public API stability are separate milestones. During `0.x` development, increment the minor number for breaking changes and document the migration. Release `1.0.0` when the public API is defined and ready for a compatibility commitment. After that, breaking changes require a major version bump, starting with `2.0.0`.
 
 The main build enables `jde-ui` by default and stores data in `~/.jde`. The [separate Preview app](../port/preview/README.md) uses the same interface, its own identifier and `~/.jde-preview`. In a new workspace folder, JDE creates `.jde`. For existing projects, JDE reads settings from `.vscode`, `.vsrustium`, `.rscode` and `.jde` in that order. Later entries take precedence for each key. Existing task and debug files stay in place.
 
@@ -137,13 +141,13 @@ python3 port/tools/jde-stack/run.py "$bin" --extensions "$TEST_OUTPUT/lang/exten
 python3 port/tools/jde-stack/run.py "$bin" --sdk --report "$TEST_OUTPUT/sdk.json"
 ```
 
-The `jde-verify` script checks the local signature, migration, core workflows, Git worktrees, recovery and large files. Any failure stops packaging. Distribution also requires SDK and debugger checks, manual integration tests and a trusted signature. Pushing a commit does not trigger a release.
+The `jde-verify` script checks the local signature, migration, core workflows, Git worktrees, recovery and large files. Any failure stops packaging. Check the SDK and debugger and run manual integration tests before distribution. The public DMG contains an ad hoc signed app. Developer ID signing and notarization remain pending. Pushing a commit does not trigger a release.
 
-### Releasing a beta
+### Publishing a release
 
 Configure the [Orbit signing identity](../modules/orbit/README.md#publish-from-this-repository) before building the release candidate. The editor embeds the public key from the repository variable. Only the signing step receives the private key from Actions secrets.
 
-1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app and module manager versions in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use the format `0.1.0-beta.4` for betas. Never reuse a published tag.
+1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app and module manager versions in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use `X.Y.Z` for stable releases and `X.Y.Z-beta.N` for betas. The workflow adds the `v` tag prefix. Never reuse a published tag.
 2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image, terminal runner, checksums, tested Orbit binary and public key for seven days. If the artifacts expire, rerun CI for the current commit.
-3. In GitHub Actions, choose [Release JDE beta](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
-4. In GitHub Releases, verify the **Pre-release** status, tag, commit and all six assets (DMG, terminal runner, their two checksums, signed Orbit package and signed catalog). Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the prerelease and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.
+3. In GitHub Actions, choose [Release JDE](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
+4. In GitHub Releases, verify the channel (**Latest** for stable releases or **Pre-release** for betas), tag, commit and all six assets (DMG, terminal runner, their two checksums, signed Orbit package and signed catalog). Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the release and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.

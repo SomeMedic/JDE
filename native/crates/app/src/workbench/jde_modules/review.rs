@@ -5,7 +5,7 @@ use gpui::{Context, Window};
 use serde_json::Value;
 
 use super::super::dialog_view::{CustomDialog, DialogButton, DialogInput, DialogResult};
-use super::{Workbench, tr};
+use super::{ModuleContext, Workbench, manager, tr};
 
 fn button(label: &str) -> DialogButton {
     DialogButton {
@@ -30,6 +30,27 @@ pub(super) fn dialog(
         buttons: vec![button(primary), button(tr("Cancel", "Отмена"))],
         cancel: Some(1),
     }
+}
+
+pub(super) fn orbit_trust_dialog(workspace: &config::workspace::Workspace) -> CustomDialog {
+    let location = workspace.file.as_deref().or_else(|| {
+        workspace
+            .folders
+            .first()
+            .and_then(|folder| folder.local_path())
+    });
+    let path = location
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| workspace.label());
+    let warning = tr(
+        "Trust enables tasks, debugging and extensions that can run code in this project. Continue only if you trust its authors.",
+        "Доверие разрешит запуск задач, отладку и работу расширений, которые могут выполнять код проекта. Продолжайте, только если доверяете его авторам.",
+    );
+    dialog(
+        tr("Do You Trust This Project?", "Вы доверяете этому проекту?"),
+        format!("{path}\n\n{warning}"),
+        tr("Trust and Open Orbit", "Доверять и открыть Orbit"),
+    )
 }
 
 pub(super) fn input(placeholder: &str, value: &str) -> DialogInput {
@@ -257,7 +278,11 @@ impl Workbench {
             ),
             None => format!("{name} · {}", manifest.version),
         };
-        let accept = if current.is_some() {
+        let open = current.is_none()
+            && manager::can_open_orbit(manifest, &entry.public_key, manager::orbit_key());
+        let accept = if open {
+            tr("Install and Open Orbit", "Установить и открыть Orbit")
+        } else if current.is_some() {
             tr("Approve and Update", "Разрешить и обновить")
         } else {
             tr("Approve and Install", "Разрешить и установить")
@@ -267,15 +292,44 @@ impl Workbench {
             package_detail(manifest, &entry.public_key, Some(entry.size)),
             accept,
         );
+        let context = ModuleContext::capture(self);
         self.module_dialog(
             prompt,
             move |w, _, window, cx| {
+                if !context.matches(w)
+                    || (open
+                        && w.modules
+                            .installed
+                            .iter()
+                            .any(|m| m.manifest.id == manager::ORBIT))
+                {
+                    return;
+                }
                 w.module_job(
                     Some((tr("Installing module…", "Установка модуля…").into(), false)),
                     move |manager, cancel, _| {
-                        manager.install(&entry, &entry.manifest.permissions, cancel)
+                        let package =
+                            manager.install(&entry, &entry.manifest.permissions, cancel)?;
+                        let sources = if open { None } else { Some(manager.sources()?) };
+                        Ok((package, manager.installed()?, sources))
                     },
-                    |w, _, window, cx| w.open_modules(window, cx),
+                    move |w, (package, installed, sources), window, cx| {
+                        let resume = context.matches(w);
+                        w.replace_modules(installed, window, cx);
+                        if !resume {
+                            return;
+                        }
+                        if let Some(sources) = sources {
+                            w.module_home(sources, window, cx);
+                        } else if package.enabled
+                            && package.previous.is_none()
+                            && w.modules.installed.contains(&package)
+                        {
+                            w.run_module(manager::ORBIT, "open", serde_json::json!({}), window, cx);
+                        } else {
+                            w.notify_warning(super::errors::describe("unknown_module"));
+                        }
+                    },
                     window,
                     cx,
                 );

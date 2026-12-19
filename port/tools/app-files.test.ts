@@ -15,7 +15,8 @@ test('JDE betas keep their label outside the numeric Finder version and stay off
 		expect(displayVersion(product)).toBe('0.1.0-beta.1');
 		expect(macBundleVersion(product.jdeVersion)).toBe('0.1.0');
 		expect(macBundleVersion('1.0.0')).toBe('1.0.0');
-		for (const version of ['0.1.0-beta.', '0.1.0-beta.0', '0.1.0-foo', '0.1.0/../junk', '0.1']) {
+		expect(macBundleVersion('0.2.3242341')).toBe('0.2.3242341');
+		for (const version of ['0.1.0-beta.', '0.1.0-beta.0', '0.1.0-foo', '0.1.0/../junk', '0.1', '0.1.0.6', '00.1.0', '0.01.0', '0.1.00']) {
 			expect(() => macBundleVersion(version)).toThrow();
 		}
 		const archive = join(dir, 'JDE-0.1.0-beta.1-darwin-arm64.zip');

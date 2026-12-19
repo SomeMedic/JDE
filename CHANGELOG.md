@@ -1,5 +1,23 @@
 # JDE changelog
 
+## 0.1.0 · build 6
+
+JDE 0.1.0 is the first stable release for Apple silicon Macs running macOS 13 or later. This release brings [Orbit 0.4.0](https://github.com/SomeMedic/JDE/blob/v0.1.0/modules/orbit/README.md) into the editor's existing layout. Orbit remains an optional download.
+
+### Work with APIs in the editor
+
+- Open collections from the Orbit toolbar, search for a request and return to the editor without keeping a second sidebar open.
+- Choose **Modules → Install Orbit**, review permissions and select **Install and Open Orbit**. If the project is restricted, check the folder path before choosing **Trust and Open Orbit**. Only trust projects whose authors you trust.
+- JDE opens Orbit once the required approvals are in place. Cancelling the trust prompt leaves the folder restricted. Switching projects or profiles cancels the pending launch.
+
+### Install or update
+
+1. [Back up your profile](https://github.com/SomeMedic/JDE/blob/v0.1.0/docs/JDE-beta.md#backup). JDE uses the same `~/.jde` directory as Beta 4.
+2. Download `JDE-0.1.0-macos-arm64.dmg` and its `.sha256` file from **Assets**. Run `shasum -a 256 -c JDE-0.1.0-macos-arm64.dmg.sha256` in the download folder. After an `OK` result, quit JDE and drag the app into Applications. Updates are manual.
+3. Already using Orbit? In the new JDE, choose **Manage JDE Modules → Browse Catalog and Updates** and review the update to 0.4.0. JDE downloads the signed module and catalog for you. The [terminal runner](https://github.com/SomeMedic/JDE/blob/v0.1.0/modules/orbit/CLI.md) is a separate download.
+
+The app is signed ad hoc. It lacks a Developer ID signature and Apple notarization, so macOS may block the first launch.
+
 ## 0.1.0-beta.4 · build 5
 
 Beta 4 brings optional native modules to JDE. The editor works on its own. Install [Orbit 0.3.0](https://github.com/SomeMedic/JDE/blob/v0.1.0-beta.4/modules/orbit/README.md) when you want to test APIs alongside your code.

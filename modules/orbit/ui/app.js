@@ -4,7 +4,7 @@
 
 const bridge = window.acquireVsCodeApi();
 const post = (action, data = {}) => bridge.postMessage({ action, ...data });
-const side = document.querySelector('aside');
+const libraryPanel = document.querySelector('#library');
 const main = document.querySelector('main');
 const dialog = document.querySelector('dialog');
 const toast = document.querySelector('output');
@@ -28,7 +28,7 @@ const sessions = new Map();
 const collapsed = new Set();
 const documents = [];
 let locale, profile, state, connections, page, active, selected, batch, toastTimer;
-let filter, search, navMode, section, revision = 0;
+let filter, section, revision = 0;
 const t = (ru, en) => locale === 'ru' ? ru : en;
 const currentEnv = () => state.environments.find(e => e.id === state.environment) || state.environments[0];
 const collection = id => state.collections.find(c => c.id === id);
@@ -296,9 +296,7 @@ function initialize(message) {
     const cutoff = Date.now() - state.settings.historyDays * 86400000;
     state.history = state.history.filter(h => h.time > cutoff);
     page = 'welcome';
-    navMode = 'library';
-    search = '';
-    filter = { environment: '', method: '', days: 0 };
+    filter = { search: '', environment: '', method: '', days: 0 };
     render();
 }
 
@@ -368,8 +366,6 @@ function navigate(next, c) {
     page = next;
     section = 'requests';
     if (c) selected = c;
-    navMode = page === 'history' ? 'history' : 'library';
-    document.body.classList.remove('drawer');
     render();
 }
 function newRequest() {
@@ -407,36 +403,77 @@ function environmentMenu(anchor) {
     }, e === currentEnv(), 'layers')), el('hr'), choice(t('Все окружения','All Environments'), () => navigate('environments'), false,'symbol-variable'),
     choice(t('Создать окружение','New Environment'), () => environmentDialog(), false,'add'));
 }
-function render() {
-    const query = input(search, t('Найти запрос','Find a request'), value => { search = value; renderTree(); }, 'search', t('Найти запрос','Find a request'));
+function closeLibrary(restoreFocus = false) {
+    if (libraryPanel.hidden) return;
+    libraryPanel.hidden = true;
+    libraryPanel.replaceChildren();
+    const trigger = main.querySelector('.nav-collections');
+    trigger?.setAttribute('aria-expanded','false');
+    if (restoreFocus) trigger?.focus();
+}
+function openLibrary() {
+    const trigger = main.querySelector('.nav-collections');
+    if (!trigger) return;
+    if (!libraryPanel.hidden) return libraryPanel.querySelector('input').select();
+    const find = t('Найти запрос или коллекцию','Find a request or collection');
+    const query = input('',find,renderTree,'search',find);
     query.id = 'filter';
-    const brand = button([icon('orbit',27),el('b', '', 'Orbit')], () => navigate('welcome'), 'brand');
-    const nav = tabs([['library',t('Коллекции','Collections')],['history',t('История','History')]], navMode, mode => {
-        if (mode === 'history') navigate(mode);
-        else if (state.collections.length) navigate('collection',state.collections[0]);
-        else navigate('welcome');
-    });
-    side.replaceChildren(
-        box('line sidehead', brand, space(), tool('add', nameOf({}), newRequest),
-            tool('desktop-download',t('Импорт','Import'),importDialog),
-            tool('new-folder', t('Новая коллекция','New Collection'), () => collectionDialog())),
-        button([icon('layers'),span('truncate',currentEnv().name),space(),span('dot mint'),icon('chevron-down',13)], event => environmentMenu(event.currentTarget), 'env'),
-        box('line search', icon('search',15), query, el('kbd','','⌘F')), nav, box('tree'),
-        button([mockLabel(),space(),mock.id && span('dot mint')], () => navigate('mock'), 'row', protocolGlyph('mock')),
-        button([t('Окружения','Environments'),space(),icon('chevron-right',13)], () => navigate('environments'), 'row', 'symbol-variable'),
-        button(t('Настройки Orbit','Orbit Settings'), () => navigate('settings'), 'row','settings'));
+    query.onkeydown = event => {
+        if (event.isComposing || event.ctrlKey || event.metaKey) return;
+        const first = libraryPanel.querySelector('.leaf') || libraryPanel.querySelector('.collection');
+        if (first && event.key === 'Enter') { event.preventDefault(); first.click(); }
+        else if (first && event.key === 'ArrowDown') { event.preventDefault(); first.focus(); }
+    };
+    libraryPanel.replaceChildren(
+        box('line search',icon('search',15),query,el('kbd','','esc')),
+        box('tree'),
+        box('line library-actions',
+            button(t('Новая коллекция','New Collection'), () => { closeLibrary(true); collectionDialog(); }, 'bare mint','new-folder'),
+            space(),button(t('Импорт','Import'), () => { closeLibrary(true); importDialog(); },'bare','desktop-download')));
+    libraryPanel.hidden = false;
+    trigger.setAttribute('aria-expanded','true');
     renderTree();
-    const actions = [tool('menu', t('Библиотека','Library'), () => document.body.classList.toggle('drawer'))];
+    query.focus();
+}
+function toolbar() {
+    const nav = (id, glyph, title, action, tail) => {
+        const node = labelled(button([span('nav-title',title),tail],action,'nav-item nav-' + id,glyph),title);
+        if (id === page || (id === 'collections' && page === 'collection')) node.setAttribute('aria-current','page');
+        return node;
+    };
+    const label = t('Коллекции','Collections');
+    const trigger = nav('collections','layers',label,() => libraryPanel.hidden ? openLibrary() : closeLibrary(true),icon('chevron-down',13));
+    trigger.setAttribute('aria-controls',libraryPanel.id);
+    trigger.setAttribute('aria-expanded','false');
+    libraryPanel.setAttribute('aria-label',label);
+    const env = labelled(button([span('dot mint'),span('truncate',currentEnv().name),icon('chevron-down',13)],
+        event => environmentMenu(event.currentTarget),'env'),envLabel() + ' · ' + currentEnv().name);
+    const settingsButton = tool('settings',t('Настройки Orbit','Orbit Settings'),() => navigate('settings'));
+    if (page === 'settings') settingsButton.setAttribute('aria-current','page');
+    const bar = el('nav','line topbar',
+        trigger,libraryPanel,
+        nav('history','history',t('История','History'),() => navigate('history')),
+        nav('mock',protocolGlyph('mock'),mockLabel(),() => navigate('mock'),mock.id && span('dot mint')),
+        space(),nav('import','desktop-download',t('Импорт','Import'),importDialog),
+        nav('new','add',nameOf({}),newRequest),span('divider'),env,settingsButton);
+    bar.setAttribute('aria-label','Orbit');
+    return bar;
+}
+function render() {
+    closeLibrary();
+    const actions = [];
+    if (!['request','welcome'].includes(page) && !documents.length)
+        actions.push(button('Orbit',() => navigate('welcome'),'bare mint','orbit'));
     if (documents.length && (page !== 'request' || documents.length > 1)) {
         actions.push(box('open-tabs', documents.map(d => box('line doc' + (active === d && page === 'request' ? ' sel' : ''),
             button([method(d.r), span('truncate',nameOf(d.r)), d.dirty && span('dot')], () => { active = d; navigate('request'); }, 'bare'),
             tool('close',t('Закрыть','Close'), () => closeDoc(d))))));
     }
     if (batch && page !== 'runner') actions.push(button(t('Запуск','Runner'), () => navigate('runner'), 'bare', 'run-all'));
-    actions.push(space(), button(currentEnv().name, event => environmentMenu(event.currentTarget), 'bare', 'layers'), tool('add', nameOf({}), newRequest));
-    const head = box('line topbar' + (actions.length === 4 ? ' compact-only' : ''), actions);
     const content = {welcome, mock:mockPage, request: editor, collection: collectionPage, environments, history: historyPage, settings, runner}[page]();
-    main.replaceChildren(head, content);
+    const header = [toolbar()];
+    if (actions.length) header.push(box('line docbar',actions));
+    main.replaceChildren(...header,content);
     if (page === 'request') showResult(active);
     main.querySelector('.doc.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -477,20 +514,25 @@ function grouped(c) {
     return root.children;
 }
 function renderTree() {
-    const tree = side.querySelector('.tree');
+    if (libraryPanel.hidden) return;
+    const search = libraryPanel.querySelector('#filter').value.trim().toLowerCase();
+    const tree = libraryPanel.querySelector('.tree');
+    const scrollTop = tree.scrollTop;
     tree.replaceChildren();
-    const match = value => String(value).toLowerCase().includes(search.toLowerCase());
-    const toggle = id => { if (!collapsed.delete(id)) collapsed.add(id); renderTree(); };
-    if (navMode === 'history') {
-        for (const h of state.history) {
-            if (match(h.request.url + ' ' + h.request.name)) tree.append(button([method(h.request), span('truncate',h.request.name || h.request.url),space(),
-                span('dot ' + (h.ok ? 'mint' : 'red')),span('small',timestamp(h.time))], () => historyDialog(h), 'row'));
-        }
-    } else for (const c of state.collections) {
+    const match = value => String(value).toLowerCase().includes(search);
+    const toggle = id => {
+        if (!collapsed.delete(id)) collapsed.add(id);
+        renderTree();
+        [...tree.querySelectorAll('[data-fold]')].find(row => row.dataset.fold === id)?.focus({preventScroll:true});
+    };
+    for (const c of state.collections) {
         const matches = r => match([r.name,r.url,r.folder,methodName(r)].join(' '));
         if (!match(c.name) && !c.requests.some(matches) && !list(c.folders).some(f=>match(f.name))) continue;
         const folded = collapsed.has(c.id) && !search;
-        tree.append(box('line group',tool(folded ? 'chevron-right' : 'chevron-down',c.name,() => toggle(c.id)),
+        const fold = tool(folded ? 'chevron-right' : 'chevron-down',c.name,() => toggle(c.id));
+        fold.dataset.fold = c.id;
+        fold.setAttribute('aria-expanded',String(!folded));
+        tree.append(box('line group',fold,
             button([icon('layers',18), span('truncate',c.name)], () => navigate('collection', c), 'collection'),
             space(), tool('play', t('Запуск коллекции','Collection Runner'), () => startRunner(c)),
             tool('ellipsis', t('Действия','Actions'), event => collectionMenu(event.currentTarget, c))));
@@ -507,24 +549,33 @@ function renderTree() {
                         span('truncate',node.folder.name),space(),span('small',node.count)], () => toggle(key),'row folder');
                     row.style.paddingLeft = 22 + indent + 'px';
                     row.title = node.path;
+                    row.dataset.fold = key;
                     row.setAttribute('aria-expanded',String(!closed));
                     tree.append(row);
                     if (!closed) draw(node.children,depth+1);
                     continue;
                 }
                 const r = node.request;
-                const on = page === 'request' && active.r.id === r.id;
-                const row = button([method(r),span('truncate', r.name),space(),on && icon('ellipsis',15)], () => openRequest(r,c), 'row leaf' + (on ? ' sel' : ''));
-                row.style.paddingLeft = 30 + indent + 'px';
+                const on = page === 'request' && active.collectionId === c.id && active.r.id === r.id;
+                const row = button([method(r),span('truncate', r.name),space(),on && icon('check',15)], () => openRequest(r,c), 'row leaf' + (on ? ' sel' : ''));
+                row.style.paddingLeft = 40 + indent + 'px';
+                row.style.setProperty('--guide',21 + indent + 'px');
                 tree.append(row);
             }
         };
         draw(grouped(c),0);
     }
+    tree.scrollTop = scrollTop;
     if (!tree.childElementCount) {
-        if (search) tree.append(box('empty',mascot(2020),heading(t('Ничего не нашёл','No results')),button(t('Сбросить поиск','Clear Search'), () => { search = ''; render(); },'bare mint','close')));
-        else if (navMode === 'library') tree.append(button(t('Создать запрос','New Request'),newRequest,'row','add'),button(t('Импортировать','Import'),importDialog,'row','cloud-download'));
-        else tree.append(hint(t('История пуста','No history yet')));
+        const clear = () => {
+            const field = libraryPanel.querySelector('#filter');
+            field.value = '';
+            renderTree();
+            field.focus();
+        };
+        if (search) tree.append(box('empty',mascot(2020),heading(t('Ничего не нашёл','No results')),button(t('Сбросить поиск','Clear Search'),clear,'bare mint','close')));
+        else tree.append(button(t('Создать запрос','New Request'),newRequest,'row','add'),
+            button(t('Открыть пример Kepler API','Explore the Kepler API sample'),sample,'row','layers'));
     }
 }
 const collectionEnv = c => state.environments.find(e => e.id === c.environment);
@@ -716,7 +767,7 @@ function editor() {
         try { openRequest(fromCurl(pasted),null,true); } catch (e) { notify(e.message); }
     };
     const trail = c ? [icon('layers'),button(c.name,() => navigate('collection',c),'bare truncate'),
-        r.folder && span('truncate','›  ' + r.folder),span('truncate','›  ' + nameOf(r))] : [icon('orbit',22),span('truncate', r.name || 'Orbit')];
+        r.folder && span('truncate','›  ' + r.folder),span('truncate','›  ' + nameOf(r))] : [labelled(button(icon('orbit',22),() => navigate('welcome'),'brand'),'Orbit'),span('truncate',r.name || nameOf(r))];
     const more = anchor => popup(anchor,
         choice(t('Дублировать','Duplicate'), () => openRequest(r,c,true),false,'copy'),
         choice(t('Экспорт','Export'), () => exportDialog(c || {...library(nameOf(r)), requests:[r]}),false,'export'),
@@ -749,7 +800,9 @@ function editor() {
     sash.onkeydown = event => {
         if (!event.key.startsWith('Arrow')) return;
         event.preventDefault();
-        setRatio(d.ratio + (['ArrowDown','ArrowRight'].includes(event.key) ? 0.05 : -0.05));
+        const pane = panes.firstElementChild;
+        const ratio = horizontal() ? pane.offsetWidth / panes.clientWidth : pane.offsetHeight / panes.clientHeight;
+        setRatio(ratio + (['ArrowDown','ArrowRight'].includes(event.key) ? 0.05 : -0.05));
         d[d.split ? 'horizontalRatio' : 'verticalRatio'] = d.ratio;
     };
     const root = box('editor',reqHead,addressLine,panes);
@@ -2711,7 +2764,7 @@ async function receive(message) {
         if (state.settings.recordBodies && session.canRecordBody && size(message.body) <= 8192 && !protectedText.test(message.body)) entry.body = message.body;
         state.history.unshift(entry);
         saveState();
-        renderTree();
+        if (page === 'history') render();
     }
     if (done) done(d.result);
     else showResult(d);
@@ -3306,15 +3359,22 @@ function response(d) {
 function historyPage() {
     const options = prop => Object.fromEntries(state.history.map(h => [prop(h),prop(h)]));
     const change = key => value => { filter[key] = value; render(); };
-    const filtered = state.history.filter(h => (!filter.environment || h.environment === filter.environment)
+    const filtered = () => state.history.filter(h => (!filter.search || [h.request.url,h.request.name].join(' ').toLowerCase().includes(filter.search.toLowerCase()))
+        && (!filter.environment || h.environment === filter.environment)
         && (!filter.method || methodName(h.request) === filter.method) && (!+filter.days || h.time > Date.now() - filter.days * 86400000));
+    const rows = box('history-results',historyRows(filtered()));
+    const find = t('Найти запрос','Find a request');
+    const query = input(filter.search,find,value => {
+        filter.search = value;
+        rows.replaceChildren(historyRows(filtered()));
+    },'search',find);
     return box('page',title('history',t('История запросов','Request History'),profile,trash(() => confirmRemoval(t('Очистить историю?','Clear History?'),
         t('Коллекции останутся в профиле.','Saved collections will stay in this profile.'), () => { state.history = []; saveState(); render(); }))),
-        box('line wrap filters',
+        box('line wrap filters',query,
             select({'':t('Все методы','All methods'),...options(h => methodName(h.request))},filter.method,'Method',change('method')),
             select({'':t('Все окружения','All environments'), ...options(h => h.environment)},filter.environment,envLabel(),change('environment')),
             select({0:t('Всё время','All time'),1:t('Сутки','Past day'),7:t('За неделю','Past week')},filter.days,'Time',change('days'))),
-        historyRows(filtered));
+        rows);
 }
 function historyRows(items) {
     const rows = box('history');
@@ -4604,7 +4664,11 @@ function codeDialog(d) {
 }
 window.addEventListener('keydown', event => {
     if (!state || dialog.open || event.isComposing) return;
-    if (event.key === 'Escape') return document.body.classList.remove('drawer');
+    if (event.key === 'Escape' && !libraryPanel.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        return closeLibrary(true);
+    }
     if (!event.metaKey && !event.ctrlKey) {
         if (event.key === 'Enter' && event.target.matches('.url')) run(active);
         return;
@@ -4614,12 +4678,16 @@ window.addEventListener('keydown', event => {
     else if (event.code === 'KeyN') newRequest();
     else if (event.code === 'KeyI') importDialog();
     else if (event.code === 'KeyS' && page === 'request') saveRequest(active);
-    else if (event.code === 'KeyF') { document.body.classList.add('drawer'); side.querySelector('input').focus(); }
+    else if (event.code === 'KeyF') openLibrary();
     else return;
     event.preventDefault();
     event.stopPropagation();
 });
-main.addEventListener('pointerdown',() => document.body.classList.remove('drawer'));
+function dismissLibrary(event) {
+    if (!libraryPanel.hidden && !dialog.open && !event.target.closest('#library, .nav-collections, dialog')) closeLibrary();
+}
+window.addEventListener('pointerdown',dismissLibrary);
+window.addEventListener('focusin',dismissLibrary);
 window.addEventListener('message',event => {
     if (event.data && typeof event.data === 'object') receive(event.data);
 });

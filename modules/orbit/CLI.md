@@ -4,7 +4,7 @@
 
 ## Run a collection
 
-On an Apple silicon Mac, download `orbit-run-macos-arm64` and `orbit-run-macos-arm64.sha256` from the same [JDE release](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4). In the download directory, run `shasum -a 256 -c orbit-run-macos-arm64.sha256`. Continue only if it reports OK. Run `chmod +x orbit-run-macos-arm64` and `./orbit-run-macos-arm64 --help`. Use that path in place of `orbit-run` below. The binary has an ad hoc signature and lacks Apple notarization.
+On an Apple silicon Mac, download `orbit-run-macos-arm64` and `orbit-run-macos-arm64.sha256` from the same [JDE release](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0). In the download directory, run `shasum -a 256 -c orbit-run-macos-arm64.sha256`. Continue only if it reports OK. Run `chmod +x orbit-run-macos-arm64` and `./orbit-run-macos-arm64 --help`. Use that path in place of `orbit-run` below. The binary has an ad hoc signature and lacks Apple notarization.
 
 Alternatively, build from the Orbit module directory with `cargo build --locked --release --bin orbit-run`. The binary is in the Cargo target directory under `release/orbit-run`.
 

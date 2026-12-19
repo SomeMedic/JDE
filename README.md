@@ -8,17 +8,19 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.0-beta.4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0-beta.4)** · Public beta for Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.4/JDE-0.1.0-beta.4-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0-beta.4/JDE-0.1.0-beta.4-macos-arm64.dmg.sha256)
+**[JDE 0.1.0](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0)** · Stable · build 6 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0/JDE-0.1.0-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0/JDE-0.1.0-macos-arm64.dmg.sha256)
 
-JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. The beta uses your main `~/.jde` profile. Back it up before replacing the app.
+JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
 [Install, update, or roll back](docs/JDE-beta.md) · [Release notes](CHANGELOG.md)
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
-## What's new in Beta 4
+## What's new in JDE 0.1.0
 
-JDE now runs optional native modules. Open a trusted project and choose **Modules → Install Orbit** to add [Orbit 0.3.0](modules/orbit/README.md), an API client for HTTP, GraphQL, WebSocket, gRPC and more. Review the permissions, then open **Modules → Orbit · API**. The editor downloads Orbit only if you choose to install it.
+[Orbit 0.4.0](modules/orbit/README.md) lets you test HTTP, GraphQL, WebSocket and gRPC APIs in an editor tab. Search collections from the toolbar without keeping a second sidebar open. Choose **Modules → Install Orbit** and review the permissions. JDE opens the tab as soon as you approve the installation and trust the project.
+
+If you already use Orbit, choose **Manage JDE Modules → Browse Catalog and Updates** after upgrading JDE. The editor works without the module.
 
 Import a collection, send requests, inspect JSON, run approved scripts or start a local mock server. Use the separate [orbit-run command](modules/orbit/CLI.md) to run HTTP collections in a terminal and export JSON, JUnit XML or HTML reports. To build a module of your own, start with the [Rust SDK guide](docs/modules.md).
 
@@ -235,7 +237,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. On request, a separate [release workflow](.github/workflows/release.yml) uses the verified image and Orbit binary from the same successful run. It signs Orbit and publishes the DMG, checksum, optional module and catalog together in one GitHub prerelease. See [Releasing a beta](docs/JDE.md#releasing-a-beta).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums, signed Orbit package and signed catalog together. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

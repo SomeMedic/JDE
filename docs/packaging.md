@@ -60,7 +60,7 @@ What it needs, by name. No private key and no password is in the repository; `po
 | `vsrustium-notary` | A `notarytool` keychain profile on the build machine, stored once with `xcrun notarytool store-credentials`. It holds the Apple ID, the team and an app-specific password. |
 | `FOREIGN_IDENTITY` | Environment variable of `port/tools/update-check` only: a second signing identity, for the update that must be refused. |
 
-The macOS CI job signs JDE ad hoc using `--local`. The manual beta workflow uses the run token for GitHub Releases. Neither workflow uses a Developer ID, notarization credentials or a personal access token.
+The macOS CI job signs JDE ad hoc using `--local`. The manual release workflow uses the run token for GitHub Releases. Neither workflow uses a Developer ID, notarization credentials or a personal access token.
 
 **Trap:** the login keychain stays locked in an ssh session, so codesign with a Developer ID fails there with `errSecInternalComponent`. `inGuiSession` in `port/tools/package-app` writes the commands to a `.command` file that Terminal opens in the GUI session and waits for its exit code. A build machine with no user logged in at the screen cannot sign with a Developer ID.
 
@@ -94,7 +94,7 @@ The helper is the app's own executable: `app/src/main.rs` hands `app/src/update/
 
 ## What a release needs
 
-For JDE betas, follow the [release checklist](JDE.md#releasing-a-beta). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful run for the same master SHA, verifies both assets and publishes a prerelease. It never writes an update feed.
+Follow the [JDE release checklist](JDE.md#publishing-a-release). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful run for the current `master` commit. It verifies all six assets before publishing a stable release or beta. JDE updates are manual. The workflow leaves the update feed untouched.
 
 ### Legacy distribution with an update feed
 

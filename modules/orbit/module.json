@@ -1,6 +1,6 @@
 {
   "id": "jde.orbit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "protocol": 1,
   "jde": ">=0.1.0-beta.4, <0.2.0",
   "os": "macos",

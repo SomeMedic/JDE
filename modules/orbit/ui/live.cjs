@@ -85,7 +85,7 @@ module.exports = async function live(browser, binary) {
             assert.deepEqual(observed,[[undefined,undefined],['yes','orbit=live']]);
             await page.locator('.script-code').fill('console.log(1)');
             await page.getByText('Scripts disabled',{exact:true}).waitFor();
-            await page.locator('aside').getByText('Mock Server').click();
+            await page.locator('.nav-mock').click();
             await page.getByText('New Example').click();
             await page.locator('dialog .primary').click();
             await page.getByText('New Example').click();
@@ -120,7 +120,7 @@ module.exports = async function live(browser, binary) {
                     name,id:'id-'+name,request:{method:'GET',url:base+'/'+name}
                 }))
             };
-            await page.locator('.sidehead .tool').nth(1).click();
+            await page.locator('.nav-import').click();
             await page.locator('dialog textarea').fill(JSON.stringify(collection));
             await page.locator('dialog .primary').click();
             await page.locator('main .tabs').getByText('Scripts',{exact:true}).click();

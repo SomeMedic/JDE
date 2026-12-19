@@ -2,7 +2,7 @@
 //! Picking a package only opens its review. No executable runs during discovery.
 use super::{Manager, Workbench, tr};
 use crate::quick_input::{self, Item, Kind, QuickInput};
-use ::jde_modules::{Entry, Setting};
+use ::jde_modules::{Entry, Manifest, Permission, Setting, Surface};
 use gpui::{Context, Window};
 use semver::Version;
 use serde_json::Value;
@@ -15,6 +15,18 @@ pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
         .map(str::trim)
         .filter(|key| !key.is_empty())
+}
+
+// Catalog entries have already been verified against the user's source pin.
+// Builds with a bundled key also require Orbit to match that specific signer.
+pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
+    manifest.id == ORBIT
+        && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
+        && manifest
+            .commands
+            .iter()
+            .any(|c| c.id == "open" && c.surface == Surface::Tab)
+        && manifest.permissions.contains(&Permission::Interactive)
 }
 
 pub(super) fn install_orbit_title() -> &'static str {
@@ -90,13 +102,34 @@ impl Workbench {
         let Some(key) = orbit_key().filter(|_| self.offers_orbit_install()) else {
             return;
         };
+        let context = super::ModuleContext::capture(self);
         self.module_job(
             Some((
                 tr("Checking the Orbit Release…", "Проверка выпуска Orbit…").into(),
                 false,
             )),
-            move |manager, cancel, _| manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel),
-            |w, entry, window, cx| w.review_module(entry, window, cx),
+            move |manager, cancel, _| {
+                #[cfg(feature = "jde-preview")]
+                if let Some(source) = option_env!("JDE_PREVIEW_ORBIT_INDEX") {
+                    // Like the release catalog, a local build's index is added
+                    // only on explicit Install. Never overwrite another pin.
+                    if !std::path::Path::new(source).is_absolute() {
+                        return Err("catalog_mismatch".into());
+                    }
+                    manager.add_catalog(source, key)?;
+                    return manager
+                        .pinned_local_catalog(source, key, cancel)?
+                        .into_iter()
+                        .find(|entry| can_open_orbit(&entry.manifest, &entry.public_key, Some(key)))
+                        .ok_or_else(|| "catalog_mismatch".into());
+                }
+                manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel)
+            },
+            move |w, entry, window, cx| {
+                if context.matches(w) && w.offers_orbit_install() {
+                    w.review_module(entry, window, cx);
+                }
+            },
             window,
             cx,
         );

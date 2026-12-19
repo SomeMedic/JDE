@@ -429,6 +429,24 @@ fn pin_orbit(
 }
 
 impl crate::Manager {
+    /// Read one explicitly pinned local catalog without subscribing the profile
+    /// or contacting other sources. Fetch rechecks the pin after user review.
+    pub fn pinned_local_catalog(
+        &self,
+        source: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<Entry>, String> {
+        check_cancel(cancel)?;
+        let key = hex(verifying_key(key)?.as_bytes());
+        if !Path::new(source).is_absolute() || read_pins(&self.root)?.get(source) != Some(&key) {
+            return Err("Module source is no longer trusted".into());
+        }
+        let mut catalog = entries(&self.root, source, &key, cancel)?;
+        catalog.retain(|entry| self.store.supports(&entry.manifest));
+        Ok(catalog)
+    }
+
     /// Only the explicit Install Orbit action subscribes a profile. Fetch the
     /// signed index alone and return one compatible entry for normal review.
     pub fn orbit_release(
