@@ -210,7 +210,8 @@ jobs:
           shasum -a 256 jde-orbit > jde-orbit.sha256
           runner="$RUNNER_TEMP/orbit-target/release/orbit-run"
           codesign --verify --strict "$runner"
-          "$runner" --help | grep -q 'orbit-run COLLECTION'
+          # Consume all output: grep -q can close the pipe before Rust finishes printing.
+          "$runner" --help | grep -F 'orbit-run COLLECTION' > /dev/null
           cp "$runner" "$RUNNER_TEMP/dist/orbit-run-macos-arm64"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 orbit-run-macos-arm64 > orbit-run-macos-arm64.sha256
