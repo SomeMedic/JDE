@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, atomic::Ordering};
 
 pub(super) struct View {
-    module: String,
-    pub(super) orbit: bool,
+    pub(super) module: String,
+    pub(super) handle: String,
     input: ViewInput,
     pub(super) closed: bool,
 }
@@ -28,12 +28,19 @@ impl Workbench {
                 input,
                 reply,
             } => {
+                if !self.modules.running.as_ref().is_some_and(|job| {
+                    job.invocation
+                        && job.module.as_deref() == Some(&module)
+                        && !job.cancel.load(Ordering::Acquire)
+                }) {
+                    let _ = reply.try_send(Err("invalid_frame".into()));
+                    return;
+                }
                 let result = self.open_module_panel(&title, &html, window, cx);
-                if result.is_ok() {
+                if let Ok(handle) = &result {
                     self.modules.view = Some(View {
-                        orbit: module == super::manager::ORBIT
-                            && self.modules.installed.iter().any(super::rail::is_orbit),
                         module,
+                        handle: handle.clone(),
                         input,
                         closed: false,
                     });
@@ -46,7 +53,7 @@ impl Workbench {
                         self.close_notification(key, window, cx);
                     }
                 }
-                let _ = reply.try_send(result);
+                let _ = reply.try_send(result.map(|_| ()));
             }
             Event::PostMessage { message, reply } => {
                 let _ = reply.try_send(self.post_module_panel(message));
@@ -55,16 +62,24 @@ impl Workbench {
         }
     }
 
-    pub(in crate::workbench) fn module_panel_closed(&mut self, cx: &mut Context<Self>) {
-        if let Some(view) = &mut self.modules.view {
-            view.closed = true;
-            self.cancel_module_invocation();
-            cx.notify();
+    pub(in crate::workbench) fn module_panel_closed(
+        &mut self,
+        handle: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(cancel) = self.modules.panel_invocation(handle) {
+            self.with_module_session(&cancel, |w| {
+                if let Some(view) = &mut w.modules.view {
+                    view.closed = true;
+                }
+                cancel.store(true, Ordering::Release);
+                cx.notify();
+            });
         }
     }
 
-    fn view_notice(&mut self, body: &str) {
-        let _ = self.post_module_panel(json!({"kind":"notice","body":body}));
+    pub(super) fn view_notice(&mut self, handle: &str, body: &str) {
+        let _ = self.post_module_panel_to(handle, json!({"kind":"notice","body":body}));
     }
 
     pub(in crate::workbench) fn module_panel_event(
@@ -83,9 +98,13 @@ impl Workbench {
             return;
         }
         let module = view.module.clone();
+        let handle = view.handle.clone();
         let cancel = Arc::clone(&job.cancel);
         let action = message["action"].as_str().unwrap_or_default();
         match action {
+            "relay_open_file" | "relay_open_external" | "relay_open_project" => {
+                self.relay_native_action(action, &message, window, cx);
+            }
             "export" => {
                 let Some(body) = message["body"].as_str().map(String::from) else {
                     return;
@@ -124,14 +143,17 @@ impl Workbench {
                         .await;
                     let _ = this.update(cx, |this, _| {
                         if !cancel.load(Ordering::Acquire) {
-                            this.view_notice(if result.is_ok() {
-                                tr("Exported", "Экспорт завершён")
-                            } else {
-                                tr(
-                                    "Export failed. Choose a new filename.",
-                                    "Не удалось сохранить. Выберите новое имя файла.",
-                                )
-                            });
+                            this.view_notice(
+                                &handle,
+                                if result.is_ok() {
+                                    tr("Exported", "Экспорт завершён")
+                                } else {
+                                    tr(
+                                        "Export failed. Choose a new filename.",
+                                        "Не удалось сохранить. Выберите новое имя файла.",
+                                    )
+                                },
+                            );
                         }
                     });
                 })
@@ -218,12 +240,12 @@ impl Workbench {
                                 }
                                 match outcome {
                                     Ok(connections) => {
-                                        let _ = this.post_module_panel(json!({
+                                        let _ = this.post_module_panel_to(&handle, json!({
                                             "kind": "connections",
                                             "connections": connections
                                         }));
                                     }
-                                    Err(_) => this.view_notice(tr(
+                                    Err(_) => this.view_notice(&handle, tr(
                                         "Could not update Keychain. Check the connection name and HTTPS origin.",
                                         "Не удалось обновить связку ключей. Проверьте имя и HTTPS-адрес.",
                                     )),
@@ -237,10 +259,13 @@ impl Workbench {
             }
             _ => {
                 if view.input.send(message).is_err() {
-                    self.view_notice(tr(
-                        "The module is busy. Try again.",
-                        "Модуль занят. Повторите попытку.",
-                    ));
+                    self.view_notice(
+                        &handle,
+                        tr(
+                            "The module is busy. Try again.",
+                            "Модуль занят. Повторите попытку.",
+                        ),
+                    );
                 }
             }
         }

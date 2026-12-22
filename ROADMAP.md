@@ -6,13 +6,13 @@
 
 ## Where we are today
 
-**[JDE 0.1.0, build 6](CHANGELOG.md) is the first stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.1, build 7](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
 **Agreed goals** include a standalone core IDE, ten modules available as separate downloads, a choice of tools on first launch, and first-party extensions and modules written in Rust wherever practical. Our priority platforms are macOS and Windows.
 
-**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. The first module is available as a separate download.
+**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. Orbit and Relay are available as separate downloads.
 
 ## Next steps
 
@@ -97,9 +97,9 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 **Acceptance test.** Create a request to a local service, use an environment variable, check the response, and save the collection. Run it again in another profile with that profile’s keys. Verify that exporting the collection leaves secrets in the original profile.
 
-### Phase 7. JDE Git
+### Phase 7. JDE Git · Relay
 
-**Inspired by GitHub Desktop and GitKraken.** We’ll add a commit graph and tools to manage branches, stage individual hunks, resolve conflicts, and review pull requests. The built-in Git tools and the module must show the same index and repository state.
+**[Relay 0.1.0](modules/relay/README.md) ships as an optional download for JDE 0.1.1.** The compact interface keeps the project tree in JDE, details on the left and changes with the commit draft on the right, with one-pane navigation in narrow windows. It covers repository setup, branches, partial commits, history editing, conflicts, stashes, tags and pull requests. The built-in Git tools and the module use the same index and working tree. Disposable-repository, signed executable, localization and browser interaction checks cover the implemented paths; [operating limits](modules/relay/README.md#operating-limits) and live hosting/account validation remain explicit. Full GitHub Desktop parity is a continuing goal.
 
 **Acceptance test.** Create a branch from a task or by hand, split changes into two commits, resolve a conflict, push the branch, and open a pull request. Disable the module with work still in progress and continue using the built-in tools.
 

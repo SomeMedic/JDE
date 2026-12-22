@@ -1,5 +1,22 @@
 # JDE changelog
 
+## 0.1.1 · build 7
+
+JDE 0.1.1 adds [Relay 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.1/modules/relay/README.md), an optional Git client for Apple silicon Macs. Orbit 0.4.0 remains compatible and available as a separate download. Both modules are excluded from the base installation.
+
+- Add the optional Relay Git client with its own signed package and host Git capability. Review text and raster-image diffs, stage files, hunks or lines, prepare commits, manage branches, history, stashes and tags, resolve conflicts, and work with GitHub pull requests.
+- Keep Orbit and Relay in independent editor sessions and continue module opening after installation and trust approval.
+- Keep interactive module commands responsive during Git and HTTPS jobs, retain bounded errors without closing the protocol, and support offline raster-image comparisons.
+- Integrate Relay into JDE's work area with one compact toolbar, consistent Changes/History pane order, narrow-window navigation and shared interface typography. Interface font changes also update open embedded views without changing editor or terminal metrics.
+- Expose element-hosted module and extension panels through macOS accessibility while preserving native JDE controls and overlay hit testing.
+- Verify both optional module binaries in CI and publish their signed packages and catalogs alongside the tested JDE disk image. Release dispatch remains manual.
+
+### Install or update
+
+Back up the existing profile, quit JDE, verify `JDE-0.1.1-macos-arm64.dmg.sha256`, and replace the app using the [installation guide](https://github.com/SomeMedic/JDE/blob/v0.1.1/docs/JDE-beta.md). This release keeps the main `~/.jde` profile. Choose **Modules → Install Relay**, review its Git, network, connection and interactive permissions, and trust only a project whose authors you trust. JDE opens the module after the required approvals. Existing Orbit installations can stay on 0.4.0.
+
+GitHub connections are optional and remain in the host's macOS Keychain. Local checks use disposable repositories and synthetic credentials; they do not establish full GitHub Desktop parity or validate every private GitHub Enterprise deployment. See [Relay's operating limits](https://github.com/SomeMedic/JDE/blob/v0.1.1/modules/relay/README.md#operating-limits). The app remains ad hoc signed, without Developer ID signing or Apple notarization. Updates are manual.
+
 ## 0.1.0 · build 6
 
 JDE 0.1.0 is the first stable release for Apple silicon Macs running macOS 13 or later. This release brings [Orbit 0.4.0](https://github.com/SomeMedic/JDE/blob/v0.1.0/modules/orbit/README.md) into the editor's existing layout. Orbit remains an optional download.

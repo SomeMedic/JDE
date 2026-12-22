@@ -23,7 +23,7 @@ mod tests;
 
 /// An input channel is valid only for the job which opened it. Keeping a tab alive
 /// cannot keep the process pipes open after the invocation ends.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ViewInput(std::sync::Weak<std::sync::mpsc::SyncSender<jde_module_sdk::HostFrame>>);
 
 impl ViewInput {
@@ -328,4 +328,13 @@ fn private_dir(path: &Path) -> Result<()> {
         .recursive(true)
         .create(path)
         .map_err(|_| "invalid_directory".into())
+}
+
+#[cfg(test)]
+#[test]
+fn default_view_input_is_closed_and_carries_no_process_authority() {
+    assert_eq!(
+        ViewInput::default().send(serde_json::json!({"action":"probe"})),
+        Err("view_closed".into())
+    );
 }

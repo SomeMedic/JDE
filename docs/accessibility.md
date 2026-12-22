@@ -30,6 +30,8 @@ This guide expands on [JDE's architecture](../ARCHITECTURE.md). The reference im
 
 GPUI builds an AccessKit tree from the elements of each frame and hands it to the platform adapter. The architecture is the module header of `native/vendor/gpui-fast/crates/gpui/src/window/a11y.rs`; the guide is the Accessibility chapter of the GPUI documentation it links to.
 
+On macOS, element-backed WebKit panels also expose their native HTML accessibility tree through `app/src/webview/macos/accessibility.rs::register`; the GPUI tree remains available alongside it. Panels hidden behind another tab or covered by a host menu or modal are excluded, and hit testing respects both the visible native clip and GPUI overlays at the queried point. This bridge does not add native trees for legacy `Native::new` or `ClipView` hosts such as notebook outputs or editor insets. Changes to this boundary need a live macOS AX check of both native controls and HTML controls, including focus, hidden tabs and open host dialogs; the pure visibility and clipping tests alone do not prove that integration.
+
 **Invariant:** an element is a node of the tree only when it has an id and a role: `div().id(..).role(Role::Button)`. An element with one of the two missing does not exist for VoiceOver, however it looks.
 
 **Invariant:** the id of a node stays the same across frames while it stands for the same thing. A screen reader takes a new id for a removed node plus an added one and announces it. Key a row by what it shows when the list reorders, and keep ids unique within a frame.

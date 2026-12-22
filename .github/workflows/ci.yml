@@ -82,6 +82,7 @@ jobs:
           deny="$RUNNER_TEMP/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny"
           "$deny" --manifest-path native/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/orbit/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/relay/Cargo.toml --locked check advisories
 
   # clippy::undocumented_unsafe_blocks and the leftover lints of native/Cargo.toml, every rustc warning denied.
   # Runs with upstream-mode=source (no pnpm/node_modules/build-exthost) and its own warm Rust cache.
@@ -142,6 +143,19 @@ jobs:
           done
           orbit_version=$(jq -er '.version' ../modules/orbit/module.json)
           grep -Fxq "version = \"$orbit_version\"" "$manifest"
+      - name: Check the optional Relay workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/relay-target"
+          manifest=../modules/relay/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -p jde-relay -- --check
+          cargo clippy --locked --manifest-path "$manifest" --workspace --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest" --workspace
+          for script in ../modules/relay/ui/*.js ../modules/relay/ui/*.cjs; do node --check "$script"; done
+          node --test ../modules/relay/ui/model.test.cjs
+          relay_version=$(jq -er '.version' ../modules/relay/module.json)
+          grep -Fxq "version = \"$relay_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -192,6 +206,8 @@ jobs:
           codesign --verify --strict "$JDE_ORBIT_BIN"
           cargo test --locked -p jde-modules --test orbit -- --ignored --exact orbit_signed_interactive_roundtrip
           cp "$JDE_ORBIT_BIN" "$RUNNER_TEMP/dist/jde-orbit"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-orbit > jde-orbit.sha256
           runner="$RUNNER_TEMP/orbit-target/release/orbit-run"
           codesign --verify --strict "$runner"
           "$runner" --help | grep -q 'orbit-run COLLECTION'
@@ -199,6 +215,18 @@ jobs:
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 orbit-run-macos-arm64 > orbit-run-macos-arm64.sha256
           printf '%s' "$JDE_MODULE_PUBLIC_KEY" > "$RUNNER_TEMP/dist/orbit.pub"
+      - name: Verify the exact Relay binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/relay/Cargo.toml --target-dir "$RUNNER_TEMP/relay-target" -p jde-relay
+          export JDE_RELAY_BIN="$RUNNER_TEMP/relay-target/release/jde-relay"
+          codesign --verify --strict "$JDE_RELAY_BIN"
+          cargo test --locked -p jde-modules --test relay -- --ignored --exact relay_signed_interactive_roundtrip
+          cp "$JDE_RELAY_BIN" "$RUNNER_TEMP/dist/jde-relay"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-relay > jde-relay.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

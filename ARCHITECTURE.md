@@ -37,6 +37,8 @@ Extensions start more processes (git, language servers). Those are children of t
 
 The [module manager and SDK](docs/modules.md) are independent of the extension host. The workbench loads signed declarations for the active profile in the background. Only a user gesture or a delegated request for an enabled command starts a module process. `jde-modules/src/runtime.rs::Session` owns the command stack. Each child has its own sandbox, bounded pipes, cancellation and lifetime. The broker performs privileged operations and the workbench owns the views. The host never links a downloaded module into the JDE binary.
 
+Relay uses `jde-modules/src/broker/git.rs::handle` for fixed Git operations and `jde-modules/src/runtime/git_jobs.rs::GitJobs` for invocation-owned background jobs. The workbench keeps a distinct module view, cancellation flag and event route per invocation. A shared module menu does not imply shared script origins or message handles. The independently built executable in `modules/relay/src/main.rs::Session` owns presentation and bounded review state; it cannot construct a host command line or read a connection token.
+
 ## Code map
 
 ### Crates

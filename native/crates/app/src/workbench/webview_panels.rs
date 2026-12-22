@@ -343,7 +343,11 @@ impl Workbench {
             }
             // GPUI draws what it paints later over an element's view (macOS): only a native view placed over GPUI hides.
             let element = panel.has_element();
-            panel.covered = !element && (covered || modal.as_ref().is_some_and(|modal| !panel.covers(modal)));
+            let obscured = covered || modal.as_ref().is_some_and(|modal| !panel.covers(modal));
+            panel.covered = !element && obscured;
+            if let Some(webview) = &panel.webview {
+                webview.set_accessibility_blocked(!shown || obscured);
+            }
             let handoff = panel.release_on_focus_change(shown, gpui_focused, element);
             match (&panel.webview, shown) {
                 (Some(webview), true) if panel.covered => webview.hide(),
@@ -501,8 +505,8 @@ impl Workbench {
             }
             match event.channel.as_str() {
                 "webview-ready" | "did-focus" | "did-blur" => {}
-                "onmessage" => return self.receive_module_panel_message(&event.data, window, cx),
-                "module-load-failed" | "fatal-error" | "no-csp-found" => return self.module_panel_failed(window, cx),
+                "onmessage" => return self.receive_module_panel_message(&event.id, &event.data, window, cx),
+                "module-load-failed" | "fatal-error" | "no-csp-found" => return self.module_panel_failed(&event.id, window, cx),
                 _ => return,
             }
         }
@@ -675,8 +679,8 @@ impl Workbench {
         self.webview_panels.panels = open;
         self.release_hidden_webview_panels();
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        if closed.iter().any(|panel| webview::is_module_panel(&panel.handle)) {
-            self.module_panel_closed(_cx);
+        for panel in closed.iter().filter(|panel| webview::is_module_panel(&panel.handle)) {
+            self.module_panel_closed(&panel.handle, _cx);
         }
         let closed: Vec<WebviewPanel> = closed.into_iter().filter(|panel| panel.is_extensions()).collect();
         for panel in &closed {
@@ -827,7 +831,10 @@ impl Workbench {
 
     pub(super) fn webview_styles(&self) -> Value {
         let label = self.color_themes.iter().find(|entry| entry.settings_id == self.theme.settings_id).map_or(self.theme.settings_id.clone(), |entry| entry.label.clone());
-        webview::theme_data(&self.theme, &label, &self.setting("editor"), self.setting("accessibility.underlineLinks") == true, self.is_motion_reduced())
+        let styles = webview::theme_data(&self.theme, &label, &self.setting("editor"), self.setting("accessibility.underlineLinks") == true, self.is_motion_reduced());
+        #[cfg(feature = "jde-ui")]
+        let styles = self.ui_font.webview_styles(styles);
+        styles
     }
 
     /// webviewIconManager.ts: the dark icon for dark and high contrast themes, the light one otherwise.

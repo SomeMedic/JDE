@@ -25,13 +25,17 @@ const MAX_ENTRIES: usize = 256;
 const RELEASES: &str = "https://github.com/SomeMedic/JDE/releases/download/v";
 const ORBIT_INDEX: &str = "JDE-Orbit.jdemod.json";
 const ORBIT_FILE: &str = "JDE-Orbit.jdemod";
+const RELAY_INDEX: &str = "JDE-Relay.jdemod.json";
+const RELAY_FILE: &str = "JDE-Relay.jdemod";
 
 fn orbit_source(url: &str) -> bool {
+    release_source(url, ORBIT_INDEX)
+}
+
+fn release_source(url: &str, index: &str) -> bool {
     url.strip_prefix(RELEASES)
         .and_then(|path| path.split_once('/'))
-        .is_some_and(|(version, file)| {
-            file == ORBIT_INDEX && semver::Version::parse(version).is_ok()
-        })
+        .is_some_and(|(version, file)| file == index && semver::Version::parse(version).is_ok())
 }
 
 #[derive(Debug, Clone)]
@@ -205,7 +209,9 @@ fn download_command(source: &str, url: &str, limit: usize) -> Command {
     // GitHub release assets use redirects, to reach GitHub's HTTPS asset CDN.
     let mut command = Command::new("/usr/bin/curl");
     command.env_clear().arg("-q");
-    if orbit_source(source) && (url == source || source.strip_suffix(".json") == Some(url)) {
+    if (orbit_source(source) || release_source(source, RELAY_INDEX))
+        && (url == source || source.strip_suffix(".json") == Some(url))
+    {
         command.args(["--location", "--proto-redir", "=https", "--max-redirs", "4"]);
     }
     command
@@ -327,7 +333,22 @@ pub fn sources(root: &Path) -> Result<Vec<(String, String)>, String> {
 enum Change {
     Add(String),
     Remove,
-    Orbit { key: String, add_if_missing: bool },
+    Builtin {
+        index: &'static str,
+        key: String,
+        add_if_missing: bool,
+    },
+}
+
+struct CatalogLock(File);
+
+impl Drop for CatalogLock {
+    fn drop(&mut self) {
+        // A concurrent process spawn can inherit this open file description
+        // before exec closes its descriptor. Closing our File alone would leave
+        // the lock held by that copy after this transaction has finished.
+        let _ = self.0.unlock();
+    }
 }
 
 fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> {
@@ -345,11 +366,13 @@ fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> 
         .open(path)
         .map_err(io_err)?;
     lock.try_lock().map_err(|_| "Catalog settings are busy")?;
+    let _lock = CatalogLock(lock);
     let mut pins = read_pins(root)?;
     let key = match change {
         Change::Add(key) => Some(key),
         Change::Remove => None,
-        Change::Orbit {
+        Change::Builtin {
+            index,
             key,
             add_if_missing,
         } => {
@@ -357,7 +380,7 @@ fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> 
             // removed source on update or rotate a publisher key implicitly.
             let mut found = false;
             for (url, stored) in &pins {
-                if orbit_source(url) {
+                if release_source(url, index) {
                     if *stored != key {
                         return Err("Publisher key differs from the profile pin".into());
                     }
@@ -367,7 +390,7 @@ fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> 
             if !found && !add_if_missing {
                 return Ok(());
             }
-            pins.retain(|url, _| !orbit_source(url));
+            pins.retain(|url, _| !release_source(url, index));
             Some(key)
         }
     };
@@ -414,13 +437,24 @@ fn pin_orbit(
     key: &str,
     add_if_missing: bool,
 ) -> Result<String, String> {
+    pin_release(root, version, key, add_if_missing, ORBIT_INDEX)
+}
+
+fn pin_release(
+    root: &Path,
+    version: &str,
+    key: &str,
+    add_if_missing: bool,
+    index: &'static str,
+) -> Result<String, String> {
     let version = semver::Version::parse(version).map_err(|_| "Invalid JDE version")?;
-    let source = format!("{RELEASES}{version}/{ORBIT_INDEX}");
+    let source = format!("{RELEASES}{version}/{index}");
     let key = hex(verifying_key(key)?.as_bytes());
     change_pins(
         root,
         &source,
-        Change::Orbit {
+        Change::Builtin {
+            index,
             key,
             add_if_missing,
         },
@@ -472,6 +506,34 @@ impl crate::Manager {
         }
         Ok(())
     }
+
+    /// Subscribe only after an explicit Install Relay action. Package review and
+    /// permission approval remain separate from this signed metadata fetch.
+    pub fn relay_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Entry, String> {
+        check_cancel(cancel)?;
+        let source = pin_release(&self.root, jde_version, key, true, RELAY_INDEX)?;
+        entries(&self.root, &source, key, cancel)?
+            .into_iter()
+            .find(|entry| self.store.supports(&entry.manifest))
+            .ok_or_else(|| "Incompatible JDE version".into())
+    }
+
+    /// Preserve a removed source and never rotate a publisher key implicitly.
+    pub fn follow_relay_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        if self
+            .sources()?
+            .iter()
+            .any(|(url, _)| release_source(url, RELAY_INDEX))
+        {
+            pin_release(&self.root, jde_version, key, false, RELAY_INDEX)?;
+        }
+        Ok(())
+    }
 }
 
 fn entries(
@@ -496,14 +558,20 @@ fn parse_entries(
         return Err("Too many catalog entries".into());
     }
     let key = verifying_key(key)?;
-    let orbit = orbit_source(source);
+    let builtin = if orbit_source(source) {
+        Some((ORBIT_FILE, "jde.orbit"))
+    } else if release_source(source, RELAY_INDEX) {
+        Some((RELAY_FILE, "jde.relay"))
+    } else {
+        None
+    };
     let mut entries = Vec::new();
     for proof in catalog.entries {
         check_cancel(cancel)?;
         let data = proof.verify(&key)?;
-        if orbit
-            && (data.file != ORBIT_FILE
-                || data.manifest.id != "jde.orbit"
+        if let Some((file, module)) = builtin
+            && (data.file != file
+                || data.manifest.id != module
                 || !data
                     .manifest
                     .commands

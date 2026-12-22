@@ -88,18 +88,72 @@ fn updates_use_version_precedence_instead_of_build_labels() {
     assert!(!manager::newer("invalid", "1.0.0"));
 }
 
-fn orbit() -> Installed {
+pub(super) fn orbit() -> Installed {
     let mut module = sample();
     if let Some(key) = manager::orbit_key() {
         module.public_key = key.into();
     }
     module.manifest.id = manager::ORBIT.into();
+    module.manifest.name = Text {
+        en: "Orbit".into(),
+        ru: "Orbit".into(),
+    };
     module.manifest.arch = std::env::consts::ARCH.into();
     module.manifest.permissions = vec![Permission::Interactive];
     module.manifest.requires.clear();
     module.manifest.commands[0].id = "open".into();
     module.manifest.commands[0].surface = Surface::Tab;
     module
+}
+
+pub(super) fn relay() -> Installed {
+    let mut module = orbit();
+    module.manifest.id = manager::RELAY.into();
+    module.manifest.name = Text {
+        en: "Relay".into(),
+        ru: "Relay".into(),
+    };
+    module.manifest.permissions.push(Permission::Git);
+    module
+}
+
+#[test]
+fn relay_auto_open_uses_the_same_signer_and_interactive_contract_as_orbit() {
+    let module = relay();
+    let eligible = |manifest: &Manifest, publisher: &str| {
+        manager::can_open_builtin(manifest, publisher, Some(&module.public_key))
+    };
+    assert!(eligible(&module.manifest, &module.public_key));
+    assert!(!eligible(&module.manifest, "a different signer"));
+    let mut manifest = module.manifest.clone();
+    manifest.id = "another.relay".into();
+    assert!(!eligible(&manifest, &module.public_key));
+    manifest.id = manager::RELAY.into();
+    manifest.commands[0].surface = Surface::Message;
+    assert!(!eligible(&manifest, &module.public_key));
+    let detail = review::package_detail(&module.manifest, &module.public_key, None);
+    for phrase in [
+        "Read and change Git repositories",
+        "hooks",
+        "filters",
+        "signing",
+        "remotes",
+        "credentials",
+    ] {
+        assert!(detail.contains(phrase), "{phrase}");
+    }
+    let _russian = crate::nls::test_pack::russian();
+    let detail = review::package_detail(&module.manifest, &module.public_key, None);
+    for phrase in [
+        "Читать и изменять Git",
+        "хуки",
+        "фильтры",
+        "подписи",
+        "удалённым",
+        "учётными",
+    ] {
+        assert!(detail.contains(phrase), "{phrase}");
+    }
 }
 
 #[test]
@@ -137,28 +191,41 @@ fn restrict_project(w: &mut Workbench) {
 
 #[gpui::test]
 fn orbit_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpui::TestAppContext) {
+    builtin_refusal_and_stale_prompts(app, orbit());
+}
+
+#[gpui::test]
+fn relay_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpui::TestAppContext) {
+    builtin_refusal_and_stale_prompts(app, relay());
+}
+
+fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
     let (w, cx) = open(Some(folder), &stores(), app);
     w.update(cx, |w, _| restrict_project(w));
     for action in ["cancel", "disable", "profile", "project"] {
         w.update_in(cx, |w, window, cx| {
-            w.replace_modules(vec![orbit()], window, cx);
+            w.replace_modules(vec![module.clone()], window, cx);
             for _ in 0..2 {
-                w.run_module(manager::ORBIT, "open", json!({}), window, cx);
+                w.run_module(&module.manifest.id, "open", json!({}), window, cx);
             }
             assert_eq!(w.dialogs.len(), 1);
             assert_eq!(w.workspace_trust.requests.len(), 1);
             let prompt = &w.dialogs[0].dialog;
             assert_eq!(prompt.buttons.len(), 2);
             assert_eq!(prompt.cancel, Some(1));
-            assert!(prompt.buttons[0].label.contains("Orbit"));
+            assert!(
+                prompt.buttons[0]
+                    .label
+                    .contains(module.manifest.name.get(crate::nls::is_russian()))
+            );
             assert!(prompt.detail.as_ref().unwrap().contains("theme-defaults"));
             match action {
                 "disable" => w.replace_modules(
                     vec![Installed {
                         enabled: false,
-                        ..orbit()
+                        ..module.clone()
                     }],
                     window,
                     cx,
@@ -188,13 +255,24 @@ fn orbit_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpu
 fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
+    signed_builtin_install(app, orbit());
+}
+
+#[gpui::test]
+fn signed_relay_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, relay());
+}
+
+fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     use ::jde_modules::{catalog, package};
     use std::fs;
 
     let secret = package::generate_key().unwrap();
     let key = package::public_key(&secret).unwrap();
-    let home = std::env::temp_dir().join(format!("jde-orbit-install-{}", &key[..16]));
+    let home = std::env::temp_dir().join(format!("jde-builtin-install-{}", &key[..16]));
     fs::create_dir(&home).unwrap();
     let _fixture = Fixture(home.clone());
     let folder = home.join("project");
@@ -216,7 +294,9 @@ fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
         });
         w.module_manager().unwrap()
     });
-    let manifest = orbit().manifest;
+    let manifest = module.manifest;
+    let id = manifest.id.as_str();
+    let name = manifest.name.get(crate::nls::is_russian());
     let bytes = package::pack(&manifest, b"inert fixture", &secret).unwrap();
     let index = home.join("orbit.json");
     fs::write(home.join("orbit.jdemod"), &bytes).unwrap();
@@ -244,9 +324,9 @@ fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
         w.review_module(entry.clone(), window, cx);
         let dialog = &w.dialogs[0].dialog;
         assert!(dialog.message.contains(&manifest.version));
-        assert!(dialog.detail.as_ref().unwrap().contains(manager::ORBIT));
+        assert!(dialog.detail.as_ref().unwrap().contains(id));
         assert_eq!(
-            dialog.buttons[0].label.contains("Orbit"),
+            dialog.buttons[0].label.contains(name),
             manager::orbit_key().is_none()
         );
         let cancel = w.dialogs[0].dialog.cancel.unwrap();
@@ -254,37 +334,23 @@ fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
     });
     cx.run_until_parked();
     assert!(manager.installed().unwrap().is_empty());
-    // A locally signed preview can also exercise the exact Install Orbit
-    // action from a fresh profile. No release catalog is fetched in tests.
-    let preview = cfg!(feature = "jde-preview")
-        && option_env!("JDE_PREVIEW_ORBIT_INDEX").is_some()
-        && manager::orbit_key().is_some();
-    if preview {
-        manager.remove_catalog(source).unwrap();
-        assert!(manager.sources().unwrap().is_empty());
-        w.update_in(cx, |w, window, cx| w.install_orbit(window, cx));
-        cx.run_until_parked();
-    }
+    // Keep this fixture independent of any compiled Preview catalog. The
+    // opt-in integration test below checks that separate installation path.
     w.update_in(cx, |w, window, cx| {
-        if preview {
-            assert_eq!(w.dialogs.len(), 1);
-            assert!(w.dialogs[0].dialog.buttons[0].label.contains("Orbit"));
-        } else {
-            w.review_module(entry, window, cx);
-        }
+        w.review_module(entry, window, cx);
         w.close_custom_dialog(0, cx);
     });
     cx.run_until_parked();
     w.update_in(cx, |w, window, cx| {
         assert_eq!(w.modules.installed.len(), 1);
         assert!(!w.workspace_trust.is_trusted());
-        if !preview && manager::orbit_key().is_some() {
+        if manager::orbit_key().is_some() {
             // Our ephemeral test signer differs from the release pin. Explicit
             // launch is still allowed via the user's own signed catalog.
             assert!(w.dialogs.is_empty());
             let picker = w.quick_inputs.current().unwrap().id;
             w.hide_quick_input_by_id(picker, window, cx);
-            w.run_module(manager::ORBIT, "open", json!({}), window, cx);
+            w.run_module(id, "open", json!({}), window, cx);
         }
         assert_eq!(w.dialogs.len(), 1);
         assert!(w.modules.pending_trust.is_some());
@@ -292,7 +358,7 @@ fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
     });
     // Simulate another window disabling the package while the prompt is open.
     // The automatic invocation reaches the real manager but cannot run the fixture.
-    manager.set_enabled(manager::ORBIT, false).unwrap();
+    manager.set_enabled(id, false).unwrap();
     w.update(cx, |w, cx| w.close_custom_dialog(0, cx));
     cx.run_until_parked();
     w.read_with(cx, |w, _| {
@@ -309,6 +375,92 @@ fn signed_orbit_install_continues_to_trust_and_rechecks_enablement_on_launch(
                 .count(),
             1
         );
+    });
+}
+
+/// Exercise the real Install Relay action only when a signed local artifact
+/// has been built. Trust is refused, so the module executable never starts.
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_RELAY_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui::TestAppContext) {
+    use crate::workbench::part_grid::tests::{open, stores};
+    use ::jde_modules::package;
+    use std::{fs, path::Path};
+
+    let source = option_env!("JDE_PREVIEW_RELAY_INDEX").expect("JDE_PREVIEW_RELAY_INDEX");
+    let key = manager::orbit_key().expect("JDE_MODULE_PUBLIC_KEY");
+    assert!(Path::new(source).is_absolute());
+    assert!(
+        Path::new(source).is_file(),
+        "missing Preview catalog: {source}"
+    );
+    let unique = package::public_key(&package::generate_key().unwrap()).unwrap();
+    let home = std::env::temp_dir().join(format!("jde-relay-preview-install-{}", &unique[..16]));
+    fs::create_dir(&home).unwrap();
+    let _fixture = Fixture(home.clone());
+    let folder = home.join("project");
+    fs::create_dir(&folder).unwrap();
+    let (w, cx) = open(Some(folder), &stores(), app);
+    let manager = w.update_in(cx, |w, window, cx| {
+        restrict_project(w);
+        let user = home.join("User");
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current: storage::profiles::to_profile(
+                "local",
+                "Local",
+                &user,
+                &user,
+                &Default::default(),
+                None,
+            ),
+            workspace: None,
+        });
+        let manager = w.module_manager().unwrap();
+        assert!(manager.sources().unwrap().is_empty());
+        assert!(manager.installed().unwrap().is_empty());
+        w.install_relay(window, cx);
+        manager
+    });
+    cx.run_until_parked();
+    w.update(cx, |w, cx| {
+        assert_eq!(w.dialogs.len(), 1, "Install Relay must show package review");
+        let dialog = &w.dialogs[0].dialog;
+        assert!(dialog.detail.as_deref().unwrap().contains(manager::RELAY));
+        assert!(dialog.buttons[0].label.contains("Relay"));
+        let cancel = dialog.cancel.unwrap();
+        w.close_custom_dialog(cancel, cx);
+    });
+    cx.run_until_parked();
+    assert!(manager.installed().unwrap().is_empty());
+    assert_eq!(manager.sources().unwrap().len(), 1);
+    w.update_in(cx, |w, window, cx| w.install_relay(window, cx));
+    cx.run_until_parked();
+    w.update(cx, |w, cx| {
+        assert_eq!(w.dialogs.len(), 1);
+        w.close_custom_dialog(0, cx);
+    });
+    cx.run_until_parked();
+    w.update(cx, |w, cx| {
+        assert_eq!(w.modules.installed.len(), 1);
+        let installed = &w.modules.installed[0];
+        assert_eq!(installed.manifest.id, manager::RELAY);
+        assert_eq!(installed.public_key, key);
+        assert!(installed.manifest.permissions.contains(&Permission::Git));
+        assert!(installed.enabled);
+        assert!(!w.workspace_trust.is_trusted());
+        assert!(w.modules.pending_trust.is_some());
+        assert!(w.modules.running.is_none());
+        assert_eq!(w.dialogs.len(), 1);
+        let cancel = w.dialogs[0].dialog.cancel.unwrap();
+        w.close_custom_dialog(cancel, cx);
+    });
+    cx.run_until_parked();
+    w.read_with(cx, |w, _| {
+        assert!(!w.workspace_trust.is_trusted());
+        assert!(w.modules.pending_trust.is_none());
+        assert!(w.modules.running.is_none());
+        assert!(w.workspace_trust.requests.is_empty());
     });
 }
 
@@ -365,7 +517,7 @@ fn profile_commands_shortcuts_and_pickers_are_revocable(cx: &mut gpui::TestAppCo
         assert!(w.keybindings.resolver.lookup_keybindings(id).is_empty());
         assert!(!w.quick_access.menu.iter().any(|entry| entry.id == id));
         let cancel = Arc::new(AtomicBool::new(false));
-        w.modules.running = Some(Running { cancel: cancel.clone(), notification: None, invocation: true, prompt: None });
+        w.modules.running = Some(Running { module: None, project: None, cancel: cancel.clone(), notification: None, invocation: true, prompt: None });
         w.clear_module_profile(window, cx);
         assert!(cancel.load(Ordering::Acquire));
         assert!(w.modules.installed.is_empty());
@@ -414,7 +566,7 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
     workbench.update_in(cx, |w, window, cx| {
         let picker = w.quick_inputs.current_mut().unwrap();
         assert!(picker.title.as_deref().unwrap().contains("Clean"));
-        let install = usize::from(manager::orbit_key().is_some());
+        let install = 2 * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);
         if install > 0 {
             assert!(matches!(&picker.items()[0], crate::quick_input::Entry::Item(row) if row.label == manager::install_orbit_title()));
@@ -469,6 +621,8 @@ fn prompts_return_only_explicit_text_or_list_choices(cx: &mut gpui::TestAppConte
     let (overlap, dismissed) = request(Vec::new());
     workbench.update_in(cx, |w, window, cx| {
         w.modules.running = Some(Running {
+            module: None,
+            project: None,
             cancel: Arc::new(AtomicBool::new(false)),
             notification: None,
             invocation: true,

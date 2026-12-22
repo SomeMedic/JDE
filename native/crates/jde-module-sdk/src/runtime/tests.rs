@@ -23,6 +23,16 @@ fn session<H>(handler: H, driver: impl FnOnce(&mut BufReader<UnixStream>))
 where
     H: FnOnce(&mut Context<'_>, Invocation) -> Result<Value, String> + Send + 'static,
 {
+    session_with_permissions(vec![Permission::ReadProject], handler, driver);
+}
+
+fn session_with_permissions<H>(
+    permissions: Vec<Permission>,
+    handler: H,
+    driver: impl FnOnce(&mut BufReader<UnixStream>),
+) where
+    H: FnOnce(&mut Context<'_>, Invocation) -> Result<Value, String> + Send + 'static,
+{
     let (a, b) = UnixStream::pair().unwrap();
     for stream in [&a, &b] {
         stream
@@ -37,7 +47,14 @@ where
         serve_io(input, &mut &a, handler).unwrap();
     });
     let mut host = BufReader::new(b);
-    write_frame(host.get_mut(), &hello()).unwrap();
+    write_frame(
+        host.get_mut(),
+        &HostFrame::Hello {
+            protocol: PROTOCOL,
+            permissions,
+        },
+    )
+    .unwrap();
     assert!(matches!(
         read_frame(&mut host).unwrap(),
         ModuleFrame::Ready { protocol: PROTOCOL }
@@ -46,6 +63,77 @@ where
     driver(&mut host);
     drop(host);
     run.join().unwrap();
+}
+
+#[test]
+fn connected_git_job_transmits_only_account_name_origin_and_typed_arguments() {
+    session_with_permissions(
+        vec![
+            Permission::Interactive,
+            Permission::Git,
+            Permission::Network,
+            Permission::Connections,
+        ],
+        |ctx, _| {
+            let _messages =
+                ctx.open_view("<!DOCTYPE html><html><head><!--CSP--></head><body></body></html>")?;
+            assert_eq!(
+                ctx.connected_git_start(
+                    "github",
+                    "https://api.github.com",
+                    "fetch",
+                    json!({"repo":".","remote":"origin"})
+                )?,
+                9
+            );
+            assert_eq!(
+                ctx.job_poll(9)?,
+                json!({"state":"done","error":"permission_denied"})
+            );
+            // A chosen connection error is returned as-is; no system Git fallback.
+            Ok(Value::Null)
+        },
+        |host| {
+            for id in 1..=3 {
+                let ModuleFrame::Call {
+                    id: actual,
+                    request,
+                } = read_frame(host).unwrap()
+                else {
+                    panic!("expected call");
+                };
+                assert_eq!(actual, id);
+                let reply = match request {
+                    Request::OpenView { .. } if id == 1 => Value::Null,
+                    Request::StartJob { request } if id == 2 => {
+                        assert!(
+                            matches!(*request, Request::ConnectedGit { connection, origin, operation, args }
+                            if connection == "github" && origin == "https://api.github.com" && operation == "fetch" && args == json!({"repo":".","remote":"origin"}))
+                        );
+                        json!({"job":9})
+                    }
+                    Request::PollJob { job: 9 } if id == 3 => {
+                        json!({"state":"done","error":"permission_denied"})
+                    }
+                    _ => panic!("unexpected call or ambient fallback"),
+                };
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(reply),
+                    },
+                )
+                .unwrap();
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
 }
 
 #[test]
@@ -143,6 +231,284 @@ fn cancellation_is_observable_during_computation() {
             assert!(
                 matches!(read_frame(host).unwrap(), ModuleFrame::Done{result: Err(code)} if code=="cancelled")
             );
+        },
+    );
+}
+
+#[test]
+fn interactive_git_jobs_preserve_input_delivery_and_message_replies() {
+    session_with_permissions(
+        vec![Permission::Git, Permission::Interactive],
+        |ctx, _| {
+            let events =
+                ctx.open_view("<!DOCTYPE html><html><head><!--CSP--></head><body></body></html>")?;
+            let job = ctx.git_start("fetch", json!({"repo":"."}))?;
+            assert_eq!(job, 7);
+            ctx.post_message(json!({"kind":"progress","busy":true}))?;
+            assert_eq!(ctx.git_poll(job)?["state"], "running");
+            assert_eq!(
+                events.recv_timeout(Duration::from_secs(2)).unwrap()["action"],
+                "cancel"
+            );
+            assert_eq!(ctx.git_cancel(job)?["state"], "running");
+            let complete = ctx.git_poll(job)?;
+            assert_eq!(complete["state"], "done");
+            assert_eq!(complete["error"], "cancelled");
+            Ok(Value::Null)
+        },
+        |host| {
+            for id in 1..=6 {
+                let ModuleFrame::Call { id: seen, request } = read_frame(host).unwrap() else {
+                    panic!("expected call");
+                };
+                assert_eq!(seen, id);
+                let result = match request {
+                    Request::OpenView { .. } if id == 1 => Value::Null,
+                    Request::StartJob { request } if id == 2 => {
+                        assert!(
+                            matches!(*request, Request::Git { operation, args } if operation=="fetch" && args["repo"]==".")
+                        );
+                        json!({"job":7})
+                    }
+                    Request::PostMessage { message } if id == 3 => {
+                        assert_eq!(message["busy"], true);
+                        Value::Null
+                    }
+                    Request::PollJob { job: 7 } if id == 4 => {
+                        write_frame(
+                            host.get_mut(),
+                            &HostFrame::Input {
+                                message: json!({"action":"cancel"}),
+                            },
+                        )
+                        .unwrap();
+                        json!({"state":"running"})
+                    }
+                    Request::CancelJob { job: 7 } if id == 5 => json!({"state":"running"}),
+                    Request::PollJob { job: 7 } if id == 6 => {
+                        json!({"state":"done","error":"cancelled"})
+                    }
+                    _ => panic!("unexpected job request"),
+                };
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(result),
+                    },
+                )
+                .unwrap();
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
+fn job_helpers_reject_nesting_tools_invalid_operations_and_zero_ids_locally() {
+    session(
+        |ctx, _| {
+            assert_eq!(ctx.git("--help", json!({})).unwrap_err(), "invalid_request");
+            assert_eq!(
+                ctx.git_start("status", Value::Null).unwrap_err(),
+                "invalid_request"
+            );
+            assert_eq!(
+                ctx.job_start(Request::StartJob {
+                    request: Box::new(Request::PollJob { job: 1 })
+                })
+                .unwrap_err(),
+                "invalid_job_request"
+            );
+            assert_eq!(
+                ctx.job_start(Request::Run {
+                    program: "git".into(),
+                    args: vec![]
+                })
+                .unwrap_err(),
+                "invalid_job_request"
+            );
+            assert_eq!(ctx.job_poll(0).unwrap_err(), "invalid_request");
+            assert_eq!(ctx.job_cancel(0).unwrap_err(), "invalid_request");
+            assert_eq!(
+                ctx.git_start("status", json!({})).unwrap_err(),
+                "view_unavailable"
+            );
+            assert_eq!(ctx.job_poll(1).unwrap_err(), "view_unavailable");
+            assert_eq!(ctx.job_cancel(1).unwrap_err(), "view_unavailable");
+            Ok(json!("rejected"))
+        },
+        |host| {
+            assert!(
+                matches!(read_frame(host).unwrap(), ModuleFrame::Done {result:Ok(v)} if v=="rejected")
+            )
+        },
+    );
+}
+
+#[test]
+fn asynchronous_https_helpers_keep_credentials_as_named_connections() {
+    session_with_permissions(
+        vec![
+            Permission::Network,
+            Permission::Connections,
+            Permission::Interactive,
+        ],
+        |ctx, _| {
+            let _events =
+                ctx.open_view("<!DOCTYPE html><html><head><!--CSP--></head><body></body></html>")?;
+            assert_eq!(
+                ctx.http_start("https://api.github.com/user", "GET", "", None)?,
+                4
+            );
+            assert_eq!(ctx.job_poll(4)?["state"], "done");
+            let id = ctx.connected_http_start(
+                "https://api.github.com/user",
+                "GET",
+                "",
+                json!({"Accept":"application/vnd.github+json"}),
+                "github",
+            )?;
+            assert_eq!(id, 5);
+            assert_eq!(ctx.job_poll(id)?["result"]["status"], 200);
+            Ok(Value::Null)
+        },
+        |host| {
+            for id in 1..=5 {
+                let ModuleFrame::Call { id: seen, request } = read_frame(host).unwrap() else {
+                    panic!("expected call");
+                };
+                assert_eq!(seen, id);
+                let result = match request {
+                    Request::OpenView { .. } if id == 1 => Value::Null,
+                    Request::StartJob { request } if id == 2 => {
+                        assert!(matches!(
+                            *request,
+                            Request::Http {
+                                connection: None,
+                                ..
+                            }
+                        ));
+                        json!({"job":4})
+                    }
+                    Request::PollJob { job: 4 } if id == 3 => {
+                        json!({"state":"done","result":{"status":200,"body":"{}"}})
+                    }
+                    Request::StartJob { request } if id == 4 => {
+                        assert!(
+                            matches!(*request, Request::ConnectedHttp { connection, headers, .. } if connection=="github" && headers["Accept"]=="application/vnd.github+json")
+                        );
+                        json!({"job":5})
+                    }
+                    Request::PollJob { job: 5 } if id == 5 => {
+                        json!({"state":"done","result":{"status":200,"body":"{}"}})
+                    }
+                    _ => panic!("unexpected HTTPS job request"),
+                };
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(result),
+                    },
+                )
+                .unwrap();
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
+fn invalid_host_job_identifier_is_not_accepted() {
+    session_with_permissions(
+        vec![Permission::Git, Permission::Interactive],
+        |ctx, _| {
+            let _events =
+                ctx.open_view("<!DOCTYPE html><html><head><!--CSP--></head><body></body></html>")?;
+            assert_eq!(
+                ctx.git_start("status", json!({})).unwrap_err(),
+                "invalid_reply"
+            );
+            Ok(Value::Null)
+        },
+        |host| {
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Call {
+                    id: 1,
+                    request: Request::OpenView { .. }
+                }
+            ));
+            write_frame(
+                host.get_mut(),
+                &HostFrame::Reply {
+                    id: 1,
+                    result: Ok(Value::Null),
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Call {
+                    id: 2,
+                    request: Request::StartJob { .. }
+                }
+            ));
+            write_frame(
+                host.get_mut(),
+                &HostFrame::Reply {
+                    id: 2,
+                    result: Ok(json!({"job":0})),
+                },
+            )
+            .unwrap();
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
+fn every_current_permission_including_git_negotiates_once() {
+    session_with_permissions(
+        vec![
+            Permission::ReadProject,
+            Permission::WriteProject,
+            Permission::Network,
+            Permission::RunProcess,
+            Permission::Connections,
+            Permission::InvokeModule,
+            Permission::Interactive,
+            Permission::Outbound,
+            Permission::LoopbackListener,
+            Permission::Git,
+        ],
+        |ctx, _| {
+            assert!(ctx.allows(Permission::Git));
+            Ok(Value::Null)
+        },
+        |host| {
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ))
         },
     );
 }

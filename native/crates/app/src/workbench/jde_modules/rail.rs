@@ -2,7 +2,7 @@
 //! globalCompositeBar.ts for menu lifetime. Only explicit pins add more buttons.
 use super::{
     Installed, MANAGE, Workbench,
-    manager::{ORBIT, install_orbit_title, orbit_key},
+    manager::{ORBIT, RELAY, install_orbit_title, install_relay_title, orbit_key},
     tr,
 };
 use crate::{
@@ -30,6 +30,7 @@ const HEADER: f32 = 36.;
 const CHROME: f32 = 22. + HEADER + 15. + ROW;
 // Uppercase is not a valid manifest id. This host action cannot collide with a module.
 const INSTALL_ORBIT: &str = "jde.modules.installOrbit";
+const INSTALL_RELAY: &str = "jde.modules.installRelay";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -40,9 +41,16 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
         && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
 }
 
+pub(super) fn is_builtin(module: &Installed) -> bool {
+    matches!(module.manifest.id.as_str(), ORBIT | RELAY)
+        && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
+}
+
 fn label(module: &Installed) -> &str {
     if is_orbit(module) {
         "Orbit · API"
+    } else if module.manifest.id == RELAY && is_builtin(module) {
+        "Relay · Git"
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -192,7 +200,16 @@ impl Workbench {
                     .active(|style| style.opacity(0.72))
                     .cursor_pointer()
                     .child(match module {
-                        Some(module) => self.module_icon(is_orbit(module), name, 23., color),
+                        Some(module) => self.module_icon(
+                            if is_builtin(module) {
+                                &module.manifest.id
+                            } else {
+                                ""
+                            },
+                            name,
+                            23.,
+                            color,
+                        ),
                         None => self.icon("layers", 36., 23., color).into_any_element(),
                     })
                     .child(self.hover_target(
@@ -220,21 +237,39 @@ impl Workbench {
         if !crate::webview::is_module_panel(&panel.handle) {
             return None;
         }
-        let view = self.modules.view.as_ref()?;
+        let view = self.modules.view_for_panel(&panel.handle)?;
+        let identity = self
+            .modules
+            .installed
+            .iter()
+            .find(|module| {
+                module.enabled && module.manifest.id == view.module && is_builtin(module)
+            })
+            .map_or("", |module| module.manifest.id.as_str());
         Some(
             div()
                 .flex()
                 .items_center()
                 .h(px(height))
-                .child(self.module_icon(view.orbit, &panel.title, 16., color)),
+                .child(self.module_icon(identity, &panel.title, 16., color)),
         )
     }
 
-    fn module_icon(&self, orbit: bool, name: &str, size: f32, color: Rgba) -> AnyElement {
-        if orbit {
+    fn module_icon(&self, module: &str, name: &str, size: f32, color: Rgba) -> AnyElement {
+        if module == ORBIT {
             return svg()
                 .data(include_bytes!(
                     "../../../../../../port/preview/icons/pebble/orbit.svg"
+                ))
+                .size(px(size))
+                .flex_none()
+                .text_color(color)
+                .into_any_element();
+        }
+        if module == RELAY {
+            return svg()
+                .data(include_bytes!(
+                    "../../../../../../port/preview/icons/pebble/relay.svg"
                 ))
                 .size(px(size))
                 .flex_none()
@@ -266,7 +301,7 @@ impl Workbench {
         let commands = &module.manifest.commands;
         let primary = match commands.as_slice() {
             [only] => Some(only),
-            _ if is_orbit(module) => commands.iter().find(|c| c.id == "open"),
+            _ if is_builtin(module) => commands.iter().find(|c| c.id == "open"),
             _ => None,
         };
         if let Some(command) = primary {
@@ -301,6 +336,15 @@ impl Workbench {
             actions.push(MenuAction::Command {
                 id: INSTALL_ORBIT.into(),
                 title: install_orbit_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
+        if self.offers_relay_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_RELAY.into(),
+                title: install_relay_title().into(),
                 enabled: true,
                 checked: false,
                 alt: None,
@@ -356,6 +400,11 @@ impl Workbench {
         if id == INSTALL_ORBIT {
             self.hide_context_menu(window, cx);
             self.install_orbit(window, cx);
+            return;
+        }
+        if id == INSTALL_RELAY {
+            self.hide_context_menu(window, cx);
+            self.install_relay(window, cx);
             return;
         }
         let index = self
@@ -508,12 +557,25 @@ impl Workbench {
         } else {
             self.foreground_or("menu.foreground")
         };
-        let install = id == INSTALL_ORBIT;
+        let install = id == INSTALL_ORBIT || id == INSTALL_RELAY;
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
         } else {
             self.module_icon(
-                install || (id == ORBIT && self.modules.installed.iter().any(is_orbit)),
+                if id == INSTALL_ORBIT {
+                    ORBIT
+                } else if id == INSTALL_RELAY {
+                    RELAY
+                } else if self
+                    .modules
+                    .installed
+                    .iter()
+                    .any(|m| m.manifest.id == *id && is_builtin(m))
+                {
+                    id
+                } else {
+                    ""
+                },
                 title,
                 22.,
                 color,
@@ -634,6 +696,33 @@ mod tests {
         w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
             current: storage::profiles::to_profile(id, id, &home, &home, &Default::default(), None),
             workspace: None,
+        });
+    }
+
+    #[gpui::test]
+    fn relay_and_orbit_share_one_menu_and_keep_their_own_pins(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "builtins");
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            for id in [INSTALL_ORBIT, INSTALL_RELAY] {
+                assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
+            }
+            assert!(w.modules.running.is_none());
+            w.replace_modules(vec![super::super::tests::orbit(), super::super::tests::relay()], window, cx);
+            assert!(w.modules.pinned.is_empty());
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Orbit · API"));
+            assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Relay · Git"));
+            assert_eq!(actions.len(), 3);
+            w.run_module_menu_item(1, true, window, cx);
+            assert_eq!(w.modules.pinned, [1]);
+            assert!(w.modules.running.is_none(), "Pinning never runs module code");
+            assert!(!w.offers_relay_install());
+            assert!(!w.offers_orbit_install());
+            w.clear_module_profile(window, cx);
         });
     }
 

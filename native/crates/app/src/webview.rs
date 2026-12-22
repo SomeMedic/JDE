@@ -177,6 +177,15 @@ impl Webview {
         self.native.hide();
     }
 
+    /// GPUI overlays may cover a native element without hiding its NSView.
+    /// Keep that panel out of the platform accessibility tree while covered.
+    pub fn set_accessibility_blocked(&self, blocked: bool) {
+        #[cfg(target_os = "macos")]
+        self.native.set_accessibility_blocked(blocked);
+        #[cfg(not(target_os = "macos"))]
+        let _ = blocked;
+    }
+
     /// `webviewElement.ts` `focus`: the view takes the keyboard and the host page focuses its content frame.
     pub fn focus(&mut self) {
         self.native.take_keyboard();

@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE 0.1.0 for macOS includes the module manager. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. The current release, 0.1.1, offers Orbit and Relay as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -9,6 +9,12 @@ A JDE module is a separately distributed executable. A VS Code extension continu
 On Apple silicon, a release with a configured publisher key offers **Modules → Install Orbit**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Orbit](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
 
 **Install and Open Orbit** combines the first installation and the request to open the editor. Project trust remains a separate decision. If the project is restricted, check the project path before accepting **Trust and Open Orbit**. Canceling at this point keeps the installed module and leaves the project restricted. Switching projects or profiles interrupts the pending launch. Selecting a running Orbit instance returns to its existing tab.
+
+## Relay Git Client
+
+[Relay](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.1, <0.2.0`; installing it into JDE 0.1.0 is rejected before execution. **Modules → Install Relay** follows the same signed-catalog, permission and project-trust review as Orbit. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Relay does not replace Orbit's editor or message channel.
+
+Relay uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
 
 ## Use the manager
 
@@ -102,6 +108,7 @@ The example can replace the starter's main function. To exercise prompts without
 | `ctx.load(key)`, `ctx.store(key, value)` | Store JSON in the module's private profile namespace. Missing keys return null. Total storage is bounded to 512 KiB. Use a schema version when changing your data format. |
 | `ctx.available(module, command)`, `ctx.invoke(module, command, args)` | Discover and invoke another module through the host. A nested result goes to the caller. |
 | `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
+| `ctx.job_start(request)`, `ctx.job_poll(id)`, `ctx.job_cancel(id)` | Run one authorized Git or HTTPS operation on an invocation-owned worker while the interactive channel continues handling drafts and cancellation. |
 
 The `message` surface uses notifications for short results. `panel` and `tab` use the Output panel and a read-only editor respectively. Text renders directly and structured JSON renders as text. Each command replaces its previous snapshot in memory. Long messages open a tab. For an interactive tab, call `ctx.open_view` in a top-level invocation with the interactive permission. Use the returned receiver for incoming messages. A nested call cannot open a view. There are no persistent module daemons.
 
@@ -117,7 +124,9 @@ window.addEventListener('message', ({ data }) => {
 host.postMessage({ action: 'ready' });
 ```
 
-JDE reserves `copy`, `export`, `connect` and `disconnect` actions for host-controlled clipboard, file and credential interactions. Use your own actions for other messages. Render data as text. Never interpret response content as HTML or commands. The tab keeps its context when hidden. On close, profile switch or trust loss, release resources and exit. The CLI has no interactive tab surface.
+JDE reserves `copy`, `export`, `connect` and `disconnect` actions for host-controlled clipboard, file and credential interactions. Relay additionally uses `relay_open_file`, `relay_open_external` and `relay_open_project` for validated native handoffs. Use your own actions for other messages. Render data as text. Never interpret response content as HTML or commands. Images can use offline `data:` or `blob:` URLs; the policy does not allow network connections or remote images. The tab keeps its context when hidden. On close, profile switch or trust loss, release resources and exit. The CLI has no interactive tab surface.
+
+Interactive invocations use recoverable per-second request limits instead of a lifetime call allowance. A busy worker rejects another operation rather than blocking the channel. Job identifiers belong to one invocation; closing it cancels its worker. Polling, posting view messages and saving a bounded draft do not consume privileged-operation slots. Noninteractive and delegated calls retain their bounded call-chain budget. The host checks complete serialized reply size, including JSON escaping, before sending it; oversized results return `limit_exceeded` without terminating the editor.
 
 ### Access and trust
 
@@ -134,6 +143,7 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | `connections` | In addition to `network`, authorize a named bearer credential for one HTTPS origin. The host retrieves the token from macOS Keychain. Use a narrowly scoped token and trust the destination service. |
 | `run_process` | `ctx.run(program, args)` needs a separate approval for an exact executable, digest and argument vector. JDE clears the inherited environment. The approved program runs with the user's OS rights in the project directory. Verify tools and project-controlled configuration carefully. |
 | `invoke_module` | The target must be enabled and its required permissions a subset of the caller's. Delegation to modules that use connections or approved tools is blocked. |
+| `git` | Fixed, validated repository operations in the trusted project. The broker owns arguments, bounds output and serializes mutations per repository. This grant includes configured Git hooks, filters, signing tools and ordinary remote authentication; it is broader than reading a diff. It never accepts a shell command or unrestricted argument vector. |
 
 Use `jde-module --root DIR allow-tool ID PROGRAM EXE [ARG...]` to approve a specific tool. Revoke with `revoke-tool ID PROGRAM`. For a connection, pipe a token from a trusted secret source to `jde-module --root DIR connect ID NAME HTTPS_ORIGIN`. Use `disconnect ID NAME` to revoke it. Use `allow-mcp` and `revoke-mcp` for stdio servers, and `allow-socket` and `revoke-socket` for local Unix sockets. A tool grant does not authorize an MCP conversation. Orbit can also request a Keychain connection through the editor. Do not put secrets in settings, command arguments, the storage API or prompt text. Canceling a command cannot undo work already performed by a remote service or an external tool.
 

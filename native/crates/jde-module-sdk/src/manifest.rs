@@ -32,6 +32,9 @@ pub enum Permission {
     /// Outbound IP sockets from the sandbox, including loopback and LAN addresses.
     Outbound,
     LoopbackListener,
+    /// Host-controlled Git operations in a trusted workspace, including configured
+    /// hooks, signing tools and authenticated remote synchronization.
+    Git,
 }
 
 impl Permission {
@@ -47,6 +50,7 @@ impl Permission {
             Self::Interactive => "interactive",
             Self::Outbound => "outbound",
             Self::LoopbackListener => "loopback_listener",
+            Self::Git => "git",
         }
     }
 }
@@ -186,7 +190,7 @@ impl Manifest {
         if !localized(&self.name, 160) || !localized(&self.description, 2048) {
             return Err("Supply a name and description in English and Russian".into());
         }
-        if self.permissions.len() > 9
+        if self.permissions.len() > 10
             || self.permissions.iter().collect::<BTreeSet<_>>().len() != self.permissions.len()
         {
             return Err("Duplicate module permission".into());

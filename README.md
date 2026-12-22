@@ -8,13 +8,19 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.0](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0)** · Stable · build 6 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.0/JDE-0.1.0-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.0/JDE-0.1.0-macos-arm64.dmg.sha256)
+**[JDE 0.1.1](https://github.com/SomeMedic/JDE/releases/tag/v0.1.1)** · Stable · build 7 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.1/JDE-0.1.1-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.1/JDE-0.1.1-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
 [Install, update, or roll back](docs/JDE-beta.md) · [Release notes](CHANGELOG.md)
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
+
+## What's new in JDE 0.1.1
+
+[Relay 0.1.0](modules/relay/README.md) brings an optional Git client into the editor. Review text and image changes, stage files, hunks or lines, prepare commits, manage branches and history, and work with GitHub pull requests. Choose **Modules → Install Relay** and review the permissions. The base editor remains usable without either module.
+
+Relay uses one compact toolbar and the same interface typography as JDE. Changes and History keep the diff or details on the left and their list on the right; narrow windows offer explicit list/detail navigation. Orbit and Relay retain independent tabs, drafts and running sessions.
 
 ## What's new in JDE 0.1.0
 
@@ -224,6 +230,8 @@ The macOS workbench includes a profile-specific module manager. Open **Manage JD
 
 [Orbit](modules/orbit/README.md) is the first optional API client. On Apple silicon, builds with the publisher key offer **Modules → Install Orbit**. The editor retrieves a signed catalog from the matching GitHub release. The package downloads after approval. Its networking libraries stay out of the editor binary.
 
+[Relay](modules/relay/README.md), the optional Git client, keeps file review, partial commits, branches, history and GitHub pull requests in an editor tab. It requires JDE 0.1.1 or later within the 0.1 series. The [module guide](docs/modules.md#relay-git-client) explains installation and permissions. Its signed package is downloaded separately from the JDE release.
+
 The [Rust SDK guide](docs/modules.md) walks through building, signing and testing a standalone module. The [example](port/tools/jde-modules/example) counts lines and words in a project document. Its executable and the developer CLI stay outside the application bundle.
 
 ### Repository layout
@@ -237,7 +245,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums, signed Orbit package and signed catalog together. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit and Relay. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

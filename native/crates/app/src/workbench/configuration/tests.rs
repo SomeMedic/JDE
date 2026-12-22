@@ -51,6 +51,11 @@ fn preview_interface_font_applies_live_and_resets_without_changing_code_or_termi
         workbench.read_with(cx, |w, _| {
             assert_eq!(w.setting("editor.fontSize"), 17);
             assert_eq!(w.setting("terminal.integrated.fontSize"), 11);
+            let styles = w.webview_styles();
+            let family = if font.is_empty() { "JDE Halo Sans" } else { font };
+            assert_eq!(styles["styles"]["vscode-font-family"], format!("\"{family}\", -apple-system, BlinkMacSystemFont, sans-serif"));
+            assert_eq!(styles["styles"]["vscode-font-size"], format!("{size}px"));
+            assert_eq!(styles["styles"]["vscode-editor-font-size"], "17px");
         });
     }
     cx.update(|window, _| window.remove_window());

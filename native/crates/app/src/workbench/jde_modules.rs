@@ -25,7 +25,10 @@ mod manager;
 mod panel;
 mod prompt;
 mod rail;
+mod relay;
 mod review;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +48,15 @@ pub(super) struct State {
     inventory: u64,
     pending_trust: Option<ModuleContext>,
     running: Option<Running>,
+    view: Option<interactive::View>,
+    // Interactive processes remain alive when another module becomes active.
+    // The foreground slot is scoped by the invocation's cancellation identity;
+    // it never denotes whichever tab happens to be visible.
+    sessions: Vec<Session>,
+}
+
+struct Session {
+    running: Running,
     view: Option<interactive::View>,
 }
 
@@ -73,6 +85,8 @@ impl ModuleContext {
 }
 
 struct Running {
+    module: Option<String>,
+    project: Option<std::path::PathBuf>,
     cancel: Arc<AtomicBool>,
     notification: Option<u64>,
     invocation: bool,
@@ -90,6 +104,45 @@ const MANAGE: &str = "jde.modules.manage";
 const CANCEL: &str = "jde.modules.cancel";
 
 impl State {
+    fn view_for_panel(&self, handle: &str) -> Option<&interactive::View> {
+        self.view
+            .iter()
+            .chain(self.sessions.iter().filter_map(|s| s.view.as_ref()))
+            .find(|view| view.handle == handle)
+    }
+
+    fn view_for_module(&self, module: &str) -> Option<&interactive::View> {
+        self.view
+            .iter()
+            .filter(|_| {
+                self.running
+                    .as_ref()
+                    .is_some_and(|job| !job.cancel.load(Ordering::Acquire))
+            })
+            .chain(
+                self.sessions
+                    .iter()
+                    .filter(|session| !session.running.cancel.load(Ordering::Acquire))
+                    .filter_map(|session| session.view.as_ref()),
+            )
+            .find(|view| view.module == module && !view.closed)
+    }
+
+    fn panel_invocation(&self, handle: &str) -> Option<Arc<AtomicBool>> {
+        if self.view.as_ref().is_some_and(|view| view.handle == handle) {
+            return self.running.as_ref().map(|job| job.cancel.clone());
+        }
+        self.sessions
+            .iter()
+            .find(|session| {
+                session
+                    .view
+                    .as_ref()
+                    .is_some_and(|view| view.handle == handle)
+            })
+            .map(|session| session.running.cancel.clone())
+    }
+
     fn commands(&self) -> impl Iterator<Item = (String, &Installed, &Command)> {
         self.installed
             .iter()
@@ -182,19 +235,72 @@ impl Workbench {
     }
 
     pub(super) fn cancel_module_invocation(&self) {
-        if let Some(job) = &self.modules.running
-            && job.invocation
+        for job in self
+            .modules
+            .running
+            .iter()
+            .chain(self.modules.sessions.iter().map(|session| &session.running))
         {
-            job.cancel.store(true, Ordering::Release);
+            if job.invocation {
+                job.cancel.store(true, Ordering::Release);
+            }
         }
+    }
+
+    /// Process every event in its own invocation, including messages arriving
+    /// from a background tab. Pointer identity also rejects stale callbacks
+    /// after a module is closed and opened again with the same package id.
+    fn with_module_session<R>(
+        &mut self,
+        cancel: &Arc<AtomicBool>,
+        run: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        if self
+            .modules
+            .running
+            .as_ref()
+            .is_some_and(|job| Arc::ptr_eq(&job.cancel, cancel))
+        {
+            return Some(run(self));
+        }
+        let index = self
+            .modules
+            .sessions
+            .iter()
+            .position(|session| Arc::ptr_eq(&session.running.cancel, cancel))?;
+        let session = self.modules.sessions.swap_remove(index);
+        let previous_running = self.modules.running.replace(session.running);
+        let previous_view = std::mem::replace(&mut self.modules.view, session.view);
+        let result = run(self);
+        let running = std::mem::replace(&mut self.modules.running, previous_running);
+        let view = std::mem::replace(&mut self.modules.view, previous_view);
+        if let Some(running) = running {
+            self.modules.sessions.push(Session { running, view });
+        }
+        Some(result)
     }
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.modules.profile += 1;
         self.modules.pending_trust = None;
-        if self.modules.view.take().is_some() {
-            self.close_module_panel(window, cx);
+        let sessions: Vec<_> = self
+            .modules
+            .sessions
+            .iter()
+            .map(|session| session.running.cancel.clone())
+            .collect();
+        for cancel in sessions {
+            self.with_module_session(&cancel, |w| {
+                w.close_module_panel(window, cx);
+                w.modules.view = None;
+                w.dismiss_module_prompt(window, cx);
+                if let Some(key) = w.modules.running.take().and_then(|job| job.notification) {
+                    w.close_notification(key, window, cx);
+                }
+            });
         }
+        self.close_module_panel(window, cx);
+        self.modules.view = None;
         self.dismiss_module_prompt(window, cx);
         if let Some(notification) = self.modules.running.take().and_then(|job| job.notification) {
             self.close_notification(notification, window, cx);
@@ -252,6 +358,24 @@ impl Workbench {
             .collect();
         for id in closed {
             self.close_module_results(&id, window, cx);
+            let sessions: Vec<_> = self
+                .modules
+                .running
+                .iter()
+                .chain(self.modules.sessions.iter().map(|session| &session.running))
+                .filter(|job| job.module.as_deref() == Some(&id))
+                .map(|job| job.cancel.clone())
+                .collect();
+            for cancel in sessions {
+                self.with_module_session(&cancel, |w| {
+                    cancel.store(true, Ordering::Release);
+                    w.dismiss_module_prompt(window, cx);
+                    w.close_module_panel(window, cx);
+                    if let Some(view) = &mut w.modules.view {
+                        view.closed = true;
+                    }
+                });
+            }
         }
         if self.modules.installed != installed {
             self.bind_modules(installed);
@@ -300,9 +424,24 @@ impl Workbench {
     }
 
     /// All file, network and child-process work happens off the foreground
-    /// executor. Never queue a second invocation or replay a failed one.
+    /// executor. Established interactive sessions coexist; unfinished launches
+    /// and package mutations are serialized and never replayed.
     fn module_job<T: Send + 'static>(
         &mut self,
+        progress: Option<(String, bool)>,
+        work: impl FnOnce(Manager, &AtomicBool, &mut dyn FnMut(Event)) -> Result<T, String>
+        + Send
+        + 'static,
+        finish: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.module_job_owned(None, progress, work, finish, window, cx);
+    }
+
+    fn module_job_owned<T: Send + 'static>(
+        &mut self,
+        module: Option<String>,
         progress: Option<(String, bool)>,
         work: impl FnOnce(Manager, &AtomicBool, &mut dyn FnMut(Event)) -> Result<T, String>
         + Send
@@ -319,10 +458,21 @@ impl Workbench {
             cx.notify();
             return;
         };
-        if self.modules.running.is_some() {
+        let busy = self.modules.running.as_ref().is_some_and(|job| {
+            !job.cancel.load(Ordering::Acquire)
+                && (self.modules.view.is_none() || job.prompt.is_some())
+        }) || self.modules.sessions.iter().any(|session| {
+            !session.running.cancel.load(Ordering::Acquire)
+                && (session.view.is_none() || session.running.prompt.is_some())
+        });
+        if busy || self.modules.sessions.len() >= 15 {
             self.notify_warning(tr("Another module operation is running. Use Cancel Module Operation to stop it.", "Выполняется другая операция. Чтобы остановить её, выберите «Отменить операцию модуля»."));
             cx.notify();
             return;
+        }
+        if let Some(running) = self.modules.running.take() {
+            let view = self.modules.view.take();
+            self.modules.sessions.push(Session { running, view });
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let invocation = progress.as_ref().is_some_and(|(_, invocation)| *invocation);
@@ -340,6 +490,12 @@ impl Workbench {
             self.notify(notice)
         });
         self.modules.running = Some(Running {
+            module,
+            project: self
+                .workspace()
+                .and_then(|ws| ws.folders.first())
+                .and_then(|folder| folder.local_path())
+                .map(ToOwned::to_owned),
             cancel: cancel.clone(),
             notification,
             invocation,
@@ -369,21 +525,23 @@ impl Workbench {
                     if profile != workbench.modules.profile || cancel.load(Ordering::Acquire) {
                         return;
                     }
-                    let Event::Progress { percent, message } = event else {
-                        workbench.module_ui_event(event, window, cx);
-                        return;
-                    };
-                    if let Some(item) =
-                        notification.and_then(|key| workbench.notifications.model.item_mut(key))
-                    {
-                        item.progress = Some(Progress {
-                            total: Some(100.),
-                            worked: Some(f64::from(percent.min(100))),
-                            infinite: false,
-                        });
-                        item.update_message(&format!("{label} · {message}"));
-                        cx.notify();
-                    }
+                    workbench.with_module_session(&cancel, |workbench| {
+                        let Event::Progress { percent, message } = event else {
+                            workbench.module_ui_event(event, window, cx);
+                            return;
+                        };
+                        if let Some(item) =
+                            notification.and_then(|key| workbench.notifications.model.item_mut(key))
+                        {
+                            item.progress = Some(Progress {
+                                total: Some(100.),
+                                worked: Some(f64::from(percent.min(100))),
+                                infinite: false,
+                            });
+                            item.update_message(&format!("{label} · {message}"));
+                            cx.notify();
+                        }
+                    });
                 });
             }
             let result = task.await;
@@ -391,62 +549,64 @@ impl Workbench {
                 if workbench.modules.profile != profile {
                     return;
                 }
-                let cancelled = cancel.load(Ordering::Acquire);
-                workbench.dismiss_module_prompt(window, cx);
-                let interactive = workbench.modules.view.take();
-                if interactive.is_some() {
-                    workbench.close_module_panel(window, cx);
-                }
-                let notification = workbench
-                    .modules
-                    .running
-                    .take()
-                    .and_then(|job| job.notification);
-                if let Some(key) = notification {
-                    workbench.close_notification(key, window, cx);
-                }
-                if let Some(view) = interactive
-                    && (view.closed || result.is_ok())
-                {
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Ok(value) if !cancelled => finish(workbench, value, window, cx),
-                    _ if cancelled => {
-                        // Cancellation may race a successful package commit. Reconcile
-                        // the inventory without showing a picker or starting code.
-                        if !invocation && result.is_ok() {
-                            workbench.load_module_profile(cx);
-                        }
-                        workbench.notify(Notification::new(
-                            Severity::Info,
-                            tr("Module operation cancelled.", "Операция модуля отменена."),
-                        ));
+                workbench.with_module_session(&cancel, |workbench| {
+                    let cancelled = cancel.load(Ordering::Acquire);
+                    workbench.dismiss_module_prompt(window, cx);
+                    if workbench.modules.view.is_some() {
+                        workbench.close_module_panel(window, cx);
                     }
-                    Err(error) if invocation => {
-                        let mut message = errors::describe(&error);
-                        if matches!(
-                            error.as_str(),
-                            "module_exited" | "module_timeout" | "watchdog_failed"
-                        ) {
-                            message.push_str(tr(
-                                " Run the command again to start a new process.",
-                                " Запустите команду ещё раз, чтобы открыть новый процесс.",
+                    let interactive = workbench.modules.view.take();
+                    let notification = workbench
+                        .modules
+                        .running
+                        .take()
+                        .and_then(|job| job.notification);
+                    if let Some(key) = notification {
+                        workbench.close_notification(key, window, cx);
+                    }
+                    if let Some(view) = interactive
+                        && (view.closed || result.is_ok())
+                    {
+                        cx.notify();
+                        return;
+                    }
+                    match result {
+                        Ok(value) if !cancelled => finish(workbench, value, window, cx),
+                        _ if cancelled => {
+                            // Cancellation may race a successful package commit. Reconcile
+                            // the inventory without showing a picker or starting code.
+                            if !invocation && result.is_ok() {
+                                workbench.load_module_profile(cx);
+                            }
+                            workbench.notify(Notification::new(
+                                Severity::Info,
+                                tr("Module operation cancelled.", "Операция модуля отменена."),
                             ));
                         }
-                        let mut notice = Notification::new(Severity::Error, message);
-                        notice.primary.push(Action {
-                            id: MANAGE.into(),
-                            label: tr("Manage Modules", "Управление модулями").into(),
-                            run: Run::Command(MANAGE.into(), vec![]),
-                        });
-                        workbench.notify(notice);
+                        Err(error) if invocation => {
+                            let mut message = errors::describe(&error);
+                            if matches!(
+                                error.as_str(),
+                                "module_exited" | "module_timeout" | "watchdog_failed"
+                            ) {
+                                message.push_str(tr(
+                                    " Run the command again to start a new process.",
+                                    " Запустите команду ещё раз, чтобы открыть новый процесс.",
+                                ));
+                            }
+                            let mut notice = Notification::new(Severity::Error, message);
+                            notice.primary.push(Action {
+                                id: MANAGE.into(),
+                                label: tr("Manage Modules", "Управление модулями").into(),
+                                run: Run::Command(MANAGE.into(), vec![]),
+                            });
+                            workbench.notify(notice);
+                        }
+                        Err(error) => workbench.notify_error(errors::describe(&error)),
+                        Ok(_) => {}
                     }
-                    Err(error) => workbench.notify_error(errors::describe(&error)),
-                    Ok(_) => {}
-                }
-                cx.notify();
+                    cx.notify();
+                });
             });
         })
         .detach();
@@ -496,11 +656,14 @@ impl Workbench {
                 use ::jde_modules::Permission;
                 matches!(
                     permission,
-                    Permission::Interactive | Permission::LoopbackListener | Permission::Outbound
+                    Permission::Interactive
+                        | Permission::LoopbackListener
+                        | Permission::Outbound
+                        | Permission::Git
                 )
             })
         {
-            if self.modules.pending_trust.is_some() || self.modules.running.is_some() {
+            if self.modules.pending_trust.is_some() {
                 return;
             }
             let profile = self.modules.profile;
@@ -508,8 +671,10 @@ impl Workbench {
             let dialogs = self.dialogs.len();
             let custom = self
                 .workspace()
-                .filter(|_| command.id == "open" && rail::is_orbit(installed))
-                .map(review::orbit_trust_dialog);
+                .filter(|_| command.id == "open" && rail::is_builtin(installed))
+                .map(|workspace| {
+                    review::module_trust_dialog(workspace, installed.manifest.name.get(ru))
+                });
             let Outcome::Pending(answer) = self.request_workspace_trust_if(
                 &Value::Null,
                 custom,
@@ -548,19 +713,9 @@ impl Workbench {
             return;
         }
         if command.id == "open"
-            && rail::is_orbit(installed)
-            && self
-                .modules
-                .view
-                .as_ref()
-                .is_some_and(|view| view.orbit && !view.closed)
-            && let Some(panel) = self
-                .webview_panels
-                .panels
-                .iter()
-                .find(|p| crate::webview::is_module_panel(&p.handle))
+            && let Some(view) = self.modules.view_for_module(module)
         {
-            self.reveal_webview_panel(&panel.handle.clone(), &Value::Null, window, cx);
+            self.reveal_webview_panel(&view.handle.clone(), &Value::Null, window, cx);
             return;
         }
         let id = module.to_owned();
@@ -575,7 +730,8 @@ impl Workbench {
         };
         let worker_id = id.clone();
         let action = command.id.clone();
-        self.module_job(
+        self.module_job_owned(
+            Some(id.clone()),
             Some((title.clone(), true)),
             move |manager, cancel, events| {
                 manager.invoke(

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 mod connections;
 mod files;
+mod git;
 mod mcp;
 mod process;
 mod sockets;
@@ -170,9 +171,36 @@ pub fn handle(
                 "stderr": std::str::from_utf8(&output.stderr).map_err(|_| "invalid_utf8")?,
             }))
         }
-        Request::Invoke { .. } | Request::Available { .. } | Request::Prompt { .. } => {
-            Err(DENIED.into())
+        Request::Git { operation, args } => {
+            require(Permission::Git)?;
+            git::handle(project.ok_or(DENIED)?, &operation, &args, cancel)
         }
+        Request::ConnectedGit {
+            connection,
+            origin,
+            operation,
+            args,
+        } => {
+            require(Permission::Git)?;
+            require(Permission::Network)?;
+            require(Permission::Connections)?;
+            connections::git(
+                root,
+                module,
+                project.ok_or(DENIED)?,
+                &connection,
+                &origin,
+                &operation,
+                &args,
+                cancel,
+            )
+        }
+        Request::Invoke { .. }
+        | Request::Available { .. }
+        | Request::Prompt { .. }
+        | Request::StartJob { .. }
+        | Request::PollJob { .. }
+        | Request::CancelJob { .. } => Err(DENIED.into()),
     }
 }
 

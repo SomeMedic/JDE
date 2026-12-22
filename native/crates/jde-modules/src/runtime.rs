@@ -4,6 +4,122 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+#[cfg(any(test, target_os = "macos"))]
+mod git_jobs;
+
+// Interactive pages can remain open for a working day. Their bounds are rates,
+// not a lifetime count of status refreshes or file selections. Delegated and
+// noninteractive commands still share Session's finite request allowance.
+#[cfg(any(test, target_os = "macos"))]
+struct InteractiveBudget {
+    calls: RateWindow,
+    actions: RateWindow,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+struct RateWindow {
+    start: std::time::Instant,
+    used: u32,
+    limit: u32,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+impl RateWindow {
+    fn new(now: std::time::Instant, limit: u32) -> Self {
+        Self {
+            start: now,
+            used: 0,
+            limit,
+        }
+    }
+
+    fn admit(&mut self, now: std::time::Instant) -> Result<()> {
+        if now.saturating_duration_since(self.start) >= std::time::Duration::from_secs(1) {
+            self.start = now;
+            self.used = 0;
+        }
+        if self.used == self.limit {
+            return Err("rate_limited".into());
+        }
+        self.used += 1;
+        Ok(())
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+impl InteractiveBudget {
+    fn new(now: std::time::Instant) -> Self {
+        Self {
+            calls: RateWindow::new(now, 240),
+            actions: RateWindow::new(now, 32),
+        }
+    }
+
+    fn admit(
+        &mut self,
+        remaining: &mut usize,
+        request: &jde_module_sdk::Request,
+        interactive: bool,
+        now: std::time::Instant,
+    ) -> Result<()> {
+        use jde_module_sdk::Request;
+        if !interactive || matches!(request, Request::Invoke { .. }) {
+            *remaining = remaining.checked_sub(1).ok_or("request_limit")?;
+            return Ok(());
+        }
+        // Cancellation must remain usable after a page exhausts either rate.
+        // Already-built interactive modules also treat PostMessage failures as
+        // terminal. Delivery has its own one-message acknowledgement backpressure
+        // and cancellation deadline; reject neither valid stream bursts nor posts
+        // merely because an unrelated broker rate was exhausted.
+        if matches!(request, Request::CancelJob { .. })
+            || matches!(request, Request::PostMessage { message } if message.is_object())
+        {
+            return Ok(());
+        }
+        self.calls.admit(now)?;
+        if !matches!(
+            request,
+            Request::PollJob { .. } | Request::Store { .. } | Request::Load { .. }
+        ) {
+            self.actions.admit(now)?;
+        }
+        Ok(())
+    }
+}
+
+// Check the complete wire envelope, including JSON escaping, without allocating
+// a second serialized copy. An oversized broker response is a normal API error;
+// it must not terminate the sole protocol writer and strand the interactive view.
+#[cfg(any(test, target_os = "macos"))]
+fn bounded_reply(id: u64, result: Result<Value>) -> jde_module_sdk::HostFrame {
+    use jde_module_sdk::{HostFrame, MAX_FRAME};
+    struct FrameSize(usize);
+    impl std::io::Write for FrameSize {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let size = self.0.saturating_add(bytes.len());
+            if size > MAX_FRAME {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            self.0 = size;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let frame = HostFrame::Reply { id, result };
+    if serde_json::to_writer(FrameSize(0), &frame).is_ok() {
+        frame
+    } else {
+        HostFrame::Reply {
+            id,
+            result: Err("limit_exceeded".into()),
+        }
+    }
+}
+
 pub(super) struct Session<'a> {
     manager: &'a Manager,
     project: Option<&'a Path>,
@@ -155,6 +271,10 @@ mod mac {
     }
 
     fn send(tx: &SyncSender<HostFrame>, frame: HostFrame) -> Result<()> {
+        let frame = match frame {
+            HostFrame::Reply { id, result } => super::bounded_reply(id, result),
+            frame => frame,
+        };
         tx.try_send(frame).map_err(|_| "protocol_error".into())
     }
 
@@ -251,6 +371,7 @@ mod mac {
                 !matches!(
                     p,
                     Permission::RunProcess
+                        | Permission::Git
                         | Permission::Connections
                         | Permission::Outbound
                         | Permission::LoopbackListener
@@ -357,6 +478,13 @@ mod mac {
         ) -> Result<Value> {
             let channel = std::sync::Arc::new(tx.clone());
             let permissions = &inv.manifest.permissions;
+            let mut jobs = super::git_jobs::GitJobs::new(
+                &self.manager.root,
+                &inv.manifest.id,
+                permissions,
+                self.project,
+                self.trusted,
+            );
             send(
                 tx,
                 HostFrame::Hello {
@@ -386,8 +514,9 @@ mod mac {
             )?;
             let mut next = 1;
             let mut count = 0u32;
+            let mut budget = super::InteractiveBudget::new(Instant::now());
             loop {
-                count += 1;
+                count = count.saturating_add(1);
                 if count > 4096 && !control.interactive.load(Ordering::Acquire) {
                     return Err("frame_limit".into());
                 }
@@ -407,6 +536,25 @@ mod mac {
                     }
                     ModuleFrame::Call { id, request } if id == next => {
                         next += 1;
+                        if let Err(error) = budget.admit(
+                            &mut self.remaining,
+                            &request,
+                            control.interactive.load(Ordering::Acquire) && self.stack.len() == 1,
+                            Instant::now(),
+                        ) {
+                            // This is the invocation worker, never the UI thread.
+                            // A rejected flood must yield rather than spin while
+                            // replies and the independent cancellation watch run.
+                            thread::sleep(Duration::from_millis(2));
+                            send(
+                                tx,
+                                HostFrame::Reply {
+                                    id,
+                                    result: Err(error),
+                                },
+                            )?;
+                            continue;
+                        }
                         let result = match request {
                             Request::OpenView { html }
                                 if self.stack.len() == 1
@@ -432,18 +580,30 @@ mod mac {
                             {
                                 self.deliver(control, |reply| Event::PostMessage { message, reply })
                             }
-                            request => {
-                                if !control.interactive.load(Ordering::Acquire)
-                                    || !matches!(
-                                        request,
-                                        Request::Store { .. } | Request::Load { .. }
-                                    )
-                                {
-                                    self.remaining =
-                                        self.remaining.checked_sub(1).ok_or("request_limit")?;
-                                }
-                                self.request(inv.manifest, request, &control.cancelled)
+                            Request::StartJob { request }
+                                if control.interactive.load(Ordering::Acquire)
+                                    && self.stack.len() == 1 =>
+                            {
+                                jobs.start(*request)
                             }
+                            Request::PollJob { job }
+                                if control.interactive.load(Ordering::Acquire) =>
+                            {
+                                jobs.poll(job)
+                            }
+                            Request::CancelJob { job }
+                                if control.interactive.load(Ordering::Acquire) =>
+                            {
+                                jobs.cancel(job)
+                            }
+                            // An older module may use synchronous Git calls. Never
+                            // allow those to race a worker mutating the same index.
+                            Request::Git { .. } | Request::ConnectedGit { .. }
+                                if jobs.running() =>
+                            {
+                                Err("operation_in_progress".into())
+                            }
+                            request => self.request(inv.manifest, request, &control.cancelled),
                         };
                         send(tx, HostFrame::Reply { id, result })?;
                     }
@@ -560,6 +720,13 @@ mod mac {
         use std::os::unix::net::{UnixListener, UnixStream};
 
         #[test]
+        fn git_capability_cannot_be_borrowed_by_module_delegation() {
+            let caller = [Permission::InvokeModule, Permission::Git];
+            assert!(!may_delegate(&caller, &[Permission::Git]));
+            assert!(may_delegate(&caller, &[]));
+        }
+
+        #[test]
         fn seatbelt_restricts_sockets_and_loopback_listeners_independently() {
             const TEST_DIR: &str = "JDE_TEST_SOCKET_DIR";
             let approved = "approved \"one\".sock";
@@ -616,3 +783,202 @@ mod mac {
 }
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use mac::may_delegate;
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+    use jde_module_sdk::{HostFrame, MAX_FRAME, Request, read_frame, write_frame};
+    use serde_json::json;
+    use std::io::Cursor;
+    use std::time::{Duration, Instant};
+
+    fn action() -> Request {
+        Request::StartJob {
+            request: Box::new(Request::Git {
+                operation: "status".into(),
+                args: json!({}),
+            }),
+        }
+    }
+
+    #[test]
+    fn interactive_limits_leave_poll_cancel_and_storage_available_after_action_rejection() {
+        let now = Instant::now();
+        let mut budget = InteractiveBudget::new(now);
+        let mut remaining = 512;
+        for _ in 0..32 {
+            budget.admit(&mut remaining, &action(), true, now).unwrap();
+        }
+        assert_eq!(
+            budget.admit(&mut remaining, &action(), true, now),
+            Err("rate_limited".into())
+        );
+        for request in [
+            Request::PollJob { job: 1 },
+            Request::CancelJob { job: 1 },
+            Request::Store {
+                key: "selection".into(),
+                value: json!("src/main.rs"),
+            },
+            Request::Load {
+                key: "selection".into(),
+            },
+            Request::PostMessage {
+                message: json!({"type":"selection"}),
+            },
+        ] {
+            budget.admit(&mut remaining, &request, true, now).unwrap();
+        }
+        assert_eq!(remaining, 512);
+        // Saturating the lightweight rate still cannot prevent cancellation.
+        while budget
+            .admit(&mut remaining, &Request::PollJob { job: 1 }, true, now)
+            .is_ok()
+        {}
+        budget
+            .admit(&mut remaining, &Request::CancelJob { job: 1 }, true, now)
+            .unwrap();
+        budget
+            .admit(
+                &mut remaining,
+                &action(),
+                true,
+                now + Duration::from_secs(1),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn legacy_stream_bursts_over_240_events_remain_valid_after_broker_rate_exhaustion() {
+        let now = Instant::now();
+        let mut budget = InteractiveBudget::new(now);
+        let mut remaining = 512;
+        let event = Request::PostMessage {
+            message: json!({"kind":"stream","body":"next event"}),
+        };
+        // Orbit propagates post_message failures to its main event loop. This
+        // burst must not terminate an already-built Orbit or any of its sessions.
+        for _ in 0..1024 {
+            budget.admit(&mut remaining, &event, true, now).unwrap();
+        }
+        for _ in 0..32 {
+            budget.admit(&mut remaining, &action(), true, now).unwrap();
+        }
+        assert_eq!(
+            budget.admit(&mut remaining, &action(), true, now),
+            Err("rate_limited".into())
+        );
+        while budget
+            .admit(&mut remaining, &Request::PollJob { job: 1 }, true, now)
+            .is_ok()
+        {}
+        // The stream remains usable even with both unrelated buckets exhausted.
+        for _ in 0..1024 {
+            budget.admit(&mut remaining, &event, true, now).unwrap();
+        }
+        budget
+            .admit(&mut remaining, &Request::CancelJob { job: 1 }, true, now)
+            .unwrap();
+        assert_eq!(remaining, 512);
+    }
+
+    #[test]
+    fn rate_window_recovers_only_at_its_monotonic_boundary() {
+        let now = Instant::now();
+        let mut rate = RateWindow::new(now, 1);
+        rate.admit(now).unwrap();
+        assert_eq!(rate.admit(now), Err("rate_limited".into()));
+        assert_eq!(
+            rate.admit(now + Duration::from_millis(999)),
+            Err("rate_limited".into())
+        );
+        rate.admit(now + Duration::from_secs(1)).unwrap();
+        assert_eq!(rate.admit(now), Err("rate_limited".into()));
+        rate.admit(now + Duration::from_secs(2)).unwrap();
+    }
+
+    #[test]
+    fn noninteractive_and_delegated_calls_keep_the_shared_finite_allowance() {
+        let now = Instant::now();
+        let mut budget = InteractiveBudget::new(now);
+        let mut remaining = 2;
+        budget.admit(&mut remaining, &action(), false, now).unwrap();
+        let delegated = Request::Invoke {
+            module: "sample.other".into(),
+            command: "inspect".into(),
+            args: json!({}),
+        };
+        budget.admit(&mut remaining, &delegated, true, now).unwrap();
+        assert_eq!(remaining, 0);
+        assert_eq!(
+            budget.admit(&mut remaining, &action(), false, now),
+            Err("request_limit".into())
+        );
+        assert_eq!(
+            budget.admit(&mut remaining, &delegated, true, now),
+            Err("request_limit".into())
+        );
+        budget.admit(&mut remaining, &action(), true, now).unwrap();
+    }
+
+    #[test]
+    fn response_limit_includes_the_full_envelope_and_largest_request_identifier() {
+        let overhead = serde_json::to_vec(&HostFrame::Reply {
+            id: u64::MAX,
+            result: Ok(Value::String(String::new())),
+        })
+        .unwrap()
+        .len();
+        let fitting = bounded_reply(
+            u64::MAX,
+            Ok(Value::String("x".repeat(MAX_FRAME - overhead))),
+        );
+        let mut bytes = Vec::new();
+        write_frame(&mut bytes, &fitting).unwrap();
+        assert_eq!(bytes.len(), MAX_FRAME + 1);
+        assert!(matches!(fitting, HostFrame::Reply { result: Ok(_), .. }));
+        assert!(matches!(
+            bounded_reply(
+                u64::MAX,
+                Ok(Value::String("x".repeat(MAX_FRAME - overhead + 1)))
+            ),
+            HostFrame::Reply { result: Err(error), .. } if error == "limit_exceeded"
+        ));
+    }
+
+    #[test]
+    fn escaped_results_and_oversized_errors_become_nonfatal_bounded_replies() {
+        let controls = "\0".repeat(MAX_FRAME / 6);
+        assert!(controls.len() < MAX_FRAME);
+        let mut transport = Vec::new();
+        for (index, result) in [
+            Ok(json!(controls)),
+            Err(controls),
+            Err("x".repeat(MAX_FRAME)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let frame = bounded_reply(index as u64 + 1, result);
+            assert!(matches!(
+                &frame,
+                HostFrame::Reply { result: Err(error), .. } if error == "limit_exceeded"
+            ));
+            write_frame(&mut transport, &frame).unwrap();
+        }
+        // A later ordinary call still traverses the same writer and decoder.
+        write_frame(&mut transport, &bounded_reply(4, Ok(json!({"ok":true})))).unwrap();
+        let mut input = Cursor::new(transport);
+        for id in 1..=3 {
+            assert!(matches!(
+                read_frame::<_, HostFrame>(&mut input).unwrap(),
+                HostFrame::Reply { id: actual, result: Err(error) }
+                    if actual == id && error == "limit_exceeded"
+            ));
+        }
+        assert!(matches!(
+            read_frame::<_, HostFrame>(&mut input).unwrap(),
+            HostFrame::Reply { id: 4, result: Ok(value) } if value == json!({"ok":true})
+        ));
+    }
+}

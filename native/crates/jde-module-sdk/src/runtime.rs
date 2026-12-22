@@ -240,6 +240,166 @@ impl Context<'_> {
         })
     }
 
+    /// Execute a named Git operation in a host-approved, trusted repository.
+    /// The host validates operations and arguments; this never accepts a shell command.
+    /// Interactive modules should prefer `git_start` for potentially slow operations.
+    pub fn git(&mut self, operation: impl Into<String>, args: Value) -> Result<Value, String> {
+        let operation = operation.into();
+        if !valid_id(&operation) || !args.is_object() {
+            return Err("invalid_request".into());
+        }
+        self.call(Request::Git { operation, args })
+    }
+
+    /// Execute Git HTTPS using one named, host-managed origin-bound connection.
+    /// Prefer `connected_git_start` in an interactive page. The host resolves the
+    /// credential separately for every operation and never falls back to another.
+    pub fn connected_git(
+        &mut self,
+        connection: impl Into<String>,
+        origin: impl Into<String>,
+        operation: impl Into<String>,
+        args: Value,
+    ) -> Result<Value, String> {
+        let connection = connection.into();
+        let operation = operation.into();
+        if !valid_id(&connection) || !valid_id(&operation) || !args.is_object() {
+            return Err("invalid_request".into());
+        }
+        self.call(Request::ConnectedGit {
+            connection,
+            origin: origin.into(),
+            operation,
+            args,
+        })
+    }
+
+    /// Start a Git, HTTPS or connected HTTPS operation while keeping the page's
+    /// event loop available. Only one job may run at a time in this invocation.
+    /// The host independently checks the payload's permissions and project trust.
+    pub fn job_start(&mut self, request: Request) -> Result<u64, String> {
+        if !matches!(
+            request,
+            Request::Git { .. }
+                | Request::ConnectedGit { .. }
+                | Request::Http { .. }
+                | Request::ConnectedHttp { .. }
+        ) {
+            return Err("invalid_job_request".into());
+        }
+        if !self.allows(Permission::Interactive) || self.events.is_some() {
+            return Err("view_unavailable".into());
+        }
+        #[derive(Deserialize)]
+        struct Started {
+            job: u64,
+        }
+        let result: Started = self.typed(Request::StartJob {
+            request: Box::new(request),
+        })?;
+        if result.job == 0 {
+            return Err("invalid_reply".into());
+        }
+        Ok(result.job)
+    }
+
+    /// Poll a job belonging to this invocation. The reply is `{"state":"running"}`
+    /// or `{"state":"done","result":...}` / `{"state":"done","error":...}`.
+    /// Poll only while a job is active, with a bounded delay between requests.
+    pub fn job_poll(&mut self, job: u64) -> Result<Value, String> {
+        if job == 0 {
+            return Err("invalid_request".into());
+        }
+        if !self.allows(Permission::Interactive) || self.events.is_some() {
+            return Err("view_unavailable".into());
+        }
+        self.call(Request::PollJob { job })
+    }
+
+    /// Request cancellation. A completed operation's result is preserved: stopping
+    /// a process cannot undo a commit or a remote change that already succeeded.
+    pub fn job_cancel(&mut self, job: u64) -> Result<Value, String> {
+        if job == 0 {
+            return Err("invalid_request".into());
+        }
+        if !self.allows(Permission::Interactive) || self.events.is_some() {
+            return Err("view_unavailable".into());
+        }
+        self.call(Request::CancelJob { job })
+    }
+
+    /// Start a named Git operation on the host's bounded broker worker.
+    pub fn git_start(&mut self, operation: impl Into<String>, args: Value) -> Result<u64, String> {
+        let operation = operation.into();
+        if !valid_id(&operation) || !args.is_object() {
+            return Err("invalid_request".into());
+        }
+        self.job_start(Request::Git { operation, args })
+    }
+
+    /// Start a Git HTTPS job with a connection name, never a credential value.
+    pub fn connected_git_start(
+        &mut self,
+        connection: impl Into<String>,
+        origin: impl Into<String>,
+        operation: impl Into<String>,
+        args: Value,
+    ) -> Result<u64, String> {
+        let connection = connection.into();
+        let operation = operation.into();
+        if !valid_id(&connection) || !valid_id(&operation) || !args.is_object() {
+            return Err("invalid_request".into());
+        }
+        self.job_start(Request::ConnectedGit {
+            connection,
+            origin: origin.into(),
+            operation,
+            args,
+        })
+    }
+
+    pub fn git_poll(&mut self, job: u64) -> Result<Value, String> {
+        self.job_poll(job)
+    }
+
+    pub fn git_cancel(&mut self, job: u64) -> Result<Value, String> {
+        self.job_cancel(job)
+    }
+
+    /// Start brokered HTTPS without blocking messages from the interactive page.
+    pub fn http_start(
+        &mut self,
+        url: impl Into<String>,
+        method: impl Into<String>,
+        body: impl Into<String>,
+        connection: Option<String>,
+    ) -> Result<u64, String> {
+        self.job_start(Request::Http {
+            url: url.into(),
+            method: method.into(),
+            body: body.into(),
+            connection,
+        })
+    }
+
+    /// Start HTTPS with host-managed headers and a named, origin-bound credential.
+    pub fn connected_http_start(
+        &mut self,
+        url: impl Into<String>,
+        method: impl Into<String>,
+        body: impl Into<String>,
+        headers: Value,
+        connection: impl Into<String>,
+    ) -> Result<u64, String> {
+        self.job_start(Request::ConnectedHttp {
+            url: url.into(),
+            method: method.into(),
+            body: body.into(),
+            headers,
+            connection: connection.into(),
+        })
+    }
+
     /// Read module-local state in the current profile. A missing key returns JSON null.
     pub fn load(&mut self, key: impl Into<String>) -> Result<Value, String> {
         self.call(Request::Load { key: key.into() })
@@ -317,7 +477,7 @@ fn serve_io(
     else {
         return Err(invalid_frame());
     };
-    if permissions.len() > 9
+    if permissions.len() > 10
         || permissions
             .iter()
             .enumerate()

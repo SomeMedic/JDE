@@ -32,9 +32,44 @@ fn bilingual_manifest_defaults_and_permissions_are_stable() {
         Outbound,
         Interactive,
         LoopbackListener,
+        Git,
     ] {
         assert_eq!(json!(permission), permission.id());
     }
+}
+
+#[test]
+fn git_permission_round_trips_with_every_existing_capability() {
+    let mut value = manifest();
+    value["permissions"] = json!([
+        "read_project",
+        "write_project",
+        "network",
+        "run_process",
+        "connections",
+        "invoke_module",
+        "outbound",
+        "interactive",
+        "loopback_listener",
+        "git"
+    ]);
+    let parsed: Manifest = serde_json::from_value(value.clone()).unwrap();
+    parsed.validate().unwrap();
+    assert_eq!(parsed.permissions.len(), 10);
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap()["permissions"],
+        value["permissions"]
+    );
+    value["permissions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("git"));
+    assert!(
+        serde_json::from_value::<Manifest>(value)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
 }
 
 #[test]

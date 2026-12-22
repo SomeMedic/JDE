@@ -203,6 +203,31 @@ fn refuse_profile_or_lock_symlinks_and_leave_existing_pins_untouched() {
 
 #[cfg(unix)]
 #[test]
+fn release_catalog_lock_even_when_a_spawn_retains_its_file_description() {
+    let source = TestSource::new();
+    let file = OpenOptions::new()
+        .write(true)
+        .open(source.root.join(".catalogs.lock"))
+        .unwrap();
+    file.try_lock().unwrap();
+    let lock = CatalogLock(file);
+    // try_clone shares the same open file description, as a descriptor
+    // inherited across fork does until the child completes exec.
+    let inherited = lock.0.try_clone().unwrap();
+    let next = source.dir.path().join("another.json");
+    assert_eq!(
+        add_catalog(&source.root, next.to_str().unwrap(), &source.public).unwrap_err(),
+        "Catalog settings are busy"
+    );
+    assert_eq!(sources(&source.root).unwrap().len(), 1);
+    drop(lock);
+    add_catalog(&source.root, next.to_str().unwrap(), &source.public).unwrap();
+    assert_eq!(sources(&source.root).unwrap().len(), 2);
+    drop(inherited);
+}
+
+#[cfg(unix)]
+#[test]
 fn reject_symlinked_artifacts_and_oversized_indexes() {
     let source = TestSource::new();
     let entry = list(&source.root, &RUN).unwrap().pop().unwrap();
@@ -296,6 +321,57 @@ fn orbit_updates_follow_the_app_version_without_repinning_or_resubscribing() {
     manager.remove_catalog(&next).unwrap();
     manager.follow_orbit_release("0.3.0", &f.public).unwrap();
     assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
+fn relay_subscription_is_independent_and_never_resurrected_or_rekeyed() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), "0.1.0".into());
+    let initial = manager.sources().unwrap();
+    manager.follow_relay_release("0.1.0", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+    assert!(manager.relay_release("0.1.0", &f.public, &CANCEL).is_err());
+    assert_eq!(manager.sources().unwrap(), initial);
+    let orbit = pin_orbit(&f.root, "0.1.0", &f.public, true).unwrap();
+    let relay = pin_release(&f.root, "0.1.0", &f.public, true, RELAY_INDEX).unwrap();
+    assert_ne!(orbit, relay);
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_relay_release("0.1.1", &other).is_err());
+    manager.follow_relay_release("0.1.1", &f.public).unwrap();
+    let next = relay.replace("v0.1.0/", "v0.1.1/");
+    let pins = read_pins(&f.root).unwrap();
+    assert_eq!(pins.len(), initial.len() + 2);
+    assert_eq!(pins.get(&orbit), Some(&f.public));
+    assert_eq!(pins.get(&next), Some(&f.public));
+    assert!(!pins.contains_key(&relay));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_relay_release("0.1.2", &f.public).unwrap();
+    assert!(
+        !read_pins(&f.root)
+            .unwrap()
+            .keys()
+            .any(|url| release_source(url, RELAY_INDEX))
+    );
+}
+
+#[test]
+fn relay_catalog_rejects_another_modules_identity_filename_or_entry_point() {
+    let f = TestSource::new();
+    let source = pin_release(&f.root, "0.1.0", &f.public, true, RELAY_INDEX).unwrap();
+    let mut relay = manifest();
+    relay.id = "jde.relay".into();
+    relay.commands[0].id = "open".into();
+    let parse = |manifest: &Manifest, filename: &str| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(parse(&relay, RELAY_FILE).unwrap()[0].manifest, relay);
+    assert!(parse(&relay, ORBIT_FILE).is_err());
+    relay.id = "jde.orbit".into();
+    assert!(parse(&relay, RELAY_FILE).is_err());
+    relay.id = "jde.relay".into();
+    relay.commands[0].id = "other".into();
+    assert!(parse(&relay, RELAY_FILE).is_err());
 }
 
 #[test]

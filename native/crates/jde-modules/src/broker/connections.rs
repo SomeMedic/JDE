@@ -7,6 +7,9 @@ use super::{
 };
 use url::Url;
 
+#[cfg(test)]
+mod git_tests;
+
 #[derive(Serialize, Deserialize)]
 struct Connection {
     origin: String,
@@ -146,6 +149,433 @@ pub fn remove_connection(root: &Path, module: &str, name: &str) -> Reply<()> {
 pub fn purge_connections(root: &Path, module: &str) -> Reply<()> {
     id(module)?;
     vault::save(&service(root)?, module, &Connections::new())
+}
+
+/// A credential is resolved anew for every operation, under this profile and
+/// module's namespace. No caller-supplied token, alternate account or fallback.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Keep the existing broker call context explicit at the credential boundary"
+)]
+pub(super) fn git(
+    root: &Path,
+    module: &str,
+    project: &Path,
+    name: &str,
+    origin: &str,
+    operation: &str,
+    args: &Value,
+    cancel: &AtomicBool,
+) -> Reply<Value> {
+    id(name)?;
+    check_cancel(cancel)?;
+    let credential = vault::load(&service(root)?, module)?
+        .remove(name)
+        .ok_or(DENIED)?;
+    let auth = GitAuth::new(origin, credential)?;
+    super::git::handle_connected(project, operation, args, &auth, cancel)
+}
+
+/// Opaque host-only authorization. Never derive Debug or serialize this type.
+pub(super) struct GitAuth {
+    credential: Connection,
+}
+
+impl GitAuth {
+    fn new(expected: &str, credential: Connection) -> Reply<Self> {
+        let expected = https(expected)?;
+        if expected.path() != "/"
+            || expected.query().is_some()
+            || credential.origin != expected.origin().ascii_serialization()
+            || !valid_token(&credential.token)
+        {
+            return Err(DENIED.into());
+        }
+        Ok(Self { credential })
+    }
+
+    fn remote(&self, remote: &str) -> Reply<Url> {
+        let remote = https(remote)?;
+        if remote.query().is_some() || remote.path() == "/" {
+            return Err(INVALID.into());
+        }
+        let expected = if self.credential.origin == "https://api.github.com" {
+            "https://github.com"
+        } else {
+            &self.credential.origin
+        };
+        if remote.origin().ascii_serialization() != expected {
+            return Err(DENIED.into());
+        }
+        Ok(remote)
+    }
+
+    fn basic(&self) -> String {
+        encode64(format!("x-access-token:{}", self.credential.token).as_bytes())
+    }
+
+    fn config(&self, remote: &Url) -> Vec<(String, String)> {
+        let mut config: Vec<(String, String)> = [
+            ("credential.helper", ""),
+            ("credential.interactive", "false"),
+            ("core.hooksPath", "/dev/null"),
+            ("core.fsmonitor", "false"),
+            ("core.askPass", "/usr/bin/false"),
+            ("http.extraHeader", ""),
+            ("http.followRedirects", "false"),
+            ("http.sslVerify", "true"),
+            ("http.proxy", ""),
+            ("http.cookieFile", "/dev/null"),
+            ("http.saveCookies", "false"),
+            ("submodule.recurse", "false"),
+            ("fetch.recurseSubmodules", "false"),
+            ("push.recurseSubmodules", "no"),
+            ("push.gpgSign", "false"),
+            ("protocol.allow", "never"),
+            ("protocol.https.allow", "always"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect();
+        config.push((
+            format!(
+                "http.{}/.extraHeader",
+                remote.origin().ascii_serialization()
+            ),
+            format!("Authorization: Basic {}", self.basic()),
+        ));
+        config
+    }
+
+    fn redact(&self, output: &mut std::process::Output) {
+        for secret in [
+            self.credential.token.clone(),
+            self.basic(),
+            encode64(self.credential.token.as_bytes()),
+        ] {
+            output.stdout = replace_secret(&output.stdout, secret.as_bytes());
+            output.stderr = replace_secret(&output.stderr, secret.as_bytes());
+        }
+    }
+
+    /// Authenticate in a disposable bare repository that contains only a host
+    /// config, object snapshot and refs. Live config/includes, worktree settings,
+    /// filters and hooks are never read by a secret-bearing process. All transfer
+    /// and checkout/integration phases run later with the ordinary token-free env.
+    pub(super) fn run(
+        &self,
+        cmd: Command,
+        input: &[u8],
+        remote: &str,
+        cancel: &AtomicBool,
+        timeout: Duration,
+    ) -> Reply<std::process::Output> {
+        self.run_with(
+            cmd,
+            input,
+            remote,
+            cancel,
+            timeout,
+            |cmd, config, cancel, timeout| {
+                process::run_git_connected(cmd, config, &[], cancel, timeout)
+            },
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the existing broker call context explicit at the credential boundary"
+    )]
+    fn run_with(
+        &self,
+        cmd: Command,
+        input: &[u8],
+        remote: &str,
+        cancel: &AtomicBool,
+        timeout: Duration,
+        mut perform: impl FnMut(
+            Command,
+            &[(String, String)],
+            &AtomicBool,
+            Duration,
+        ) -> Reply<std::process::Output>,
+    ) -> Reply<std::process::Output> {
+        let url = self.remote(remote)?;
+        let source = cmd.get_current_dir().ok_or(INVALID)?;
+        let args = network_args(&cmd, remote)?;
+        if !input.is_empty() {
+            return Err(INVALID.into());
+        }
+        let temp = tempfile::Builder::new()
+            .prefix("jde-git-transport-")
+            .tempdir()
+            .map_err(|_| FAILED)?;
+        let transport = temp.path().join("transport.git");
+        let mut output = if args[0] == "clone" {
+            let destination = args.last().ok_or(INVALID)?;
+            let mut network = Command::new("/usr/bin/git");
+            network
+                .current_dir(temp.path())
+                .args([
+                    "clone",
+                    "--bare",
+                    "--no-checkout",
+                    "--no-recurse-submodules",
+                    "--template=/dev/null",
+                    "--",
+                    remote,
+                ])
+                .arg(&transport);
+            let mut result = perform(network, &self.config(&url), cancel, timeout)?;
+            self.redact(&mut result);
+            if !result.status.success() {
+                return Ok(result);
+            }
+            // No credential is in this child's environment, command or config.
+            let result = local_git(
+                source,
+                &[
+                    "clone",
+                    "--no-checkout",
+                    "--no-recurse-submodules",
+                    "--template=/dev/null",
+                    "--",
+                    transport.to_str().ok_or(INVALID)?,
+                    destination,
+                ],
+                cancel,
+            )?;
+            if !result.status.success() {
+                return Ok(result);
+            }
+            let target = source.join(destination);
+            let result = local_git(&target, &["remote", "set-url", "origin", remote], cancel)?;
+            if !result.status.success() {
+                return Ok(result);
+            }
+            result
+        } else {
+            // --dissociate materializes borrowed objects and removes alternates;
+            // local immutable object hardlinks avoid another full object copy.
+            let seeded = local_git(
+                temp.path(),
+                &[
+                    "clone",
+                    "--mirror",
+                    "--local",
+                    "--dissociate",
+                    "--template=/dev/null",
+                    "--",
+                    source.to_str().ok_or(INVALID)?,
+                    transport.to_str().ok_or(INVALID)?,
+                ],
+                cancel,
+            )?;
+            if !seeded.status.success() {
+                return Ok(seeded);
+            }
+            sanitize_transport(&transport, cancel)?;
+            let mut network = Command::new("/usr/bin/git");
+            network
+                .current_dir(&transport)
+                .arg("--git-dir")
+                .arg(&transport)
+                .args(&args);
+            let mut result = perform(network, &self.config(&url), cancel, timeout)?;
+            self.redact(&mut result);
+            if result.status.success() && args[0] == "fetch" {
+                integrate_fetch(source, &transport, &args, cancel)?;
+            }
+            result
+        };
+        self.redact(&mut output);
+        Ok(output)
+    }
+}
+
+fn network_args(cmd: &Command, remote: &str) -> Reply<Vec<String>> {
+    if cmd.get_program() != "/usr/bin/git" || cmd.get_envs().next().is_some() {
+        return Err(INVALID.into());
+    }
+    let args: Vec<String> = cmd
+        .get_args()
+        .map(|arg| arg.to_str().map(str::to_owned).ok_or(INVALID))
+        .collect::<Result<_, _>>()?;
+    let prefix = [
+        "--no-pager",
+        "--literal-pathspecs",
+        "-c",
+        "color.ui=false",
+        "-c",
+        "core.quotepath=false",
+    ];
+    if args.len() <= prefix.len()
+        || !args
+            .iter()
+            .zip(prefix)
+            .all(|(arg, expected)| arg == expected)
+    {
+        return Err(INVALID.into());
+    }
+    let args = args[prefix.len()..].to_vec();
+    let separator = args.iter().position(|arg| arg == "--").ok_or(INVALID)?;
+    if args.get(separator + 1).map(String::as_str) != Some(remote)
+        || !matches!(args[0].as_str(), "clone" | "fetch" | "push")
+        || args[1..separator].iter().any(|arg| {
+            !matches!(arg.as_str(), "--no-checkout" | "--prune" | "--tags")
+                && !arg.starts_with("--force-with-lease=refs/heads/")
+        })
+    {
+        return Err(INVALID.into());
+    }
+    if args[0] == "clone" && args.len() != separator + 3 {
+        return Err(INVALID.into());
+    }
+    Ok(args)
+}
+
+fn local_git(dir: &Path, args: &[&str], cancel: &AtomicBool) -> Reply<std::process::Output> {
+    let mut cmd = Command::new("/usr/bin/git");
+    cmd.current_dir(dir).args(args);
+    process::run_git(cmd, &[], cancel, Duration::from_secs(120))
+}
+
+fn sanitize_transport(dir: &Path, cancel: &AtomicBool) -> Reply<()> {
+    for path in [
+        "commondir",
+        "config.worktree",
+        "objects/info/alternates",
+        "objects/info/http-alternates",
+    ] {
+        if dir.join(path).exists() {
+            return Err("git_transport_isolation_failed".into());
+        }
+    }
+    let format = local_git(dir, &["rev-parse", "--show-object-format"], cancel)?;
+    let config = match std::str::from_utf8(&format.stdout).unwrap_or("").trim() {
+        "sha1" => "[core]\nrepositoryformatversion = 0\nbare = true\n",
+        "sha256" => {
+            "[core]\nrepositoryformatversion = 1\nbare = true\n[extensions]\nobjectformat = sha256\n"
+        }
+        _ => return Err("git_transport_isolation_failed".into()),
+    };
+    std::fs::write(dir.join("config"), config).map_err(|_| FAILED.into())
+}
+
+fn integrate_fetch(
+    source: &Path,
+    transport: &Path,
+    args: &[String],
+    cancel: &AtomicBool,
+) -> Reply<()> {
+    let separator = args.iter().position(|arg| arg == "--").ok_or(INVALID)?;
+    let mut refs = Vec::new();
+    for arg in &args[separator + 2..] {
+        let (_, target) = arg.split_once(':').ok_or(INVALID)?;
+        if !target.starts_with("refs/") {
+            return Err(INVALID.into());
+        }
+        refs.push(format!("+{target}:{target}"));
+    }
+    if refs.is_empty() {
+        return Err(INVALID.into());
+    }
+    let mut transfer = vec![
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--no-write-fetch-head",
+    ];
+    if args[..separator].iter().any(|arg| arg == "--prune") {
+        transfer.push("--prune");
+    }
+    transfer.extend(["--", transport.to_str().ok_or(INVALID)?]);
+    transfer.extend(refs.iter().map(String::as_str));
+    let output = local_git(source, &transfer, cancel)?;
+    if !output.status.success() {
+        return Err("git_local_integration_failed".into());
+    }
+    // Transport may have auto-followed newly advertised tags even without
+    // --tags. Transfer them without force or prune: existing or concurrently
+    // created local tags must never be replaced/deleted by this integration.
+    let tags = local_git(
+        source,
+        &[
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--",
+            transport.to_str().ok_or(INVALID)?,
+            "refs/tags/*:refs/tags/*",
+        ],
+        cancel,
+    )?;
+    if !tags.status.success() {
+        return Err("git_local_integration_failed".into());
+    }
+    let head = local_git(transport, &["rev-parse", "--verify", "FETCH_HEAD"], cancel)?;
+    let oid = std::str::from_utf8(&head.stdout).unwrap_or("").trim();
+    if head.status.success()
+        && matches!(oid.len(), 40 | 64)
+        && oid.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let output = local_git(
+            source,
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--",
+                transport.to_str().ok_or(INVALID)?,
+                oid,
+            ],
+            cancel,
+        )?;
+        if !output.status.success() {
+            return Err("git_local_integration_failed".into());
+        }
+    }
+    Ok(())
+}
+
+fn encode64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::new();
+    for part in bytes.chunks(3) {
+        encoded.push(DIGITS[(part[0] >> 2) as usize] as char);
+        encoded.push(
+            DIGITS[(((part[0] & 3) << 4) | (part.get(1).copied().unwrap_or(0) >> 4)) as usize]
+                as char,
+        );
+        encoded.push(if part.len() > 1 {
+            DIGITS[(((part[1] & 15) << 2) | (part.get(2).copied().unwrap_or(0) >> 6)) as usize]
+                as char
+        } else {
+            '='
+        });
+        encoded.push(if part.len() > 2 {
+            DIGITS[(part[2] & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    encoded
+}
+
+fn replace_secret(bytes: &[u8], secret: &[u8]) -> Vec<u8> {
+    if secret.is_empty() {
+        return bytes.to_vec();
+    }
+    let mut output = Vec::new();
+    let mut rest = bytes;
+    while let Some(index) = rest.windows(secret.len()).position(|part| part == secret) {
+        output.extend_from_slice(&rest[..index]);
+        output.extend_from_slice(b"[redacted]");
+        rest = &rest[index + secret.len()..];
+    }
+    output.extend_from_slice(rest);
+    output
 }
 
 fn config_value(value: &str) -> Reply<String> {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fails when the native or Orbit workspace pulls a GPL crate (gpui-fast's gpui family is Apache-2.0, on every platform).
+# Fails when the native, Orbit or Relay workspace pulls a GPL crate (gpui-fast's gpui family is Apache-2.0, on every platform).
 set -euo pipefail
 cd "$(dirname "$0")/../../native"
-metadata=$(for manifest in Cargo.toml ../modules/orbit/Cargo.toml; do
+metadata=$(for manifest in Cargo.toml ../modules/orbit/Cargo.toml ../modules/relay/Cargo.toml; do
   cargo metadata --manifest-path "$manifest" --format-version 1 --locked --all-features || exit 1
 done)
 # A dual license with a permissive choice ("Apache-2.0 OR GPL-2.0-only") is fine.

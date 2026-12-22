@@ -307,7 +307,7 @@ impl Workbench {
         if affects(change, exthost::stores::SETTING) || affects(change, exthost::stores::SERVICE_URL_SETTING) {
             self.stores_changed(cx);
         }
-        if affects(change, "workbench.reduceMotion") {
+        if ["workbench.reduceMotion", "jde.ui", "editor.fontFamily", "editor.fontSize", "editor.fontWeight", "editor.fontLigatures"].iter().any(|key| affects(change, key)) {
             self.restyle_webviews();
         }
         if super::editor_view::cursor_blink::EDITOR_OPTION_NAMES.iter().any(|name| affects(change, &format!("editor.{name}"))) {

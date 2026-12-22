@@ -1,0 +1,16 @@
+{
+  "id": "jde.relay",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.1, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": { "en": "Relay", "ru": "Relay" },
+  "description": {
+    "en": "Review changes, create commits, manage branches and work with GitHub pull requests inside JDE.",
+    "ru": "Просматривайте изменения, создавайте коммиты, управляйте ветками и работайте с запросами на слияние GitHub прямо в JDE."
+  },
+  "requires": ["Git"],
+  "permissions": ["interactive", "git", "network", "connections"],
+  "commands": [{ "id": "open", "title": { "en": "Open Git Client", "ru": "Открыть клиент Git" }, "surface": "tab" }]
+}

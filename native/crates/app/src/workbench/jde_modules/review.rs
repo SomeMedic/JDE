@@ -32,7 +32,10 @@ pub(super) fn dialog(
     }
 }
 
-pub(super) fn orbit_trust_dialog(workspace: &config::workspace::Workspace) -> CustomDialog {
+pub(super) fn module_trust_dialog(
+    workspace: &config::workspace::Workspace,
+    name: &str,
+) -> CustomDialog {
     let location = workspace.file.as_deref().or_else(|| {
         workspace
             .folders
@@ -49,7 +52,7 @@ pub(super) fn orbit_trust_dialog(workspace: &config::workspace::Workspace) -> Cu
     dialog(
         tr("Do You Trust This Project?", "Вы доверяете этому проекту?"),
         format!("{path}\n\n{warning}"),
-        tr("Trust and Open Orbit", "Доверять и открыть Orbit"),
+        &format!("{} {name}", tr("Trust and Open", "Доверять и открыть")),
     )
 }
 
@@ -67,6 +70,10 @@ fn grant(permission: Permission) -> &'static str {
         Permission::WriteProject => tr("Write project files", "Изменять файлы проекта"),
         Permission::Network => tr("Make network requests", "Отправлять сетевые запросы"),
         Permission::RunProcess => tr("Run approved tools", "Запускать разрешённые программы"),
+        Permission::Git => tr(
+            "Read and change Git repositories; run configured hooks, filters and signing tools; contact remotes using your Git credentials",
+            "Читать и изменять Git-репозитории; запускать настроенные хуки, фильтры и средства подписи; подключаться к удалённым репозиториям с вашими учётными данными Git",
+        ),
         Permission::Connections => tr(
             "Use configured connections",
             "Использовать настроенные подключения",
@@ -279,29 +286,26 @@ impl Workbench {
             None => format!("{name} · {}", manifest.version),
         };
         let open = current.is_none()
-            && manager::can_open_orbit(manifest, &entry.public_key, manager::orbit_key());
+            && manager::can_open_builtin(manifest, &entry.public_key, manager::orbit_key());
         let accept = if open {
-            tr("Install and Open Orbit", "Установить и открыть Orbit")
+            format!("{} {name}", tr("Install and Open", "Установить и открыть"))
         } else if current.is_some() {
-            tr("Approve and Update", "Разрешить и обновить")
+            tr("Approve and Update", "Разрешить и обновить").to_owned()
         } else {
-            tr("Approve and Install", "Разрешить и установить")
+            tr("Approve and Install", "Разрешить и установить").to_owned()
         };
         let prompt = dialog(
             title,
             package_detail(manifest, &entry.public_key, Some(entry.size)),
-            accept,
+            &accept,
         );
+        let id = manifest.id.clone();
         let context = ModuleContext::capture(self);
         self.module_dialog(
             prompt,
             move |w, _, window, cx| {
                 if !context.matches(w)
-                    || (open
-                        && w.modules
-                            .installed
-                            .iter()
-                            .any(|m| m.manifest.id == manager::ORBIT))
+                    || (open && w.modules.installed.iter().any(|m| m.manifest.id == id))
                 {
                     return;
                 }
@@ -325,7 +329,7 @@ impl Workbench {
                             && package.previous.is_none()
                             && w.modules.installed.contains(&package)
                         {
-                            w.run_module(manager::ORBIT, "open", serde_json::json!({}), window, cx);
+                            w.run_module(&id, "open", serde_json::json!({}), window, cx);
                         } else {
                             w.notify_warning(super::errors::describe("unknown_module"));
                         }

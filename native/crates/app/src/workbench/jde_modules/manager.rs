@@ -10,6 +10,7 @@ use serde_json::Value;
 type Pick = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
 
 pub(super) const ORBIT: &str = "jde.orbit";
+pub(super) const RELAY: &str = "jde.relay";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -18,9 +19,14 @@ pub(super) fn orbit_key() -> Option<&'static str> {
 }
 
 // Catalog entries have already been verified against the user's source pin.
-// Builds with a bundled key also require Orbit to match that specific signer.
+// Builds with a bundled key require built-in modules to match that signer.
+#[cfg(test)]
 pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
-    manifest.id == ORBIT
+    can_open_builtin(manifest, publisher, key) && manifest.id == ORBIT
+}
+
+pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
+    matches!(manifest.id.as_str(), ORBIT | RELAY)
         && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
@@ -31,6 +37,10 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 
 pub(super) fn install_orbit_title() -> &'static str {
     tr("Install Orbit", "Установить Orbit")
+}
+
+pub(super) fn install_relay_title() -> &'static str {
+    tr("Install Relay", "Установить Relay")
 }
 
 struct Row {
@@ -88,30 +98,49 @@ pub(super) fn newer(candidate: &str, installed: &str) -> bool {
 
 impl Workbench {
     pub(super) fn offers_orbit_install(&self) -> bool {
-        orbit_key().is_some()
-            && !self
-                .modules
-                .installed
-                .iter()
-                .any(|m| m.manifest.id == ORBIT)
+        self.offers_builtin_install(ORBIT)
+    }
+
+    pub(super) fn offers_relay_install(&self) -> bool {
+        self.offers_builtin_install(RELAY)
+    }
+
+    fn offers_builtin_install(&self, id: &str) -> bool {
+        orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
 
     // Both the manager and rail require a direct user choice before the first
     // connection. Package bytes still wait for review_module's separate consent.
     pub(super) fn install_orbit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(key) = orbit_key().filter(|_| self.offers_orbit_install()) else {
+        self.install_builtin(ORBIT, window, cx);
+    }
+
+    pub(super) fn install_relay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(RELAY, window, cx);
+    }
+
+    fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
         };
         let context = super::ModuleContext::capture(self);
+        let name = if id == RELAY { "Relay" } else { "Orbit" };
         self.module_job(
             Some((
-                tr("Checking the Orbit Release…", "Проверка выпуска Orbit…").into(),
+                format!(
+                    "{} {name}…",
+                    tr("Checking the Release of", "Проверка выпуска")
+                ),
                 false,
             )),
             move |manager, cancel, _| {
                 #[cfg(feature = "jde-preview")]
-                if let Some(source) = option_env!("JDE_PREVIEW_ORBIT_INDEX") {
-                    // Like the release catalog, a local build's index is added
+                if let Some(source) = if id == RELAY {
+                    option_env!("JDE_PREVIEW_RELAY_INDEX")
+                } else {
+                    option_env!("JDE_PREVIEW_ORBIT_INDEX")
+                } {
+                    // Like release catalogs, a local preview's index is added
                     // only on explicit Install. Never overwrite another pin.
                     if !std::path::Path::new(source).is_absolute() {
                         return Err("catalog_mismatch".into());
@@ -120,13 +149,20 @@ impl Workbench {
                     return manager
                         .pinned_local_catalog(source, key, cancel)?
                         .into_iter()
-                        .find(|entry| can_open_orbit(&entry.manifest, &entry.public_key, Some(key)))
+                        .find(|entry| {
+                            entry.manifest.id == id
+                                && can_open_builtin(&entry.manifest, &entry.public_key, Some(key))
+                        })
                         .ok_or_else(|| "catalog_mismatch".into());
                 }
-                manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                if id == RELAY {
+                    manager.relay_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else {
+                    manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                }
             },
             move |w, entry, window, cx| {
-                if context.matches(w) && w.offers_orbit_install() {
+                if context.matches(w) && w.offers_builtin_install(id) {
                     w.review_module(entry, window, cx);
                 }
             },
@@ -240,6 +276,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_relay_install() {
+            rows.push(
+                Row::new("git-branch", install_relay_title(), Self::install_relay).detail(tr(
+                    "Review the signed Git client from the official JDE release on GitHub",
+                    "Проверить подписанный Git-клиент из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -309,6 +353,7 @@ impl Workbench {
             |manager, cancel, _| {
                 if let Some(key) = orbit_key() {
                     manager.follow_orbit_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_relay_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

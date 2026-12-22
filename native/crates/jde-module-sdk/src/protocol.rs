@@ -48,6 +48,19 @@ pub enum ModuleFrame {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    /// Start one cancellable broker operation without blocking the interactive page.
+    /// Only Git, Http and ConnectedHttp payloads are supported; jobs cannot nest.
+    StartJob {
+        request: Box<Request>,
+    },
+    /// Read the current invocation's job result. Completed results remain available
+    /// until a later start replaces them or the interactive invocation exits.
+    PollJob {
+        job: u64,
+    },
+    CancelJob {
+        job: u64,
+    },
     OpenView {
         html: String,
     },
@@ -65,6 +78,14 @@ pub enum Request {
         body: String,
         headers: Value,
         connection: String,
+    },
+    /// Use a named host credential for one origin-bound Git network operation.
+    /// Tokens never cross the module protocol. Only HTTPS transport is supported.
+    ConnectedGit {
+        connection: String,
+        origin: String,
+        operation: String,
+        args: Value,
     },
     /// Ask for nonsecret text or a choice. JDE returns null if the user dismisses the prompt.
     Prompt {
@@ -90,6 +111,12 @@ pub enum Request {
     Run {
         program: String,
         args: Vec<String>,
+    },
+    /// A named, validated Git operation. The host chooses the executable, project
+    /// boundary and environment; the caller cannot supply shell commands or argv.
+    Git {
+        operation: String,
+        args: Value,
     },
     Load {
         key: String,

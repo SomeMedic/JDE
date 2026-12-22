@@ -50,6 +50,7 @@ jobs:
             /CHANGELOG.md
             /native/
             /modules/orbit/module.json
+            /modules/relay/module.json
       - name: Download the verified build without rebuilding it
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -75,11 +76,15 @@ jobs:
           sha256sum "$image" | cmp - "$image.sha256"
           test -s orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64.sha256
           sha256sum orbit-run-macos-arm64 | cmp - orbit-run-macos-arm64.sha256
+          for module in orbit relay; do
+            test -s "jde-$module" && test ! -L "jde-$module" && test ! -L "jde-$module.sha256"
+            sha256sum "jde-$module" | cmp - "jde-$module.sha256"
+          done
           printf 'TAG=v%s\nIMAGE=%s\nBUILD=%s\nPRERELEASE=%s\n' "$version" "$image" "$build" "$prerelease" >> "$GITHUB_ENV"
       - name: Build the signing tool without access to the release key
         working-directory: native
         run: cargo build --locked -p jde-modules --bin jde-module
-      - name: Sign the exact tested module with the publisher key pinned in the DMG
+      - name: Sign both exact tested modules with the publisher key pinned in the DMG
         env:
           JDE_MODULE_SIGNING_KEY: ${{ secrets.JDE_MODULE_SIGNING_KEY }}
         run: |
@@ -88,13 +93,17 @@ jobs:
           dest="$RUNNER_TEMP/dist"
           public=$(cat "$dest/orbit.pub")
           [[ "$public" =~ ^[0-9a-f]{64}$ ]] || { echo 'Configure JDE_MODULE_PUBLIC_KEY before building JDE.' >&2; exit 1; }
-          test -s "$dest/jde-orbit" && test ! -L "$dest/jde-orbit"
-          key=$(mktemp "$RUNNER_TEMP/orbit-sign.XXXXXXXX")
+          key=$(mktemp "$RUNNER_TEMP/module-sign.XXXXXXXX")
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$JDE_MODULE_SIGNING_KEY" > "$key"
           unset JDE_MODULE_SIGNING_KEY
-          native/target/debug/jde-module pack modules/orbit/module.json "$dest/jde-orbit" "$key" "$dest/JDE-Orbit.jdemod" |
-            jq -e --arg key "$public" '.public_key == $key'
+          for pair in orbit:Orbit relay:Relay; do
+            module=${pair%:*}
+            name=${pair#*:}
+            test -s "$dest/jde-$module" && test ! -L "$dest/jde-$module"
+            native/target/debug/jde-module pack "modules/$module/module.json" "$dest/jde-$module" "$key" "$dest/JDE-$name.jdemod" |
+              jq -e --arg key "$public" '.public_key == $key'
+          done
       - name: Publish the selected channel only after checking every uploaded asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,22 +115,26 @@ jobs:
             jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
           channel=(--latest)
           if [[ "$PRERELEASE" == true ]]; then channel=(--prerelease --latest=false); fi
-          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
+          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json JDE-Relay.jdemod JDE-Relay.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
             --target "$GITHUB_SHA" --title "JDE ${TAG#v} · macOS Apple Silicon · build $BUILD" \
             --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets |
             jq -e --arg sha "$GITHUB_SHA" --arg image "$IMAGE" --argjson prerelease "$PRERELEASE" \
               --arg orbit "sha256:$(sha256sum JDE-Orbit.jdemod | cut -d' ' -f1)" \
               --arg index "sha256:$(sha256sum JDE-Orbit.jdemod.json | cut -d' ' -f1)" \
+              --arg relay "sha256:$(sha256sum JDE-Relay.jdemod | cut -d' ' -f1)" \
+              --arg relay_index "sha256:$(sha256sum JDE-Relay.jdemod.json | cut -d' ' -f1)" \
               --arg cli "sha256:$(sha256sum orbit-run-macos-arm64 | cut -d' ' -f1)" \
               --arg cli_sum "sha256:$(sha256sum orbit-run-macos-arm64.sha256 | cut -d' ' -f1)" \
               --arg dmg "sha256:$(sha256sum "$IMAGE" | cut -d' ' -f1)" \
               --arg sum "sha256:$(sha256sum "$IMAGE.sha256" | cut -d' ' -f1)" '
-              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 6
+              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 8
               and any(.assets[]; .name == "orbit-run-macos-arm64" and .digest == $cli)
               and any(.assets[]; .name == "orbit-run-macos-arm64.sha256" and .digest == $cli_sum)
               and any(.assets[]; .name == "JDE-Orbit.jdemod" and .digest == $orbit)
               and any(.assets[]; .name == "JDE-Orbit.jdemod.json" and .digest == $index)
+              and any(.assets[]; .name == "JDE-Relay.jdemod" and .digest == $relay)
+              and any(.assets[]; .name == "JDE-Relay.jdemod.json" and .digest == $relay_index)
               and any(.assets[]; .name == $image and .digest == $dmg)
               and any(.assets[]; .name == ($image + ".sha256") and .digest == $sum)'
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"

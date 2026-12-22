@@ -68,12 +68,14 @@ impl Workbench {
         html: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        if self
-            .webview_panels
-            .panels
-            .iter()
-            .any(|panel| is_module_panel(&panel.handle))
+    ) -> Result<String, String> {
+        if self.modules.view.is_some()
+            || (self.modules.running.is_none()
+                && self
+                    .webview_panels
+                    .panels
+                    .iter()
+                    .any(|panel| is_module_panel(&panel.handle)))
         {
             return Err(tr(
                 "A module editor is already open.",
@@ -112,16 +114,45 @@ impl Workbench {
         self.editors.open(document, false);
         self.editors_changed(cx);
         self.focus_webview_panel(&handle, window, cx);
-        Ok(())
+        Ok(handle)
+    }
+
+    fn current_module_panel_handle(&self) -> Option<String> {
+        if let Some(view) = &self.modules.view {
+            return Some(view.handle.clone());
+        }
+        // Tests and the initial panel setup may not have attached a view yet.
+        // An ambiguous collection is never a valid target.
+        if self.modules.running.is_some() || !self.modules.sessions.is_empty() {
+            return None;
+        }
+        let mut panels = self
+            .webview_panels
+            .panels
+            .iter()
+            .filter(|panel| is_module_panel(&panel.handle));
+        let handle = panels.next()?.handle.clone();
+        panels.next().is_none().then_some(handle)
     }
 
     pub(super) fn post_module_panel(&mut self, message: Value) -> Result<(), String> {
+        let handle = self.current_module_panel_handle().ok_or_else(|| {
+            tr("The module editor is closed.", "Редактор модуля закрыт.").to_owned()
+        })?;
+        self.post_module_panel_to(&handle, message)
+    }
+
+    pub(super) fn post_module_panel_to(
+        &mut self,
+        handle: &str,
+        message: Value,
+    ) -> Result<(), String> {
         let closed = || tr("The module editor is closed.", "Редактор модуля закрыт.").to_owned();
         let panel = self
             .webview_panels
             .panels
             .iter_mut()
-            .find(|panel| is_module_panel(&panel.handle))
+            .find(|panel| panel.handle == handle && is_module_panel(handle))
             .ok_or_else(closed)?;
         let queued = match &panel.webview {
             Some(webview) => webview.pending_count(),
@@ -149,22 +180,26 @@ impl Workbench {
 
     pub(in crate::workbench) fn receive_module_panel_message(
         &mut self,
+        handle: &str,
         data: &Value,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(message) = decode_message(data) {
-            self.module_panel_event(message, window, cx);
+        if let Some(message) = decode_message(data)
+            && let Some(cancel) = self.modules.panel_invocation(handle)
+        {
+            self.with_module_session(&cancel, |w| w.module_panel_event(message, window, cx));
         }
     }
 
     pub(in crate::workbench) fn module_panel_failed(
         &mut self,
+        handle: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.module_panel_closed(cx);
-        self.close_module_panel(window, cx);
+        self.module_panel_closed(handle, cx);
+        self.close_module_panel_handle(handle, window, cx);
         self.notify_error(tr(
             "Could not load the module editor securely.",
             "Не удалось безопасно загрузить редактор модуля.",
@@ -173,11 +208,22 @@ impl Workbench {
     }
 
     pub(super) fn close_module_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(handle) = self.current_module_panel_handle() {
+            self.close_module_panel_handle(&handle, window, cx);
+        }
+    }
+
+    fn close_module_panel_handle(
+        &mut self,
+        handle: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(index) = self
             .webview_panels
             .panels
             .iter()
-            .position(|panel| is_module_panel(&panel.handle))
+            .position(|panel| panel.handle == handle && is_module_panel(handle))
         else {
             return;
         };
@@ -238,6 +284,8 @@ mod tests {
         assert!(html.contains("default-src 'none'"));
         assert!(html.contains("form-action 'none'"));
         assert!(html.contains("connect-src 'none'"));
+        assert!(html.contains("img-src data: blob:;"));
+        assert!(!html.contains("img-src https:"));
         assert!(!html.contains("JDE_NONCE"));
         assert!(offline_html(&TEMPLATE.replace(CSP, "")).is_err());
         assert!(offline_html(&TEMPLATE.replace(CSP, "<img src=x><!--CSP-->")).is_err());

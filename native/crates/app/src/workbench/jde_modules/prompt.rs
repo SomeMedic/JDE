@@ -3,7 +3,7 @@
 use super::{Event, Workbench, review, tr};
 use crate::quick_input::{Entry, Item, Kind, QuickInput};
 use gpui::{Context, FocusHandle, Window};
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::atomic::Ordering;
 
 pub(super) enum Pending {
     Text(FocusHandle),
@@ -16,6 +16,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let cancelled: Vec<_> = self
+            .modules
+            .sessions
+            .iter()
+            .filter(|session| {
+                session.running.cancel.load(Ordering::Acquire) && session.running.prompt.is_some()
+            })
+            .map(|session| session.running.cancel.clone())
+            .collect();
+        for cancel in cancelled {
+            self.with_module_session(&cancel, |w| w.dismiss_current_module_prompt(window, cx));
+        }
+        self.dismiss_current_module_prompt(window, cx);
+    }
+
+    fn dismiss_current_module_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self
             .modules
             .running
@@ -135,13 +151,14 @@ impl Workbench {
         cx.spawn_in(window, async move |workbench, cx| {
             let value = answer.await;
             let _ = workbench.update_in(cx, |w, _, _| {
-                if let Some(job) = &mut w.modules.running
-                    && Arc::ptr_eq(&cancel, &job.cancel)
-                    && job.prompt.take().is_some()
-                    && !cancel.load(Ordering::Acquire)
-                {
-                    let _ = reply.try_send(value);
-                }
+                w.with_module_session(&cancel, |w| {
+                    if let Some(job) = &mut w.modules.running
+                        && job.prompt.take().is_some()
+                        && !cancel.load(Ordering::Acquire)
+                    {
+                        let _ = reply.try_send(value);
+                    }
+                });
             });
         })
         .detach();

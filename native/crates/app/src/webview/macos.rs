@@ -23,6 +23,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{BRIDGE_SCRIPT, HTTP_LOOPBACK_ONLY_RULES, MESSAGE_HANDLER, Resources, Response, Webview};
 
+mod accessibility;
+
 /// A module has no network access through its editor, including loopback. The
 /// scheme handler below also rejects every HTTPS load before the NSURLSession fallback.
 const MODULE_RULES: &str = r#"[
@@ -39,6 +41,7 @@ pub(super) struct Native {
     /// The view as an element of GPUI's content (`Native::element`): GPUI frames, shows and hides it, gives it the
     /// keyboard while its focus handle is focused, and leaves the cursor to it while the pointer is over it.
     element: Option<NativeView>,
+    accessibility: Option<Rc<accessibility::NativeAccessibility>>,
 }
 
 /// WebKit needs AppKit's main thread, which unit tests do not run on.
@@ -51,7 +54,7 @@ impl Native {
         let view = web_view(resources, url);
         view.setHidden(true);
         gpui_view(window).addSubview(&view);
-        Native { view, element: None }
+        Native { view, element: None, accessibility: None }
     }
 
     /// A webview GPUI draws as an element of the window's content, where elements painted after it cover it and the
@@ -62,13 +65,21 @@ impl Native {
         // SAFETY: `view` is a live WKWebView, an NSView, made above and in no view hierarchy. GPUI retains it until the
         // last clone of the element drops; this file leaves its frame, hidden state and superview to GPUI then (`hide`,
         // `release_keyboard`, `Drop`).
-        match unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx) } {
-            Ok(element) => Native { view, element: Some(element) },
+        let element = match unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx) } {
+            Ok(element) => Some(element),
             Err(_) => {
                 view.setHidden(true);
                 gpui_view(window).addSubview(&view);
-                Native { view, element: None }
+                None
             }
+        };
+        let accessibility = accessibility::register(window, &view);
+        Native { view, element, accessibility }
+    }
+
+    pub(super) fn set_accessibility_blocked(&self, blocked: bool) {
+        if let Some(accessibility) = &self.accessibility {
+            accessibility.set_blocked(blocked);
         }
     }
 
