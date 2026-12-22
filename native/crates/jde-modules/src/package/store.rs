@@ -310,7 +310,7 @@ impl Store {
         self.root.join("packages")
     }
 
-    fn lock(&self) -> Result<File, String> {
+    fn lock(&self) -> Result<crate::FileLock, String> {
         ensure_dir(&self.root)?;
         let path = self.root.join("store.lock");
         file_exists(&path)?;
@@ -320,6 +320,7 @@ impl Store {
         options.mode(0o600);
         let lock = options.open(&path).map_err(io_err)?;
         lock.lock().map_err(io_err)?;
+        let lock = crate::FileLock(lock);
         ensure_dir(&self.packages())?;
         Ok(lock)
     }

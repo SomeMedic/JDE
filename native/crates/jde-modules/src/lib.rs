@@ -80,6 +80,18 @@ pub struct Manager {
 
 type Result<T> = std::result::Result<T, String>;
 
+#[derive(Debug)]
+struct FileLock(File);
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // A concurrent process spawn can inherit this open file description
+        // before exec closes its descriptor. Closing our File alone would leave
+        // the lock held by that copy after this transaction has finished.
+        let _ = self.0.unlock();
+    }
+}
+
 impl Manager {
     pub fn new(root: PathBuf, jde_version: String) -> Self {
         Self {
@@ -260,7 +272,7 @@ impl Manager {
 
     // A module has a single owner across windows and CLI processes. Different modules may run
     // concurrently. A process crash releases its OS lock automatically. Never unlink the lock.
-    fn lease(&self, id: &str, stop: bool) -> Result<File> {
+    fn lease(&self, id: &str, stop: bool) -> Result<FileLock> {
         if !valid_id(id) {
             return Err("invalid_id".into());
         }
@@ -296,6 +308,7 @@ impl Manager {
                 Err(_) => return Err("lock_failed".into()),
             }
         }
+        let guard = FileLock(guard);
         if let Err(e) = fs::remove_file(marker)
             && e.kind() != std::io::ErrorKind::NotFound
         {

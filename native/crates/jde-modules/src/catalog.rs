@@ -340,17 +340,6 @@ enum Change {
     },
 }
 
-struct CatalogLock(File);
-
-impl Drop for CatalogLock {
-    fn drop(&mut self) {
-        // A concurrent process spawn can inherit this open file description
-        // before exec closes its descriptor. Closing our File alone would leave
-        // the lock held by that copy after this transaction has finished.
-        let _ = self.0.unlock();
-    }
-}
-
 fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> {
     let source = location(source)?;
     let io_err = |_| "Cannot update module catalog settings".to_owned();
@@ -366,7 +355,7 @@ fn change_pins(root: &Path, source: &str, change: Change) -> Result<(), String> 
         .open(path)
         .map_err(io_err)?;
     lock.try_lock().map_err(|_| "Catalog settings are busy")?;
-    let _lock = CatalogLock(lock);
+    let _lock = crate::FileLock(lock);
     let mut pins = read_pins(root)?;
     let key = match change {
         Change::Add(key) => Some(key),

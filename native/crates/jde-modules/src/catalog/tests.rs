@@ -210,7 +210,7 @@ fn release_catalog_lock_even_when_a_spawn_retains_its_file_description() {
         .open(source.root.join(".catalogs.lock"))
         .unwrap();
     file.try_lock().unwrap();
-    let lock = CatalogLock(file);
+    let lock = crate::FileLock(file);
     // try_clone shares the same open file description, as a descriptor
     // inherited across fork does until the child completes exec.
     let inherited = lock.0.try_clone().unwrap();

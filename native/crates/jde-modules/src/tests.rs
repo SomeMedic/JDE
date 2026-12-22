@@ -7,6 +7,20 @@ fn manager(path: &Path) -> Manager {
 }
 
 #[test]
+fn lease_releases_its_lock_even_when_a_process_inherits_the_descriptor() {
+    let tmp = tempdir().unwrap();
+    let manager = manager(tmp.path());
+    let guard = manager.lease("sample", false).unwrap();
+    // A duplicated descriptor shares the same open file description as a child
+    // between fork and exec. Keep it alive past the owning lease.
+    let inherited = guard.0.try_clone().unwrap();
+    assert_eq!(manager.lease("sample", false).unwrap_err(), "module_busy");
+    drop(guard);
+    assert!(manager.lease("sample", false).is_ok());
+    drop(inherited);
+}
+
+#[test]
 fn leases_exclude_the_same_module_across_windows_and_deliver_stop() {
     let tmp = tempdir().unwrap();
     let first = manager(tmp.path());
