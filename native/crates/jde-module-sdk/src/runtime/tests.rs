@@ -514,6 +514,82 @@ fn every_current_permission_including_git_negotiates_once() {
 }
 
 #[test]
+fn local_files_and_secret_helpers_use_separate_typed_requests() {
+    session_with_permissions(
+        vec![Permission::LocalFiles, Permission::Secrets],
+        |ctx, _| {
+            assert!(ctx.allows(Permission::LocalFiles) && ctx.allows(Permission::Secrets));
+            assert_eq!(
+                ctx.file_grants()?,
+                json!([{"key":"local","path":"/selected.sqlite","kind":"sqlite_read"}])
+            );
+            assert_eq!(ctx.read_granted_file("tls")?, "synthetic certificate");
+            assert_eq!(ctx.secret_get("connection.one")?, None);
+            ctx.secret_store("connection.one", "synthetic secret")?;
+            assert_eq!(
+                ctx.secret_get("connection.one")?,
+                Some("synthetic secret".into())
+            );
+            ctx.secret_delete("connection.one")?;
+            Ok(Value::Null)
+        },
+        |host| {
+            for id in 1..=6 {
+                let ModuleFrame::Call {
+                    id: actual,
+                    request,
+                } = read_frame(host).unwrap()
+                else {
+                    panic!("expected a typed call")
+                };
+                assert_eq!(actual, id);
+                let value = match (id, request) {
+                    (1, Request::ListFileGrants) => {
+                        json!([{"key":"local","path":"/selected.sqlite","kind":"sqlite_read"}])
+                    }
+                    (2, Request::ReadGrantedFile { key }) => {
+                        assert_eq!(key, "tls");
+                        json!("synthetic certificate")
+                    }
+                    (3, Request::SecretGet { key }) => {
+                        assert_eq!(key, "connection.one");
+                        Value::Null
+                    }
+                    (4, Request::SecretStore { key, value }) => {
+                        assert_eq!(key, "connection.one");
+                        assert_eq!(value, "synthetic secret");
+                        Value::Null
+                    }
+                    (5, Request::SecretGet { key }) => {
+                        assert_eq!(key, "connection.one");
+                        json!("synthetic secret")
+                    }
+                    (6, Request::SecretDelete { key }) => {
+                        assert_eq!(key, "connection.one");
+                        Value::Null
+                    }
+                    _ => panic!("unexpected call"),
+                };
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(value),
+                    },
+                )
+                .unwrap();
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
 fn a_mismatched_reply_stops_further_calls() {
     session(
         |ctx, _| {

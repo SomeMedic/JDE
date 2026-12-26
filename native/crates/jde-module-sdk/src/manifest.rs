@@ -35,6 +35,10 @@ pub enum Permission {
     /// Host-controlled Git operations in a trusted workspace, including configured
     /// hooks, signing tools and authenticated remote synchronization.
     Git,
+    /// Access only local files independently selected and approved in JDE.
+    LocalFiles,
+    /// Store database credentials in the host's publisher/profile-scoped vault.
+    Secrets,
 }
 
 impl Permission {
@@ -51,6 +55,8 @@ impl Permission {
             Self::Outbound => "outbound",
             Self::LoopbackListener => "loopback_listener",
             Self::Git => "git",
+            Self::LocalFiles => "local_files",
+            Self::Secrets => "secrets",
         }
     }
 }

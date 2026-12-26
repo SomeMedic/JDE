@@ -58,6 +58,143 @@ fn queued(w: &Workbench, handle: &str) -> Vec<Value> {
 }
 
 #[gpui::test]
+fn strata_reviewed_restart_waits_for_shutdown_then_starts_a_native_invocation(
+    app: &mut gpui::TestAppContext,
+) {
+    let (w, cx) = open(None, &stores(), app);
+    w.update_in(cx, |w, window, cx| {
+        let user = std::env::temp_dir().join(format!(
+            "jde-strata-restart-{}",
+            crate::debug::generate_uuid()
+        ));
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current: storage::profiles::to_profile(
+                "restart",
+                "Restart",
+                &user,
+                &user,
+                &Default::default(),
+                None,
+            ),
+            workspace: None,
+        });
+        w.replace_modules(vec![tests::strata()], window, cx);
+        let (old, _) = attach(w, manager::STRATA, window, cx);
+        old.store(true, Ordering::Release);
+        assert!(!w.reopen_strata_after_stop(&old, window, cx));
+        assert!(Arc::ptr_eq(
+            &w.modules.running.as_ref().unwrap().cancel,
+            &old
+        ));
+
+        w.close_module_panel(window, cx);
+        w.modules.view = None;
+        w.modules.running = None;
+        assert!(w.reopen_strata_after_stop(&old, window, cx));
+        let new = w
+            .modules
+            .running
+            .as_ref()
+            .expect("native restart must launch the module");
+        assert_eq!(new.module.as_deref(), Some(manager::STRATA));
+        assert!(new.invocation && !new.cancel.load(Ordering::Acquire));
+        assert!(!Arc::ptr_eq(&new.cancel, &old));
+        w.clear_module_profile(window, cx);
+    });
+}
+
+#[gpui::test]
+fn strata_navigator_replaces_the_file_sidebar_without_persisting_layout_changes(
+    app: &mut gpui::TestAppContext,
+) {
+    use crate::workbench::layout::Part;
+    use gpui::{px, size};
+    let (w, cx) = open(None, &stores(), app);
+    w.update_in(cx, |w, window, cx| {
+        w.set_part_hidden(Part::SideBar, false, cx);
+        let before = w
+            .workspace_storage
+            .lock()
+            .unwrap()
+            .get("workbench.sideBar.hidden")
+            .map(str::to_owned);
+        w.replace_modules(vec![tests::strata(), tests::orbit()], window, cx);
+        let (_, strata) = attach(w, manager::STRATA, window, cx);
+        assert!(w.strata_navigator_active());
+        let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+        assert!(!w.side_bar_visible());
+        assert!(!w.part_grid.grid.as_ref().unwrap().is_visible(Part::SideBar));
+        assert_eq!(
+            w.workspace_storage
+                .lock()
+                .unwrap()
+                .get("workbench.sideBar.hidden"),
+            before.as_deref()
+        );
+        attach(w, manager::ORBIT, window, cx);
+        assert!(!w.strata_navigator_active());
+        let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+        assert!(w.side_bar_visible());
+        assert_eq!(
+            w.workspace_storage
+                .lock()
+                .unwrap()
+                .get("workbench.sideBar.hidden"),
+            before.as_deref()
+        );
+        assert!(
+            w.webview_panels
+                .panels
+                .iter()
+                .any(|panel| panel.handle == strata)
+        );
+    });
+}
+
+#[gpui::test]
+fn strata_native_search_and_git_navigation_keep_the_module_tab_and_requested_section(
+    app: &mut gpui::TestAppContext,
+) {
+    use crate::workbench::{layout::Part, search_view::SideBarView};
+    use gpui::{px, size};
+    let (w, cx) = open(None, &stores(), app);
+    w.update_in(cx, |w, window, cx| {
+        w.set_part_hidden(Part::SideBar, false, cx);
+        w.replace_modules(vec![tests::strata()], window, cx);
+        let (cancel, handle) = attach(w, manager::STRATA, window, cx);
+        for (command, section) in [
+            ("workbench.view.search", SideBarView::Search),
+            ("workbench.view.scm", SideBarView::Scm),
+        ] {
+            let index = w
+                .editors
+                .editors
+                .iter()
+                .position(|editor| {
+                    w.webview_panels
+                        .panels
+                        .iter()
+                        .any(|panel| panel.handle == handle && panel.shows(editor))
+                })
+                .unwrap();
+            w.editors.activate(index);
+            w.editors_changed(cx);
+            let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+            assert!(w.strata_navigator_active());
+            assert!(!w.side_bar_visible());
+            drop(w.execute_command(command, vec![], window, cx));
+            let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+            assert!(!w.strata_navigator_active());
+            assert!(w.side_bar_visible());
+            assert_eq!(w.side_bar_view, section);
+            assert_eq!(w.editors.active().unwrap().document().scheme, "untitled");
+            assert_eq!(w.editors.editors.len(), 2);
+            assert!(!cancel.load(Ordering::Acquire));
+        }
+    });
+}
+
+#[gpui::test]
 fn orbit_and_relay_keep_separate_editors_messages_focus_and_close_lifetimes(
     app: &mut gpui::TestAppContext,
 ) {

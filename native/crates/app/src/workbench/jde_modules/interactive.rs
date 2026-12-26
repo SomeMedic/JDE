@@ -105,6 +105,9 @@ impl Workbench {
             "relay_open_file" | "relay_open_external" | "relay_open_project" => {
                 self.relay_native_action(action, &message, window, cx);
             }
+            "strata_pick_file" | "strata_restart" | "strata_show_files" | "strata_revoke_files" => {
+                self.strata_native_action(action, &message, window, cx);
+            }
             "export" => {
                 let Some(body) = message["body"].as_str().map(String::from) else {
                     return;
@@ -113,7 +116,9 @@ impl Workbench {
                     .as_str()
                     .filter(|n| {
                         n.len() <= 160
-                            && n.ends_with(".json")
+                            && (n.ends_with(".json")
+                                || module == super::manager::STRATA
+                                    && (n.ends_with(".csv") || n.ends_with(".sql")))
                             && !n.starts_with('.')
                             && !n.contains(['/', '\\'])
                             && !n.contains(char::is_control)

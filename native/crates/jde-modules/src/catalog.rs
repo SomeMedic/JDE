@@ -27,6 +27,8 @@ const ORBIT_INDEX: &str = "JDE-Orbit.jdemod.json";
 const ORBIT_FILE: &str = "JDE-Orbit.jdemod";
 const RELAY_INDEX: &str = "JDE-Relay.jdemod.json";
 const RELAY_FILE: &str = "JDE-Relay.jdemod";
+const STRATA_INDEX: &str = "JDE-Strata.jdemod.json";
+const STRATA_FILE: &str = "JDE-Strata.jdemod";
 
 fn orbit_source(url: &str) -> bool {
     release_source(url, ORBIT_INDEX)
@@ -523,6 +525,33 @@ impl crate::Manager {
         }
         Ok(())
     }
+    /// Subscribe only after an explicit Install Strata action. Package review and
+    /// permission approval remain separate from this signed metadata fetch.
+    pub fn strata_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Entry, String> {
+        check_cancel(cancel)?;
+        let source = pin_release(&self.root, jde_version, key, true, STRATA_INDEX)?;
+        entries(&self.root, &source, key, cancel)?
+            .into_iter()
+            .find(|entry| self.store.supports(&entry.manifest))
+            .ok_or_else(|| "Incompatible JDE version".into())
+    }
+
+    /// Preserve a removed source and never rotate a publisher key implicitly.
+    pub fn follow_strata_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        if self
+            .sources()?
+            .iter()
+            .any(|(url, _)| release_source(url, STRATA_INDEX))
+        {
+            pin_release(&self.root, jde_version, key, false, STRATA_INDEX)?;
+        }
+        Ok(())
+    }
 }
 
 fn entries(
@@ -551,6 +580,8 @@ fn parse_entries(
         Some((ORBIT_FILE, "jde.orbit"))
     } else if release_source(source, RELAY_INDEX) {
         Some((RELAY_FILE, "jde.relay"))
+    } else if release_source(source, STRATA_INDEX) {
+        Some((STRATA_FILE, "jde.strata"))
     } else {
         None
     };

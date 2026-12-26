@@ -405,6 +405,50 @@ impl Context<'_> {
         self.call(Request::Load { key: key.into() })
     }
 
+    /// Return retained host-selected grants with each pinned identity's `available` status.
+    /// Requesting this cannot approve a path; unavailable grants may still be revoked by native UI.
+    pub fn file_grants(&mut self) -> Result<Value, String> {
+        self.call(Request::ListFileGrants)
+    }
+
+    pub fn read_granted_file(&mut self, key: impl Into<String>) -> Result<String, String> {
+        let value = self.call(Request::ReadGrantedFile { key: key.into() })?;
+        value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "invalid_reply".into())
+    }
+
+    /// Credentials are delivered only to the independently approved native module.
+    /// Never forward this value to the view, logs, settings or ordinary storage.
+    pub fn secret_get(&mut self, key: impl Into<String>) -> Result<Option<String>, String> {
+        let value = self.call(Request::SecretGet { key: key.into() })?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        value
+            .as_str()
+            .map(|value| Some(value.to_owned()))
+            .ok_or_else(|| "invalid_reply".into())
+    }
+
+    pub fn secret_store(
+        &mut self,
+        key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Result<(), String> {
+        self.call(Request::SecretStore {
+            key: key.into(),
+            value: value.into(),
+        })
+        .map(|_| ())
+    }
+
+    pub fn secret_delete(&mut self, key: impl Into<String>) -> Result<(), String> {
+        self.call(Request::SecretDelete { key: key.into() })
+            .map(|_| ())
+    }
+
     /// Write nonsecret JSON data to the module's profile storage.
     pub fn store(&mut self, key: impl Into<String>, value: Value) -> Result<(), String> {
         self.typed(Request::Store {

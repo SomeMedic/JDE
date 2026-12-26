@@ -22,7 +22,7 @@ test('one path outside the docs list runs Rust, while keeping deps and macOS off
 });
 
 test('dependency and license files trigger deps checks', () => {
-	for (const path of ['native/Cargo.lock', 'native/Cargo.toml', 'native/crates/app/Cargo.toml', 'modules/orbit/Cargo.lock', 'modules/relay/Cargo.lock', 'modules/relay/Cargo.toml', 'native/deny.toml', 'port/tools/check-licenses']) {
+	for (const path of ['native/Cargo.lock', 'native/Cargo.toml', 'native/crates/app/Cargo.toml', 'modules/orbit/Cargo.lock', 'modules/relay/Cargo.lock', 'modules/relay/Cargo.toml', 'modules/strata/Cargo.lock', 'modules/strata/Cargo.toml', 'native/deny.toml', 'port/tools/check-licenses']) {
 		expect(changes([path]).deps).toBe('true');
 	}
 });
@@ -34,7 +34,7 @@ test('macOS-specific files and CI workflow changes trigger macOS jobs', () => {
 });
 
 test('optional module sources, UI assets and manifests keep the macOS binary checks enabled', () => {
-	for (const module of ['orbit', 'relay']) {
+	for (const module of ['orbit', 'relay', 'strata']) {
 		for (const path of [`modules/${module}/src/main.rs`, `modules/${module}/ui/app.js`, `modules/${module}/ui/style.css`, `modules/${module}/module.json`, `modules/${module}/Cargo.lock`]) {
 			expect(changes([path])).toMatchObject({ rust: 'true', macos: 'true' });
 		}

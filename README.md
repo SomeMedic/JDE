@@ -8,7 +8,7 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.1](https://github.com/SomeMedic/JDE/releases/tag/v0.1.1)** · Stable · build 7 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.1/JDE-0.1.1-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.1/JDE-0.1.1-macos-arm64.dmg.sha256)
+**[JDE 0.1.2](https://github.com/SomeMedic/JDE/releases/tag/v0.1.2)** · Stable · build 8 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.2/JDE-0.1.2-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.2/JDE-0.1.2-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
@@ -16,9 +16,15 @@ JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Deve
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
+## What's new in JDE 0.1.2
+
+[Strata 0.1.0](modules/strata/README.md) puts your database explorer, SQL editor and query results in one JDE tab. Choose **Modules → Install Strata** to connect to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server or Oracle. Review the [engine requirements and verification results](modules/strata/VERIFICATION.md) before connecting.
+
+Connections start in read-only mode. Enable writing to edit rows, check the generated SQL and decide whether to commit or roll back the transaction.
+
 ## What's new in JDE 0.1.1
 
-[Relay 0.1.0](modules/relay/README.md) brings an optional Git client into the editor. Review text and image changes, stage files, hunks or lines, prepare commits, manage branches and history, and work with GitHub pull requests. Choose **Modules → Install Relay** and review the permissions. The base editor remains usable without either module.
+[Relay 0.1.0](modules/relay/README.md) brings an optional Git client into the editor. Review text and image changes, stage files, hunks or lines, prepare commits, manage branches and history, and work with GitHub pull requests. Choose **Modules → Install Relay** and review the permissions. The base editor works on its own.
 
 Relay uses one compact toolbar and the same interface typography as JDE. Changes and History keep the diff or details on the left and their list on the right; narrow windows offer explicit list/detail navigation. Orbit and Relay retain independent tabs, drafts and running sessions.
 
@@ -210,7 +216,7 @@ To retrieve the full history later, run `git fetch --unshallow origin` in that c
 
 ### Build JDE on macOS
 
-On an Apple silicon Mac, install Xcode and its command line tools, Rust 1.100.1 with rust-src, Bun 1.4.5, Node.js 24, Zig 0.17.1, jq, and Python 3.11 or later. Run these commands from the JDE repository root. If you already have a clean checkout of Code-OSS 1.150.0, skip the clone and set `VSCODE_SRC` to that directory.
+On an Apple silicon Mac, install Xcode and its command line tools, Rust 1.100.0 with rust-src, Bun 1.4.5, Node.js 24, Zig 0.17.1, jq, and Python 3.11 or later. Run these commands from the JDE repository root. If you already have a clean checkout of Code-OSS 1.150.0, skip the clone and set `VSCODE_SRC` to that directory.
 
 ```sh
 git clone --depth 1 --branch 1.150.0 https://github.com/microsoft/vscode.git upstream
@@ -222,6 +228,8 @@ OUT="$PWD/output/JDE.app" bun port/tools/package-app --local
 codesign --verify --deep --strict output/JDE.app
 ```
 
+The commands above use runtime Metal shaders. A build or test without `gpui_platform/runtime_shaders` needs Apple's separate Metal compiler component on recent Xcode versions. If `xcrun metal --version` reports a missing toolchain, install it with `xcodebuild -downloadComponent MetalToolchain` as described in [Apple's component installation guide](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+
 The [packaging tool](port/tools/package-app) builds the bundled extensions and native modules from source using the dependency versions pinned in `pnpm-lock.yaml`. The first build requires network access. You can build without an existing copy of the app. For each subsequent build, set `OUT` to a new, unused path. See [versioning, profile migration, and recovery checks](docs/JDE.md#how-to-reproduce).
 
 ### Optional modules
@@ -231,6 +239,8 @@ The macOS workbench includes a profile-specific module manager. Open **Manage JD
 [Orbit](modules/orbit/README.md) is the first optional API client. On Apple silicon, builds with the publisher key offer **Modules → Install Orbit**. The editor retrieves a signed catalog from the matching GitHub release. The package downloads after approval. Its networking libraries stay out of the editor binary.
 
 [Relay](modules/relay/README.md), the optional Git client, keeps file review, partial commits, branches, history and GitHub pull requests in an editor tab. It requires JDE 0.1.1 or later within the 0.1 series. The [module guide](docs/modules.md#relay-git-client) explains installation and permissions. Its signed package is downloaded separately from the JDE release.
+
+[Strata](modules/strata/README.md), the optional SQL workspace, adds a shared database navigator, prepared SQL, reviewed data edits, explicit transactions, table relationships and execution plans. It requires JDE 0.1.2 or later in the 0.1 series. See the [module guide](docs/modules.md#strata-sql-workspace) for permissions and file access.
 
 The [Rust SDK guide](docs/modules.md) walks through building, signing and testing a standalone module. The [example](port/tools/jde-modules/example) counts lines and words in a project document. Its executable and the developer CLI stay outside the application bundle.
 
@@ -245,7 +255,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit and Relay. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit, Relay and Strata. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

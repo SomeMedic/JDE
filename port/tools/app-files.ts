@@ -202,11 +202,11 @@ function packageNotice(name: string, path: string) {
 }
 
 // The license files at the root of each registry crate `crate` links (its normal dependencies, transitively).
-async function crateNotices(crate: string, target?: string) {
+export async function crateNotices(crate: string, target?: string, workspace = join(root, 'native')) {
 	type Package = { id: string; name: string; version: string; license: string; repository: string | null; source: string | null; manifest_path: string };
 	type Node = { id: string; deps: { pkg: string; dep_kinds: { kind: string | null }[] }[] };
 	const filter = target ? ['--filter-platform', target] : [];
-	const metadata: { packages: Package[]; resolve: { nodes: Node[] } } = JSON.parse(await Bun.$`cargo metadata --format-version 1 --locked ${filter}`.cwd(join(root, 'native')).text());
+	const metadata: { packages: Package[]; resolve: { nodes: Node[] } } = JSON.parse(await Bun.$`cargo metadata --format-version 1 --locked ${filter}`.cwd(workspace).text());
 	const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
 	const deps = new Map(metadata.resolve.nodes.map(node => [node.id, node.deps]));
 	const linked = new Set<string>();
@@ -222,10 +222,14 @@ async function crateNotices(crate: string, target?: string) {
 	const crates = [...linked].map(id => packages.get(id)!).filter(pkg => pkg.source !== null);
 	// wasmtime's and cranelift's crates share one license text: each text once, under the crates that carry it.
 	const cratesOfText = new Map<string, string[]>();
+	const licenseFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+		.sort((a, b) => a.name.localeCompare(b.name))
+		.flatMap(entry => entry.isFile() ? [join(dir, entry.name)] : entry.isDirectory() ? licenseFiles(join(dir, entry.name)) : []);
 	for (const pkg of crates.sort((a, b) => a.name.localeCompare(b.name))) {
 		const dir = dirname(pkg.manifest_path);
-		const licenses = readdirSync(dir).filter(file => /^(LICEN[CS]E|COPYING|NOTICE)/i.test(file)).sort();
-		const text = licenses.map(file => readFileSync(join(dir, file), 'utf8').trim()).join('\n\n') || pkg.license;
+		const licenses = readdirSync(dir, { withFileTypes: true }).filter(file => /^(LICEN[CS]E|COPYING|NOTICE)/i.test(file.name)).sort((a, b) => a.name.localeCompare(b.name))
+			.flatMap(entry => entry.isFile() ? [join(dir, entry.name)] : entry.isDirectory() ? licenseFiles(join(dir, entry.name)) : []);
+		const text = licenses.map(file => readFileSync(file, 'utf8').trim()).join('\n\n') || pkg.license;
 		cratesOfText.set(text, [...(cratesOfText.get(text) ?? []), `${pkg.name} ${pkg.version} (${pkg.license}) ${pkg.repository ?? ''}`]);
 	}
 	let notices = '';

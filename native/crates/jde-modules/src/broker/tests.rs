@@ -52,6 +52,18 @@ fn rejects_missing_permissions_untrusted_workspaces_and_missing_roots() {
     let cancel = AtomicBool::new(false);
     for request in [
         http.clone(),
+        Request::ListFileGrants,
+        Request::ReadGrantedFile { key: "tls".into() },
+        Request::SecretGet {
+            key: "connection.one".into(),
+        },
+        Request::SecretStore {
+            key: "connection.one".into(),
+            value: "private-value".into(),
+        },
+        Request::SecretDelete {
+            key: "connection.one".into(),
+        },
         read("test"),
         write("test", "example", None),
         Request::Run {

@@ -117,6 +117,51 @@ pub(super) fn relay() -> Installed {
     module
 }
 
+pub(super) fn strata() -> Installed {
+    let mut module = orbit();
+    module.manifest.id = manager::STRATA.into();
+    module.manifest.name = Text {
+        en: "Strata".into(),
+        ru: "Strata".into(),
+    };
+    module
+        .manifest
+        .permissions
+        .extend([Permission::LocalFiles, Permission::Secrets]);
+    module
+}
+
+#[test]
+fn strata_auto_open_requires_its_reviewed_publisher_and_permissions() {
+    let mut module = strata();
+    module.manifest.requires = vec![
+        "A database server, or an explicitly approved local SQLite file".into(),
+        "Oracle Instant Client for Oracle connections".into(),
+        "Custom DB client".into(),
+    ];
+    assert!(manager::can_open_builtin(
+        &module.manifest,
+        &module.public_key,
+        Some(&module.public_key)
+    ));
+    assert!(!manager::can_open_builtin(
+        &module.manifest,
+        "different signer",
+        Some(&module.public_key)
+    ));
+    let detail = review::package_detail(&module.manifest, &module.public_key, None);
+    assert!(detail.contains("independently selected local files"));
+    assert!(detail.contains("private database credentials"));
+    let _russian = crate::nls::test_pack::russian();
+    let detail = review::package_detail(&module.manifest, &module.public_key, None);
+    assert!(detail.contains("отдельно выбранным локальным файлам"));
+    assert!(detail.contains("пароли баз данных"));
+    assert!(detail.contains("Сервер базы данных"));
+    assert!(detail.contains("Для подключения к Oracle нужен Oracle Instant Client"));
+    assert!(!detail.contains("A database server"));
+    assert!(detail.contains("Custom DB client"));
+}
+
 #[test]
 fn relay_auto_open_uses_the_same_signer_and_interactive_contract_as_orbit() {
     let module = relay();
@@ -199,12 +244,19 @@ fn relay_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpu
     builtin_refusal_and_stale_prompts(app, relay());
 }
 
+#[gpui::test]
+fn strata_refusal_and_stale_prompts_never_grant_trust_or_start_code(
+    app: &mut gpui::TestAppContext,
+) {
+    builtin_refusal_and_stale_prompts(app, strata());
+}
+
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
     let (w, cx) = open(Some(folder), &stores(), app);
     w.update(cx, |w, _| restrict_project(w));
-    for action in ["cancel", "disable", "profile", "project"] {
+    for action in ["cancel", "enter", "disable", "profile", "project"] {
         w.update_in(cx, |w, window, cx| {
             w.replace_modules(vec![module.clone()], window, cx);
             for _ in 0..2 {
@@ -222,6 +274,10 @@ fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Ins
             );
             assert!(prompt.detail.as_ref().unwrap().contains("theme-defaults"));
             match action {
+                "enter" => {
+                    assert!(w.custom_dialog_key(&gpui::Keystroke::parse("enter").unwrap(), window, cx));
+                    return;
+                }
                 "disable" => w.replace_modules(
                     vec![Installed {
                         enabled: false,
@@ -263,6 +319,13 @@ fn signed_relay_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, relay());
+}
+
+#[gpui::test]
+fn signed_strata_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, strata());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -329,8 +392,15 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
             dialog.buttons[0].label.contains(name),
             manager::orbit_key().is_none()
         );
-        let cancel = w.dialogs[0].dialog.cancel.unwrap();
-        w.close_custom_dialog(cancel, cx);
+    });
+    cx.run_until_parked();
+    let frame = cx.debug_bounds("dialog-frame").unwrap();
+    let content = cx.debug_bounds("dialog-consent").unwrap();
+    let action = cx.debug_bounds("dialog-action-0").unwrap();
+    assert!(content.top() >= frame.top() && content.bottom() <= action.top());
+    assert!(action.right() <= frame.right() && action.bottom() <= frame.bottom());
+    w.update_in(cx, |w, window, cx| {
+        assert!(w.custom_dialog_key(&gpui::Keystroke::parse("enter").unwrap(), window, cx));
     });
     cx.run_until_parked();
     assert!(manager.installed().unwrap().is_empty());

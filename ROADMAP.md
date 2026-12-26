@@ -6,13 +6,13 @@
 
 ## Where we are today
 
-**[JDE 0.1.1, build 7](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.2, build 8](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
 **Agreed goals** include a standalone core IDE, ten modules available as separate downloads, a choice of tools on first launch, and first-party extensions and modules written in Rust wherever practical. Our priority platforms are macOS and Windows.
 
-**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. Orbit and Relay are available as separate downloads.
+**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. Orbit, Relay and Strata are available as separate downloads.
 
 ## Next steps
 
@@ -21,7 +21,8 @@ We’re testing [installation from a disk image, offline startup, manual updates
 | 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in JDE. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
 | 2. JDE identity | The main build uses the JDE application name, the `jde` command, the `~/.jde` profile, and its own product version. | Check names in Finder, the UI, the CLI, and error reports. Verify that upgrades and rollbacks preserve the profile, projects, and extensions. |
 | 4. Modules and SDK | JDE includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
-| 6–11. Optional tools | Start with the API client, then Git and the AI agent. Follow with data, infrastructure and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
+| 6–11. Optional tools | Orbit, Relay and Strata are available. Continue with NoSQL, infrastructure and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
+| 8. Vesper AI, deferred | Keep the agent planned for later, without a new target date. | Resume with provider integration, context review, proposed edits, permission controls and cancellation checks. |
 | 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
 | 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
 
@@ -105,6 +106,8 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 ### Phase 8. Vesper AI
 
+**Deferred.** The AI agent remains planned for a later stage, without a new target date. Data tools are next in the current work order.
+
 **Inspired by Codex and Claude Code.** Vesper will support project chat, context retrieval, proposed edits, diff review, and running commands and tests with permission. For Codex, we plan to integrate with Codex App Server and use the standard ChatGPT OAuth flow to sign in to an OpenAI account. Adapters for other providers will let you bring your own key (BYOK). Available features will vary by provider.
 
 **Acceptance test.** Choose a provider, inspect the context that will be sent, get a proposed fix, accept some of the changes, and authorize one test run. Cancel the next command, verify that your own edits are intact, and sign out.
@@ -113,9 +116,19 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 The SQL and NoSQL modules will share components for choosing connections, storing credentials, displaying results, and canceling queries. Users will be able to install them independently. We’ll add support for specific engines and drivers as needed.
 
-#### JDE SQL
+#### Strata SQL workspace
 
-**Inspired by pgAdmin 4 and DataGrip.** We propose starting with PostgreSQL. The module should support browsing schemas, tables, and relationships, editing SQL, viewing query history and execution plans, managing transactions, editing data, and performing administrative tasks within the user’s permissions.
+**[Strata 0.1.0](modules/strata/README.md) ships as an optional download for JDE 0.1.2.** Its approved logo is **Ribbon**, concept 3: a mint folded S mark. The approved interface is **Navigator**, concept 1, in its entirety: the shared database explorer on the left, SQL above and results below, integrated into the JDE workbench.
+
+**Approved connection design.** One modal over the Navigator workbench covers database engine selection, connection parameters, SSH/TLS, and connection testing. The approved set includes successful testing and recovery from a TLS certificate hostname mismatch, with separate save-only and save-and-connect actions.
+
+**Approved table and transaction design.** Table structure shows fields, types, defaults, keys, and foreign-key details in the shared workbench. Data editing distinguishes local drafts from executed, uncommitted changes. The approved flow includes SQL review, an open transaction with explicit commit and rollback actions, a committed state, and rollback confirmation with session context.
+
+**Approved relations and plans.** The shared workbench includes field-level ER links with a selected-constraint inspector, and estimated/actual execution plans with map, tree and JSON views. EXPLAIN ANALYZE requires explicit confirmation because it executes the SQL. Estimated cost is never presented as elapsed time.
+
+**Scope.** The goal is a full pgAdmin replacement for PostgreSQL inside JDE, with support for other SQL database engines as well. The independent Rust implementation covers the approved workbench and includes adapters for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle. The [Strata guide](modules/strata/README.md) records limits, access and engine-specific requirements. The [verification report](modules/strata/VERIFICATION.md) lists the engines tested against live servers and the remaining coverage gaps.
+
+**Inspired by pgAdmin 4 and DataGrip.** The module supports browsing schemas, tables, and relationships, editing SQL, viewing query history and execution plans, managing transactions, editing data, and performing administrative tasks within the user’s permissions.
 
 **Acceptance test.** Open a read-only connection, inspect the schema, and retrieve the first page of a large result set. On a test database with write access, edit a row, review the expected changes, and roll back the transaction. Verify that you can cancel a long-running query.
 

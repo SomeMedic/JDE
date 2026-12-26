@@ -68,6 +68,22 @@ pub enum Request {
         message: Value,
     },
     ListConnections,
+    /// Enumerate host-selected paths. This request never creates a grant.
+    ListFileGrants,
+    /// Read one explicitly approved PEM/key file. Never accepts an arbitrary path.
+    ReadGrantedFile {
+        key: String,
+    },
+    SecretGet {
+        key: String,
+    },
+    SecretStore {
+        key: String,
+        value: String,
+    },
+    SecretDelete {
+        key: String,
+    },
     McpStdio {
         program: String,
         body: String,

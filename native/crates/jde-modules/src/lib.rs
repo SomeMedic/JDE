@@ -3,8 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub use catalog::Entry;
-use jde_module_sdk::valid_id;
-pub use jde_module_sdk::{Command, Manifest, Permission, Setting, Surface, Text};
+pub use jde_module_sdk::{Command, Manifest, Permission, Setting, Surface, Text, valid_id};
 pub use package::Installed;
 use serde_json::Value;
 use std::fs::{self, File};
@@ -168,6 +167,7 @@ impl Manager {
         #[cfg(unix)]
         if purge {
             broker::purge_connections(&self.root, id)?;
+            broker::purge_secrets(&self.root, id)?;
         }
         self.store.remove(id, purge)
     }

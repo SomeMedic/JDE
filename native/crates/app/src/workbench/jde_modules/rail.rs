@@ -2,7 +2,10 @@
 //! globalCompositeBar.ts for menu lifetime. Only explicit pins add more buttons.
 use super::{
     Installed, MANAGE, Workbench,
-    manager::{ORBIT, RELAY, install_orbit_title, install_relay_title, orbit_key},
+    manager::{
+        ORBIT, RELAY, STRATA, install_orbit_title, install_relay_title, install_strata_title,
+        orbit_key,
+    },
     tr,
 };
 use crate::{
@@ -31,6 +34,7 @@ const CHROME: f32 = 22. + HEADER + 15. + ROW;
 // Uppercase is not a valid manifest id. This host action cannot collide with a module.
 const INSTALL_ORBIT: &str = "jde.modules.installOrbit";
 const INSTALL_RELAY: &str = "jde.modules.installRelay";
+const INSTALL_STRATA: &str = "jde.modules.installStrata";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -42,7 +46,7 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
 }
 
 pub(super) fn is_builtin(module: &Installed) -> bool {
-    matches!(module.manifest.id.as_str(), ORBIT | RELAY)
+    matches!(module.manifest.id.as_str(), ORBIT | RELAY | STRATA)
         && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
 }
 
@@ -51,6 +55,8 @@ fn label(module: &Installed) -> &str {
         "Orbit · API"
     } else if module.manifest.id == RELAY && is_builtin(module) {
         "Relay · Git"
+    } else if module.manifest.id == STRATA && is_builtin(module) {
+        "Strata · SQL"
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -276,6 +282,16 @@ impl Workbench {
                 .text_color(color)
                 .into_any_element();
         }
+        if module == STRATA {
+            return svg()
+                .data(include_bytes!(
+                    "../../../../../../port/preview/icons/pebble/strata.svg"
+                ))
+                .size(px(size))
+                .flex_none()
+                .text_color(color)
+                .into_any_element();
+        }
         // Native packages supply text, never arbitrary SVG paths or remote icons.
         div()
             .size(px(size))
@@ -350,6 +366,15 @@ impl Workbench {
                 alt: None,
             });
         }
+        if self.offers_strata_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_STRATA.into(),
+                title: install_strata_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
         actions.push(MenuAction::Command {
             id: MANAGE.into(),
             title: tr("Manage Modules", "Управление модулями").into(),
@@ -405,6 +430,11 @@ impl Workbench {
         if id == INSTALL_RELAY {
             self.hide_context_menu(window, cx);
             self.install_relay(window, cx);
+            return;
+        }
+        if id == INSTALL_STRATA {
+            self.hide_context_menu(window, cx);
+            self.install_strata(window, cx);
             return;
         }
         let index = self
@@ -557,7 +587,7 @@ impl Workbench {
         } else {
             self.foreground_or("menu.foreground")
         };
-        let install = id == INSTALL_ORBIT || id == INSTALL_RELAY;
+        let install = matches!(id.as_str(), INSTALL_ORBIT | INSTALL_RELAY | INSTALL_STRATA);
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
         } else {
@@ -566,6 +596,8 @@ impl Workbench {
                     ORBIT
                 } else if id == INSTALL_RELAY {
                     RELAY
+                } else if id == INSTALL_STRATA {
+                    STRATA
                 } else if self
                     .modules
                     .installed
@@ -706,7 +738,7 @@ mod tests {
             set_profile(w, "builtins");
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            for id in [INSTALL_ORBIT, INSTALL_RELAY] {
+            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA] {
                 assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
             }
             assert!(w.modules.running.is_none());
@@ -716,7 +748,7 @@ mod tests {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Orbit · API"));
             assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Relay · Git"));
-            assert_eq!(actions.len(), 3);
+            assert_eq!(actions.len(), if orbit_key().is_some() { 4 } else { 3 });
             w.run_module_menu_item(1, true, window, cx);
             assert_eq!(w.modules.pinned, [1]);
             assert!(w.modules.running.is_none(), "Pinning never runs module code");

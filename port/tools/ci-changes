@@ -17,12 +17,12 @@ while IFS= read -r path; do
     *) rust=true ;;
   esac
   case "$path" in
-    */Cargo.toml | Cargo.toml | native/Cargo.lock | modules/orbit/Cargo.lock | modules/relay/Cargo.lock | native/deny.toml | port/tools/check-licenses | .github/workflows/ci.yml)
+    */Cargo.toml | Cargo.toml | native/Cargo.lock | modules/orbit/Cargo.lock | modules/relay/Cargo.lock | modules/strata/Cargo.lock | native/deny.toml | port/tools/check-licenses | .github/workflows/ci.yml)
       deps=true
       ;;
   esac
   case "$path" in
-    modules/orbit/* | modules/relay/* | native/crates/jde-module*/* | native/crates/app/src/workbench/jde_module* | port/tools/jde-modules/* | *macos* | *darwin* | native/vendor/gpui-fast/crates/gpui_platform_apple/* | native/crates/app/build.rs | native/crates/app/src/app_icon* | native/crates/app/src/update/* | native/crates/app/src/update.rs | native/crates/app/src/cli.rs | native/crates/app/src/launch.rs | native/crates/app/src/clipboard.rs | native/crates/app/src/shell_env.rs | native/crates/app/src/diagnostics.rs | native/crates/app/src/metered_connection.rs | native/crates/app/src/accessibility_signals.rs | native/crates/app/src/workbench/accessibility.rs | native/crates/app/src/workbench/menubar* | native/crates/app/src/workbench/dialogs.rs | */Cargo.toml | Cargo.toml | native/Cargo.lock | native/rust-toolchain.toml | port/AppIcon* | port/product.json | .github/workflows/ci.yml | .github/workflows/release.yml | .github/actions/setup/* | port/tools/ci-changes)
+    modules/orbit/* | modules/relay/* | modules/strata/* | port/preview/icons/pebble/strata.svg | native/crates/jde-module*/* | native/crates/app/src/workbench/jde_module* | port/tools/jde-modules/* | *macos* | *darwin* | native/vendor/gpui-fast/crates/gpui_platform_apple/* | native/crates/app/build.rs | native/crates/app/src/app_icon* | native/crates/app/src/update/* | native/crates/app/src/update.rs | native/crates/app/src/cli.rs | native/crates/app/src/launch.rs | native/crates/app/src/clipboard.rs | native/crates/app/src/shell_env.rs | native/crates/app/src/diagnostics.rs | native/crates/app/src/metered_connection.rs | native/crates/app/src/accessibility_signals.rs | native/crates/app/src/workbench/accessibility.rs | native/crates/app/src/workbench/menubar* | native/crates/app/src/workbench/dialogs.rs | */Cargo.toml | Cargo.toml | native/Cargo.lock | native/rust-toolchain.toml | port/AppIcon* | port/product.json | .github/workflows/ci.yml | .github/workflows/release.yml | .github/actions/setup/* | port/tools/ci-changes)
       macos=true
       ;;
   esac

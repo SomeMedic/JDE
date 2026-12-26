@@ -235,15 +235,27 @@ mod mac {
 (allow network-inbound (local ip "localhost:*"))
 "#;
 
+    #[cfg(test)]
     fn sandbox_command(
         path: &Path,
         outbound: bool,
         listener: bool,
         socket: Option<&Path>,
     ) -> Result<Command> {
+        sandbox_command_with_files(path, outbound, listener, socket, &[])
+    }
+
+    fn sandbox_command_with_files(
+        path: &Path,
+        outbound: bool,
+        listener: bool,
+        socket: Option<&Path>,
+        grants: &[(String, broker::LocalFileGrant)],
+    ) -> Result<Command> {
         let program = path.canonicalize().map_err(|_| "missing_executable")?;
         let name = program.to_str().ok_or("invalid_executable")?;
         let mut command = Command::new("/usr/bin/sandbox-exec");
+        command.env_clear();
         let mut policy = POLICY.to_owned();
         if outbound {
             policy.push_str(OUTBOUND);
@@ -256,8 +268,64 @@ mod mac {
         if listener {
             policy.push_str(LOOPBACK_LISTENER);
         }
+        for (index, (_, grant)) in grants.iter().enumerate() {
+            let key = format!("JDE_FILE_{index}");
+            let name = grant.path.to_str().ok_or("invalid_path")?;
+            command.arg("-D").arg(format!("{key}={name}"));
+            // SQLite resolves every component with lstat/readlink before opening
+            // its selected file. Metadata permits that check, never directory
+            // listing or reading other files in these ancestor directories.
+            for (depth, parent) in grant.path.ancestors().skip(1).enumerate() {
+                let ancestor = format!("{key}_parent_{depth}");
+                command.arg("-D").arg(format!(
+                    "{ancestor}={}",
+                    parent.to_str().ok_or("invalid_path")?
+                ));
+                policy.push_str(&format!(
+                    "(allow file-read-metadata (literal (param \"{ancestor}\")))\n"
+                ));
+            }
+            match grant.kind {
+                broker::LocalFileKind::OracleClient => {
+                    // This is the one directory selected in the native chooser.
+                    // It may contain executable client libraries but is never writable.
+                    policy.push_str(&format!(
+                        "\n(allow file-read* file-map-executable (subpath (param \"{key}\")))\n"
+                    ));
+                    command.env("DPI_ORACLE_CLIENT_LIB_DIR", name);
+                }
+                broker::LocalFileKind::ReadFile
+                | broker::LocalFileKind::SqliteRead
+                | broker::LocalFileKind::SqliteWrite => {
+                    policy.push_str(&format!(
+                        "\n(allow file-read* (literal (param \"{key}\")))\n"
+                    ));
+                    if grant.kind == broker::LocalFileKind::SqliteWrite {
+                        policy.push_str(&format!(
+                            "(allow file-write* (literal (param \"{key}\")))\n"
+                        ));
+                    }
+                    if matches!(
+                        grant.kind,
+                        broker::LocalFileKind::SqliteRead | broker::LocalFileKind::SqliteWrite
+                    ) {
+                        for suffix in ["-wal", "-shm", "-journal"] {
+                            let side = format!("{key}_{}", suffix.trim_start_matches('-'));
+                            command.arg("-D").arg(format!("{side}={name}{suffix}"));
+                            policy.push_str(&format!(
+                                "(allow file-read* (literal (param \"{side}\")))\n"
+                            ));
+                            if grant.kind == broker::LocalFileKind::SqliteWrite {
+                                policy.push_str(&format!(
+                                    "(allow file-write* (literal (param \"{side}\")))\n"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         command
-            .env_clear()
             .current_dir("/")
             .arg("-D")
             .arg(format!("JDE_MODULE={name}"))
@@ -376,6 +444,8 @@ mod mac {
                         | Permission::Outbound
                         | Permission::LoopbackListener
                         | Permission::Interactive
+                        | Permission::LocalFiles
+                        | Permission::Secrets
                 ) && caller.contains(p)
             })
     }
@@ -418,7 +488,14 @@ mod mac {
             };
             let outbound = manifest.permissions.contains(&Permission::Outbound);
             let listener = manifest.permissions.contains(&Permission::LoopbackListener);
-            if (outbound || listener || manifest.permissions.contains(&Permission::Interactive))
+            if (outbound
+                || listener
+                || manifest.permissions.iter().any(|permission| {
+                    matches!(
+                        permission,
+                        Permission::Interactive | Permission::LocalFiles | Permission::Secrets
+                    )
+                }))
                 && (!self.trusted || self.project.is_none())
             {
                 return Err("untrusted_project".into());
@@ -428,9 +505,14 @@ mod mac {
             } else {
                 None
             };
-            let mut child = sandbox_command(&path, outbound, listener, socket.as_deref())?
-                .spawn()
-                .map_err(|_| "sandbox_unavailable")?;
+            let grants = if manifest.permissions.contains(&Permission::LocalFiles) {
+                broker::approved_local_files(self.manager.profile_root(), id)?
+            } else {
+                Vec::new()
+            };
+            let mut sandbox =
+                sandbox_command_with_files(&path, outbound, listener, socket.as_deref(), &grants)?;
+            let mut child = sandbox.spawn().map_err(|_| "sandbox_unavailable")?;
             let mut stdin = child.stdin.take().expect("piped stdin");
             let mut reader = BufReader::new(child.stdout.take().expect("piped stdout"));
             self.stack.push(id.to_owned());
@@ -724,6 +806,62 @@ mod mac {
             let caller = [Permission::InvokeModule, Permission::Git];
             assert!(!may_delegate(&caller, &[Permission::Git]));
             assert!(may_delegate(&caller, &[]));
+        }
+
+        #[test]
+        fn seatbelt_local_files_are_exact_and_sqlite_sidecars_are_bounded() {
+            use std::os::unix::fs::MetadataExt;
+            const DIR: &str = "JDE_TEST_FILES_DIR";
+            if let Some(dir) = std::env::var_os(DIR) {
+                let base = Path::new(&dir);
+                let allowed = std::env::var_os("JDE_TEST_FILES_ALLOWED").is_some();
+                let writable = std::env::var_os("JDE_TEST_FILES_WRITE").is_some();
+                assert_eq!(std::fs::read(base.join("database.sqlite")).is_ok(), allowed);
+                assert_eq!(
+                    std::fs::read(base.join("database.sqlite-wal")).is_ok(),
+                    allowed
+                );
+                assert!(std::fs::read(base.join("private.txt")).is_err());
+                assert_eq!(
+                    std::fs::write(base.join("database.sqlite-shm"), b"sidecar").is_ok(),
+                    writable
+                );
+                assert!(std::fs::write(base.join("database.sqlite-backup"), b"unrelated").is_err());
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let base = dir.path().canonicalize().unwrap();
+            let path = base.join("database.sqlite");
+            std::fs::write(&path, b"sqlite").unwrap();
+            std::fs::write(base.join("database.sqlite-wal"), b"wal").unwrap();
+            std::fs::write(base.join("private.txt"), b"unrelated").unwrap();
+            let meta = path.metadata().unwrap();
+            for kind in [None, Some("sqlite_read"), Some("sqlite_write")] {
+                let grants = kind.map(|kind| ("database".into(),serde_json::from_value::<broker::LocalFileGrant>(serde_json::json!({"path":path,"kind":kind,"publisher":"test","device":meta.dev(),"inode":meta.ino()})).unwrap())).into_iter().collect::<Vec<_>>();
+                let mut cmd = sandbox_command_with_files(
+                    &std::env::current_exe().unwrap(),
+                    false,
+                    false,
+                    None,
+                    &grants,
+                )
+                .unwrap();
+                cmd.env(DIR,&base).arg("--exact").arg("runtime::mac::tests::seatbelt_local_files_are_exact_and_sqlite_sidecars_are_bounded").arg("--test-threads=1").stderr(Stdio::piped());
+                if kind.is_some() {
+                    cmd.env("JDE_TEST_FILES_ALLOWED", "yes");
+                }
+                if kind == Some("sqlite_write") {
+                    cmd.env("JDE_TEST_FILES_WRITE", "yes");
+                }
+                let result = cmd.output().unwrap();
+                assert!(
+                    result.status.success()
+                        && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+                    "{}\n{}",
+                    String::from_utf8_lossy(&result.stdout),
+                    String::from_utf8_lossy(&result.stderr)
+                );
+            }
         }
 
         #[test]

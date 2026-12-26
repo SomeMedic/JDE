@@ -134,6 +134,8 @@ The native workbench registers signed declarations without launching executables
 
 [Orbit](modules/orbit/README.md) builds in its own Cargo workspace. Only its executable links its transport and database clients. The editor can discover it through a release-scoped signed catalog. [The module contract](docs/modules.md) covers publisher pins, trust and data boundaries.
 
+[Strata](modules/strata/README.md) also builds independently. `modules/strata/src/main.rs::main` owns a responsive view channel and a dedicated database worker; `modules/strata/src/session.rs::Session` owns one physical connection, transaction outcome and reviewed changes. The host grants exact local files through `jde-modules/src/broker/local_files.rs` and profile/publisher-scoped secrets through `jde-modules/src/broker/secrets.rs`. These grants do not expose an ambient directory or the user Keychain to the child. `app/src/workbench/jde_modules/strata.rs` owns native picking, controlled restart and temporary explorer replacement.
+
 ## Extension host bridge
 
 The host is upstream's extension host code, bundled by `port/tools/build-exthost` into `out-exthost/` from the checkout with `port/patches` applied. The port does not edit upstream: a needed change is a patch file there.

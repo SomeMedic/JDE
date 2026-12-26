@@ -8,6 +8,10 @@ use gpui::{
     StyledText, TextRun, Window, div, point, px, rgba,
 };
 
+mod notice;
+#[cfg(all(feature = "jde-ui", target_os = "macos"))]
+pub(super) use notice::{Notice, Section};
+
 use super::Workbench;
 use super::hover::{HoverContent, HoverOptions};
 use super::input_box_view::{InputId, InputLook, InputView};
@@ -68,6 +72,7 @@ pub struct DialogResult {
 pub(super) struct ShownDialog {
     pub(super) dialog: CustomDialog,
     destructive: Option<usize>,
+    notice: Option<Box<notice::Notice>>,
     pub(super) checked: bool,
     /// The focused element of the inputs followed by the buttons.
     focused: usize,
@@ -101,7 +106,7 @@ impl Workbench {
     pub(crate) fn show_custom_dialog(&mut self, dialog: CustomDialog, cx: &mut Context<Self>) -> oneshot::Receiver<DialogResult> {
         let (reply, receiver) = oneshot::channel();
         let inputs = dialog.inputs.iter().map(|input| ShownInput { input: InputBox::new(input.value.clone()), view: InputView::default(), focus: cx.focus_handle() }).collect();
-        self.dialogs.push(ShownDialog { destructive: None, checked: dialog.checkbox_checked, dialog, focused: 0, reply, inputs, window: None });
+        self.dialogs.push(ShownDialog { notice: None, destructive: None, checked: dialog.checkbox_checked, dialog, focused: 0, reply, inputs, window: None });
         cx.notify();
         receiver
     }
@@ -249,7 +254,7 @@ impl Workbench {
             buttons = buttons.child(self.dialog_button(index, button, shown.inputs.len() + index == focused, shown.destructive == Some(index), cx));
         }
         let desired = buttons_width + 2. * inset + 2.;
-        let width = desired.max(if preview { 472. } else { MIN_WIDTH }).min(f32::from(window.viewport_size().width) * 0.9);
+        let width = desired.max(if shown.notice.is_some() { 540. } else if preview { 472. } else { MIN_WIDTH }).min(f32::from(window.viewport_size().width) * 0.9);
         // Keep the familiar order. When the measured row won't fit, stack
         // the actions at full width rather than compressing their labels.
         buttons = if preview && desired > width {
@@ -257,78 +262,83 @@ impl Workbench {
         } else {
             buttons.ml(px(BUTTONS_MARGIN_LEFT))
         };
-        // The details are markdown paragraphs, whose 13px margins also sit below the last one.
-        let mut body = div().flex().flex_col().when(!dialog.details.is_empty(), |body| body.mb(px(13.)));
-        if let Some(detail) = &dialog.detail {
-            body = body.child(div().line_height(px(20.)).text_color(self.color("descriptionForeground")).child(detail.clone()));
-        }
-        for (index, detail) in dialog.details.iter().filter(|detail| !detail.is_empty()).enumerate() {
-            body = body.child(div().mt(px(13.)).child(self.dialog_markdown(index, detail, cx)));
-        }
-        // dialog.css `.dialog-message-input`: 15px above each input, which fills the row.
-        let inputs = dialog.inputs.iter().enumerate().map(|(index, input)| {
-            let focused = shown.inputs[index].focus.is_focused(window);
-            let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or_default() };
-            let look = InputLook { password: input.password, placeholder: Some(input.placeholder.clone()), focused };
-            let field = div()
-                .flex_1()
-                .h(px(if preview { 32. } else { 26. }))
-                .flex()
-                .items_center()
-                .px(px(if preview { 10. } else { 6. }))
-                .when(preview, |field| field.rounded(px(9.)))
-                .border_1()
-                .border_color(border)
-                .bg(self.color("input.background"))
-                .child(self.input_text(InputId::Dialog(index), look, cx));
-            div().pt(px(15.)).flex().child(field)
-        });
-        let inputs: Vec<_> = inputs.collect();
-        let checkbox = dialog.checkbox.as_ref().map(|label| {
-            div()
-                .id("dialog-checkbox")
-                .pt(px(15.))
-                .flex()
-                .cursor_pointer()
-                .child(self.checkbox(shown.checked, false).mr(px(9.)))
-                .child(div().flex_1().child(label.clone()))
-                .on_click(cx.listener(|workbench, _: &ClickEvent, _, cx| {
-                    if let Some(shown) = workbench.dialogs.first_mut() {
-                        shown.checked = !shown.checked;
-                        cx.notify();
-                    }
-                }))
-        });
-        let message_row = div()
-            .id("dialog-message-row")
-            .when(preview, |row| row.min_h_0().overflow_y_scroll())
-            .flex()
-            .pt(px(16.))
-            .px(px(8.))
-            .child(self.icon(dialog.icon, 24., 24., self.color(icon_color(dialog.icon))))
-            .child(
-                div()
+        let message_row = if let Some(notice) = &shown.notice {
+            self.notice_content(&dialog.message, notice)
+        } else {
+            // The details are markdown paragraphs, whose 13px margins also sit below the last one.
+            let mut body = div().flex().flex_col().when(!dialog.details.is_empty(), |body| body.mb(px(13.)));
+            if let Some(detail) = &dialog.detail {
+                body = body.child(div().line_height(px(20.)).text_color(self.color("descriptionForeground")).child(detail.clone()));
+            }
+            for (index, detail) in dialog.details.iter().filter(|detail| !detail.is_empty()).enumerate() {
+                body = body.child(div().mt(px(13.)).child(self.dialog_markdown(index, detail, cx)));
+            }
+            // dialog.css `.dialog-message-input`: 15px above each input, which fills the row.
+            let inputs = dialog.inputs.iter().enumerate().map(|(index, input)| {
+                let focused = shown.inputs[index].focus.is_focused(window);
+                let border = if focused { self.color("focusBorder") } else { self.theme.color("input.border").unwrap_or_default() };
+                let look = InputLook { password: input.password, placeholder: Some(input.placeholder.clone()), focused };
+                let field = div()
                     .flex_1()
-                    .min_w(px(0.))
+                    .h(px(if preview { 32. } else { 26. }))
                     .flex()
-                    .flex_col()
-                    .pl(px(8.))
-                    .pr(px(20.))
-                    .child(
-                        div()
-                            .mt(px(2.))
-                            .mb(px(12.))
-                            .min_h(px(22.))
-                            .flex()
-                            .items_center()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(preview, |title| title.text_size(px(15.)).line_height(px(21.)))
-                            .child(div().flex_1().min_w_0().whitespace_normal().child(dialog.message.clone())),
-                    )
-                    .child(body)
-                    .children(inputs)
-                    .children(checkbox),
-            );
+                    .items_center()
+                    .px(px(if preview { 10. } else { 6. }))
+                    .when(preview, |field| field.rounded(px(9.)))
+                    .border_1()
+                    .border_color(border)
+                    .bg(self.color("input.background"))
+                    .child(self.input_text(InputId::Dialog(index), look, cx));
+                div().pt(px(15.)).flex().child(field)
+            });
+            let inputs: Vec<_> = inputs.collect();
+            let checkbox = dialog.checkbox.as_ref().map(|label| {
+                div()
+                    .id("dialog-checkbox")
+                    .pt(px(15.))
+                    .flex()
+                    .cursor_pointer()
+                    .child(self.checkbox(shown.checked, false).mr(px(9.)))
+                    .child(div().flex_1().child(label.clone()))
+                    .on_click(cx.listener(|workbench, _: &ClickEvent, _, cx| {
+                        if let Some(shown) = workbench.dialogs.first_mut() {
+                            shown.checked = !shown.checked;
+                            cx.notify();
+                        }
+                    }))
+            });
+            div()
+                .id("dialog-message-row")
+                .when(preview, |row| row.min_h_0().overflow_y_scroll())
+                .flex()
+                .pt(px(16.))
+                .px(px(8.))
+                .child(self.icon(dialog.icon, 24., 24., self.color(icon_color(dialog.icon))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex()
+                        .flex_col()
+                        .pl(px(8.))
+                        .pr(px(20.))
+                        .child(
+                            div()
+                                .mt(px(2.))
+                                .mb(px(12.))
+                                .min_h(px(22.))
+                                .flex()
+                                .items_center()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(preview, |title| title.text_size(px(15.)).line_height(px(21.)))
+                                .child(div().flex_1().min_w_0().whitespace_normal().child(dialog.message.clone())),
+                        )
+                        .child(body)
+                        .children(inputs)
+                        .children(checkbox),
+                )
+                .into_any_element()
+        };
         // dialog.ts: the close action resolves with the cancel button; notificationsDialogs.css puts it 8px from the corner.
         let close = dialog.cancel.map(|cancel| {
             self.icon("close", if preview { 26. } else { 22. }, 16., foreground)

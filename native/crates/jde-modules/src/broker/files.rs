@@ -201,14 +201,27 @@ pub(super) fn update<T: Serialize + DeserializeOwned>(
     value: Option<T>,
     cancel: &AtomicBool,
 ) -> Reply<()> {
+    update_values(dir, name, cancel, |values| {
+        if let Some(value) = value {
+            values.insert(key.to_owned(), value);
+        } else {
+            values.remove(key);
+        }
+        Ok(())
+    })
+}
+
+/// Apply one validated mutation atomically while holding the existing directory lock.
+pub(super) fn update_values<T: Serialize + DeserializeOwned>(
+    dir: &File,
+    name: &str,
+    cancel: &AtomicBool,
+    update: impl FnOnce(&mut BTreeMap<String, T>) -> Reply<()>,
+) -> Reply<()> {
     // Lock the module directory across read-modify-write, including across windows.
     dir.try_lock().map_err(|_| "busy")?;
     let mut values = load(dir, name)?;
-    if let Some(value) = value {
-        values.insert(key.to_owned(), value);
-    } else {
-        values.remove(key);
-    }
+    update(&mut values)?;
     let bytes = serde_json::to_vec(&values).map_err(|_| FAILED)?;
     if bytes.len() > STORAGE_LIMIT || values.len() > 1024 {
         return Err(LIMIT.into());

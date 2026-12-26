@@ -44,6 +44,8 @@ pub(super) struct PartGrid {
     pub(super) motion: super::motion::Motion,
     /// Laid out on the first render, when the window size the default part sizes come from is known.
     pub(super) grid: Option<Grid>,
+    /// A module navigator replaces the file sidebar without changing its saved visibility.
+    module_sidebar_visibility: Option<bool>,
     hovered: Option<Sash>,
     hover: Option<(Sash, Task<()>)>,
     /// `SASH_GRIPPERS_HIDDEN_ATTRIBUTE`: the grippers receded after `workbench.sash.autoHideGrippersDelay` without
@@ -140,6 +142,9 @@ impl Workbench {
     /// `isVisible(part)`. The activity bar follows `workbench.activityBar.location` (`isActivityBarHidden`); the port
     /// draws only the default location, so `top` and `bottom` hide it as upstream does from the grid.
     pub(super) fn is_part_visible(&self, part: Part) -> bool {
+        if part == Part::SideBar && self.strata_navigator_active() {
+            return false;
+        }
         if part == Part::ActivityBar {
             return !self.zen_mode_hides_activity_bar() && self.setting("workbench.activityBar.location").as_str().is_none_or(|location| location == "default");
         }
@@ -186,6 +191,9 @@ impl Workbench {
     /// unless the secondary side bar is maximized. Showing another part, or hiding the secondary side bar, leaves its
     /// maximized state first; done when that already showed or hid the part.
     pub(super) fn set_part_hidden(&mut self, part: Part, hidden: bool, cx: &mut Context<Self>) {
+        if part == Part::SideBar && !hidden && self.part_grid.module_sidebar_visibility.is_some() {
+            self.leave_strata_navigator(cx);
+        }
         let leaves_maximized = match part {
             Part::AuxiliaryBar => hidden,
             Part::ActivityBar => false,
@@ -482,6 +490,15 @@ impl Workbench {
     /// Forgets the laid out grid so the next render reads the folder's stored layout.
     pub(super) fn reset_part_grid(&mut self) {
         self.part_grid.grid = None;
+        self.part_grid.module_sidebar_visibility = None;
+    }
+
+    pub(super) fn restore_module_sidebar(&mut self) {
+        if let Some(visible) = self.part_grid.module_sidebar_visibility.take()
+            && let Some(grid) = self.part_grid.grid.as_mut()
+        {
+            grid.set_visible(Part::SideBar, visible);
+        }
     }
 
     fn stored_part_hidden(&self, part: Part) -> bool {
@@ -516,7 +533,8 @@ impl Workbench {
         }
         let mut workspace = self.workspace_storage.lock().unwrap();
         for part in [Part::SideBar, Part::Panel, Part::AuxiliaryBar] {
-            workspace.set(&format!("{STORAGE_PREFIX}{}", hidden_key(part)), (!grid.is_visible(part)).to_string());
+            let visible = if part == Part::SideBar { self.part_grid.module_sidebar_visibility.unwrap_or_else(|| grid.is_visible(part)) } else { grid.is_visible(part) };
+            workspace.set(&format!("{STORAGE_PREFIX}{}", hidden_key(part)), (!visible).to_string());
         }
     }
 
@@ -539,6 +557,19 @@ impl Workbench {
             self.part_grid.grid = Some(Grid::new(width, height, sizes, stored, |part| if part == Part::ActivityBar { activity_bar_visible } else { !hidden.contains(&part) }));
             self.restore_zen_mode(window, cx);
             self.restore_named_layout(window, cx);
+        }
+        let module_navigator = self.strata_navigator_active();
+        let grid = self.part_grid.grid.as_mut().expect("laid out above");
+        match (module_navigator, self.part_grid.module_sidebar_visibility) {
+            (true, None) => {
+                self.part_grid.module_sidebar_visibility = Some(grid.is_visible(Part::SideBar));
+                grid.set_visible(Part::SideBar, false);
+            }
+            (false, Some(visible)) => {
+                grid.set_visible(Part::SideBar, visible);
+                self.part_grid.module_sidebar_visibility = None;
+            }
+            _ => {}
         }
         let grid = self.part_grid.grid.as_ref().expect("laid out above");
         if grid.arrangement().side_bar != stored.side_bar {

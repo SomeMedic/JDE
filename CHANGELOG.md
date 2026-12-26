@@ -1,5 +1,24 @@
 # JDE changelog
 
+## 0.1.2 · build 8
+
+JDE 0.1.2 brings [Strata 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.2/modules/strata/README.md) to Apple silicon Macs. Choose **Modules → Install Strata** to add the SQL workspace. Orbit 0.4.0, Relay 0.1.0 and Strata are separate, signed downloads. The base editor includes no SQL drivers from Strata.
+
+### Work with databases
+
+- Connect to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server or Oracle. The connection wizard supports English and Russian, SSH tunnels and TLS. Oracle requires a separate Instant Client installation.
+- Browse schemas, inspect table relationships, run parameterized SQL and explore query plans. Queries run on a separate worker so you can cancel them.
+- Start in read-only mode. When you enable writing, you can review grid edits as SQL, apply them in a transaction and choose whether to commit or roll back.
+- Approve individual local files and revoke access when you finish. Saved passwords use the macOS Keychain. Each JDE profile keeps its own approvals and credentials.
+
+Local checks covered SQLite, PostgreSQL 16 and MariaDB 11.8. MySQL 8, SQL Server and Oracle still need live server verification. See the [verification report](https://github.com/SomeMedic/JDE/blob/v0.1.2/modules/strata/VERIFICATION.md) for coverage and limits.
+
+### Install or update
+
+Back up `~/.jde`, quit JDE and verify `JDE-0.1.2-macos-arm64.dmg.sha256`. Follow the [installation guide](https://github.com/SomeMedic/JDE/blob/v0.1.2/docs/JDE-beta.md) to replace the app. Updates are manual. The app uses an ad hoc signature and lacks Developer ID signing and Apple notarization. macOS may block the first launch.
+
+Review the module permissions and confirm the project path before granting trust. Strata needs JDE 0.1.2 or later in the 0.1 series. If you roll back to an older version, restore the matching pre-upgrade profile.
+
 ## 0.1.1 · build 7
 
 JDE 0.1.1 adds [Relay 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.1/modules/relay/README.md), an optional Git client for Apple silicon Macs. Orbit 0.4.0 remains compatible and available as a separate download. Both modules are excluded from the base installation.

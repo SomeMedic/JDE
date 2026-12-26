@@ -98,6 +98,8 @@ fn delegation_cannot_multiply_grants_or_borrow_credentials() {
         Outbound,
         Interactive,
         LoopbackListener,
+        LocalFiles,
+        Secrets,
     ] {
         assert!(!runtime::may_delegate(&[InvokeModule, p], &[p]));
     }
@@ -117,4 +119,52 @@ fn pre_cancel_stops_before_loading_any_code() {
         "cancelled"
     );
     assert!(!manager.root.exists());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn local_files_and_secrets_require_trust_before_starting_any_process() {
+    let tmp = tempdir().unwrap();
+    let manager = manager(tmp.path());
+    let secret = package::generate_key().unwrap();
+    let publisher = package::public_key(&secret).unwrap();
+    for (index, permission) in [Permission::LocalFiles, Permission::Secrets]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("sample{index}");
+        let manifest: Manifest = serde_json::from_value(json!({
+            "id":id,"version":"1.0.0","protocol":1,
+            "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+            "name":{"en":"Test","ru":"Тест"},"description":{"en":"Test","ru":"Тест"},
+            "permissions":[permission],"commands":[{"id":"run","title":{"en":"Run","ru":"Запуск"}}]
+        }))
+        .unwrap();
+        manager
+            .store
+            .install(
+                &package::pack(&manifest, b"this must never execute", &secret).unwrap(),
+                &publisher,
+                &[permission],
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+        for (project, trusted) in [(Some(tmp.path()), false), (None, true)] {
+            assert_eq!(
+                manager
+                    .invoke(
+                        &id,
+                        "run",
+                        Value::Null,
+                        project,
+                        trusted,
+                        false,
+                        &AtomicBool::new(false),
+                        &mut |_| panic!("untrusted module started")
+                    )
+                    .unwrap_err(),
+                "untrusted_project"
+            );
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. The current release, 0.1.1, offers Orbit and Relay as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.2 offers Orbit, Relay and Strata as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -15,6 +15,12 @@ On Apple silicon, a release with a configured publisher key offers **Modules →
 [Relay](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.1, <0.2.0`; installing it into JDE 0.1.0 is rejected before execution. **Modules → Install Relay** follows the same signed-catalog, permission and project-trust review as Orbit. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Relay does not replace Orbit's editor or message channel.
 
 Relay uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
+
+## Strata SQL Workspace
+
+[Strata](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Strata** to review permissions and install Strata 0.1.0 in the current profile.
+
+Strata requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
 
 ## Use the manager
 
@@ -108,6 +114,8 @@ The example can replace the starter's main function. To exercise prompts without
 | `ctx.load(key)`, `ctx.store(key, value)` | Store JSON in the module's private profile namespace. Missing keys return null. Total storage is bounded to 512 KiB. Use a schema version when changing your data format. |
 | `ctx.available(module, command)`, `ctx.invoke(module, command, args)` | Discover and invoke another module through the host. A nested result goes to the caller. |
 | `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
+| `ctx.secret_get(key)`, `ctx.secret_store(key, value)`, `ctx.secret_delete(key)` | Access only the active module and publisher's Keychain namespace in this profile. Values are bounded; credentials never pass through a text prompt. |
+| `ctx.file_grants()`, `ctx.read_granted_file(key)` | List approved exact file grants and read a selected bounded UTF-8 PEM file. SQLite grants authorize direct sandboxed driver access; they do not authorize a text read. |
 | `ctx.job_start(request)`, `ctx.job_poll(id)`, `ctx.job_cancel(id)` | Run one authorized Git or HTTPS operation on an invocation-owned worker while the interactive channel continues handling drafts and cancellation. |
 
 The `message` surface uses notifications for short results. `panel` and `tab` use the Output panel and a read-only editor respectively. Text renders directly and structured JSON renders as text. Each command replaces its previous snapshot in memory. Long messages open a tab. For an interactive tab, call `ctx.open_view` in a top-level invocation with the interactive permission. Use the returned receiver for incoming messages. A nested call cannot open a view. There are no persistent module daemons.
@@ -141,6 +149,8 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | `loopback_listener` | Allow a local listener for incoming requests. Orbit binds its webhook and mock server to IPv4 loopback. |
 | `network` | `ctx.http(url, method, body, connection)` supports HTTPS GET, POST, PUT, PATCH, DELETE and OPTIONS. The host uses the system curl without redirects or ambient configuration. Granting this capability allows outbound requests to HTTPS hosts. |
 | `connections` | In addition to `network`, authorize a named bearer credential for one HTTPS origin. The host retrieves the token from macOS Keychain. Use a narrowly scoped token and trust the destination service. |
+| `local_files` | Native user-approved exact files. SQLite write access includes only the approved database and its fixed journal/WAL/SHM sidecars. Grants are bound to profile, module, publisher and file identity. |
+| `secrets` | Host-brokered Keychain access in the active profile/publisher/module namespace. Ordinary storage and browser state do not receive saved values. |
 | `run_process` | `ctx.run(program, args)` needs a separate approval for an exact executable, digest and argument vector. JDE clears the inherited environment. The approved program runs with the user's OS rights in the project directory. Verify tools and project-controlled configuration carefully. |
 | `invoke_module` | The target must be enabled and its required permissions a subset of the caller's. Delegation to modules that use connections or approved tools is blocked. |
 | `git` | Fixed, validated repository operations in the trusted project. The broker owns arguments, bounds output and serializes mutations per repository. This grant includes configured Git hooks, filters, signing tools and ordinary remote authentication; it is broader than reading a diff. It never accepts a shell command or unrestricted argument vector. |

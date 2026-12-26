@@ -29,6 +29,7 @@ mod relay;
 mod review;
 #[cfg(test)]
 mod session_tests;
+mod strata;
 #[cfg(test)]
 mod tests;
 
@@ -669,12 +670,12 @@ impl Workbench {
             let profile = self.modules.profile;
             let module = module.to_owned();
             let dialogs = self.dialogs.len();
-            let custom = self
+            let (custom, notice) = self
                 .workspace()
                 .filter(|_| command.id == "open" && rail::is_builtin(installed))
                 .map(|workspace| {
                     review::module_trust_dialog(workspace, installed.manifest.name.get(ru))
-                });
+                }).unzip();
             let Outcome::Pending(answer) = self.request_workspace_trust_if(
                 &Value::Null,
                 custom,
@@ -693,6 +694,9 @@ impl Workbench {
             // A shared startup request already owns its own focus policy.
             if self.dialogs.len() > dialogs {
                 self.guard_destructive_choice(0);
+                if let Some(notice) = notice {
+                    self.present_consent(notice);
+                }
             }
             self.modules.pending_trust = Some(ModuleContext::capture(self));
             cx.spawn_in(window, async move |workbench, cx| {

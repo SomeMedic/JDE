@@ -16,7 +16,7 @@ Find the row of the code you are about to change and read its file before the fi
 | `treesitter`, `app/src/syntax/tree_sitter.rs`, `app/src/languages/grammars.rs`: tree-sitter grammars, parse trees, tree-sitter tokens, the backend in the app, the grammar choice | [tree-sitter.md](tree-sitter.md) |
 | `exthost/src`, `app/src/host_sync.rs`, `app/src/main_thread_commands.rs`, `port/patches`: the host process, the protocol, a `MainThread*` method | [extension-host.md](extension-host.md) |
 | `exthost/src/extension_management.rs`, `exthost/src/stores/`, `exthost/src/scan.rs`, `app/src/workbench/manage_stores.rs`: scan, install, stores, signatures, built-ins | [extensions.md](extensions.md) |
-| `jde-modules`, `jde-module-sdk`, `app/src/workbench/jde_modules.rs` and `app/src/workbench/jde_module_results.rs` | [modules.md](modules.md), [Orbit](../modules/orbit/README.md) and [Relay](../modules/relay/README.md) |
+| `jde-modules`, `jde-module-sdk`, `app/src/workbench/jde_modules.rs` and `app/src/workbench/jde_module_results.rs` | [modules.md](modules.md), [Orbit](../modules/orbit/README.md) , [Relay](../modules/relay/README.md) and [Strata](../modules/strata/README.md) |
 | `app/src/terminal.rs`, `app/src/terminal`, `ghostty_vt`: the pty, the screen, shell integration | [terminal.md](terminal.md) |
 | `app/src/webview.rs`, `app/src/webview`: the native web view, its messages and resources | [webviews.md](webviews.md) |
 | `files`, `search`, `app/src/explorer.rs`: disk access, watchers, globs, ripgrep | [files-and-search.md](files-and-search.md) |

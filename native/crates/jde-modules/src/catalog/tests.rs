@@ -81,6 +81,56 @@ fn manager_filters_incompatible_entries_before_review_or_download() {
 }
 
 #[test]
+fn strata_requires_the_new_host_without_excluding_existing_orbit_or_relay() {
+    let source = TestSource::new();
+    let mut strata: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/strata/module.json")).unwrap();
+    // Test the real version/capability declaration on every CI platform.
+    strata.os = std::env::consts::OS.into();
+    strata.arch = std::env::consts::ARCH.into();
+    assert_eq!(strata.jde, ">=0.1.2, <0.2.0");
+    let binary = package::pack(&strata, b"test", &source.secret).unwrap();
+    fs::write(
+        &source.index,
+        sign_entry(&strata, &binary, NAME, &source.secret).unwrap(),
+    )
+    .unwrap();
+    for version in ["0.1.1", "0.1.1+strata-preview", "0.2.0"] {
+        let manager = crate::Manager::new(source.root.clone(), version.into());
+        let (entries, failed) = manager.catalog_with_errors(&RUN).unwrap();
+        assert!(
+            entries.is_empty(),
+            "incompatible host {version} offered Strata"
+        );
+        assert_eq!(failed, 0);
+        assert_eq!(
+            manager.store.inspect(&binary, &source.public).unwrap_err(),
+            "Incompatible JDE version"
+        );
+        assert!(manager.installed().unwrap().is_empty());
+    }
+    let manager = crate::Manager::new(source.root.clone(), "0.1.2".into());
+    assert_eq!(manager.catalog(&RUN).unwrap().len(), 1);
+    assert_eq!(
+        manager.store.inspect(&binary, &source.public).unwrap(),
+        strata
+    );
+    for json in [
+        include_str!("../../../../../modules/orbit/module.json"),
+        include_str!("../../../../../modules/relay/module.json"),
+    ] {
+        let mut existing: Manifest = serde_json::from_str(json).unwrap();
+        existing.os = std::env::consts::OS.into();
+        existing.arch = std::env::consts::ARCH.into();
+        assert!(
+            manager.store.supports(&existing),
+            "existing {} became incompatible",
+            existing.id
+        );
+    }
+}
+
+#[test]
 fn listing_does_not_read_package_and_fetch_requires_matching_publisher_digest_and_pin() {
     let source = TestSource::new();
     let mut entry = list(&source.root, &RUN).unwrap().pop().unwrap();
@@ -372,6 +422,57 @@ fn relay_catalog_rejects_another_modules_identity_filename_or_entry_point() {
     relay.id = "jde.relay".into();
     relay.commands[0].id = "other".into();
     assert!(parse(&relay, RELAY_FILE).is_err());
+}
+
+#[test]
+fn strata_subscription_is_independent_and_never_resurrected_or_rekeyed() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), "0.1.0".into());
+    let initial = manager.sources().unwrap();
+    manager.follow_strata_release("0.1.0", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+    assert!(manager.strata_release("0.1.0", &f.public, &CANCEL).is_err());
+    assert_eq!(manager.sources().unwrap(), initial);
+    let orbit = pin_orbit(&f.root, "0.1.0", &f.public, true).unwrap();
+    let strata = pin_release(&f.root, "0.1.0", &f.public, true, STRATA_INDEX).unwrap();
+    assert_ne!(orbit, strata);
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_strata_release("0.1.1", &other).is_err());
+    manager.follow_strata_release("0.1.1", &f.public).unwrap();
+    let next = strata.replace("v0.1.0/", "v0.1.1/");
+    let pins = read_pins(&f.root).unwrap();
+    assert_eq!(pins.len(), initial.len() + 2);
+    assert_eq!(pins.get(&orbit), Some(&f.public));
+    assert_eq!(pins.get(&next), Some(&f.public));
+    assert!(!pins.contains_key(&strata));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_strata_release("0.1.2", &f.public).unwrap();
+    assert!(
+        !read_pins(&f.root)
+            .unwrap()
+            .keys()
+            .any(|url| release_source(url, STRATA_INDEX))
+    );
+}
+
+#[test]
+fn strata_catalog_rejects_another_modules_identity_filename_or_entry_point() {
+    let f = TestSource::new();
+    let source = pin_release(&f.root, "0.1.0", &f.public, true, STRATA_INDEX).unwrap();
+    let mut strata = manifest();
+    strata.id = "jde.strata".into();
+    strata.commands[0].id = "open".into();
+    let parse = |manifest: &Manifest, filename: &str| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(parse(&strata, STRATA_FILE).unwrap()[0].manifest, strata);
+    assert!(parse(&strata, ORBIT_FILE).is_err());
+    strata.id = "jde.orbit".into();
+    assert!(parse(&strata, STRATA_FILE).is_err());
+    strata.id = "jde.strata".into();
+    strata.commands[0].id = "other".into();
+    assert!(parse(&strata, STRATA_FILE).is_err());
 }
 
 #[test]

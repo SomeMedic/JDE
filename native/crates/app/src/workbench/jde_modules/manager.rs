@@ -11,6 +11,7 @@ type Pick = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)
 
 pub(super) const ORBIT: &str = "jde.orbit";
 pub(super) const RELAY: &str = "jde.relay";
+pub(super) const STRATA: &str = "jde.strata";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -26,7 +27,7 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 }
 
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
-    matches!(manifest.id.as_str(), ORBIT | RELAY)
+    matches!(manifest.id.as_str(), ORBIT | RELAY | STRATA)
         && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
@@ -41,6 +42,10 @@ pub(super) fn install_orbit_title() -> &'static str {
 
 pub(super) fn install_relay_title() -> &'static str {
     tr("Install Relay", "Установить Relay")
+}
+
+pub(super) fn install_strata_title() -> &'static str {
+    tr("Install Strata", "Установить Strata")
 }
 
 struct Row {
@@ -105,6 +110,10 @@ impl Workbench {
         self.offers_builtin_install(RELAY)
     }
 
+    pub(super) fn offers_strata_install(&self) -> bool {
+        self.offers_builtin_install(STRATA)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -119,12 +128,20 @@ impl Workbench {
         self.install_builtin(RELAY, window, cx);
     }
 
+    pub(super) fn install_strata(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(STRATA, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
         };
         let context = super::ModuleContext::capture(self);
-        let name = if id == RELAY { "Relay" } else { "Orbit" };
+        let name = match id {
+            RELAY => "Relay",
+            STRATA => "Strata",
+            _ => "Orbit",
+        };
         self.module_job(
             Some((
                 format!(
@@ -135,7 +152,9 @@ impl Workbench {
             )),
             move |manager, cancel, _| {
                 #[cfg(feature = "jde-preview")]
-                if let Some(source) = if id == RELAY {
+                if let Some(source) = if id == STRATA {
+                    option_env!("JDE_PREVIEW_STRATA_INDEX")
+                } else if id == RELAY {
                     option_env!("JDE_PREVIEW_RELAY_INDEX")
                 } else {
                     option_env!("JDE_PREVIEW_ORBIT_INDEX")
@@ -155,7 +174,9 @@ impl Workbench {
                         })
                         .ok_or_else(|| "catalog_mismatch".into());
                 }
-                if id == RELAY {
+                if id == STRATA {
+                    manager.strata_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == RELAY {
                     manager.relay_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else {
                     manager.orbit_release(env!("CARGO_PKG_VERSION"), key, cancel)
@@ -284,6 +305,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_strata_install() {
+            rows.push(
+                Row::new("database", install_strata_title(), Self::install_strata).detail(tr(
+                    "Review the signed SQL client from the official JDE release on GitHub",
+                    "Проверить подписанный SQL-клиент из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -354,6 +383,7 @@ impl Workbench {
                 if let Some(key) = orbit_key() {
                     manager.follow_orbit_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_relay_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_strata_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

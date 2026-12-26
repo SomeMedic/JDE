@@ -33,6 +33,8 @@ fn bilingual_manifest_defaults_and_permissions_are_stable() {
         Interactive,
         LoopbackListener,
         Git,
+        LocalFiles,
+        Secrets,
     ] {
         assert_eq!(json!(permission), permission.id());
     }

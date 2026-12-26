@@ -1,0 +1,16 @@
+{
+  "id": "jde.strata",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.2, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": { "en": "Strata", "ru": "Strata" },
+  "description": {
+    "en": "Explore SQL databases, review data changes, manage transactions and inspect query plans inside JDE.",
+    "ru": "Исследуйте SQL-базы данных, проверяйте изменения, управляйте транзакциями и изучайте планы запросов прямо в JDE."
+  },
+  "permissions": ["interactive", "outbound", "loopback_listener", "local_files", "secrets"],
+  "requires": ["A database server, or an explicitly approved local SQLite file", "Oracle Instant Client for Oracle connections"],
+  "commands": [{ "id": "open", "title": { "en": "Open SQL Client", "ru": "Открыть клиент SQL" }, "surface": "tab" }]
+}

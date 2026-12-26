@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const M = require('./model.js');
+
+test('public connection persistence excludes every credential and arbitrary UI field', () => {
+    const saved = M.persistent({connections:[{id:'dev',engine:'postgres',name:'Development',database:'app',password:'private',tls:{privateKeyPem:'private',caPem:'public certificate'},ssh:{host:'ssh.example.test',hostKey:'SHA256:pinned',password:'private',privateKey:'private'},oracleClientPath:'/approved/client'}],drafts:{dev:'SELECT 1'},history:[{password:'private'}],html:'unsafe'});
+    assert.equal(JSON.stringify(saved).includes('private'), false);
+    assert.equal(saved.connections[0].tls.caPem, 'public certificate');
+    assert.equal(saved.connections[0].oracleClientPath, '/approved/client');
+    assert.deepEqual(Object.keys(saved).sort(), ['connections','drafts','version']);
+    assert.equal(saved.connections[0].readOnly, true);
+});
+test('saved drafts and public settings have explicit count and byte bounds', () => {
+    const saved = M.persistent({connections:Array.from({length:100},()=>({})),drafts:Object.fromEntries(Array.from({length:100},(_,i)=>['d'+i,'a'.repeat(140000)]))});
+    assert.equal(saved.connections.length,32);
+    assert.equal(Object.keys(saved.drafts).length,64);
+    assert.equal(saved.drafts.d0.length,131072);
+    assert.deepEqual(M.persistent({drafts:{'../escape':'sql',valid:{password:'bad'}}}).drafts,{valid:''});
+});
+test('connection defaults retain verified TLS and safe access', () => {
+    assert.equal(M.config({}).tls.mode,'verify-full');
+    assert.equal(M.config({readOnly:false,tls:{mode:'disable'}}).readOnly,false);
+    assert.equal(M.config({tls:{mode:'unrecognized'}}).tls.mode,'verify-full');
+    assert.equal(M.config({engine:'sqlite'}).tls.mode,'disable');
+    assert.equal(M.engines.length,6);
+});
+test('virtual range remains bounded at top, middle and end', () => {
+    for (const scroll of [0,16000,31999]) {
+        const range=M.windowRange(1000,scroll,500);
+        assert.ok(range.end-range.start<=27);
+        assert.ok(range.start>=0 && range.end<=1000);
+        assert.equal(range.total,32000);
+    }
+    assert.deepEqual(M.windowRange(0,0,500),{start:0,end:0,total:0});
+});
+test('cell parsing keeps decimal and big integer precision', () => {
+    assert.equal(M.parseCell('90071992547409931234','BIGINT',false),'90071992547409931234');
+    assert.equal(M.parseCell('0.1234567890123456789','DECIMAL',false),'0.1234567890123456789');
+    assert.equal(M.parseCell('42','INTEGER',false),42);
+    assert.equal(M.parseCell('false','BOOLEAN',false),false);
+    assert.equal(M.parseCell('','INTEGER',true),null);
+    assert.throws(()=>M.parseCell('','INTEGER',false));
+    assert.throws(()=>M.parseCell('1.5','INTEGER',false));
+    assert.throws(()=>M.parseCell('yes','BOOLEAN',false));
+});
+test('review changes preserve original values for optimistic conflict checks', () => {
+    const columns=[{name:'id'},{name:'name'}],rows=[[1,'first'],[2,'second'],[3,'third']];
+    const updates=new Map([[0,{name:'changed'}],[1,{name:'second'}]]);
+    assert.deepEqual(M.changes(rows,columns,updates,[{name:'new'}],new Set([2])),[
+        {kind:'update',original:{id:1,name:'first'},values:{name:'changed'}},
+        {kind:'delete',original:{id:3,name:'third'},values:{}},
+        {kind:'insert',original:{},values:{name:'new'}},
+    ]);
+    assert.equal(rows[0][1],'first');
+});
+test('CSV preserves text, quotes, embedded line breaks and nulls', () => {
+    assert.equal(M.csv({columns:[{name:'name'},{name:'value'}],rows:[['a,b','"quoted"'],['a\nb',null]]}), 'name,value\r\n"a,b","""quoted"""\r\n"a\nb",');
+});
+test('execution plan distinguishes optimizer cost and actual milliseconds', () => {
+    const nodes=M.planNodes([{'Plan':{'Node Type':'Hash Join','Total Cost':91,'Plan Rows':12,'Actual Total Time':2.3,'Actual Rows':9,'Actual Loops':1,Plans:[{'Node Type':'Seq Scan','Relation Name':'users','Total Cost':30}]}}]);
+    assert.equal(nodes.length,2);
+    assert.deepEqual([nodes[0].cost,nodes[0].actualTime,nodes[1].parent,nodes[1].depth],[91,2.3,0,1]);
+    assert.equal(M.planNodes('plain engine text').length,0);
+    let plan={'Node Type':'x'};for(let i=0;i<100;i++)plan={'Node Type':'x',Plans:[plan]};
+    assert.ok(M.planNodes(plan).length<=65);
+});
+test('typed JSON null and binary edits preserve their meaning',()=>{
+    assert.deepEqual(M.parseCell('null','JSONB',false),{json:null});
+    assert.equal(M.parseCell('null','JSONB',true),null);
+    assert.deepEqual(M.parseCell('{"id":1}','JSON',false),{json:{id:1}});
+    assert.equal(M.cell({json:{id:1}}),'{"id":1}');
+    assert.deepEqual(M.parseCell('AQID','BYTEA',false),{base64:'AQID'});
+    assert.equal(M.cell({base64:'AQID',kind:'blob',truncated:false}),'AQID');
+    assert.throws(()=>M.parseCell('not base64','BLOB',false));
+    assert.throws(()=>M.parseCell('{invalid','JSON',false));
+});
+test('SQLite and MySQL plans retain their native hierarchy and only supplied metrics',()=>{
+    const sqlite=M.planNodes({columns:[{name:'id'},{name:'parent'},{name:'notused'},{name:'detail'}],rows:[[2,0,0,'SCAN users'],[5,2,0,'SEARCH orders USING INDEX orders_user_id']]},'sqlite');
+    assert.equal(sqlite[1].parent,0);
+    assert.equal(sqlite[0].cost,undefined);
+    const mysql=M.planNodes({query_block:{select_id:1,cost_info:{query_cost:'8.25'},nested_loop:[{table:{table_name:'users',access_type:'ALL',rows_examined_per_scan:20}},{table:{table_name:'orders',access_type:'ref',rows_produced_per_join:9,cost_info:{prefix_cost:'8.25'}}}] }},'mysql-json');
+    assert.deepEqual(mysql.map(n=>n.label),['Query Block','ALL users','ref orders']);
+    assert.equal(mysql[2].parent,0);
+    assert.equal(mysql[2].cost,'8.25');
+    assert.deepEqual(M.planNodes({unknown_schema:'no pretend Plan node'}),[]);
+});

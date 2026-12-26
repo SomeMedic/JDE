@@ -1,36 +1,40 @@
 # JDE for Mac
 
-## Stable release 0.1.1
+## Stable release 0.1.2
 
-For build 7, open the **Assets** section of [release v0.1.1](https://github.com/SomeMedic/JDE/releases/tag/v0.1.1). Download `JDE-0.1.1-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
+For build 8, open the **Assets** section of [release v0.1.2](https://github.com/SomeMedic/JDE/releases/tag/v0.1.2). Download `JDE-0.1.2-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
 
 | What to check | Details |
 |---|---|
 | Mac | Requires Apple silicon. Choose Apple menu → **About This Mac** and look for an Apple M-series chip. |
 | Operating system | The bundle specifies macOS 13.0 or later. The build remains untested on a second Mac and on the minimum supported version of macOS. |
 | Signing | The build has a local ad hoc signature. It lacks a Developer ID signature and Apple notarization. |
-| Data | JDE 0.1.1, 0.1.0 and previous betas share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
+| Data | JDE 0.1.2, 0.1.1, 0.1.0 and previous betas share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
 
 **If you already have JDE installed, [make a backup](#backup) first.** If you have only used JDE Preview, its settings and extensions will not transfer automatically.
 
 ## Installation
 
-1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.1-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
+1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.2-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
 2. Open the disk image in Finder and drag `JDE.app` onto the **Applications** shortcut. If Finder asks you to replace an existing copy, follow the [manual update instructions](#manual-update).
 3. Wait for the copy to finish, eject the JDE disk and open the app from **Applications**.
 4. If macOS blocks the app, save the warning text and contact the build author. Leave system security protections enabled.
 
-Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.1, build 7**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
+Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.2, build 8**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
 
 ### Optional API client
 
 Open a local project, choose **Modules → Install Orbit**, review permissions and select **Install and Open Orbit**. For a restricted project, check the path and choose **Trust and Open Orbit** only if you trust the authors. If you cancel, you can reopen Orbit from **Modules → Orbit · API**.
 
-To update an existing Orbit installation, choose **Manage JDE Modules → Browse Catalog and Updates** in JDE 0.1.1 and review Orbit 0.4.0. JDE fetches the signed package from the matching release. The [command-line runner](../modules/orbit/CLI.md) is a separate download.
+To update an existing Orbit installation, choose **Manage JDE Modules → Browse Catalog and Updates** in JDE 0.1.2 and review Orbit 0.4.0. JDE fetches the signed package from the matching release. The [command-line runner](../modules/orbit/CLI.md) is a separate download.
 
 ### Optional Git client
 
-Choose **Modules → Install Relay** in JDE 0.1.1, review the signed package and its permissions, and select **Install and Open Relay**. For a restricted project, verify the path before approving trust. Relay 0.1.0 opens in its own editor tab and keeps Orbit available independently. GitHub connections are optional for local repositories. See [Relay](../modules/relay/README.md) for supported operations and limits.
+Choose **Modules → Install Relay** in JDE 0.1.2, review the signed package and its permissions, and select **Install and Open Relay**. For a restricted project, verify the path before approving trust. Relay 0.1.0 opens in its own editor tab and keeps Orbit available independently. GitHub connections are optional for local repositories. See [Relay](../modules/relay/README.md) for supported operations and limits.
+
+### Optional SQL workspace
+
+Choose **Modules → Install Strata** and review the package and permissions. Grant project trust only after checking the folder path and its authors. Open **New Connection** and select an engine. For SQLite, select an existing database file in the native file picker. Connections start read-only. See the [Strata guide](../modules/strata/README.md) for driver requirements and access controls.
 
 ### Installing Beta 4
 
@@ -83,6 +87,8 @@ Project data usually lives outside the profile. A `.jde` folder **inside a proje
 Back up JDE and keep it closed. Verify the disk image as you did during installation. Drag the app into **Applications** and confirm the replacement. Eject the disk image and open the installed copy. Check the version, settings, extensions and most recently saved files. Keep the previous app and profile until you finish these checks.
 
 ## Rollback
+
+Strata needs JDE 0.1.2 or later in the 0.1 series. Restore the matching profile backup when returning to an older editor. Older hosts cannot load a profile with Strata installed reliably.
 
 1. Save everything you have changed since updating, including new drafts. Quit JDE.
 2. Move the current `JDE.app` and `~/.jde` into a separate empty folder to preserve your new settings and local snapshots. If you specified a custom data directory, use its original location.

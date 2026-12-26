@@ -1,6 +1,6 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.1, build 7** is the [current stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.1). It adds the optional Relay Git client alongside Orbit. [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
+**JDE 0.1.2, build 8** is the [current stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.2). It adds the optional [Strata SQL workspace](../modules/strata/README.md) alongside Orbit and Relay. [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
 
 Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
@@ -99,9 +99,9 @@ The packager verifies profile identity, the signature, native modules and TypeSc
 
 ### Version and profiles
 
-In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.1` and build `7`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.2` and build `8`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
 
-JDE and Orbit use [Semantic Versioning](https://semver.org/) independently. Write three numbers without leading zeros. A compatible fix increments the patch number (JDE `0.1.1` or Orbit `0.4.1`). A new feature increments the minor number and resets the patch number (JDE `0.2.0` or Orbit `0.5.0`, then `0.6.0`).
+JDE and its modules use [Semantic Versioning](https://semver.org/) independently. Write three numbers without leading zeros. A compatible fix increments the patch number (JDE `0.1.1` or Orbit `0.4.1`). A new feature increments the minor number and resets the patch number (JDE `0.2.0` or Orbit `0.5.0`, then `0.6.0`).
 
 The stable download channel and public API stability are separate milestones. During `0.x` development, increment the minor number for breaking changes and document the migration. Release `1.0.0` when the public API is defined and ready for a compatibility commitment. After that, breaking changes require a major version bump, starting with `2.0.0`.
 
@@ -148,6 +148,6 @@ The `jde-verify` script checks the local signature, migration, core workflows, G
 Configure the [Orbit signing identity](../modules/orbit/README.md#publish-from-this-repository) before building the release candidate. The editor embeds the public key from the repository variable. Only the signing step receives the private key from Actions secrets.
 
 1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app and module manager versions in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use `X.Y.Z` for stable releases and `X.Y.Z-beta.N` for betas. The workflow adds the `v` tag prefix. Never reuse a published tag.
-2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image, terminal runner, checksums, tested Orbit and Relay binaries and public key for seven days. If the artifacts expire, rerun CI for the current commit.
+2. Push the verified commit to `master`. Wait for [CI](../.github/workflows/ci.yml) to pass. CI checks the app, mounts the DMG for verification and retains the disk image, terminal runner, checksums, tested Orbit, Relay and Strata binaries and public key for seven days. If the artifacts expire, rerun CI for the current commit.
 3. In GitHub Actions, choose [Release JDE](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
-4. In GitHub Releases, verify the channel (**Latest** for stable releases or **Pre-release** for betas), tag, commit and all eight assets: DMG, terminal runner, their two checksums, and a signed package and catalog for each of Orbit and Relay. Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the release and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.
+4. In GitHub Releases, verify the channel (**Latest** for stable releases or **Pre-release** for betas), tag, commit and all ten assets. Expect a DMG, the terminal runner, their two checksums and a signed package and catalog for each of Orbit, Relay and Strata. Only the current commit on `master` in `SomeMedic/JDE` is eligible. The workflow compares SHA-256 checksums before and after upload, publishes the release and checks that the tag points to that commit. If a failure occurs after upload, inspect any remaining draft before retrying. This build ships with an ad hoc signature and requires manual updates.

@@ -4,7 +4,9 @@ use ::jde_modules::{Entry, Installed, Manifest, Permission, Setting};
 use gpui::{Context, Window};
 use serde_json::Value;
 
-use super::super::dialog_view::{CustomDialog, DialogButton, DialogInput, DialogResult};
+use super::super::dialog_view::{
+    CustomDialog, DialogButton, DialogInput, DialogResult, Notice, Section,
+};
 use super::{ModuleContext, Workbench, manager, tr};
 
 fn button(label: &str) -> DialogButton {
@@ -35,7 +37,7 @@ pub(super) fn dialog(
 pub(super) fn module_trust_dialog(
     workspace: &config::workspace::Workspace,
     name: &str,
-) -> CustomDialog {
+) -> (CustomDialog, Notice) {
     let location = workspace.file.as_deref().or_else(|| {
         workspace
             .folders
@@ -45,15 +47,30 @@ pub(super) fn module_trust_dialog(
     let path = location
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| workspace.label());
-    let warning = tr(
-        "Trust enables tasks, debugging and extensions that can run code in this project. Continue only if you trust its authors.",
-        "Доверие разрешит запуск задач, отладку и работу расширений, которые могут выполнять код проекта. Продолжайте, только если доверяете его авторам.",
-    );
-    dialog(
+    let notice = Notice {
+        icon: "folder",
+        intro: tr(
+            "Trust lets tasks, debuggers and extensions run code from this project.",
+            "Задачи, отладчик и расширения смогут выполнять код проекта.",
+        )
+        .into(),
+        sections: vec![Section {
+            title: tr("Project Location", "Путь к проекту"),
+            rows: vec![("folder-opened", path)],
+            compact: false,
+        }],
+        caution: tr(
+            "Continue only if you trust the authors of this project.",
+            "Продолжайте, только если доверяете авторам проекта.",
+        )
+        .into(),
+    };
+    let prompt = dialog(
         tr("Do You Trust This Project?", "Вы доверяете этому проекту?"),
-        format!("{path}\n\n{warning}"),
+        plain_detail(&notice),
         &format!("{} {name}", tr("Trust and Open", "Доверять и открыть")),
-    )
+    );
+    (prompt, notice)
 }
 
 pub(super) fn input(placeholder: &str, value: &str) -> DialogInput {
@@ -83,18 +100,76 @@ fn grant(permission: Permission) -> &'static str {
             "Открывать интерактивную вкладку",
         ),
         Permission::LoopbackListener => tr(
-            "Listen for local webhook requests on this Mac",
-            "Принимать локальные вебхуки на этом Mac",
+            "Accept local connections, including webhooks, on this Mac",
+            "Принимать локальные подключения и вебхуки на этом Mac",
         ),
         Permission::Outbound => tr(
             "Connect directly to the internet, local network and services on this Mac",
             "Подключаться напрямую к интернету, локальной сети и сервисам на этом Mac",
         ),
+        Permission::LocalFiles => tr(
+            "Access independently selected local files",
+            "Получать доступ к отдельно выбранным локальным файлам",
+        ),
+        Permission::Secrets => tr(
+            "Store and retrieve private database credentials",
+            "Хранить и получать личные пароли баз данных",
+        ),
         Permission::InvokeModule => tr("Call other modules", "Вызывать другие модули"),
     }
 }
 
+fn grant_icon(permission: Permission) -> &'static str {
+    match permission {
+        Permission::ReadProject | Permission::LocalFiles => "files",
+        Permission::WriteProject => "edit",
+        Permission::Network | Permission::Outbound => "globe",
+        Permission::RunProcess => "terminal",
+        Permission::Git => "source-control",
+        Permission::Connections => "plug",
+        Permission::Interactive => "window",
+        Permission::LoopbackListener => "radio-tower",
+        Permission::Secrets => "key",
+        Permission::InvokeModule => "extensions",
+    }
+}
+
+// Catalog requirements are publisher text. Translate exact known entries only.
+fn requirement(value: &str) -> &str {
+    if !crate::nls::is_russian() {
+        return value;
+    }
+    match value {
+        "A database server, or an explicitly approved local SQLite file" => {
+            "Сервер базы данных или файл SQLite, к которому вы разрешили доступ"
+        }
+        "Oracle Instant Client for Oracle connections" => {
+            "Для подключения к Oracle нужен Oracle Instant Client"
+        }
+        _ => value,
+    }
+}
+
+fn plain_detail(notice: &Notice) -> String {
+    let mut text = notice.intro.clone();
+    for section in &notice.sections {
+        text.push_str("\n\n");
+        text.push_str(section.title);
+        for (_, line) in &section.rows {
+            text.push_str("\n• ");
+            text.push_str(line);
+        }
+    }
+    text.push_str("\n\n");
+    text.push_str(&notice.caution);
+    text
+}
+
 pub(super) fn package_detail(manifest: &Manifest, key: &str, bytes: Option<u64>) -> String {
+    plain_detail(&package_notice(manifest, key, bytes))
+}
+
+fn package_notice(manifest: &Manifest, key: &str, bytes: Option<u64>) -> Notice {
     let mut detail = format!(
         "{} · {}\nJDE {} · {} · {}",
         manifest.id, manifest.version, manifest.jde, manifest.os, manifest.arch
@@ -115,46 +190,76 @@ pub(super) fn package_detail(manifest: &Manifest, key: &str, bytes: Option<u64>)
         .map(String::from_utf8_lossy)
         .collect::<Vec<_>>()
         .join(" ");
-    detail.push_str(&format!(
-        "\n{}\n{chunks}",
-        tr("Publisher Key", "Ключ издателя")
-    ));
-    detail.push_str(&format!(
-        "\n\n{}",
-        tr("Requested Permissions", "Запрашиваемые разрешения")
-    ));
-    if manifest.permissions.is_empty() {
-        detail.push_str(tr("\nNone", "\nНет"));
-    }
-    for permission in &manifest.permissions {
-        detail.push_str(&format!("\n• {}", grant(*permission)));
+    let mut grants: Vec<_> = manifest
+        .permissions
+        .iter()
+        .map(|&permission| (grant_icon(permission), grant(permission).to_owned()))
+        .collect();
+    if grants.is_empty() {
+        grants.push(("info", tr("None", "Нет").to_owned()));
     }
     if manifest.permissions.contains(&Permission::RunProcess) {
-        detail.push_str(tr(
-            "\nApprove tools with jde-module allow-tool.",
-            "\nРазрешить инструменты можно через jde-module allow-tool.",
+        grants.push((
+            "info",
+            tr(
+                "Approve tools with jde-module allow-tool.",
+                "Разрешить инструменты можно через jde-module allow-tool.",
+            )
+            .into(),
         ));
     }
     if manifest.permissions.contains(&Permission::Connections) {
-        detail.push_str(tr(
-            "\nConfigure credentials with jde-module connect.",
-            "\nУчётные данные задаются через jde-module connect.",
+        grants.push((
+            "info",
+            tr(
+                "Configure credentials with jde-module connect.",
+                "Учётные данные задаются через jde-module connect.",
+            )
+            .into(),
         ));
     }
-    detail.push_str(&format!(
-        "\n\n{}\n",
-        tr("External Requirements", "Внешние зависимости")
-    ));
-    if manifest.requires.is_empty() {
-        detail.push_str(tr("None", "Нет"));
-    } else {
-        detail.push_str(&manifest.requires.join(", "));
+    let mut requirements: Vec<_> = manifest
+        .requires
+        .iter()
+        .map(|value| ("server", requirement(value).to_owned()))
+        .collect();
+    if requirements.is_empty() {
+        requirements.push(("info", tr("None", "Нет").to_owned()));
     }
-    detail.push_str(tr(
-        "\n\nOnly run native code from publishers you trust.",
-        "\n\nЗапускайте нативный код только от издателей, которым доверяете.",
-    ));
-    detail
+    let publisher = tr("Publisher Key", "Ключ издателя");
+    Notice {
+        icon: "extensions",
+        intro: tr(
+            "Review the access this module requests.",
+            "Проверьте, какие права нужны модулю.",
+        )
+        .into(),
+        sections: vec![
+            Section {
+                title: tr("Requested Permissions", "Запрашиваемые разрешения"),
+                rows: grants,
+                compact: false,
+            },
+            Section {
+                title: tr("External Requirements", "Внешние зависимости"),
+                rows: requirements,
+                compact: false,
+            },
+            Section {
+                title: tr("Package Details", "Сведения о модуле"),
+                rows: vec![
+                    ("package", detail),
+                    ("key", format!("{publisher}\n{chunks}")),
+                ],
+                compact: true,
+            },
+        ],
+        caution: tr(
+            "Only run native code from publishers you trust.",
+            "Модуль запускает нативный код. Продолжайте, только если доверяете издателю.",
+        )
+        .into(),
+    }
 }
 
 pub(super) fn setting_value(default: &Value, raw: &str) -> Option<Value> {
@@ -294,11 +399,8 @@ impl Workbench {
         } else {
             tr("Approve and Install", "Разрешить и установить").to_owned()
         };
-        let prompt = dialog(
-            title,
-            package_detail(manifest, &entry.public_key, Some(entry.size)),
-            &accept,
-        );
+        let notice = package_notice(manifest, &entry.public_key, Some(entry.size));
+        let prompt = dialog(title, plain_detail(&notice), &accept);
         let id = manifest.id.clone();
         let context = ModuleContext::capture(self);
         self.module_dialog(
@@ -341,6 +443,7 @@ impl Workbench {
             window,
             cx,
         );
+        self.present_consent(notice);
     }
 
     pub(super) fn module_info(

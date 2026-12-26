@@ -16,10 +16,19 @@ use std::time::Duration;
 mod connections;
 mod files;
 mod git;
+mod local_files;
 mod mcp;
 mod process;
+mod secrets;
 mod sockets;
 pub use connections::{list_connections, purge_connections, remove_connection, set_connection};
+#[cfg(target_os = "macos")]
+pub(crate) use local_files::{LocalFileGrant, approved_local_files};
+pub use local_files::{
+    LocalFileKind, allow_local_file, check_local_file_revocation, list_file_grants,
+    revoke_local_file, revoke_local_files,
+};
+pub use secrets::purge_secrets;
 #[cfg(target_os = "macos")]
 pub(crate) use sockets::approved_socket;
 pub use sockets::{allow_socket, revoke_socket};
@@ -74,6 +83,28 @@ pub fn handle(
         Request::ListConnections => {
             require(Permission::Connections)?;
             list_connections(root, module)
+        }
+        Request::ListFileGrants => {
+            require(Permission::LocalFiles)?;
+            list_file_grants(root, module)
+        }
+        Request::ReadGrantedFile { key } => {
+            require(Permission::LocalFiles)?;
+            local_files::read_granted_file(root, module, &key)
+        }
+        Request::SecretGet { key } => {
+            require(Permission::Secrets)?;
+            Ok(json!(secrets::get(root, module, &key)?))
+        }
+        Request::SecretStore { key, value } => {
+            require(Permission::Secrets)?;
+            secrets::store(root, module, &key, &value)?;
+            Ok(Value::Null)
+        }
+        Request::SecretDelete { key } => {
+            require(Permission::Secrets)?;
+            secrets::delete(root, module, &key)?;
+            Ok(Value::Null)
         }
         Request::OpenView { .. } | Request::PostMessage { .. } => Err(DENIED.into()),
         Request::Read { path } => {

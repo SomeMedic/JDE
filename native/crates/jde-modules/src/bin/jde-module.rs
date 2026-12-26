@@ -38,6 +38,8 @@ const USAGE: &str = r#"JDE module developer tools
   revoke-tool ID PROGRAM                         Remove a tool approval
   allow-socket ID ABSOLUTE_SOCKET_PATH           Approve one existing Unix socket for outbound access
   revoke-socket ID                               Stop the module and revoke socket access
+  allow-file ID KEY KIND ABSOLUTE_PATH          Approve one existing file or Oracle client folder
+  revoke-file ID KEY                             Revoke access and stop the module
   connect ID NAME HTTPS_ORIGIN                   Read one bearer token from piped stdin
   disconnect ID NAME                             Delete a connection
 
@@ -399,6 +401,23 @@ fn profile(root: &Path, command: &str, args: &[String]) -> Result<(), String> {
         }
         #[cfg(unix)]
         ("revoke-tool", [id, program]) => broker::revoke_tool(root, id, program)?,
+        #[cfg(unix)]
+        ("allow-file", [id, key, kind, path]) => {
+            let kind = match kind.as_str() {
+                "read_file" => broker::LocalFileKind::ReadFile,
+                "sqlite_read" => broker::LocalFileKind::SqliteRead,
+                "sqlite_write" => broker::LocalFileKind::SqliteWrite,
+                "oracle_client" => broker::LocalFileKind::OracleClient,
+                _ => {
+                    return Err(
+                        "Expected read_file, sqlite_read, sqlite_write, or oracle_client".into(),
+                    );
+                }
+            };
+            broker::allow_local_file(root, id, key, Path::new(path), kind)?;
+        }
+        #[cfg(unix)]
+        ("revoke-file", [id, key]) => broker::revoke_local_file(root, id, key)?,
         #[cfg(unix)]
         ("allow-socket", [id, path]) => broker::allow_socket(root, id, Path::new(path))?,
         #[cfg(unix)]
