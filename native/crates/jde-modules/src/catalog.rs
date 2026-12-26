@@ -29,6 +29,20 @@ const RELAY_INDEX: &str = "JDE-Relay.jdemod.json";
 const RELAY_FILE: &str = "JDE-Relay.jdemod";
 const STRATA_INDEX: &str = "JDE-Strata.jdemod.json";
 const STRATA_FILE: &str = "JDE-Strata.jdemod";
+const NEXUS_INDEX: &str = "JDE-Nexus.jdemod.json";
+const NEXUS_FILE: &str = "JDE-Nexus.jdemod";
+
+// Keep redirect policy and the signed identity check on the same allowlist.
+fn release_identity(source: &str) -> Option<(&'static str, &'static str)> {
+    [
+        (ORBIT_INDEX, ORBIT_FILE, "jde.orbit"),
+        (RELAY_INDEX, RELAY_FILE, "jde.relay"),
+        (STRATA_INDEX, STRATA_FILE, "jde.strata"),
+        (NEXUS_INDEX, NEXUS_FILE, "jde.nexus"),
+    ]
+    .into_iter()
+    .find_map(|(index, file, id)| release_source(source, index).then_some((file, id)))
+}
 
 fn orbit_source(url: &str) -> bool {
     release_source(url, ORBIT_INDEX)
@@ -207,11 +221,10 @@ fn read_local(path: &Path, limit: usize, cancel: &AtomicBool) -> Result<Vec<u8>,
 }
 
 fn download_command(source: &str, url: &str, limit: usize) -> Command {
-    // Ignore curlrc, proxies, netrc and ambient credentials. Only the two
-    // GitHub release assets use redirects, to reach GitHub's HTTPS asset CDN.
+    // Only the official index and its own package may follow GitHub's HTTPS redirects.
     let mut command = Command::new("/usr/bin/curl");
     command.env_clear().arg("-q");
-    if (orbit_source(source) || release_source(source, RELAY_INDEX))
+    if release_identity(source).is_some()
         && (url == source || source.strip_suffix(".json") == Some(url))
     {
         command.args(["--location", "--proto-redir", "=https", "--max-redirs", "4"]);
@@ -533,8 +546,27 @@ impl crate::Manager {
         key: &str,
         cancel: &AtomicBool,
     ) -> Result<Entry, String> {
+        self.data_release(jde_version, key, cancel, STRATA_INDEX)
+    }
+
+    pub fn nexus_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Entry, String> {
+        self.data_release(jde_version, key, cancel, NEXUS_INDEX)
+    }
+
+    fn data_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+        index: &'static str,
+    ) -> Result<Entry, String> {
         check_cancel(cancel)?;
-        let source = pin_release(&self.root, jde_version, key, true, STRATA_INDEX)?;
+        let source = pin_release(&self.root, jde_version, key, true, index)?;
         entries(&self.root, &source, key, cancel)?
             .into_iter()
             .find(|entry| self.store.supports(&entry.manifest))
@@ -543,12 +575,25 @@ impl crate::Manager {
 
     /// Preserve a removed source and never rotate a publisher key implicitly.
     pub fn follow_strata_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        self.follow_data_release(jde_version, key, STRATA_INDEX)
+    }
+
+    pub fn follow_nexus_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        self.follow_data_release(jde_version, key, NEXUS_INDEX)
+    }
+
+    fn follow_data_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        index: &'static str,
+    ) -> Result<(), String> {
         if self
             .sources()?
             .iter()
-            .any(|(url, _)| release_source(url, STRATA_INDEX))
+            .any(|(url, _)| release_source(url, index))
         {
-            pin_release(&self.root, jde_version, key, false, STRATA_INDEX)?;
+            pin_release(&self.root, jde_version, key, false, index)?;
         }
         Ok(())
     }
@@ -576,15 +621,7 @@ fn parse_entries(
         return Err("Too many catalog entries".into());
     }
     let key = verifying_key(key)?;
-    let builtin = if orbit_source(source) {
-        Some((ORBIT_FILE, "jde.orbit"))
-    } else if release_source(source, RELAY_INDEX) {
-        Some((RELAY_FILE, "jde.relay"))
-    } else if release_source(source, STRATA_INDEX) {
-        Some((STRATA_FILE, "jde.strata"))
-    } else {
-        None
-    };
+    let builtin = release_identity(source);
     let mut entries = Vec::new();
     for proof in catalog.entries {
         check_cancel(cancel)?;

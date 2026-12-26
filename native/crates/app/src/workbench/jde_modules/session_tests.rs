@@ -120,7 +120,7 @@ fn strata_navigator_replaces_the_file_sidebar_without_persisting_layout_changes(
             .map(str::to_owned);
         w.replace_modules(vec![tests::strata(), tests::orbit()], window, cx);
         let (_, strata) = attach(w, manager::STRATA, window, cx);
-        assert!(w.strata_navigator_active());
+        assert!(w.module_navigator_active());
         let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
         assert!(!w.side_bar_visible());
         assert!(!w.part_grid.grid.as_ref().unwrap().is_visible(Part::SideBar));
@@ -132,7 +132,7 @@ fn strata_navigator_replaces_the_file_sidebar_without_persisting_layout_changes(
             before.as_deref()
         );
         attach(w, manager::ORBIT, window, cx);
-        assert!(!w.strata_navigator_active());
+        assert!(!w.module_navigator_active());
         let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
         assert!(w.side_bar_visible());
         assert_eq!(
@@ -148,6 +148,34 @@ fn strata_navigator_replaces_the_file_sidebar_without_persisting_layout_changes(
                 .iter()
                 .any(|panel| panel.handle == strata)
         );
+    });
+}
+
+#[gpui::test]
+fn nexus_and_strata_share_the_sidebar_slot_and_only_the_active_editor_can_show_files(
+    app: &mut gpui::TestAppContext,
+) {
+    use crate::workbench::layout::Part;
+    use gpui::{px, size};
+    let (w, cx) = open(None, &stores(), app);
+    w.update_in(cx, |w, window, cx| {
+        w.set_part_hidden(Part::SideBar, false, cx);
+        w.replace_modules(vec![tests::strata(), tests::nexus()], window, cx);
+        let (strata, _) = attach(w, manager::STRATA, window, cx);
+        let (nexus, _) = attach(w, manager::NEXUS, window, cx);
+        let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+        assert!(w.module_navigator_active());
+        assert!(!w.side_bar_visible());
+        w.module_show_files(manager::STRATA, window, cx);
+        w.module_panel_event(json!({"action":"strata_show_files"}), window, cx);
+        assert!(w.module_navigator_active());
+        w.module_panel_event(json!({"action":"nexus_show_files"}), window, cx);
+        let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
+        assert!(w.side_bar_visible());
+        assert!(!w.module_navigator_active());
+        assert_eq!(w.editors.active().unwrap().document().scheme, "untitled");
+        assert!(!nexus.load(Ordering::Acquire));
+        assert!(!strata.load(Ordering::Acquire));
     });
 }
 
@@ -180,11 +208,11 @@ fn strata_native_search_and_git_navigation_keep_the_module_tab_and_requested_sec
             w.editors.activate(index);
             w.editors_changed(cx);
             let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
-            assert!(w.strata_navigator_active());
+            assert!(w.module_navigator_active());
             assert!(!w.side_bar_visible());
             drop(w.execute_command(command, vec![], window, cx));
             let _ = w.middle_section(size(px(1000.), px(700.)), window, cx);
-            assert!(!w.strata_navigator_active());
+            assert!(!w.module_navigator_active());
             assert!(w.side_bar_visible());
             assert_eq!(w.side_bar_view, section);
             assert_eq!(w.editors.active().unwrap().document().scheme, "untitled");

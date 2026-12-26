@@ -144,7 +144,7 @@ impl Workbench {
     /// draws only the default location, so `top` and `bottom` hide it as upstream does from the grid.
     pub(super) fn is_part_visible(&self, part: Part) -> bool {
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        if part == Part::SideBar && self.strata_navigator_active() {
+        if part == Part::SideBar && self.module_navigator_active() {
             return false;
         }
         if part == Part::ActivityBar {
@@ -195,7 +195,7 @@ impl Workbench {
     pub(super) fn set_part_hidden(&mut self, part: Part, hidden: bool, cx: &mut Context<Self>) {
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if part == Part::SideBar && !hidden && self.part_grid.module_sidebar_visibility.is_some() {
-            self.leave_strata_navigator(cx);
+            self.leave_module_navigator(cx);
         }
         let leaves_maximized = match part {
             Part::AuxiliaryBar => hidden,
@@ -568,7 +568,7 @@ impl Workbench {
             self.restore_named_layout(window, cx);
         }
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        match (self.strata_navigator_active(), self.part_grid.module_sidebar_visibility) {
+        match (self.module_navigator_active(), self.part_grid.module_sidebar_visibility) {
             (true, None) => {
                 let grid = self.part_grid.grid.as_mut().expect("laid out above");
                 self.part_grid.module_sidebar_visibility = Some(grid.is_visible(Part::SideBar));

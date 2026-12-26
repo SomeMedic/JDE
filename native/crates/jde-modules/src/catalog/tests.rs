@@ -425,6 +425,105 @@ fn relay_catalog_rejects_another_modules_identity_filename_or_entry_point() {
 }
 
 #[test]
+fn current_host_supports_every_bundled_catalog_manifest() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = crate::Manager::new(root.path().to_owned(), env!("CARGO_PKG_VERSION").into());
+    for json in [
+        include_str!("../../../../../modules/orbit/module.json"),
+        include_str!("../../../../../modules/relay/module.json"),
+        include_str!("../../../../../modules/strata/module.json"),
+        include_str!("../../../../../modules/nexus/module.json"),
+    ] {
+        let mut manifest: Manifest = serde_json::from_str(json).unwrap();
+        manifest.os = std::env::consts::OS.into();
+        manifest.arch = std::env::consts::ARCH.into();
+        assert!(manager.store.supports(&manifest), "{}", manifest.id);
+    }
+}
+
+#[test]
+fn nexus_release_identity_and_access_match_the_actual_package() {
+    let f = TestSource::new();
+    let source = pin_release(&f.root, "0.1.3", &f.public, true, NEXUS_INDEX).unwrap();
+    let mut nexus: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/nexus/module.json")).unwrap();
+    nexus.os = std::env::consts::OS.into();
+    nexus.arch = std::env::consts::ARCH.into();
+    assert_eq!(nexus.id, "jde.nexus");
+    assert_eq!(nexus.commands.len(), 1);
+    assert_eq!(nexus.commands[0].id, "open");
+    assert_eq!(nexus.commands[0].surface, crate::Surface::Tab);
+    assert_eq!(nexus.permissions.len(), 3);
+    for grant in [
+        crate::Permission::Interactive,
+        crate::Permission::Outbound,
+        crate::Permission::Secrets,
+    ] {
+        assert!(nexus.permissions.contains(&grant));
+    }
+    let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
+    assert!(manager.store.supports(&nexus));
+    for version in ["0.1.2", "0.1.2+nexus-preview", "0.2.0"] {
+        assert!(
+            !crate::Manager::new(f.root.clone(), version.into())
+                .store
+                .supports(&nexus)
+        );
+    }
+    let parse = |manifest: &Manifest, filename| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(parse(&nexus, NEXUS_FILE).unwrap()[0].manifest, nexus);
+    assert!(parse(&nexus, STRATA_FILE).is_err());
+    nexus.id = "jde.strata".into();
+    assert!(parse(&nexus, NEXUS_FILE).is_err());
+    nexus.id = "jde.nexus".into();
+    nexus.commands[0].id = "other".into();
+    assert!(parse(&nexus, NEXUS_FILE).is_err());
+}
+
+#[test]
+fn nexus_subscription_is_opt_in_independent_and_respects_removal() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), "0.1.2".into());
+    let strata = pin_release(&f.root, "0.1.2", &f.public, true, STRATA_INDEX).unwrap();
+    let initial = manager.sources().unwrap();
+    manager.follow_nexus_release("0.1.2", &f.public).unwrap();
+    assert!(manager.nexus_release("0.1.2", &f.public, &CANCEL).is_err());
+    assert_eq!(manager.sources().unwrap(), initial);
+    let source = pin_release(&f.root, "0.1.2", &f.public, true, NEXUS_INDEX).unwrap();
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_nexus_release("0.1.3", &other).is_err());
+    manager.follow_nexus_release("0.1.3", &f.public).unwrap();
+    let next = source.replace("v0.1.2/", "v0.1.3/");
+    let pins = read_pins(&f.root).unwrap();
+    assert_eq!(pins.get(&strata), Some(&f.public));
+    assert_eq!(pins.get(&next), Some(&f.public));
+    assert!(!pins.contains_key(&source));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_nexus_release("0.1.4", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
+fn database_release_redirects_are_scoped_to_the_matching_package_only() {
+    let redirects = |source: &str, url: &str| {
+        download_command(source, url, 8192)
+            .get_args()
+            .any(|option| option == "--location")
+    };
+    for (index, other) in [(NEXUS_INDEX, STRATA_FILE), (STRATA_INDEX, NEXUS_FILE)] {
+        let source = format!("{RELEASES}0.1.2/{index}");
+        assert!(redirects(&source, &source));
+        assert!(redirects(&source, source.strip_suffix(".json").unwrap()));
+        assert!(!redirects(&source, &format!("{RELEASES}0.1.2/{other}")));
+        let custom = source.replace("SomeMedic", "other");
+        assert!(!redirects(&custom, &custom));
+    }
+}
+
+#[test]
 fn strata_subscription_is_independent_and_never_resurrected_or_rekeyed() {
     let f = TestSource::new();
     let manager = crate::Manager::new(f.root.clone(), "0.1.0".into());

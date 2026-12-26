@@ -134,7 +134,9 @@ The native workbench registers signed declarations without launching executables
 
 [Orbit](modules/orbit/README.md) builds in its own Cargo workspace. Only its executable links its transport and database clients. The editor can discover it through a release-scoped signed catalog. [The module contract](docs/modules.md) covers publisher pins, trust and data boundaries.
 
-[Strata](modules/strata/README.md) also builds independently. `modules/strata/src/main.rs::main` owns a responsive view channel and a dedicated database worker; `modules/strata/src/session.rs::Session` owns one physical connection, transaction outcome and reviewed changes. The host grants exact local files through `jde-modules/src/broker/local_files.rs` and profile/publisher-scoped secrets through `jde-modules/src/broker/secrets.rs`. These grants do not expose an ambient directory or the user Keychain to the child. `app/src/workbench/jde_modules/strata.rs` owns native picking, controlled restart and temporary explorer replacement.
+[Strata](modules/strata/README.md) also builds independently. `modules/strata/src/main.rs::main` owns a responsive view channel and a dedicated database worker. `modules/strata/src/session.rs::Session` owns one physical connection, transaction outcome and reviewed changes. The host grants exact local files through `jde-modules/src/broker/local_files.rs` and profile/publisher-scoped secrets through `jde-modules/src/broker/secrets.rs`. These grants do not expose an ambient directory or the user Keychain to the child. `app/src/workbench/jde_modules/strata.rs` handles native file selection and restarts Strata when file permissions change.
+
+[Nexus](modules/nexus/README.md) keeps the MongoDB and Redis drivers in a separate executable. `modules/nexus/src/main.rs::main` handles interactive messages and preserves key order for database operations. `app/src/workbench/jde_modules/navigator.rs` temporarily replaces the explorer for the active Strata or Nexus editor and restores it when returning to files.
 
 ## Extension host bridge
 

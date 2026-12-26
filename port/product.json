@@ -1,6 +1,6 @@
 {
 	"nameShort": "JDE",
-	"jdeVersion": "0.1.2",
+	"jdeVersion": "0.1.3",
 	"nameLong": "JDE — Just Development Environment",
 	"jdeCreator": "Maxim Gurevich (@SomeMedic)",
 	"jdeBasis": "Based on RSCode by Artur Rok and VS Code by Microsoft.",
@@ -12,7 +12,7 @@
 	"linuxIconName": "jde",
 	"urlProtocol": "jde",
 	"releaseNotesUrl": "https://github.com/SomeMedic/JDE/releases",
-	"release": 8,
+	"release": 9,
 	"sharedDataFolderName": ".jde/shared",
 	"reportIssueUrl": "https://github.com/SomeMedic/JDE/issues/new",
 	"licenseName": "Apache-2.0",

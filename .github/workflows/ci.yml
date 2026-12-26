@@ -38,6 +38,7 @@ jobs:
       rust: ${{ steps.paths.outputs.rust }}
       deps: ${{ steps.paths.outputs.deps }}
       macos: ${{ steps.paths.outputs.macos }}
+      nexus: ${{ steps.paths.outputs.nexus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +49,7 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
             git diff --name-only HEAD^1 HEAD | port/tools/ci-changes
           else
-            printf 'rust=true\ndeps=true\nmacos=true\n'
+            printf 'rust=true\ndeps=true\nmacos=true\nnexus=true\n'
           fi | tee -a "$GITHUB_OUTPUT"
 
   checks:
@@ -85,6 +86,45 @@ jobs:
           "$deny" --manifest-path modules/orbit/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/relay/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/strata/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/nexus/Cargo.toml --locked check advisories
+
+  # Live driver tests mutate data. Only use fresh services on this disposable runner.
+  nexus-databases:
+    name: Nexus · MongoDB and Redis
+    needs: changes
+    if: needs.changes.outputs.nexus == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - "127.0.0.1:27018:27017"
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - "127.0.0.1:6380:6379"
+        options: >-
+          --health-cmd "redis-cli ping | grep -q PONG"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise both storage engines with isolated data
+        working-directory: native
+        env:
+          NEXUS_MONGO_PORT: "27018"
+          NEXUS_REDIS_PORT: "6380"
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/nexus-drivers.log"
+          cargo test --locked --manifest-path ../modules/nexus/Cargo.toml -- --ignored live_ --test-threads=1 --format pretty --color never | tee "$report"
+          grep -Eq '^test .*live_mongo_.* \.\.\. ok$' "$report"
+          grep -Eq '^test .*live_redis_.* \.\.\. ok$' "$report"
 
   # clippy::undocumented_unsafe_blocks and the leftover lints of native/Cargo.toml, every rustc warning denied.
   # Runs with upstream-mode=source (no pnpm/node_modules/build-exthost) and its own warm Rust cache.
@@ -172,6 +212,20 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/strata jde-strata --check)
           strata_version=$(jq -er '.version' ../modules/strata/module.json)
           grep -Fxq "version = \"$strata_version\"" "$manifest"
+      - name: Check the optional Nexus workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/nexus-target"
+          manifest=../modules/nexus/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/nexus/ui/*.js ../modules/nexus/ui/*.cjs; do node --check "$script"; done
+          node --test ../modules/nexus/ui/*.test.cjs
+          (cd .. && bun port/tools/module-notices.ts modules/nexus jde-nexus --check)
+          nexus_version=$(jq -er '.version' ../modules/nexus/module.json)
+          grep -Fxq "version = \"$nexus_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -256,6 +310,20 @@ jobs:
           cp "$JDE_STRATA_BIN" "$RUNNER_TEMP/dist/jde-strata"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-strata > jde-strata.sha256
+      - name: Verify the exact Nexus binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/nexus/Cargo.toml --target-dir "$RUNNER_TEMP/nexus-target"
+          export JDE_NEXUS_BIN="$RUNNER_TEMP/nexus-target/release/jde-nexus"
+          codesign --verify --strict "$JDE_NEXUS_BIN"
+          "$JDE_NEXUS_BIN" --licenses | cmp - ../modules/nexus/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test nexus -- --ignored --exact nexus_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/nexus-package.log"
+          grep -Fqx 'test nexus_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/nexus-package.log"
+          cp "$JDE_NEXUS_BIN" "$RUNNER_TEMP/dist/jde-nexus"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-nexus > jde-nexus.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

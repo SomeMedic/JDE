@@ -1,0 +1,209 @@
+/* Match the Nexus document inspector while keeping Redis controls local to this view. */
+.nx-redis {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+  background: var(--bg);
+}
+.nx-redis [hidden] { display: none !important; }
+.nx-redis :is(.rx-line, .rx-head, .rx-meta, .rx-bar, .rx-foot, .rx-tools, .rx-search, .rx-ttl, .rx-duration) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nx-redis :is(.rx-head, .rx-meta, .rx-bar, .rx-foot, .rx-tools) {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+}
+.nx-redis .rx-head { min-height: 51px; }
+.nx-redis .rx-head strong { font-size: 1.1rem; }
+.nx-redis .rx-tools { padding-block: 11px; border-bottom: 1px solid var(--line); }
+.nx-redis .rx-search {
+  flex: 1 1 200px;
+  padding: 0 6px 0 12px;
+  min-height: 36px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.nx-redis .rx-search:focus-within { border-color: var(--mint); }
+.nx-redis .rx-search > .icon, .nx-redis .rx-head > .icon, .nx-redis .rx-add-key { color: var(--mint); }
+.nx-redis input.rx-filter {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  background: none;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+.nx-redis .rx-tool { min-width: 30px; min-height: 30px; padding: 5px; color: var(--muted); }
+.nx-redis .rx-readonly { color: var(--muted); font-size: .94rem; }
+.nx-redis .rx-tools[inert] .rx-add-key, .nx-redis .rx-tools[inert] button { opacity: .55; }
+.nx-redis .rx-split { flex: 1; display: grid; grid-template-columns: clamp(245px, 33%, 430px) minmax(0, 1fr); min-height: 0; }
+.nx-redis .rx-list, .nx-redis .rx-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.nx-redis .rx-list { border-right: 1px solid var(--line); }
+.nx-redis .rx-pane { background: color-mix(in srgb, var(--surface) 66%, var(--bg)); overflow: auto; }
+.nx-redis :is(.rx-scroll, .rx-entries, .rx-form, .rx-raw, .rx-editor) {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.nx-redis .rx-entries { padding: 0 8px 8px; }
+.nx-redis .rx-key {
+  display: flex;
+  width: 100%;
+  min-height: 35px;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline: 10px;
+  font: .98rem/1.45 var(--mono);
+  user-select: none;
+}
+.nx-redis .rx-key .icon { color: var(--amber); flex-shrink: 0; }
+.nx-redis .rx-key span, .nx-redis .rx-keyname {
+  min-width: 0;
+  white-space: pre;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  unicode-bidi: isolate;
+}
+.nx-redis .rx-keyname { font: 1.08rem/1.4 var(--mono); flex: 1 1 80px; user-select: text; }
+.nx-redis .rx-head .rx-keyname + .grow { display: none; }
+.nx-redis button[aria-pressed=true] { color: var(--mint); background: var(--selected); }
+.nx-redis .rx-key[aria-pressed=true] { box-shadow: inset 3px 0 var(--mint); }
+.nx-redis .rx-key[aria-pressed=true] .icon { color: inherit; }
+.nx-redis .rx-foot {
+  border-top: 1px solid var(--line);
+  font-size: .95rem;
+  color: var(--muted);
+  padding: 7px 12px;
+}
+.nx-redis .rx-foot select { max-width: 100px; }
+.nx-redis .rx-sub { color: var(--muted); font-size: .9rem; }
+.nx-redis .rx-mono { font-family: var(--mono); }
+.nx-redis .rx-status {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  padding: 16px;
+  text-align: center;
+}
+.nx-redis .rx-status span { max-width: 35ch; line-height: 1.55; }
+.nx-redis .rx-status .icon { color: var(--mint); }
+.nx-redis .rx-back { display: none; }
+.nx-redis .rx-badge {
+  flex: none;
+  color: var(--mint);
+  font: .92rem/1.5 var(--mono);
+  border-radius: 7px;
+  background: var(--selected);
+  padding: 2px 8px;
+}
+.nx-redis .rx-meta { color: var(--muted); padding-top: 0; border-bottom: 1px solid var(--line); }
+.nx-redis .rx-meta .rx-badge { margin-right: 8px; }
+.nx-redis .rx-meta .rx-line { flex: 1; }
+.nx-redis .rx-meta .rx-edit { margin-left: auto; color: var(--mint); }
+.nx-redis .rx-alert, .nx-redis .rx-delete { color: var(--red); }
+.nx-redis .rx-bar { padding-inline: 16px; }
+.nx-redis .rx-data {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--mono);
+}
+.nx-redis .rx-data th, .nx-redis .rx-data td {
+  text-align: left;
+  padding: 8px 12px;
+  vertical-align: top;
+  font-weight: normal;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: isolate;
+}
+.nx-redis .rx-data th { color: var(--muted); position: sticky; top: 0; background: var(--bg); font-family: var(--sans); }
+.nx-redis .rx-data :is(th,td):first-child { width: 5em; text-align: center; }
+.nx-redis .rx-data td:nth-child(2):not(:last-child) { color: var(--blue); }
+.nx-redis .rx-data td:last-child { color: var(--mint); }
+.nx-redis .rx-data tr:hover { background: var(--hover); }
+.nx-redis .rx-raw, .nx-redis .rx-data { user-select: text; }
+.nx-redis .rx-raw {
+  margin: 0;
+  padding: 12px 20px;
+  font: 1rem/1.55 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--mint);
+  background: var(--well);
+}
+.nx-redis .rx-form {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 20px;
+  gap: 14px;
+}
+.nx-redis .rx-form :is(input,textarea) { min-width: 0; flex: 1; font-family: var(--mono); }
+.nx-redis .rx-form .rx-line select { max-width: 42%; }
+.nx-redis .rx-ttl { flex-wrap: wrap; }
+.nx-redis .rx-ttl select { max-width: 100%; }
+.nx-redis .rx-duration { flex: 1 1 150px; }
+.nx-redis .rx-duration input { width: 8em; }
+.nx-redis .rx-string-label, .nx-redis .rx-editrows { display: flex; flex-direction: column; min-height: 148px; flex: 1; gap: 7px; }
+.nx-redis .rx-string { min-height: 110px; resize: none; line-height: 1.5; }
+.nx-redis .rx-error { color: var(--red); padding: 8px 16px; }
+.nx-redis .rx-error:empty { display: none; }
+.nx-redis .rx-editrows .rx-foot { padding-inline: 0; }
+.nx-redis .rx-cells {
+  display: grid;
+  grid-template-columns: 3em minmax(0,1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.nx-redis .rx-paired .rx-cells { grid-template-columns: 3em repeat(2, minmax(0,1fr)) 32px; }
+.nx-redis .rx-cells:first-child { color: var(--muted); font-size: .94rem; }
+.nx-redis .rx-cells textarea { min-height: 38px; height: 40px; resize: vertical; }
+.nx-redis .rx-cells :is(input,textarea) { width: 100%; }
+.nx-redis .rx-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 0 16px;
+  max-width: 740px;
+  user-select: text;
+}
+.nx-redis .rx-metrics :is(dt,dd) {
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.nx-redis .rx-metrics dd { color: var(--mint); font-family: var(--mono); text-align: right; }
+@container (max-width: 680px) {
+  .nx-redis .rx-split { grid-template-columns: minmax(0,1fr); }
+  .nx-redis.rx-selected .rx-list, .nx-redis:not(.rx-selected) .rx-pane { display: none; }
+  .nx-redis .rx-back { display: inline-flex; align-self: flex-start; }
+  .nx-redis :is(.rx-head,.rx-meta,.rx-bar,.rx-tools) { padding-inline: 9px; gap: 5px; }
+  .nx-redis .rx-tools { padding-block: 7px; }
+  .nx-redis .rx-list { border: none; }
+  .nx-redis .rx-data :is(td,th) { padding-inline: 6px; }
+  .nx-redis .rx-data :is(td,th):first-child { width: 3.8em; }
+  .nx-redis .rx-form { padding-inline: 10px; }
+  .nx-redis .rx-metrics :is(dt,dd) { padding-inline: 5px; }
+}

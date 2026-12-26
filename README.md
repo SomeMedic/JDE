@@ -8,13 +8,19 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.2](https://github.com/SomeMedic/JDE/releases/tag/v0.1.2)** · Stable · build 8 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.2/JDE-0.1.2-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.2/JDE-0.1.2-macos-arm64.dmg.sha256)
+**[JDE 0.1.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.3)** · Stable · build 9 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.3/JDE-0.1.3-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.3/JDE-0.1.3-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
 [Install, update, or roll back](docs/JDE-beta.md) · [Release notes](CHANGELOG.md)
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
+
+## What's new in JDE 0.1.3
+
+[Nexus 0.1.0](modules/nexus/README.md) brings MongoDB and Redis into JDE. Choose **Modules → Install Nexus** to inspect documents, build aggregation pipelines, chart query results and browse Redis keys. You can switch back to your files without closing the database tab.
+
+Connections start read-only. When you enable writes, Nexus shows the proposed change and checks for conflicting edits. Editing a Redis value preserves its expiration time.
 
 ## What's new in JDE 0.1.2
 
@@ -242,6 +248,8 @@ The macOS workbench includes a profile-specific module manager. Open **Manage JD
 
 [Strata](modules/strata/README.md), the optional SQL workspace, adds a shared database navigator, prepared SQL, reviewed data edits, explicit transactions, table relationships and execution plans. It requires JDE 0.1.2 or later in the 0.1 series. See the [module guide](docs/modules.md#strata-sql-workspace) for permissions and file access.
 
+[Nexus](modules/nexus/README.md) is the optional NoSQL workspace for MongoDB and Redis 7 or later. It requires JDE 0.1.3 or later in the 0.1 series. See the [module guide](docs/modules.md#nexus-nosql-workspace) for permissions and the [verification guide](modules/nexus/VERIFICATION.md) for testing with disposable databases.
+
 The [Rust SDK guide](docs/modules.md) walks through building, signing and testing a standalone module. The [example](port/tools/jde-modules/example) counts lines and words in a project document. Its executable and the developer CLI stay outside the application bundle.
 
 ### Repository layout
@@ -255,7 +263,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit, Relay and Strata. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit, Relay, Strata and Nexus. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

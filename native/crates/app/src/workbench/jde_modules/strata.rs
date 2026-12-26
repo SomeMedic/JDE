@@ -64,54 +64,6 @@ impl Workbench {
         true
     }
 
-    /// Opening a native navigator leaves the database editor alive in its tab.
-    /// Do not change the selected native section or focus: its action owns both.
-    pub(in crate::workbench) fn leave_strata_navigator(&mut self, cx: &mut Context<Self>) {
-        if !self.strata_navigator_active() {
-            return;
-        }
-        if let Some(index) = self
-            .editors
-            .editors
-            .iter()
-            .position(|editor| matches!(editor.document().scheme.as_str(), "file" | "untitled"))
-        {
-            self.editors.activate(index);
-        } else {
-            let path = (1..)
-                .map(|number| std::path::PathBuf::from(format!("Untitled-{number}")))
-                .find(|path| self.editors.model("untitled", path).is_none())
-                .expect("a free untitled name");
-            let language = self.untitled_language(None);
-            let document = crate::editor::TextDocument::untitled(
-                &path,
-                "",
-                language.as_deref(),
-                &self.languages,
-                &self.settings.lock().unwrap(),
-            );
-            self.leave_locked_group("untitled", &path);
-            self.editors.open(document, false);
-        }
-        self.restore_module_sidebar();
-        self.editors_changed(cx);
-    }
-
-    pub(in crate::workbench) fn strata_navigator_active(&self) -> bool {
-        let Some(editor) = self.editors.active().filter(|editor| {
-            editor.document().scheme == super::super::webview_panels::WEBVIEW_PANEL_SCHEME
-        }) else {
-            return false;
-        };
-        let Some(view) = self.modules.view_for_module(STRATA) else {
-            return false;
-        };
-        self.webview_panels
-            .panels
-            .iter()
-            .any(|panel| panel.handle == view.handle && panel.shows(editor))
-    }
-
     pub(super) fn strata_native_action(
         &mut self,
         action: &str,
@@ -141,13 +93,6 @@ impl Workbench {
         let handle = view.handle.clone();
         let context = ModuleContext::capture(self);
         match action {
-            "strata_show_files" => {
-                // Switching to an existing file restores the user's prior sidebar.
-                // Keep Strata running in its own tab so Databases returns instantly.
-                self.leave_strata_navigator(cx);
-                let result = self.execute_command("workbench.view.explorer", vec![], window, cx);
-                super::super::keyboard::report_failure(result, cx);
-            }
             "strata_restart" | "strata_revoke_files" => {
                 // The module sends this only after its prepare_restart command
                 // has persisted state and closed all live database transactions.

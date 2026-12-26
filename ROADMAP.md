@@ -6,13 +6,13 @@
 
 ## Where we are today
 
-**[JDE 0.1.2, build 8](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.3, build 9](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
 **Agreed goals** include a standalone core IDE, ten modules available as separate downloads, a choice of tools on first launch, and first-party extensions and modules written in Rust wherever practical. Our priority platforms are macOS and Windows.
 
-**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. Orbit, Relay and Strata are available as separate downloads.
+**The proposed plan** sets out the order of work and the criteria for completing each phase. We may refine module names, the scope of each module’s first release, the package format, and protocol details as we test prototypes. Dates and version numbers for future releases are still open. Orbit, Relay, Strata and Nexus are available as separate downloads.
 
 ## Next steps
 
@@ -21,7 +21,7 @@ We’re testing [installation from a disk image, offline startup, manual updates
 | 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in JDE. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
 | 2. JDE identity | The main build uses the JDE application name, the `jde` command, the `~/.jde` profile, and its own product version. | Check names in Finder, the UI, the CLI, and error reports. Verify that upgrades and rollbacks preserve the profile, projects, and extensions. |
 | 4. Modules and SDK | JDE includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
-| 6–11. Optional tools | Orbit, Relay and Strata are available. Continue with NoSQL, infrastructure and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
+| 6–11. Optional tools | Orbit, Relay, Strata and Nexus are available. Continue with remote development, containers and other workflows. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
 | 8. Vesper AI, deferred | Keep the agent planned for later, without a new target date. | Resume with provider integration, context review, proposed edits, permission controls and cancellation checks. |
 | 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
 | 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
@@ -132,9 +132,13 @@ The SQL and NoSQL modules will share components for choosing connections, storin
 
 **Acceptance test.** Open a read-only connection, inspect the schema, and retrieve the first page of a large result set. On a test database with write access, edit a row, review the expected changes, and roll back the transaction. Verify that you can cancel a long-running query.
 
-#### JDE NoSQL
+#### Nexus NoSQL workspace
 
-**Inspired by NoSQLBooster.** We propose starting with MongoDB and adding Redis later. Document workflows will cover collections, filters, indexes, and aggregations. Key management will cover data types, values, and time to live (TTL).
+**[Nexus 0.1.0](modules/nexus/README.md) ships as an optional download for JDE 0.1.3.** It connects directly to MongoDB and Redis. The [verification guide](modules/nexus/VERIFICATION.md) covers the standalone module and its JDE integration. The signed release package is a separate download.
+
+**Approved identity.** Nexus uses [Fusion](port/preview/brand/nexus/Fusion.svg), option 2 from the Mesh × Prism series. Two curved brackets surround a cube. Use the mint version on the editor tab and the [monochrome version](port/preview/brand/nexus/Fusion-mono.svg) in the Modules menu.
+
+**Approved interface.** One shared navigator follows the active database and collection. Documents opens by default with a table and a nested field inspector. Console pairs a query editor with tabular results and a chart. Aggregations offers a step-by-step pipeline builder, code view and result preview. Redis has a separate key browser with type-specific values and time to live (TTL).
 
 **Acceptance test.** Filter a large collection without loading it in full, run an aggregation, and compare a document before and after editing. For Redis, browse keys in batches and verify that changing a value preserves the specified TTL.
 

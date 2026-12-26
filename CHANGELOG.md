@@ -1,5 +1,24 @@
 # JDE changelog
 
+## 0.1.3 · build 9
+
+JDE 0.1.3 adds [Nexus 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.3/modules/nexus/README.md), an optional MongoDB and Redis workspace for Apple silicon Macs. Choose **Modules → Install Nexus** to review its permissions. Both database drivers run in the module process and stay out of the base editor.
+
+### Explore documents and keys
+
+- Filter MongoDB documents, inspect nested fields and view sampled schemas, indexes and collection statistics.
+- Run queries in the console, chart numeric results and inspect execution plans. Switch between code and visual aggregation stages, then save queries for later.
+- Browse Redis keys in batches, inspect typed values and edit supported types while preserving the original expiration time. Redis streams are read-only.
+- Start with read-only connections. If you enable writes, review the target and proposed changes before applying them. Nexus checks for conflicting edits to documents and keys.
+
+Nexus supports direct connections to MongoDB and Redis 7 or later. See the [connection guide](https://github.com/SomeMedic/JDE/blob/v0.1.3/modules/nexus/README.md#connect) for authentication, TLS and deployment limits.
+
+### Install or update
+
+Back up `~/.jde`, quit JDE and verify `JDE-0.1.3-macos-arm64.dmg.sha256`. Follow the [installation guide](https://github.com/SomeMedic/JDE/blob/v0.1.3/docs/JDE-beta.md) to replace the app. Updates are manual. The app uses an ad hoc signature and lacks Developer ID signing and Apple notarization. macOS may block the first launch.
+
+Orbit 0.4.0, Relay 0.1.0, Strata 0.1.0 and Nexus 0.1.0 are separate signed downloads. This release fixes downloads of the Strata catalog and package through GitHub redirects. Nexus requires JDE 0.1.3 or later in the 0.1 series. Restore the matching profile backup if you roll back to an earlier editor.
+
 ## 0.1.2 · build 8
 
 JDE 0.1.2 brings [Strata 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.2/modules/strata/README.md) to Apple silicon Macs. Choose **Modules → Install Strata** to add the SQL workspace. Orbit 0.4.0, Relay 0.1.0 and Strata are separate, signed downloads. The base editor includes no SQL drivers from Strata.

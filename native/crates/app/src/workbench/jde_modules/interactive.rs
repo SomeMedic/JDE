@@ -1,6 +1,10 @@
 //! Bridge for an interactive, signed module. Never interpret messages as commands.
 //! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
-use super::{Event, Workbench, review, tr};
+use super::{
+    Event, Workbench,
+    manager::{NEXUS, STRATA},
+    review, tr,
+};
 use ::jde_modules::{Permission, ViewInput, broker};
 use gpui::{ClipboardItem, Context, Window};
 use serde_json::{Value, json};
@@ -105,9 +109,12 @@ impl Workbench {
             "relay_open_file" | "relay_open_external" | "relay_open_project" => {
                 self.relay_native_action(action, &message, window, cx);
             }
-            "strata_pick_file" | "strata_restart" | "strata_show_files" | "strata_revoke_files" => {
+            "strata_show_files" if module == STRATA => self.module_show_files(STRATA, window, cx),
+            "nexus_show_files" if module == NEXUS => self.module_show_files(NEXUS, window, cx),
+            "strata_pick_file" | "strata_restart" | "strata_revoke_files" => {
                 self.strata_native_action(action, &message, window, cx);
             }
+            "strata_show_files" | "nexus_show_files" => {}
             "export" => {
                 let Some(body) = message["body"].as_str().map(String::from) else {
                     return;
@@ -117,8 +124,8 @@ impl Workbench {
                     .filter(|n| {
                         n.len() <= 160
                             && (n.ends_with(".json")
-                                || module == super::manager::STRATA
-                                    && (n.ends_with(".csv") || n.ends_with(".sql")))
+                                || matches!(module.as_str(), STRATA | NEXUS) && n.ends_with(".csv")
+                                || module == STRATA && n.ends_with(".sql"))
                             && !n.starts_with('.')
                             && !n.contains(['/', '\\'])
                             && !n.contains(char::is_control)

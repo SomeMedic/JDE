@@ -140,6 +140,7 @@ fn requirement(value: &str) -> &str {
         return value;
     }
     match value {
+        "A MongoDB or Redis server" => "Сервер MongoDB или Redis",
         "A database server, or an explicitly approved local SQLite file" => {
             "Сервер базы данных или файл SQLite, к которому вы разрешили доступ"
         }

@@ -3,8 +3,8 @@
 use super::{
     Installed, MANAGE, Workbench,
     manager::{
-        ORBIT, RELAY, STRATA, install_orbit_title, install_relay_title, install_strata_title,
-        orbit_key,
+        NEXUS, ORBIT, RELAY, STRATA, install_nexus_title, install_orbit_title, install_relay_title,
+        install_strata_title, orbit_key,
     },
     tr,
 };
@@ -18,13 +18,14 @@ use crate::{
     },
 };
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful,
+    AnyElement, Context, Div, FontWeight, Image, ImageFormat, Rgba, Role, SharedString, Stateful,
     UniformListScrollHandle, Window,
     accesskit::{Action, Toggled},
-    div, point,
+    div, img, point,
     prelude::*,
     px, svg, uniform_list,
 };
+use std::sync::{Arc, LazyLock};
 
 const BUTTON: &str = "jde-modules";
 const ROW: f32 = 34.;
@@ -35,6 +36,7 @@ const CHROME: f32 = 22. + HEADER + 15. + ROW;
 const INSTALL_ORBIT: &str = "jde.modules.installOrbit";
 const INSTALL_RELAY: &str = "jde.modules.installRelay";
 const INSTALL_STRATA: &str = "jde.modules.installStrata";
+const INSTALL_NEXUS: &str = "jde.modules.installNexus";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -46,7 +48,7 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
 }
 
 pub(super) fn is_builtin(module: &Installed) -> bool {
-    matches!(module.manifest.id.as_str(), ORBIT | RELAY | STRATA)
+    matches!(module.manifest.id.as_str(), ORBIT | RELAY | STRATA | NEXUS)
         && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
 }
 
@@ -57,6 +59,8 @@ fn label(module: &Installed) -> &str {
         "Relay · Git"
     } else if module.manifest.id == STRATA && is_builtin(module) {
         "Strata · SQL"
+    } else if module.manifest.id == NEXUS && is_builtin(module) {
+        "Nexus · NoSQL"
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -252,13 +256,23 @@ impl Workbench {
                 module.enabled && module.manifest.id == view.module && is_builtin(module)
             })
             .map_or("", |module| module.manifest.id.as_str());
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .h(px(height))
-                .child(self.module_icon(identity, &panel.title, 16., color)),
-        )
+        // GPUI's svg element is a tint mask. Preserve Fusion's facets on the
+        // tab only, sharing the decoded image across renders and windows.
+        static FUSION: LazyLock<Arc<Image>> = LazyLock::new(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../../../../../../port/preview/brand/nexus/Fusion.svg").to_vec(),
+            ))
+        });
+        let icon = if identity == NEXUS && !self.theme.kind.is_high_contrast() {
+            img(FUSION.clone())
+                .size(px(18.))
+                .flex_none()
+                .into_any_element()
+        } else {
+            self.module_icon(identity, &panel.title, 16., color)
+        };
+        Some(div().flex().items_center().h(px(height)).child(icon))
     }
 
     fn module_icon(&self, module: &str, name: &str, size: f32, color: Rgba) -> AnyElement {
@@ -286,6 +300,16 @@ impl Workbench {
             return svg()
                 .data(include_bytes!(
                     "../../../../../../port/preview/icons/pebble/strata.svg"
+                ))
+                .size(px(size))
+                .flex_none()
+                .text_color(color)
+                .into_any_element();
+        }
+        if module == NEXUS {
+            return svg()
+                .data(include_bytes!(
+                    "../../../../../../port/preview/brand/nexus/Fusion-mono.svg"
                 ))
                 .size(px(size))
                 .flex_none()
@@ -375,6 +399,15 @@ impl Workbench {
                 alt: None,
             });
         }
+        if self.offers_nexus_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_NEXUS.into(),
+                title: install_nexus_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
         actions.push(MenuAction::Command {
             id: MANAGE.into(),
             title: tr("Manage Modules", "Управление модулями").into(),
@@ -435,6 +468,11 @@ impl Workbench {
         if id == INSTALL_STRATA {
             self.hide_context_menu(window, cx);
             self.install_strata(window, cx);
+            return;
+        }
+        if id == INSTALL_NEXUS {
+            self.hide_context_menu(window, cx);
+            self.install_nexus(window, cx);
             return;
         }
         let index = self
@@ -587,7 +625,10 @@ impl Workbench {
         } else {
             self.foreground_or("menu.foreground")
         };
-        let install = matches!(id.as_str(), INSTALL_ORBIT | INSTALL_RELAY | INSTALL_STRATA);
+        let install = matches!(
+            id.as_str(),
+            INSTALL_ORBIT | INSTALL_RELAY | INSTALL_STRATA | INSTALL_NEXUS
+        );
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
         } else {
@@ -598,6 +639,8 @@ impl Workbench {
                     RELAY
                 } else if id == INSTALL_STRATA {
                     STRATA
+                } else if id == INSTALL_NEXUS {
+                    NEXUS
                 } else if self
                     .modules
                     .installed
@@ -738,7 +781,7 @@ mod tests {
             set_profile(w, "builtins");
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA] {
+            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS] {
                 assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
             }
             assert!(w.modules.running.is_none());
@@ -748,12 +791,34 @@ mod tests {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Orbit · API"));
             assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Relay · Git"));
-            assert_eq!(actions.len(), if orbit_key().is_some() { 4 } else { 3 });
+            assert_eq!(actions.len(), if orbit_key().is_some() { 5 } else { 3 });
             w.run_module_menu_item(1, true, window, cx);
             assert_eq!(w.modules.pinned, [1]);
             assert!(w.modules.running.is_none(), "Pinning never runs module code");
             assert!(!w.offers_relay_install());
             assert!(!w.offers_orbit_install());
+            w.clear_module_profile(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn nexus_has_one_builtin_menu_entry_and_an_independent_pin(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "nexus");
+            w.replace_modules(
+                vec![super::super::tests::nexus(), super::super::tests::strata()],
+                window,
+                cx,
+            );
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == NEXUS && title == "Nexus · NoSQL"));
+            assert!(!w.offers_nexus_install());
+            assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_NEXUS)));
+            w.run_module_menu_item(0, true, window, cx);
+            assert_eq!(w.modules.pinned, [0]);
+            assert!(w.modules.running.is_none());
             w.clear_module_profile(window, cx);
         });
     }

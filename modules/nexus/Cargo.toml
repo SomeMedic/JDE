@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "jde-nexus"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+jde-module-sdk = { path = "../../native/crates/jde-module-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+futures-util = "0.3"
+mongodb = { version = "3.5", default-features = false, features = ["compat-3-3-0", "bson-2", "rustls-tls", "dns-resolver"] }
+redis = { version = "1", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots", "script"] }
+base64 = "0.22"
+
+[profile.release]
+strip = "symbols"

@@ -131,6 +131,42 @@ pub(super) fn strata() -> Installed {
     module
 }
 
+pub(super) fn nexus() -> Installed {
+    let mut module = orbit();
+    module.manifest =
+        serde_json::from_str(include_str!("../../../../../../modules/nexus/module.json")).unwrap();
+    module.manifest.os = std::env::consts::OS.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module
+}
+
+#[test]
+fn nexus_review_localizes_access_and_authenticates_the_interactive_entry_point() {
+    let module = nexus();
+    let mut manifest = module.manifest.clone();
+    let eligible = |manifest: &Manifest, publisher: &str| {
+        manager::can_open_builtin(manifest, publisher, Some(&module.public_key))
+    };
+    assert!(eligible(&manifest, &module.public_key));
+    assert!(!eligible(&manifest, "other signer"));
+    let detail = review::package_detail(&manifest, &module.public_key, None);
+    assert!(detail.contains("A MongoDB or Redis server"));
+    assert!(detail.contains("private database credentials"));
+    assert!(detail.contains("Connect directly"));
+    let _russian = crate::nls::test_pack::russian();
+    let detail = review::package_detail(&manifest, &module.public_key, None);
+    assert!(detail.contains("Сервер MongoDB или Redis"));
+    assert!(detail.contains("пароли баз данных"));
+    assert!(!detail.contains("A MongoDB or Redis server"));
+    manifest.commands[0].surface = Surface::Message;
+    assert!(!eligible(&manifest, &module.public_key));
+    manifest.commands[0].surface = Surface::Tab;
+    manifest
+        .permissions
+        .retain(|p| *p != Permission::Interactive);
+    assert!(!eligible(&manifest, &module.public_key));
+}
+
 #[test]
 fn strata_auto_open_requires_its_reviewed_publisher_and_permissions() {
     let mut module = strata();
@@ -251,6 +287,11 @@ fn strata_refusal_and_stale_prompts_never_grant_trust_or_start_code(
     builtin_refusal_and_stale_prompts(app, strata());
 }
 
+#[gpui::test]
+fn nexus_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpui::TestAppContext) {
+    builtin_refusal_and_stale_prompts(app, nexus());
+}
+
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
@@ -275,7 +316,11 @@ fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Ins
             assert!(prompt.detail.as_ref().unwrap().contains("theme-defaults"));
             match action {
                 "enter" => {
-                    assert!(w.custom_dialog_key(&gpui::Keystroke::parse("enter").unwrap(), window, cx));
+                    assert!(w.custom_dialog_key(
+                        &gpui::Keystroke::parse("enter").unwrap(),
+                        window,
+                        cx
+                    ));
                     return;
                 }
                 "disable" => w.replace_modules(
@@ -326,6 +371,13 @@ fn signed_strata_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, strata());
+}
+
+#[gpui::test]
+fn signed_nexus_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, nexus());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -454,11 +506,45 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
 #[gpui::test]
 #[ignore = "requires compiled JDE_PREVIEW_RELAY_INDEX and JDE_MODULE_PUBLIC_KEY"]
 fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui::TestAppContext) {
+    let source = option_env!("JDE_PREVIEW_RELAY_INDEX").expect("JDE_PREVIEW_RELAY_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::RELAY,
+        "Relay",
+        Permission::Git,
+        Workbench::install_relay,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_NEXUS_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_nexus_preview_install_requires_review_and_project_trust(app: &mut gpui::TestAppContext) {
+    let source = option_env!("JDE_PREVIEW_NEXUS_INDEX").expect("JDE_PREVIEW_NEXUS_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::NEXUS,
+        "Nexus",
+        Permission::Secrets,
+        Workbench::install_nexus,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
+fn preview_install(
+    app: &mut gpui::TestAppContext,
+    source: &str,
+    id: &str,
+    name: &str,
+    permission: Permission,
+    install: fn(&mut Workbench, &mut gpui::Window, &mut gpui::Context<Workbench>),
+) {
     use crate::workbench::part_grid::tests::{open, stores};
     use ::jde_modules::package;
     use std::{fs, path::Path};
 
-    let source = option_env!("JDE_PREVIEW_RELAY_INDEX").expect("JDE_PREVIEW_RELAY_INDEX");
     let key = manager::orbit_key().expect("JDE_MODULE_PUBLIC_KEY");
     assert!(Path::new(source).is_absolute());
     assert!(
@@ -466,7 +552,7 @@ fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui
         "missing Preview catalog: {source}"
     );
     let unique = package::public_key(&package::generate_key().unwrap()).unwrap();
-    let home = std::env::temp_dir().join(format!("jde-relay-preview-install-{}", &unique[..16]));
+    let home = std::env::temp_dir().join(format!("{id}-preview-install-{}", &unique[..16]));
     fs::create_dir(&home).unwrap();
     let _fixture = Fixture(home.clone());
     let folder = home.join("project");
@@ -489,22 +575,26 @@ fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui
         let manager = w.module_manager().unwrap();
         assert!(manager.sources().unwrap().is_empty());
         assert!(manager.installed().unwrap().is_empty());
-        w.install_relay(window, cx);
+        install(w, window, cx);
         manager
     });
     cx.run_until_parked();
     w.update(cx, |w, cx| {
-        assert_eq!(w.dialogs.len(), 1, "Install Relay must show package review");
+        assert_eq!(
+            w.dialogs.len(),
+            1,
+            "Install {name} must show package review"
+        );
         let dialog = &w.dialogs[0].dialog;
-        assert!(dialog.detail.as_deref().unwrap().contains(manager::RELAY));
-        assert!(dialog.buttons[0].label.contains("Relay"));
+        assert!(dialog.detail.as_deref().unwrap().contains(id));
+        assert!(dialog.buttons[0].label.contains(name));
         let cancel = dialog.cancel.unwrap();
         w.close_custom_dialog(cancel, cx);
     });
     cx.run_until_parked();
     assert!(manager.installed().unwrap().is_empty());
     assert_eq!(manager.sources().unwrap().len(), 1);
-    w.update_in(cx, |w, window, cx| w.install_relay(window, cx));
+    w.update_in(cx, install);
     cx.run_until_parked();
     w.update(cx, |w, cx| {
         assert_eq!(w.dialogs.len(), 1);
@@ -514,9 +604,9 @@ fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui
     w.update(cx, |w, cx| {
         assert_eq!(w.modules.installed.len(), 1);
         let installed = &w.modules.installed[0];
-        assert_eq!(installed.manifest.id, manager::RELAY);
+        assert_eq!(installed.manifest.id, id);
         assert_eq!(installed.public_key, key);
-        assert!(installed.manifest.permissions.contains(&Permission::Git));
+        assert!(installed.manifest.permissions.contains(&permission));
         assert!(installed.enabled);
         assert!(!w.workspace_trust.is_trusted());
         assert!(w.modules.pending_trust.is_some());
@@ -636,10 +726,16 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
     workbench.update_in(cx, |w, window, cx| {
         let picker = w.quick_inputs.current_mut().unwrap();
         assert!(picker.title.as_deref().unwrap().contains("Clean"));
-        let install = 2 * usize::from(manager::orbit_key().is_some());
+        let builtins = [
+            manager::install_orbit_title(),
+            manager::install_relay_title(),
+            manager::install_strata_title(),
+            manager::install_nexus_title(),
+        ];
+        let install = builtins.len() * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);
-        if install > 0 {
-            assert!(matches!(&picker.items()[0], crate::quick_input::Entry::Item(row) if row.label == manager::install_orbit_title()));
+        for (item, expected) in picker.items().iter().take(install).zip(builtins) {
+            assert!(matches!(item, crate::quick_input::Entry::Item(row) if row.label == expected));
         }
         picker.set_active_items(&[install as i64]);
         picker.accept_from_ui();

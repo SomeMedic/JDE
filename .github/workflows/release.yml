@@ -52,6 +52,7 @@ jobs:
             /modules/orbit/module.json
             /modules/relay/module.json
             /modules/strata/module.json
+            /modules/nexus/module.json
       - name: Download the verified build without rebuilding it
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -77,7 +78,7 @@ jobs:
           sha256sum "$image" | cmp - "$image.sha256"
           test -s orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64 && test ! -L orbit-run-macos-arm64.sha256
           sha256sum orbit-run-macos-arm64 | cmp - orbit-run-macos-arm64.sha256
-          for module in orbit relay strata; do
+          for module in orbit relay strata nexus; do
             test -s "jde-$module" && test ! -L "jde-$module" && test ! -L "jde-$module.sha256"
             sha256sum "jde-$module" | cmp - "jde-$module.sha256"
           done
@@ -98,7 +99,7 @@ jobs:
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$JDE_MODULE_SIGNING_KEY" > "$key"
           unset JDE_MODULE_SIGNING_KEY
-          for pair in orbit:Orbit relay:Relay strata:Strata; do
+          for pair in orbit:Orbit relay:Relay strata:Strata nexus:Nexus; do
             module=${pair%:*}
             name=${pair#*:}
             test -s "$dest/jde-$module" && test ! -L "$dest/jde-$module"
@@ -116,7 +117,7 @@ jobs:
             jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
           channel=(--latest)
           if [[ "$PRERELEASE" == true ]]; then channel=(--prerelease --latest=false); fi
-          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json JDE-Relay.jdemod JDE-Relay.jdemod.json JDE-Strata.jdemod JDE-Strata.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
+          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Orbit.jdemod JDE-Orbit.jdemod.json JDE-Relay.jdemod JDE-Relay.jdemod.json JDE-Strata.jdemod JDE-Strata.jdemod.json JDE-Nexus.jdemod JDE-Nexus.jdemod.json orbit-run-macos-arm64 orbit-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
             --target "$GITHUB_SHA" --title "JDE ${TAG#v} · macOS Apple Silicon · build $BUILD" \
             --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets |
@@ -127,11 +128,13 @@ jobs:
               --arg relay_index "sha256:$(sha256sum JDE-Relay.jdemod.json | cut -d' ' -f1)" \
               --arg strata "sha256:$(sha256sum JDE-Strata.jdemod | cut -d' ' -f1)" \
               --arg strata_index "sha256:$(sha256sum JDE-Strata.jdemod.json | cut -d' ' -f1)" \
+              --arg nexus "sha256:$(sha256sum JDE-Nexus.jdemod | cut -d' ' -f1)" \
+              --arg nexus_index "sha256:$(sha256sum JDE-Nexus.jdemod.json | cut -d' ' -f1)" \
               --arg cli "sha256:$(sha256sum orbit-run-macos-arm64 | cut -d' ' -f1)" \
               --arg cli_sum "sha256:$(sha256sum orbit-run-macos-arm64.sha256 | cut -d' ' -f1)" \
               --arg dmg "sha256:$(sha256sum "$IMAGE" | cut -d' ' -f1)" \
               --arg sum "sha256:$(sha256sum "$IMAGE.sha256" | cut -d' ' -f1)" '
-              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 10
+              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 12
               and any(.assets[]; .name == "orbit-run-macos-arm64" and .digest == $cli)
               and any(.assets[]; .name == "orbit-run-macos-arm64.sha256" and .digest == $cli_sum)
               and any(.assets[]; .name == "JDE-Orbit.jdemod" and .digest == $orbit)
@@ -140,6 +143,8 @@ jobs:
               and any(.assets[]; .name == "JDE-Relay.jdemod.json" and .digest == $relay_index)
               and any(.assets[]; .name == "JDE-Strata.jdemod" and .digest == $strata)
               and any(.assets[]; .name == "JDE-Strata.jdemod.json" and .digest == $strata_index)
+              and any(.assets[]; .name == "JDE-Nexus.jdemod" and .digest == $nexus)
+              and any(.assets[]; .name == "JDE-Nexus.jdemod.json" and .digest == $nexus_index)
               and any(.assets[]; .name == $image and .digest == $dmg)
               and any(.assets[]; .name == ($image + ".sha256") and .digest == $sum)'
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"

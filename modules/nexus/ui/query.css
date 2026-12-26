@@ -1,0 +1,416 @@
+/* Nexus Console and aggregation editor use the same local tab and result surface. */
+.nq-root {
+  --nq-edge: color-mix(in srgb, var(--ink) 12%, transparent);
+  --nq-dark: color-mix(in srgb, var(--surface) 72%, var(--bg));
+  --nq-panel: color-mix(in srgb, var(--ink) 4%, var(--bg));
+  --nq-row: 1.65rem;
+  --nq-pad: clamp(8px, 1.6cqi, 22px);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  color: var(--ink);
+  overflow: hidden;
+}
+.nq-root .grow, .nq-library .grow, .nq-types .grow { flex: 1 1 auto; min-width: 0 }
+.nq-root .icon, .nq-dialog .icon { flex: none }
+.nq-root .nq-mint, .nq-dialog .nq-mint { color:var(--mint) }
+.nq-root .nq-blue, .nq-dialog .nq-blue { color:var(--blue) }
+.nq-root .nq-purple, .nq-dialog .nq-purple { color:var(--lavender) }
+.nq-root .nq-amber, .nq-dialog .nq-amber { color:var(--amber) }
+.nq-root .nq-red { color:var(--red) }
+.nq-faint { color: var(--muted) }
+.nq-root button.nq-button, .nq-dialog button.nq-button {
+  flex: none;
+  min-height: 31px;
+  min-width: 0;
+  padding: 5px 10px;
+  white-space: nowrap;
+  font-size: .99rem;
+  gap: 7px;
+}
+.nq-root .nq-icon.nq-button, .nq-dialog .nq-icon.nq-button {
+  width: 29px;
+  min-height: 29px;
+  height: 29px;
+  padding: 5px;
+  color: var(--muted);
+}
+.nq-root .nq-icon.nq-button:enabled:hover { color: var(--ink) }
+.nq-root .nq-tools .nq-button.primary {
+  min-height: 34px;
+  border-radius: 9px;
+  padding-inline: 14px;
+  font-size: 1.03rem;
+}
+.nq-root kbd {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  font: 600 .85rem/1.35 -apple-system, system-ui, sans-serif;
+  padding: 1px 5px;
+  border-radius: 5px;
+  margin-left: 5px;
+}
+.nq-root .nq-title.nq-button {
+  max-width: 23rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-weight: 600;
+}
+.nq-root .nq-title>.icon:first-child { color: var(--mint) }
+.nq-build .nq-title.nq-button { font-size: 1.19rem; padding-left: 2px }
+.nq-line, .nq-tools, .nq-results-head, .nq-footer, .nq-stage-head {
+  display:flex;
+  align-items:center;
+  gap: 9px;
+  min-width: 0;
+}
+.nq-tools, .nq-results-head, .nq-footer {
+  flex: none;
+  overflow: auto hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  padding: 8px var(--nq-pad);
+  min-height: 50px;
+}
+.nq-tools>*:not(.grow), .nq-results-head>*:not(.grow) { flex-shrink: 0 }
+.nq-tools {
+  background: color-mix(in srgb,var(--surface) 32%,var(--bg));
+  min-height: 56px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--nq-edge);
+}
+.nq-build .nq-tools>.nq-line { padding: 6px 12px; border-radius: 9px; background: var(--hover) }
+.nq-rule { flex: none; width: 1px; height: 18px; margin-inline: 5px; background: var(--nq-edge) }
+.nq-body, .nq-output, .nq-content, .nq-chart, .nq-scroll {
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0;
+}
+.nq-body, .nq-output, .nq-chart { display: flex; flex-direction: column }
+.nq-scroll { overflow: auto; overscroll-behavior: contain }
+.nq-console .nq-editor {
+  flex: none;
+  display: flex;
+  min-height: 4.5rem;
+  position: relative;
+  background: color-mix(in srgb, var(--surface) 15%, var(--bg));
+  overflow: hidden;
+}
+.nq-console .nq-editor .nq-text,
+.nq-console .nq-editor .nq-highlight,
+.nq-console .nq-editor .nq-numbers {
+  margin: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  font: 400 1.08rem/var(--nq-row) var(--mono);
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  border-radius: 0;
+  border: none;
+  outline: 0;
+  box-shadow: none;
+  text-indent: 0;
+  tab-size: 2;
+  padding: 12px 12px 12px 0;
+  scrollbar-gutter: auto;
+  direction: ltr;
+}
+.nq-gutter { color: var(--muted); width: 4.7rem; flex: none; overflow: hidden; text-align: right }
+.nq-numbers { font-size: .96rem!important }
+.nq-cursor-line {
+  position: absolute;
+  height: var(--nq-row);
+  top: 12px;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  pointer-events: none;
+}
+.nq-source { flex: 1; position: relative; overflow: hidden; min-width: 0 }
+.nq-highlight {
+  position: absolute;
+  width: max-content;
+  min-width: 100%;
+  user-select: none;
+  pointer-events: none;
+}
+.nq-console .nq-editor .nq-text {
+  position: absolute;
+  inset: 0;
+  resize: none;
+  width: 100%;
+  height: 100%;
+  color: transparent;
+  background: transparent;
+  caret-color: var(--ink);
+  min-height: 0;
+  overflow: auto;
+}
+.nq-console .nq-text::selection { color: transparent; background: color-mix(in srgb, var(--blue) 25%, transparent) }
+.nq-editor:focus-within .nq-cursor-line { background: color-mix(in srgb, var(--blue) 11%, transparent) }
+.nq-splitter {
+  flex: none;
+  height: 7px;
+  cursor: row-resize;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(transparent 3px, var(--line) 3px 4px, transparent 4px);
+  touch-action: none;
+}
+.nq-splitter::after { content: ''; width: 48px; height: 4px; background: color-mix(in srgb, var(--muted) 55%, var(--surface)); border-radius: 4px }
+.nq-splitter:hover::after, .nq-splitter:focus-visible::after { background: var(--mint) }
+.nq-results-head { color: var(--muted); font-size: .96rem }
+.nq-results-head>.nq-line .icon,.nq-results-head>.icon,.nq-chart>.nq-line>.icon { color: var(--mint) }
+.nq-results-head h3 { font-weight: 600; font-size: 1.25rem; color: var(--ink); margin: 0 }
+.nq-results-head .nq-button.active { font-weight: 600; background: var(--selected); color: var(--mint) }
+.nq-content { display: flex; position: relative; overflow: hidden }
+.nq-placeholder {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  text-align: center;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  gap: 12px;
+  color: var(--muted);
+  padding: 8px 20px;
+}
+.nq-results-head .nq-line { flex: none }
+.nq-table {
+  font-size: 1rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  white-space: nowrap;
+}
+.nq-table tr:hover { background: var(--hover) }
+.nq-table td,.nq-table th {
+  padding: 6px 16px;
+  max-width: 23rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.nq-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--ink) 7%, var(--bg));
+  color: var(--muted);
+  font: 400 .98rem var(--mono);
+  padding-block: 8px;
+}
+.nq-table :is(td,th):first-child {
+  text-align: center;
+  color: var(--muted);
+  font: 400 .93rem var(--mono);
+  width: 3.8rem;
+}
+.nq-table .nq-numeric { font-family: var(--mono); text-align: right }
+.nq-table td.nq-numeric { color: var(--blue) }
+.nq-table td.nq-numeric:last-child { color: var(--mint) }
+.nq-footer {
+  font-size: .95rem;
+  min-height: 45px;
+  padding-block: 5px;
+  border-top: 1px solid var(--nq-edge);
+}
+.nq-segments {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--well);
+  padding: 3px;
+  color: var(--muted);
+}
+.nq-segments .nq-button.nq-button { min-height: 26px; padding: 3px 9px; font-size: .94rem }
+.nq-segments .nq-button.active { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink) }
+.nq-code { font: 1rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 }
+.nq-plan,.nq-messages { padding: 10px var(--nq-pad) }
+.nq-messages>.nq-line { color: var(--mint); margin-bottom: 14px }
+.nq-chart {
+  display: flex;
+  flex-direction: column;
+  padding-inline: 16px;
+  background: var(--nq-dark);
+  border-left: 1px solid var(--line);
+}
+.nq-chart>.nq-line { min-height: 40px; flex: none; margin-block: 3px }
+.nq-chart .nq-name { font-weight: 600; flex: 1 1 auto }
+.nq-name, .nq-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.nq-chart select.nq-select { max-width: 8.5rem; width: auto; padding: 4px 8px; font-size: .9rem }
+.nq-tracks { padding-bottom: 6px }
+.nq-graph-row {
+  display: grid;
+  grid-template-columns: minmax(0, 29%) 1fr minmax(0, 22%);
+  align-items: center;
+  gap: 10px;
+  min-height: 1.98rem;
+  color: var(--ink);
+  font-size: .95rem;
+}
+.nq-graph-row:hover { background: var(--hover) }
+.nq-value { font: .9rem var(--mono); color: var(--muted); text-align: right }
+.nq-track {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items:center;
+  background: repeating-linear-gradient(to right, var(--nq-edge) 0px, var(--nq-edge) 1px, transparent 1px, transparent 25%);
+}
+.nq-axis { position:absolute; width:1px; height:100%; background:var(--line) }
+.nq-bar { position: absolute; height: .85rem; border-radius: 2px 6px 6px 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--mint) 69%, var(--blue)), var(--mint)) }
+.nq-bar.negative { background: var(--red); border-radius: 6px 2px 2px 6px }
+.nq-json { padding: 4px var(--nq-pad) 10px }
+.nq-card { border: 1px solid var(--nq-edge); border-radius: 12px; background: var(--nq-dark); margin-bottom: 12px; padding-inline: 14px }
+.nq-card summary { min-height: 41px; cursor: pointer; list-style: none }
+.nq-card summary::-webkit-details-marker { display:none }
+.nq-card summary>.nq-faint { font: .95rem var(--mono) }
+.nq-card:not([open]) summary>.icon { transform: rotate(-90deg) }
+.nq-card .nq-code { padding: 0 0 13px 22px }
+
+.nq-build .nq-body { display: grid; grid-template-columns: minmax(0, 59%) minmax(0, 1fr) }
+.nq-build .nq-output { border-left: 1px solid var(--line) }
+.nq-scope { font-size: .95rem; padding: 3px var(--nq-pad) 11px; flex-wrap: wrap }
+.nq-flow {
+  --nq-indent: 36px;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px clamp(15px,3cqi,40px) 25px clamp(60px,6cqi,86px);
+  background: radial-gradient(circle, var(--nq-edge) .8px, transparent 1px) 0 0/17px 17px, var(--nq-dark);
+}
+.nq-step {
+  border-radius: 14px;
+  border: 1px solid var(--nq-edge);
+  box-shadow: 0 3px 8px #0000000c;
+  position: relative;
+  background: var(--nq-panel);
+  margin-bottom: 17px;
+  padding: 7px 12px 10px;
+}
+.nq-step.chosen {
+  border-color: var(--mint);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--mint) 6%, var(--nq-panel)), var(--nq-panel));
+}
+.nq-step::before {
+  content: '';
+  position: absolute;
+  height: calc(100% + 19px);
+  width: var(--nq-indent);
+  top: 24px;
+  right: 100%;
+  border-left: 1px solid color-mix(in srgb, var(--mint) 50%, var(--line));
+  border-top: 1px solid color-mix(in srgb, var(--mint) 50%, var(--line));
+}
+.nq-step:nth-last-child(2)::before {
+  height: calc(100% + 10px);
+  border-bottom: 1px solid color-mix(in srgb, var(--mint) 50%, var(--line));
+  border-bottom-left-radius: 14px;
+}
+.nq-badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font: .96rem var(--mono);
+  width: 30px;
+  height: 30px;
+  left: calc(-1 * var(--nq-indent) - 16px);
+  color: var(--mint);
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--mint) 35%, var(--line));
+  background: color-mix(in srgb, var(--mint) 9%, var(--bg));
+  top: 9px;
+}
+.nq-step.chosen .nq-badge {
+  background: var(--vscode-button-background,var(--mint));
+  color: var(--vscode-button-foreground, #163c36);
+  box-shadow: 0 0 0 5px var(--selected);
+}
+.nq-root .nq-stage-head { gap: 3px; flex-wrap: wrap }
+.nq-root .nq-grip { display: grid; align-items: center; height: 30px; cursor: grab; color: var(--muted) }
+.nq-root .nq-toggle.nq-button { padding: 3px 6px; font-size: 1.06rem; font-weight: 600; white-space: normal; gap: 9px; max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere }
+.nq-toggle code { font: .95rem var(--mono); overflow-wrap: anywhere; min-width: 0 }
+.nq-toggle>.icon:first-child { color: var(--mint) }
+.nq-summary { display: block; padding: 8px 10px 5px 48px; font: .95rem/1.5 var(--mono); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.nq-stage-form { padding: 10px 10px 2px 24px; min-width: 0 }
+.nq-stage-form>.nq-line { padding-bottom: 11px; border-bottom: 1px solid var(--nq-edge) }
+.nq-stage-form>.nq-line:last-child { padding-bottom: 0; border-bottom: none }
+.nq-stage-form .nq-label { white-space: nowrap; margin-right: 8px }
+.nq-root .nq-input, .nq-root .nq-stage-form .nq-select, .nq-root .nq-raw {
+  color: var(--ink);
+  background: var(--well);
+  min-height: 34px;
+  border-radius: 8px;
+  font: .98rem var(--mono);
+  padding: 5px 9px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.nq-stage-form .nq-select { color: var(--lavender)!important }
+.nq-root .nq-raw { width: 100%; min-height: 6rem; padding: 10px; line-height: 1.5; resize: vertical; max-height: 23rem }
+.nq-config {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.2fr) 29px;
+  gap: 9px;
+  margin-top: 9px;
+}
+.nq-stage-form .nq-button.nq-mint { margin-top: 8px; padding-left: 4px }
+.nq-config.nq-faint { font-size: .94rem }
+.nq-config.nq-sort { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 29px }
+.nq-dialog { display: flex; flex-direction: column; gap: 10px; min-width: min(390px, 70vw); overflow-wrap: anywhere; max-width: min(90vw, 660px) }
+.nq-dialog label { display: flex; flex-direction: column; gap: 8px }
+.nq-library, .nq-types { max-height: 55vh; overflow-y: auto }
+.nq-library .nq-button:first-child { flex: 1; white-space: normal; text-align: left; justify-content: flex-start }
+.nq-library small { max-width: 42% }
+.nq-types .nq-button { justify-content: flex-start }
+.nq-hint { color: var(--muted); padding: 8px 14px }
+@container (max-width: 1010px) {
+  .nq-root .nq-tools,.nq-root .nq-results-head { gap: 5px; padding-inline: 8px }
+  .nq-root .nq-tools .nq-button { padding-inline: 6px }
+  .nq-root .nq-title.nq-button { max-width: 14rem }
+  .nq-root .nq-rule { margin-inline: 0 }
+  .nq-flow { padding: 15px 13px 15px 51px; --nq-indent: 26px }
+  .nq-stage-form { padding-inline: 4px }
+  .nq-chart { padding-inline: 10px }
+  .nq-chart .nq-name { display: none }
+}
+@container (max-width: 780px) {
+  .nq-root .nq-tools { flex-wrap:wrap; padding-block:5px }
+  .nq-tools kbd, .nq-tools .nq-rule { display:none }
+  .nq-build .nq-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 55%) minmax(0, 45%) }
+  .nq-build .nq-output { border-left: none; border-top: 1px solid var(--line) }
+  .nq-root .nq-results-head, .nq-root .nq-footer { padding-block: 4px; min-height: 38px }
+  .nq-console .nq-content { flex-direction: column }
+  .nq-chart { border: none; border-top: 1px solid var(--line) }
+  .nq-card .nq-code { padding-left: 5px }
+  .nq-scope { padding-block: 0 5px }
+}
+@container (max-width: 510px) {
+  .nq-config:not(.nq-faint) { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 29px; gap: 6px }
+  .nq-config:not(.nq-faint,.nq-sort) .nq-input:nth-child(3) { grid-row: 2; grid-column: 1 / -1 }
+  .nq-config.nq-faint:not(.nq-sort)>span:nth-of-type(3) { display:none }
+  .nq-config.nq-faint { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 29px }
+  .nq-step { padding-inline: 5px }
+  .nq-flow { padding-inline: 42px 6px; --nq-indent: 21px }
+  .nq-stage-form>.nq-line { flex-wrap:wrap }
+  .nq-stage-form>.nq-line .nq-input { flex:1; min-width: 5rem }
+  .nq-root .nq-grip { display:none }
+  .nq-root .nq-summary { padding-inline: 6px }
+  .nq-gutter { width: 3.5rem }
+}
+@media (forced-colors: active) {
+  .nq-console .nq-editor .nq-text { color: CanvasText }
+  .nq-highlight { visibility: hidden }
+}

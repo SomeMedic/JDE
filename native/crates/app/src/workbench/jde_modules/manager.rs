@@ -12,6 +12,7 @@ type Pick = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)
 pub(super) const ORBIT: &str = "jde.orbit";
 pub(super) const RELAY: &str = "jde.relay";
 pub(super) const STRATA: &str = "jde.strata";
+pub(super) const NEXUS: &str = "jde.nexus";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -27,7 +28,7 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 }
 
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
-    matches!(manifest.id.as_str(), ORBIT | RELAY | STRATA)
+    matches!(manifest.id.as_str(), ORBIT | RELAY | STRATA | NEXUS)
         && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
@@ -46,6 +47,10 @@ pub(super) fn install_relay_title() -> &'static str {
 
 pub(super) fn install_strata_title() -> &'static str {
     tr("Install Strata", "Установить Strata")
+}
+
+pub(super) fn install_nexus_title() -> &'static str {
+    tr("Install Nexus", "Установить Nexus")
 }
 
 struct Row {
@@ -114,6 +119,10 @@ impl Workbench {
         self.offers_builtin_install(STRATA)
     }
 
+    pub(super) fn offers_nexus_install(&self) -> bool {
+        self.offers_builtin_install(NEXUS)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -132,6 +141,10 @@ impl Workbench {
         self.install_builtin(STRATA, window, cx);
     }
 
+    pub(super) fn install_nexus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(NEXUS, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
@@ -140,6 +153,7 @@ impl Workbench {
         let name = match id {
             RELAY => "Relay",
             STRATA => "Strata",
+            NEXUS => "Nexus",
             _ => "Orbit",
         };
         self.module_job(
@@ -152,7 +166,9 @@ impl Workbench {
             )),
             move |manager, cancel, _| {
                 #[cfg(feature = "jde-preview")]
-                if let Some(source) = if id == STRATA {
+                if let Some(source) = if id == NEXUS {
+                    option_env!("JDE_PREVIEW_NEXUS_INDEX")
+                } else if id == STRATA {
                     option_env!("JDE_PREVIEW_STRATA_INDEX")
                 } else if id == RELAY {
                     option_env!("JDE_PREVIEW_RELAY_INDEX")
@@ -174,7 +190,9 @@ impl Workbench {
                         })
                         .ok_or_else(|| "catalog_mismatch".into());
                 }
-                if id == STRATA {
+                if id == NEXUS {
+                    manager.nexus_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == STRATA {
                     manager.strata_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == RELAY {
                     manager.relay_release(env!("CARGO_PKG_VERSION"), key, cancel)
@@ -313,6 +331,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_nexus_install() {
+            rows.push(
+                Row::new("database", install_nexus_title(), Self::install_nexus).detail(tr(
+                    "Review the signed MongoDB and Redis client from the official JDE release on GitHub",
+                    "Проверить подписанный клиент MongoDB и Redis из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -384,6 +410,7 @@ impl Workbench {
                     manager.follow_orbit_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_relay_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_strata_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_nexus_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

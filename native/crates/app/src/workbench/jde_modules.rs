@@ -22,6 +22,7 @@ use crate::{
 mod errors;
 mod interactive;
 mod manager;
+mod navigator;
 mod panel;
 mod prompt;
 mod rail;
