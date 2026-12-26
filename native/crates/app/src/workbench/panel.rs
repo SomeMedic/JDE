@@ -245,6 +245,8 @@ impl Workbench {
     pub(super) fn show_view_container(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let part = self.container_location(id);
         if part == Part::SideBar {
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            self.select_nexus_tree(false);
             self.side_bar_view = super::view_locations::side_bar_view_of(id);
             self.set_part_hidden(Part::SideBar, false, cx);
             return self.editors_changed(cx);

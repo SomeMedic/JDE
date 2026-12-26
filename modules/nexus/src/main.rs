@@ -26,6 +26,7 @@ fn template() -> String {
         include_str!("../ui/documents.js"),
         include_str!("../ui/query.js"),
         include_str!("../ui/redis.js"),
+        include_str!("../ui/navigation.js"),
         include_str!("../ui/app.js"),
     ]
     .join("\n;\n");

@@ -1931,14 +1931,23 @@ impl Workbench {
         self.is_part_visible(layout::Part::SideBar)
     }
 
+    fn ordinary_sidebar_selected(&self) -> bool {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if self.nexus_tree_selected() {
+            return false;
+        }
+        true
+    }
+
     fn activity_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // activitybarPart.ts: the hovers go away from the side bar's edge of the window.
         let left = self.arrangement().side_bar == layout::Position::Left;
         let hover = HoverOptions::composite_bar(if left { HoverPosition::Right } else { HoverPosition::Left });
         let unpinned = self.unpinned_containers(layout::Part::SideBar);
         let containers = side_bar::VIEW_CONTAINERS.into_iter().filter(|(_, _, _, command, _)| !self.container_hidden_if_empty(command) && !unpinned.iter().any(|id| id == command) && self.container_location(command) == layout::Part::SideBar);
+        let ordinary = self.ordinary_sidebar_selected() && self.side_bar_visible();
         let mut items: Vec<_> = containers.map(|(icon, _, title, command, view)| {
-            let active = view.is_some_and(|view| self.side_bar_view == view) && self.side_bar_visible();
+            let active = ordinary && view.is_some_and(|view| self.side_bar_view == view);
             let drag_icon = self.codicon_svg(icon);
             let icon = if active { self.active_view_icon(icon) } else { self.inactive_view_icon(icon, self.activity_item_foreground("activity", command, window, cx)) };
             let item = self.activity_composite_item(self.action_bar_item("activity", command, icon.id(command), cx), "activity", command, title, drag_icon, active, cx)
@@ -2075,7 +2084,9 @@ impl Workbench {
         if !self.testing_container_shown() || self.container_location(view_locations::TESTING_CONTAINER) != layout::Part::SideBar || self.unpinned_containers(layout::Part::SideBar).iter().any(|id| id == "workbench.view.testing") {
             return None;
         }
-        let active = self.side_bar_view == SideBarView::Testing && self.side_bar_visible();
+        let active = self.side_bar_view == SideBarView::Testing
+            && self.side_bar_visible()
+            && self.ordinary_sidebar_selected();
         let icon = if active { self.active_view_icon("beaker") } else { self.inactive_view_icon("beaker", self.activity_item_foreground("activity", "workbench.view.testing", window, cx)) };
         let command = "workbench.view.testing";
         Some(self.activity_composite_item(self.action_bar_item("activity", command, icon.id(command), cx), "activity", command, "Testing", self.codicon_svg("beaker"), active, cx).debug_selector(move || command.to_owned()).cursor_pointer().child(self.composite_hover("Testing", command, hover)).on_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| workbench.activity_item_clicked(active, command, event, window, cx))))

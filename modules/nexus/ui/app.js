@@ -315,7 +315,7 @@
   async function connect(config,password=''){
     const result=await rpc('connect',{config,password});
     reset();
-    collapsed.clear();
+    collapsed.clear();pages={};
     dismissNavigator();
     const isRedis=config.engine==='redis';
     Object.assign(state,{config,version:result.version,databases:result.databases||[],collections:[],views:[],
@@ -333,7 +333,11 @@
     const names=response.collections||[],views=response.views||[];
     const wanted=collection??(state.database===name?state.collection:'');
     const first=names.includes(wanted)||views.includes(wanted)?wanted:names[0]||views[0]||'';
+    if(state.database!==name){pages.collections=0;pages.views=0}
     state.database=name; state.collections=names; state.views=views;
+    if(collection!==undefined||first!==state.collection||pages.databases==null){
+      window.NexusNavigation.reveal({...state,collection:first},collapsed,pages);
+    }
     selectCollection(first);
   }
   function selectCollection(name){
@@ -404,9 +408,10 @@
       if(!state.config||state.config.engine!=='mongo'){notice(t('Connect to MongoDB first.','Подключитесь к MongoDB.'),true);return}
       if(entry.database!==state.database)await chooseDatabase(entry.database,entry.collection);
       if(entry.collection!==state.collection){
-        if(![...state.collections,...state.views].includes(entry.collection))throw new Error('collection_not_found');
+        if(!state.collections.includes(entry.collection)&&!state.views.includes(entry.collection))throw new Error('collection_not_found');
         reset(true);state.collection=entry.collection;
       }
+      window.NexusNavigation.reveal(state,collapsed,pages);
       window.NexusQuery.open(entry);
       switchMode('console');
     };
@@ -428,7 +433,21 @@
   }
 
   const collapsed=new Set();
-  function treeToggle(key){return ()=>{if(collapsed.has(key))collapsed.delete(key);else collapsed.add(key);sidebar()} }
+  let nativeNavigator=false,revision=0,rows=[],pages={};
+  const actions={
+    redraw:sidebar,select:selectCollection,connect:cfg=>tryConnect(cfg),manage,mode:switchMode,
+    database:db=>chooseDatabase(db),create:()=>createCollection(),saved:()=>queryList('saved'),query:savedQuery
+  };
+  const tools=new Map([
+    ['add',()=>wizard()],['refresh',refresh],['settings',settingsMenu],
+    ['history',()=>queryList('history')],['disconnect',disconnect]
+  ]);
+  function navigate(data){
+    if(!nativeNavigator||dialog.open||data.revision!==revision)return;
+    const row=Number.isInteger(data.row)?rows[data.row]:null;
+    const run=row?(data.menu?row.menu:row.run):tools.get(data.tool);
+    if(run)Promise.resolve().then(run).catch(error);
+  }
   function treeRow(label,glyph,action,level=0,expanded,selected=false){
     const row=button(label,'',action,'nx-tree'+(selected?' picked':''));
     row.style.setProperty('--level',level);row.dataset.level=level;
@@ -438,6 +457,13 @@
     return row;
   }
   function sidebar(){
+    rows=window.NexusNavigation.build(state,collapsed,pages,actions,t);
+    nav.hidden=nativeNavigator;
+    if(nativeNavigator){
+      host.postMessage(window.NexusNavigation.snapshot(rows,state,++revision));
+      return;
+    }
+    // Hosts predating the native navigator still render the same tree in the page.
     const oldScroll=nav.querySelector('.nx-scroll')?.scrollTop||0;
     const top=node('div','nx-switch',button(t('Files','Файлы'),'folder',()=>host.postMessage({action:'nexus_show_files'})),
       node('span','row',icon('mono',18),'Nexus'));
@@ -446,58 +472,27 @@
       state.config?tool(t('Refresh','Обновить'),'refresh',refresh):null,tool(t('More','Ещё'),'ellipsis',settingsMenu));
     const tree=node('div','nx-scroll',heading);
     const active=state.config;
-    for(const cfg of state.connections){
-      const on=active?.id===cfg.id;
-      const trigger=treeRow(cfg.name,cfg.engine,on?treeToggle('server'):()=>tryConnect(cfg),0,on&&!collapsed.has('server'));
-      const conn=node('div','row nx-server',trigger,on?node('i','live-dot'):null,
-        tool(t('Connection Settings','Настройки подключения')+' · '+cfg.name,'ellipsis',()=>manage(cfg)));
-      tree.append(conn);
-      if(!on||collapsed.has('server'))continue;
-      if(cfg.engine==='redis'){
-        tree.append(treeRow('DB '+cfg.database,'database',()=>switchMode('keys'),1,null,true));continue;
+    const glyphs={views:'eye',view:'eye',collections:'folder-opened',create:'add',more:'chevron-down',previous:'chevron-right'};
+    let branch;
+    for(const {kind,label,level,run,menu,expanded,live,count,selected} of rows){
+      if(kind==='saved'){
+        if(!state.connections.length)tree.append(node('p','muted',t('No connections yet','Пока нет подключений')));
+        const list=button(label,expanded?'chevron-down':'chevron-right',run);
+        tree.append(node('div','nx-saved',node('div','row',list,grow(),tool(t('Manage Queries','Управление запросами'),'ellipsis',menu))));
+        continue;
       }
-      const showNames=(kind,items,title)=>{
-        const open=!collapsed.has(kind);
-        const header=treeRow(title,kind==='views'?'eye':'folder-opened',treeToggle(kind),2,open);
-        header.append(grow(),node('small','',String(items.length)));tree.append(header);
-        if(!open)return;
-        const group=node('div','nx-branch');
-        let offset=0;
-        function more(){
-          group.lastElementChild?.classList.contains('more')&&group.lastElementChild.remove();
-          for(const name of items.slice(offset,offset+120)){
-            group.append(treeRow(name,kind==='views'?'eye':'collection',()=>selectCollection(name),3,null,state.collection===name));
-          }
-          offset+=120;
-          if(offset<items.length)group.append(button(t('Show More','Показать ещё'),'chevron-down',more,'more'));
-        }
-        more();tree.append(group);
-      };
-      for(const db of state.databases){
-        const current=db===state.database;
-        tree.append(treeRow(db,'database',current?treeToggle('database'):async()=>{
-          collapsed.delete('database');await chooseDatabase(db);
-        },1,current&&!collapsed.has('database')));
-        if(current&&!collapsed.has('database')){
-          showNames('collections',state.collections,t('Collections','Коллекции'));
-          if(state.views.length)showNames('views',state.views,t('Views','Представления'));
-        }
-      }
-      if(!cfg.readOnly)tree.append(button(t('New Collection','Новая коллекция'),'add',()=>createCollection(),'nx-new'));
+      const row=treeRow(label,glyphs[kind]||kind,run,level,expanded,selected);
+      if(count!=null)row.append(grow(),node('small','',String(count)));
+      if(menu){
+        tree.append(node('div','row nx-server',row,live?node('i','live-dot'):null,
+          tool(t('Connection Settings','Настройки подключения')+' · '+label,'ellipsis',menu)));
+      }else if(level===3){
+        if(tree.lastElementChild!==branch){branch=node('div','nx-branch');tree.append(branch)}
+        branch.append(row);
+      }else tree.append(row);
     }
-    if(!state.connections.length)tree.append(node('p','muted',t('Your saved connections will appear here.','Здесь появятся сохранённые подключения.')));
     const foot=node('div','nx-foot');
-    if(active?.engine!=='redis'){
-      const saved=node('div','nx-saved');
-      const list=button(t('Saved Queries','Мои запросы'),collapsed.has('saved')?'chevron-right':'chevron-down',treeToggle('saved'));
-      saved.append(node('div','row',list,grow(),tool(t('Manage Queries','Управление запросами'),'ellipsis',()=>queryList('saved'))));
-      if(!collapsed.has('saved')){
-        for(const v of state.saved.slice(0,20))saved.append(button(v.name,'bookmark',savedQuery(v),'nx-bookmark'));
-        if(!state.saved.length)saved.append(node('p','muted',t('Save a query from the console for quick access.','Сохраните запрос из консоли для быстрого доступа.')));
-      }
-      tree.append(saved);
-      foot.append(button(t('Query History','История запросов'),'history',()=>queryList('history')));
-    }
+    if(active?.engine!=='redis')foot.append(button(t('Query History','История запросов'),'history',()=>queryList('history')));
     if(active){
       foot.append(node('div','row',node('i','live-dot'),node('span','nx-caption',(active.engine==='mongo'?'MongoDB ':'Redis ')+state.version),grow(),
         active.readOnly?icon('lock'):null,tool(t('Disconnect','Отключиться'),'debug-disconnect',disconnect)));
@@ -517,13 +512,13 @@
       ['builder','type-hierarchy',t('Aggregations','Агрегации')],['indexes','list-flat',t('Indexes','Индексы')],
       ['schema','symbol-structure',t('Schema','Схема')],['stats','pulse',t('Monitoring','Мониторинг')]];
     modes.replaceChildren();
-    modes.append(tool(t('Navigator','Навигатор'),'layout-sidebar-left',()=>byId('nexus').classList.toggle('nav-hidden')));
+    if(!nativeNavigator)modes.append(tool(t('Navigator','Навигатор'),'layout-sidebar-left',()=>byId('nexus').classList.toggle('nav-hidden')));
     if(state.config&&(isRedis||state.collection)){
       for(const [id,glyph,label] of items){
         const b=button(label,glyph,()=>{if(state.mode!==id)switchMode(id)},state.mode===id?'picked':'');
         b.setAttribute('aria-pressed',String(state.mode===id));b.dataset.mode=id;modes.append(b);
       }
-    }else modes.append(node('strong','row',icon('fusion',19),'Nexus'));
+    }
     if(state.config){
       const path=node('div','nx-path row',icon(state.config.engine,19),node('span','nx-caption',state.config.name),
         icon('chevron-right',12),node('span','nx-caption',isRedis?'DB '+state.database:state.database));
@@ -531,6 +526,7 @@
       path.title=[state.config.name,state.database,state.collection].filter(Boolean).join(' / ');
       modes.append(grow(),path);
     }
+    modes.hidden=!modes.childElementCount;
     const root=node('div','nx-view');canvas.replaceChildren(root);
     if(!state.config||(!isRedis&&!state.collection)){
       const disconnected=!state.config;
@@ -547,10 +543,12 @@
   }
   window.addEventListener('message',({data})=>{
     if(data?.kind==='state'){
+      nativeNavigator=data.nexusNavigator===1;
       ru=String(data.locale).toLowerCase().startsWith('ru');document.documentElement.lang=ru?'ru':'en';
       state.connections=data.state.connections||[];state.saved=data.state.saved||[];state.history=data.state.history||[];
       render();
-    }else if(data?.kind==='progress')progress(data.active);
+    }else if(data?.kind==='nexus_navigation')navigate(data);
+    else if(data?.kind==='progress')progress(data.active);
     else if(data?.kind==='notice'&&typeof data.body==='string')notice(data.body);
     else if(data?.kind==='error')error(data.error);
     else if(data?.kind==='response'){

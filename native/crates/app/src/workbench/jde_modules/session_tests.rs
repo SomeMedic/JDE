@@ -417,3 +417,143 @@ fn relay_native_actions_need_the_enabled_git_grant_and_owning_module(
         w.clear_module_profile(window, cx);
     });
 }
+
+fn nexus_rows(revision: u64) -> Value {
+    json!({"action":"nexus_navigator","revision":revision,"engine":"mongo","version":"8","readOnly":true,
+        "rows":[{"kind":"mongo","level":0,"label":"Local","expanded":true,"live":true},
+        {"kind":"database","level":1,"label":"kepler","expanded":true},
+        {"kind":"collections","level":2,"label":"Collections","expanded":true,"count":1},
+        {"kind":"collection","level":3,"label":"orders","selected":true}]})
+}
+
+#[gpui::test]
+fn nexus_native_sash_and_activity_switches_do_not_open_untitled(app: &mut gpui::TestAppContext) {
+    use crate::workbench::{layout::Part, search_view::SideBarView};
+    use gpui::{px, size};
+    let (w, cx) = open(None, &stores(), app);
+    w.update_in(cx, |w, window, cx| {
+        w.set_part_hidden(Part::SideBar, true, cx);
+        w.replace_modules(vec![tests::nexus(), tests::orbit()], window, cx);
+        let (cancel, handle) = attach(w, manager::NEXUS, window, cx);
+        let bounds = size(px(1280.), px(760.));
+        let _ = w.middle_section(bounds, window, cx);
+        assert!(!w.side_bar_visible());
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        w.module_ui_event(
+            Event::PostMessage {
+                message: json!({"kind":"state"}),
+                reply,
+            },
+            window,
+            cx,
+        );
+        assert_eq!(result.try_recv().unwrap(), Ok(()));
+        assert_eq!(queued(w, &handle)[0]["nexusNavigator"], 1);
+        w.module_panel_event(nexus_rows(1), window, cx);
+        let _ = w.middle_section(bounds, window, cx);
+        assert!(w.side_bar_visible() && w.nexus_tree_selected());
+        assert!(w.part_grid.grid.as_ref().unwrap().is_visible(Part::SideBar));
+        for (command, expected) in [
+            ("workbench.view.explorer", SideBarView::Explorer),
+            ("workbench.view.search", SideBarView::Search),
+            ("workbench.view.scm", SideBarView::Scm),
+        ] {
+            w.select_nexus_tree(true);
+            drop(w.execute_command(command, vec![], window, cx));
+            let _ = w.middle_section(bounds, window, cx);
+            assert!(!w.nexus_tree_selected(), "{command}");
+            assert_eq!(w.side_bar_view, expected);
+            assert_eq!(w.editors.editors.len(), 1);
+            assert!(w.side_bar_visible());
+            assert!(!cancel.load(Ordering::Acquire));
+        }
+        w.select_nexus_tree(true);
+        for visible in [false, true] {
+            drop(w.execute_command(
+                "workbench.action.toggleSidebarVisibility",
+                vec![],
+                window,
+                cx,
+            ));
+            let _ = w.middle_section(bounds, window, cx);
+            assert_eq!(w.side_bar_visible(), visible);
+            assert!(w.nexus_tree_selected());
+        }
+        attach(w, manager::ORBIT, window, cx);
+        w.module_panel_event(nexus_rows(100), window, cx);
+        let _ = w.middle_section(bounds, window, cx);
+        assert!(!w.nexus_tree_selected() && !w.side_bar_visible());
+        assert!(!cancel.load(Ordering::Acquire));
+        assert_eq!(
+            w.workspace_storage
+                .lock()
+                .unwrap()
+                .get("workbench.sideBar.hidden")
+                .as_deref(),
+            Some("true")
+        );
+    });
+}
+
+#[gpui::test]
+fn nexus_toolbar_and_tree_dispatch_only_live_rows_to_their_own_editor(
+    app: &mut gpui::TestAppContext,
+) {
+    use crate::workbench::layout::Part;
+    use gpui::{Modifiers, VisualTestContext};
+    let (w, cx) = open(None, &stores(), app);
+    let handle = w.update_in(cx, |w, window, cx| {
+        w.set_part_hidden(Part::SideBar, false, cx);
+        w.replace_modules(vec![tests::nexus()], window, cx);
+        let (_, handle) = attach(w, manager::NEXUS, window, cx);
+        w.module_panel_event(nexus_rows(2), window, cx);
+        w.module_panel_event(nexus_rows(1), window, cx);
+        let mut invalid = nexus_rows(3);
+        invalid["rows"][0]["level"] = json!(20);
+        w.module_panel_event(invalid, window, cx);
+        handle
+    });
+    cx.run_until_parked();
+    let click = |name: &'static str, cx: &mut VisualTestContext| {
+        let bounds = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    w.read_with(cx, |w, _| {
+        let grid = w.part_grid.grid.as_ref().unwrap();
+        let [x, y, width, _] = grid.part_bounds(Part::SideBar).unwrap();
+        let [start, top, _, _] = grid.part_bounds(Part::Editor).unwrap();
+        assert!((x + width - start).abs() < 1. && (y - top).abs() < 1.);
+    });
+    let sidebar = cx.debug_bounds("nexus-sidebar").unwrap();
+    let leaf = cx.debug_bounds("nexus-item-3").unwrap();
+    let menu = cx.debug_bounds("nexus-menu-0").unwrap();
+    assert!(sidebar.size.width - leaf.size.width <= gpui::px(14.));
+    assert!((menu.right() - leaf.right()).abs() < gpui::px(1.));
+    click("nexus-add", cx);
+    click("nexus-item-3", cx);
+    click("nexus-menu-0", cx);
+    w.read_with(cx, |w, _| {
+        let sent = queued(w, &handle);
+        assert_eq!(sent.len(), 3);
+        assert_eq!(
+            sent[0],
+            json!({"kind":"nexus_navigation","revision":2,"tool":"add"})
+        );
+        assert_eq!(
+            sent[1],
+            json!({"kind":"nexus_navigation","revision":2,"row":3,"menu":false})
+        );
+        assert_eq!(
+            sent[2],
+            json!({"kind":"nexus_navigation","revision":2,"row":0,"menu":true})
+        );
+    });
+    click("nexus-files", cx);
+    assert!(cx.debug_bounds("nexus-add").is_none());
+    click("nexus-tree", cx);
+    assert!(cx.debug_bounds("nexus-add").is_some());
+    w.read_with(cx, |w, _| assert_eq!(w.editors.editors.len(), 1));
+}

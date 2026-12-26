@@ -1,0 +1,86 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {build,snapshot,reveal}=require('./navigation.js');
+
+function fixture(engine='mongo'){
+  const config={engine,id:'local',name:'Development',database:'0',host:'private-server',password:'secret-value'};
+  const state={config,connections:[config],databases:['db'],database:'db',version:'7.0',
+    collections:['orders'],views:['recent'],collection:'orders',saved:[{name:'Recent',code:'private-query'}]};
+  const actions=new Proxy({query:entry=>()=>entry.name},{get:(o,k)=>o[k]||((...args)=>[k,...args])});
+  const folded=new Set(),pages={};
+  const rows=()=>build(state,folded,pages,actions,en=>en);
+  return {state,rows,pages,folded};
+}
+
+test('the native tree contains only display metadata and dispatches the correct local callbacks',()=>{
+  const {rows,state}=fixture();
+  const tree=rows(), data=snapshot(tree,state,5);
+  assert.equal(data.revision,5);
+  assert.doesNotMatch(JSON.stringify(data),/secret-value|private-query|private-server|password|host|code|menu|run/);
+  assert.deepEqual(tree.find(r=>r.selected).run(),['select','orders']);
+  assert.deepEqual(tree.find(r=>r.kind==='view').run(),['select','recent']);
+  assert.equal(tree.find(r=>r.kind==='bookmark').run(),'Recent');
+  assert.deepEqual(tree[0].menu(),['manage',state.config]);
+  tree.find(r=>r.kind==='collections').run();
+  assert(!rows().some(r=>r.kind==='collection'));
+  assert(rows().some(r=>r.kind==='view'));
+  tree[0].run();
+  assert(!rows().some(r=>r.kind==='database'));
+});
+
+test('database and collection branches are bounded, bidirectional and independent',()=>{
+  const {rows,state}=fixture();
+  state.collections=Array.from({length:20000},(_,i)=>'c'+i);
+  state.databases.push(...state.collections);
+  const tree=rows();
+  assert(tree.length<260);
+  assert(!tree.find(r=>r.kind==='collection'&&r.label==='c120'));
+  tree.find(r=>r.kind==='more'&&r.level===3).run();
+  assert.equal(rows().find(r=>r.kind==='collection').label,'c120');
+  assert.equal(rows().find(r=>r.kind==='database').label,'db');
+  rows().find(r=>r.kind==='previous').run();
+  assert.equal(rows().find(r=>r.kind==='collection').label,'c0');
+  rows().find(r=>r.kind==='more'&&r.level===1).run();
+  assert(!rows().some(r=>r.kind==='collection'));
+});
+
+test('a saved query reveals the matching database and collection pages, even in folded branches',()=>{
+  const {state,rows,pages,folded}=fixture();
+  state.databases=Array.from({length:400},(_,i)=>'db'+i);
+  state.database='db381';
+  state.collections=Array.from({length:450},(_,i)=>'c'+i);
+  state.collection='c256';
+  for(const key of ['server','database','collections','views','saved'])folded.add(key);
+  reveal(state,folded,pages);
+  assert.equal(rows().find(row=>row.selected).label,'c256');
+  assert.deepEqual([...folded],['views','saved']);
+  state.collection='recent';
+  reveal(state,folded,pages);
+  assert.equal(rows().find(row=>row.selected).kind,'view');
+  assert(folded.has('saved'));
+});
+
+test('unusual names stay single-line in JDE and preserve the original target',()=>{
+  const {rows,state}=fixture();
+  const name='north\nzone\torders';
+  state.collections=[name];
+  state.saved[0].name='query\r1';
+  const tree=rows(),data=snapshot(tree,state,6);
+  assert.equal(data.rows.find(r=>r.kind==='collection').label,'north zone orders');
+  assert.equal(data.rows.find(r=>r.kind==='bookmark').label,'query 1');
+  assert.deepEqual(tree.find(r=>r.kind==='collection').run(),['select',name]);
+});
+
+test('Redis, read-only, and disconnected navigators expose only available actions',()=>{
+  const {rows,state}=fixture('redis');
+  assert.deepEqual(rows().map(r=>r.kind),['redis','database']);
+  assert.deepEqual(rows()[1].run(),['mode','keys']);
+  state.config.engine='mongo';
+  state.config.readOnly=true;
+  assert(!rows().some(r=>r.kind==='create'));
+  state.config=null;
+  assert.deepEqual(rows()[0].run(),['connect',state.connections[0]]);
+  state.connections=[];state.saved=[];
+  assert.deepEqual(rows().map(r=>r.kind),['saved']);
+});

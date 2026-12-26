@@ -35,7 +35,10 @@ For browser checks, make Playwright with Chromium, mongosh and redis-cli availab
 
 ```sh
 NEXUS_LOCALE=ru python3 modules/nexus/tests/isolated.py node modules/nexus/tests/browser.cjs
-NEXUS_LOCALE=en python3 modules/nexus/tests/isolated.py node modules/nexus/tests/browser.cjs
+NEXUS_NAVIGATOR=native NEXUS_LOCALE=ru python3 modules/nexus/tests/isolated.py node modules/nexus/tests/browser.cjs
+NEXUS_NAVIGATOR=native NEXUS_LOCALE=en python3 modules/nexus/tests/isolated.py node modules/nexus/tests/browser.cjs
 ```
+
+The first run covers the in-tab fallback. The other two simulate the native navigator protocol. In JDE Preview, check that the sidebar divider runs from the start of the tab strip to the status bar. Resize the sidebar, open Files and Search, switch back to Nexus and confirm the same tab and selection remain. Toggle the sidebar, leave Nexus and verify the original file layout returns.
 
 The browser harness runs the real module and drivers with simulated host storage and message delivery. For a native acceptance pass, open the signed catalog from a separate Preview profile. Check the Modules menu, trust prompt, navigator alignment, keyboard focus, copy/export dialogs, reconnect and remembered credentials. Check TLS with an authenticated test server before using a remote deployment.

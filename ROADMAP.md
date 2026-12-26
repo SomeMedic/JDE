@@ -6,7 +6,7 @@
 
 ## Where we are today
 
-**[JDE 0.1.3, build 9](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.4, build 10](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
@@ -134,7 +134,7 @@ The SQL and NoSQL modules will share components for choosing connections, storin
 
 #### Nexus NoSQL workspace
 
-**[Nexus 0.1.0](modules/nexus/README.md) ships as an optional download for JDE 0.1.3.** It connects directly to MongoDB and Redis. The [verification guide](modules/nexus/VERIFICATION.md) covers the standalone module and its JDE integration. The signed release package is a separate download.
+**[Nexus 0.1.1](modules/nexus/README.md) ships as an optional download for JDE 0.1.4.** Its MongoDB and Redis navigator shares the primary sidebar with the file explorer. The [verification guide](modules/nexus/VERIFICATION.md) covers the standalone module and its JDE integration. The signed release package is a separate download.
 
 **Approved identity.** Nexus uses [Fusion](port/preview/brand/nexus/Fusion.svg), option 2 from the Mesh × Prism series. Two curved brackets surround a cube. Use the mint version on the editor tab and the [monochrome version](port/preview/brand/nexus/Fusion-mono.svg) in the Modules menu.
 

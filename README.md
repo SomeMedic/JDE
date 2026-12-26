@@ -8,13 +8,19 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.3](https://github.com/SomeMedic/JDE/releases/tag/v0.1.3)** · Stable · build 9 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.3/JDE-0.1.3-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.3/JDE-0.1.3-macos-arm64.dmg.sha256)
+**[JDE 0.1.4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.4)** · Stable · build 10 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.4/JDE-0.1.4-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.4/JDE-0.1.4-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
 [Install, update, or roll back](docs/JDE-beta.md) · [Release notes](CHANGELOG.md)
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
+
+## What's new in JDE 0.1.4
+
+[Nexus 0.1.1](modules/nexus/README.md) puts your MongoDB and Redis connections in JDE’s primary sidebar. Switch to **Files**, Search or Source Control while keeping your query open. Return to **Nexus** to pick up at the same collection. Large branches load in pages so you can explore one database at a time.
+
+If you already have Nexus, update JDE first, then choose **Manage JDE Modules → Browse Catalog and Updates** and update Nexus to 0.1.1. New users can choose **Modules → Install Nexus**.
 
 ## What's new in JDE 0.1.3
 

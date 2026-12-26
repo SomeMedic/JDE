@@ -1,4 +1,4 @@
-//! A database editor supplies its own navigator. Hiding Files is temporary and
+//! Legacy database editors supply an inline navigator. Hiding Files is temporary and
 //! belongs to the active editor, even when multiple modules are running.
 use super::{
     Workbench,
@@ -42,10 +42,18 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn module_navigator_active(&self) -> bool {
-        self.navigator_module().is_some()
+        self.navigator_view()
+            .is_some_and(|view| view.navigator.is_none())
     }
 
-    fn navigator_module(&self) -> Option<&str> {
+    // None restores the last ordinary sidebar. Some(false) also covers old
+    // packages, which reserve space for their own tree inside the webview.
+    pub(in crate::workbench) fn module_sidebar_override(&self) -> Option<bool> {
+        self.navigator_view()
+            .map(|view| view.navigator.as_ref().is_some_and(|nav| nav.visible))
+    }
+
+    pub(super) fn navigator_view(&self) -> Option<&super::interactive::View> {
         let editor = self.editors.active().filter(|editor| {
             editor.document().scheme == super::super::webview_panels::WEBVIEW_PANEL_SCHEME
         })?;
@@ -70,7 +78,7 @@ impl Workbench {
         {
             return None;
         }
-        Some(module)
+        Some(view)
     }
 
     // A background database tab must not be able to switch the active editor.
@@ -80,7 +88,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.navigator_module() != Some(module) || !self.workspace_trust.is_trusted() {
+        if self.navigator_view().map(|view| view.module.as_str()) != Some(module)
+            || !self.workspace_trust.is_trusted()
+        {
             return;
         }
         self.leave_module_navigator(cx);

@@ -1,6 +1,6 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.3, build 9** is the [current stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.3). It adds the optional [Nexus NoSQL workspace](../modules/nexus/README.md) alongside Orbit, Relay and Strata. [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
+**JDE 0.1.4, build 10** is the [current stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.4). The optional [Nexus NoSQL workspace](../modules/nexus/README.md) now shares the primary sidebar with the file explorer. [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
 
 Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
@@ -99,7 +99,7 @@ The packager verifies profile identity, the signature, native modules and TypeSc
 
 ### Version and profiles
 
-In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.3` and build `9`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.4` and build `10`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
 
 JDE and its modules use [Semantic Versioning](https://semver.org/) independently. Write three numbers without leading zeros. A compatible fix increments the patch number (JDE `0.1.1` or Orbit `0.4.1`). A new feature increments the minor number and resets the patch number (JDE `0.2.0` or Orbit `0.5.0`, then `0.6.0`).
 

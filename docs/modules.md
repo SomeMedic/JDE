@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.3 offers Orbit, Relay, Strata and Nexus as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.4 offers Orbit, Relay, Strata and Nexus as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -18,9 +18,11 @@ Relay uses the existing index and working tree. Changes made in the terminal or 
 
 ## Nexus NoSQL Workspace
 
-Choose **Modules → Install Nexus** in JDE 0.1.3 to add [Nexus 0.1.0](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Nexus** in JDE 0.1.4 to add [Nexus 0.1.1](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
-The shared navigator switches between files and the module. Within the Nexus tab, a single session owns the driver, a cancellable operation and a single-use write review. Ordered arguments and results cross the webview bridge as JSON strings to preserve compound sort and index order. See [the test guide](../modules/nexus/VERIFICATION.md) for protocol, sandbox and UI checks.
+JDE 0.1.4 and Nexus 0.1.1 introduce the native Nexus tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
+
+Within the Nexus tab, a single session owns the driver, a cancellable operation and a single-use write review. Ordered arguments and results cross the webview bridge as JSON strings to preserve compound sort and index order. See [the test guide](../modules/nexus/VERIFICATION.md) for protocol, sandbox and UI checks.
 
 ## Strata SQL Workspace
 

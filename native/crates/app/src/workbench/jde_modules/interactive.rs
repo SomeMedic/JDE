@@ -15,6 +15,7 @@ pub(super) struct View {
     pub(super) handle: String,
     input: ViewInput,
     pub(super) closed: bool,
+    pub(super) navigator: Option<super::nexus::Navigator>,
 }
 
 impl Workbench {
@@ -47,6 +48,7 @@ impl Workbench {
                         handle: handle.clone(),
                         input,
                         closed: false,
+                        navigator: None,
                     });
                     if let Some(key) = self
                         .modules
@@ -59,7 +61,12 @@ impl Workbench {
                 }
                 let _ = reply.try_send(result.map(|_| ()));
             }
-            Event::PostMessage { message, reply } => {
+            Event::PostMessage { mut message, reply } => {
+                // Negotiate per invocation. Older pages ignore this capability and
+                // continue to supply their own navigator inside the editor.
+                if message["kind"] == "state" && self.can_host_nexus_navigation() {
+                    message["nexusNavigator"] = json!(1);
+                }
                 let _ = reply.try_send(self.post_module_panel(message));
             }
             _ => self.module_prompt(event, window, cx),
@@ -110,6 +117,7 @@ impl Workbench {
                 self.relay_native_action(action, &message, window, cx);
             }
             "strata_show_files" if module == STRATA => self.module_show_files(STRATA, window, cx),
+            "nexus_navigator" => self.receive_nexus_navigation(message, cx),
             "nexus_show_files" if module == NEXUS => self.module_show_files(NEXUS, window, cx),
             "strata_pick_file" | "strata_restart" | "strata_revoke_files" => {
                 self.strata_native_action(action, &message, window, cx);

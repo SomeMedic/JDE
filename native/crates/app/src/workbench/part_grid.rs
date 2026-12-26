@@ -144,8 +144,10 @@ impl Workbench {
     /// draws only the default location, so `top` and `bottom` hide it as upstream does from the grid.
     pub(super) fn is_part_visible(&self, part: Part) -> bool {
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        if part == Part::SideBar && self.module_navigator_active() {
-            return false;
+        if part == Part::SideBar
+            && let Some(visible) = self.module_sidebar_override()
+        {
+            return visible;
         }
         if part == Part::ActivityBar {
             return !self.zen_mode_hides_activity_bar() && self.setting("workbench.activityBar.location").as_str().is_none_or(|location| location == "default");
@@ -194,7 +196,7 @@ impl Workbench {
     /// maximized state first; done when that already showed or hid the part.
     pub(super) fn set_part_hidden(&mut self, part: Part, hidden: bool, cx: &mut Context<Self>) {
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        if part == Part::SideBar && !hidden && self.part_grid.module_sidebar_visibility.is_some() {
+        if part == Part::SideBar && !hidden && self.module_navigator_active() {
             self.leave_module_navigator(cx);
         }
         let leaves_maximized = match part {
@@ -211,6 +213,12 @@ impl Workbench {
         }
         if let Some(grid) = self.part_grid.grid.as_mut() {
             grid.set_visible(part, !hidden);
+        }
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if part == Part::SideBar && self.set_nexus_visibility(!hidden) {
+            // Toggling the database navigator must not persist a change to Files.
+            cx.notify();
+            return;
         }
         self.workspace_storage.lock().unwrap().set(&format!("{STORAGE_PREFIX}{}", hidden_key(part)), hidden.to_string());
         if part == Part::Panel && !hidden && was_hidden && self.panel_opens_maximized() && !self.is_panel_maximized() {
@@ -568,14 +576,17 @@ impl Workbench {
             self.restore_named_layout(window, cx);
         }
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-        match (self.module_navigator_active(), self.part_grid.module_sidebar_visibility) {
-            (true, None) => {
-                let grid = self.part_grid.grid.as_mut().expect("laid out above");
-                self.part_grid.module_sidebar_visibility = Some(grid.is_visible(Part::SideBar));
-                grid.set_visible(Part::SideBar, false);
+        if let Some(visible) = self.module_sidebar_override() {
+            let grid = self.part_grid.grid.as_mut().expect("laid out above");
+            let current = grid.is_visible(Part::SideBar);
+            self.part_grid
+                .module_sidebar_visibility
+                .get_or_insert(current);
+            if current != visible {
+                grid.set_visible(Part::SideBar, visible);
             }
-            (false, Some(_)) => self.restore_module_sidebar(),
-            _ => {}
+        } else {
+            self.restore_module_sidebar();
         }
         let grid = self.part_grid.grid.as_ref().expect("laid out above");
         if grid.arrangement().side_bar != stored.side_bar {
@@ -599,9 +610,16 @@ impl Workbench {
         let arrangement = grid.arrangement();
         let parts = grid.bounds();
         let dragging = grid.dragged_sash().is_some();
-        if self.is_part_visible(Part::SideBar) {
+        if self.is_part_visible(Part::SideBar) && self.ordinary_sidebar_selected() {
             let bottom_gap = if compact { 0. } else { super::layout::CARD_MARGIN };
-            self.layout_view_panes(parts.iter().find(|(part, _)| *part == Part::SideBar).map_or(height, |(_, [_, _, _, h])| *h) - bottom_gap, cx);
+            let available = parts
+                .iter()
+                .find(|(part, _)| *part == Part::SideBar)
+                .map_or(height, |(_, [_, _, _, h])| *h)
+                - bottom_gap;
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            let available = available - self.nexus_header_height();
+            self.layout_view_panes(available.max(0.), cx);
         }
         self.sync_tree_views(cx);
         if cfg!(feature = "jde-ui")
@@ -783,7 +801,17 @@ impl Workbench {
                 window.on_mouse_event(move |event: &MouseMoveEvent, _, _, cx| {
                     moved.update(cx, |workbench, cx| {
                         let position = if vertical { event.position.x } else { event.position.y };
-                        workbench.part_grid.grid.as_mut().expect("a sash drags in the grid").drag_sash(f32::from(position), event.modifiers.alt);
+                        let grid = workbench
+                            .part_grid
+                            .grid
+                            .as_mut()
+                            .expect("a sash drags in the grid");
+                        grid.drag_sash(f32::from(position), event.modifiers.alt);
+                        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+                        if workbench.part_grid.module_sidebar_visibility.is_some() {
+                            let visible = grid.is_visible(Part::SideBar);
+                            workbench.set_nexus_visibility(visible);
+                        }
                         cx.notify();
                     });
                 });

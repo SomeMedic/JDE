@@ -56,6 +56,12 @@ impl Workbench {
                 .when(activity_bar_visible && !left, |card| card.border_l_1().pr(px(1.)).rounded_l(px(8.)))
                 .when(!activity_bar_visible, |card| card.border_l_1().border_r_1().rounded(px(8.)))
         };
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        let view = self
+            .nexus_sidebar(window, cx)
+            .unwrap_or_else(|| self.side_bar_view(window, cx));
+        #[cfg(not(all(feature = "jde-ui", target_os = "macos")))]
+        let view = self.side_bar_view(window, cx);
         let content = div()
             .flex_1()
             .min_h_0()
@@ -63,7 +69,7 @@ impl Workbench {
             .flex_col()
             .bg(self.color("sideBar.background"))
             .when(compact == Some(false), |content| content.child(self.compact_activity_bar(false, cx)))
-            .child(self.side_bar_view(window, cx))
+            .child(view)
             .when(compact == Some(true), |content| content.child(self.compact_activity_bar(true, cx)));
         card.child(content)
     }
@@ -77,7 +83,7 @@ impl Workbench {
         let hover_group = SharedString::from(super::ACTIVITY_ITEM_GROUP);
         let tabs: Vec<_> = containers.enumerate().map(|(index, (command, title))| {
             let view = self.compact_activity_view(command);
-            let active = view == self.side_bar_view;
+            let active = view == self.side_bar_view && self.ordinary_sidebar_selected();
             let color = if active { self.color("activityBarTop.foreground") } else { self.color("activityBarTop.inactiveForeground") };
             let hover_color = if active { color } else { self.foreground_or("modernTab.hoverForeground") };
             let tab = div()

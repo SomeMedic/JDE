@@ -1,5 +1,21 @@
 # JDE changelog
 
+## 0.1.4 · build 10
+
+JDE 0.1.4 and [Nexus 0.1.1](https://github.com/SomeMedic/JDE/blob/v0.1.4/modules/nexus/README.md) bring the MongoDB and Redis navigator into JDE’s primary sidebar on Apple silicon Macs.
+
+- Switch between **Files** and **Nexus** above the sidebar. Open Search or Source Control without closing your query or losing the selected collection.
+- Drag the standard sidebar divider to resize the tree. The header aligns with the editor tabs, and the selection fills the row.
+- Browse large branches in pages of up to 120 entries. Each branch keeps its own page.
+
+### Install or update
+
+Back up `~/.jde`, quit JDE and verify the disk image with `JDE-0.1.4-macos-arm64.dmg.sha256`. Follow the [installation guide](https://github.com/SomeMedic/JDE/blob/v0.1.4/docs/JDE-beta.md) to replace the app. Updates are manual. This build uses an ad hoc signature and lacks Developer ID signing and Apple notarization. macOS may block the first launch.
+
+**Already using Nexus?** After updating JDE, choose **Manage JDE Modules → Browse Catalog and Updates**, update Nexus to 0.1.1 and reopen it. For a first installation, choose **Modules → Install Nexus**. The new sidebar requires both updates. Older combinations keep the navigator inside the tab.
+
+Orbit 0.4.0, Relay 0.1.0, Strata 0.1.0 and Nexus 0.1.1 are separate signed downloads. Nexus requests the same permissions as before.
+
 ## 0.1.3 · build 9
 
 JDE 0.1.3 adds [Nexus 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.3/modules/nexus/README.md), an optional MongoDB and Redis workspace for Apple silicon Macs. Choose **Modules → Install Nexus** to review its permissions. Both database drivers run in the module process and stay out of the base editor.

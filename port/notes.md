@@ -1634,6 +1634,8 @@ Native acceptance also exposed a reviewed-restart routing error. `workbench/jde_
 
 ## Nexus NoSQL workspace
 
+The Nexus tree shares the workbench sidebar and resize handle. In `native/crates/app/src/workbench/jde_modules/nexus.rs`, `Workbench::nexus_sidebar` renders the Files and Nexus switch level with the editor tabs. The view holds its own visibility and scroll position. `modules/nexus/ui/navigation.js` supplies bounded display rows for both the native sidebar and the fallback in older hosts. The webview retains the callbacks and rejects obsolete row revisions.
+
 JDE's optional Nexus module combines the [MongoDB Compass](https://www.mongodb.com/docs/compass/create-agg-pipeline/) convention of switching between pipeline stages and code with the key-by-type browser in [Redis Insight](https://github.com/redis/RedisInsight). Keep the selected collection shared by the inspector, console and builder. Use the existing JDE tab and file navigator switch instead of an independent window. The [Redis SCAN cursor](https://redis.io/docs/latest/commands/scan/) is opaque. It can return empty batches before completion, so the browser follows the returned cursor instead of using offset pagination or a blocking key listing.
 
 In `modules/nexus/src/session.rs`, `Session::dispatch` separates read commands from reviewed mutations. In `modules/nexus/src/main.rs`, `envelope` preserves BSON field order across the host bridge. Both database clients stay in the separately distributed executable. Verification uses [isolated databases](../modules/nexus/VERIFICATION.md).

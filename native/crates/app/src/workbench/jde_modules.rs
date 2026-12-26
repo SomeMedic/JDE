@@ -23,6 +23,7 @@ mod errors;
 mod interactive;
 mod manager;
 mod navigator;
+mod nexus;
 mod panel;
 mod prompt;
 mod rail;

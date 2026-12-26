@@ -8,6 +8,12 @@ In JDE 0.1.3 or later in the 0.1 series, choose **Modules → Install Nexus**, r
 
 Each connection starts in read-only mode. To enable writes, edit that connection and clear **Read Only**. Use a server account with the minimum permissions you need. The module requests an interactive tab, outbound connections and secret storage. JDE stores remembered passwords in macOS Keychain, scoped to the module and profile. Changes to the target or login invalidate reuse of a saved password. Saved queries and query history can include literal data in local profile storage. Keep credentials out of queries.
 
+## Switch Between Files and Connections
+
+With JDE 0.1.4 and Nexus 0.1.1 or later, choose **Files** or **Nexus** at the top of the primary sidebar. Search and Source Control also open beside the current tab. Select **Nexus** to return to your tree without closing the query or disconnecting. Drag the normal sidebar divider to resize it. Use **+** to add a connection and **…** beside a connection to edit it.
+
+On large servers, **Show more** and **Show previous** page through each branch independently. If either component is older, the navigator stays inside the Nexus tab. To switch to the native sidebar, update JDE, then choose **Manage JDE Modules → Browse Catalog and Updates** and update Nexus.
+
 ## Explore MongoDB
 
 Select a database and collection in the navigator. Use **Documents** to filter, sort, page through rows and inspect nested fields. A page is limited to 100 documents and a bounded response size. If a large document exceeds the limit, use a projection in **Console**. Schema summaries are samples. Use the other tabs for indexes and collection statistics.

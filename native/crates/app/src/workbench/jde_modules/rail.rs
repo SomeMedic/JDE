@@ -155,6 +155,13 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
+        let nexus_active = self.nexus_tree_selected() && self.side_bar_visible();
+        let nexus_pin = self
+            .modules
+            .pinned
+            .iter()
+            .copied()
+            .find(|&i| self.modules.installed[i].manifest.id == NEXUS);
         std::iter::once(None)
             .chain(
                 self.modules
@@ -172,7 +179,8 @@ impl Workbench {
                     Some(module) => format!("jde-module-{}", module.manifest.id).into(),
                 };
                 let open = index.is_none() && self.module_menu_open();
-                let color = if open {
+                let selected = open || (nexus_active && index == nexus_pin);
+                let color = if selected {
                     self.color("modernActivityBarItem.activeForeground")
                 } else {
                     self.activity_item_foreground("activity", &key, window, cx)
@@ -203,7 +211,7 @@ impl Workbench {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .when(open, |item| {
+                    .when(selected, |item| {
                         item.bg(self.color("modernActivityBarItem.activeBackground"))
                     })
                     .hover(|style| style.bg(self.color("modernActivityBarItem.hoverBackground")))
@@ -227,7 +235,7 @@ impl Workbench {
                         HoverContent::Text(name.to_owned()),
                         hover,
                     ))
-                    .child(self.activity_item_focus_indicator(&key, open, cx))
+                    .child(self.activity_item_focus_indicator(&key, selected, cx))
                     .on_click(cx.listener(move |w, _, window, cx| activate(w, window, cx)))
                     .on_a11y_action(Action::Click, move |_, window, cx| {
                         let _ = entity.update(cx, |w, cx| activate(w, window, cx));
@@ -275,7 +283,13 @@ impl Workbench {
         Some(div().flex().items_center().h(px(height)).child(icon))
     }
 
-    fn module_icon(&self, module: &str, name: &str, size: f32, color: Rgba) -> AnyElement {
+    pub(super) fn module_icon(
+        &self,
+        module: &str,
+        name: &str,
+        size: f32,
+        color: Rgba,
+    ) -> AnyElement {
         if module == ORBIT {
             return svg()
                 .data(include_bytes!(
