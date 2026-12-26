@@ -6,8 +6,8 @@ This report covers the development Strata 0.1.0 package and JDE 0.1.2, build 8, 
 
 | Check | Result | Boundary |
 | --- | --- | --- |
-| Strata Rust tests | 69 passed; 14 live tests excluded from the ordinary run | Real SQLite, protocol, storage, statement gates, SSH fixture and SQL Server wire fixture |
-| PostgreSQL 16 live tests | 5 passed | Disposable local database; transaction failures, values, cancellation and plans |
+| Strata Rust tests | 71 passed, 14 live tests excluded from the ordinary run | Real SQLite, protocol, storage, statement gates, SSH fixture, SQL Server wire fixture and temporal conversions |
+| PostgreSQL 16.14 live tests | 5 passed | Disposable local database covering transaction failures, time zones, fractional seconds, nulls, cancellation and plans |
 | MariaDB 11.8 live tests | 7 passed | Disposable local database; transactional-engine enforcement, implicit transaction loss, plans and cancellation |
 | Verified database TLS | PostgreSQL and MariaDB fixtures passed | Local certificates and explicit trust, not an external production endpoint |
 | Signed module host integration | 2 passed against the final optimized module executable | Actual macOS sandbox, capability refusal, exact SQLite file access and sidecars, transactions and cancellation |

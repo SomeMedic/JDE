@@ -45,6 +45,7 @@ pub(super) struct PartGrid {
     /// Laid out on the first render, when the window size the default part sizes come from is known.
     pub(super) grid: Option<Grid>,
     /// A module navigator replaces the file sidebar without changing its saved visibility.
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
     module_sidebar_visibility: Option<bool>,
     hovered: Option<Sash>,
     hover: Option<(Sash, Task<()>)>,
@@ -142,6 +143,7 @@ impl Workbench {
     /// `isVisible(part)`. The activity bar follows `workbench.activityBar.location` (`isActivityBarHidden`); the port
     /// draws only the default location, so `top` and `bottom` hide it as upstream does from the grid.
     pub(super) fn is_part_visible(&self, part: Part) -> bool {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if part == Part::SideBar && self.strata_navigator_active() {
             return false;
         }
@@ -191,6 +193,7 @@ impl Workbench {
     /// unless the secondary side bar is maximized. Showing another part, or hiding the secondary side bar, leaves its
     /// maximized state first; done when that already showed or hid the part.
     pub(super) fn set_part_hidden(&mut self, part: Part, hidden: bool, cx: &mut Context<Self>) {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if part == Part::SideBar && !hidden && self.part_grid.module_sidebar_visibility.is_some() {
             self.leave_strata_navigator(cx);
         }
@@ -490,9 +493,13 @@ impl Workbench {
     /// Forgets the laid out grid so the next render reads the folder's stored layout.
     pub(super) fn reset_part_grid(&mut self) {
         self.part_grid.grid = None;
-        self.part_grid.module_sidebar_visibility = None;
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        {
+            self.part_grid.module_sidebar_visibility = None;
+        }
     }
 
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
     pub(super) fn restore_module_sidebar(&mut self) {
         if let Some(visible) = self.part_grid.module_sidebar_visibility.take()
             && let Some(grid) = self.part_grid.grid.as_mut()
@@ -533,7 +540,9 @@ impl Workbench {
         }
         let mut workspace = self.workspace_storage.lock().unwrap();
         for part in [Part::SideBar, Part::Panel, Part::AuxiliaryBar] {
-            let visible = if part == Part::SideBar { self.part_grid.module_sidebar_visibility.unwrap_or_else(|| grid.is_visible(part)) } else { grid.is_visible(part) };
+            let visible = grid.is_visible(part);
+            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+            let visible = if part == Part::SideBar { self.part_grid.module_sidebar_visibility.unwrap_or(visible) } else { visible };
             workspace.set(&format!("{STORAGE_PREFIX}{}", hidden_key(part)), (!visible).to_string());
         }
     }
@@ -558,17 +567,14 @@ impl Workbench {
             self.restore_zen_mode(window, cx);
             self.restore_named_layout(window, cx);
         }
-        let module_navigator = self.strata_navigator_active();
-        let grid = self.part_grid.grid.as_mut().expect("laid out above");
-        match (module_navigator, self.part_grid.module_sidebar_visibility) {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        match (self.strata_navigator_active(), self.part_grid.module_sidebar_visibility) {
             (true, None) => {
+                let grid = self.part_grid.grid.as_mut().expect("laid out above");
                 self.part_grid.module_sidebar_visibility = Some(grid.is_visible(Part::SideBar));
                 grid.set_visible(Part::SideBar, false);
             }
-            (false, Some(visible)) => {
-                grid.set_visible(Part::SideBar, visible);
-                self.part_grid.module_sidebar_visibility = None;
-            }
+            (false, Some(_)) => self.restore_module_sidebar(),
             _ => {}
         }
         let grid = self.part_grid.grid.as_ref().expect("laid out above");

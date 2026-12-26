@@ -5,6 +5,7 @@ use crate::{
     },
     model::ConnectionConfig,
     ssh::Tunnel,
+    temporal,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::TryStreamExt;
@@ -495,9 +496,9 @@ fn tds_value(value: &ColumnData<'static>) -> Result<Value, String> {
         };
     }
     macro_rules! temporal {
-        ($ty:ty) => {
+        ($ty:ty, $format:expr) => {
             <$ty>::from_sql(value)
-                .map(|value| value.map_or(Value::Null, |value| Value::String(value.to_string())))
+                .map(|value| value.map_or(Value::Null, |value| Value::String($format(value))))
                 .map_err(|_| "unsupported_column_value".into())
         };
     }
@@ -529,11 +530,13 @@ fn tds_value(value: &ColumnData<'static>) -> Result<Value, String> {
                 .map_or(Value::Null, |v| json!({"base64": STANDARD.encode(v)})))
         }
         ColumnData::DateTime(_) | ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => {
-            temporal!(chrono::NaiveDateTime)
+            temporal!(time::PrimitiveDateTime, temporal::timestamp)
         }
-        ColumnData::Date(_) => temporal!(chrono::NaiveDate),
-        ColumnData::Time(_) => temporal!(chrono::NaiveTime),
-        ColumnData::DateTimeOffset(_) => temporal!(chrono::DateTime<chrono::FixedOffset>),
+        ColumnData::Date(_) => temporal!(time::Date, |date: time::Date| date.to_string()),
+        ColumnData::Time(_) => temporal!(time::Time, temporal::clock),
+        ColumnData::DateTimeOffset(_) => {
+            temporal!(time::OffsetDateTime, temporal::sql_server_offset)
+        }
     }
 }
 
@@ -1221,6 +1224,21 @@ mod tests {
         assert_eq!(transaction_command("COMMIT; DELETE FROM secret"), None);
         assert_eq!(transaction_command("BEGIN delete from secret; END;"), None);
     }
+    #[test]
+    fn tds_timestamp_preserves_the_original_subhour_offset() {
+        use tiberius::ToSql;
+        static WHEN: time::OffsetDateTime =
+            time::macros::datetime!(2024-03-01 0:01:02.1234567 -0:30);
+        assert_eq!(
+            tds_value(&WHEN.to_sql()).unwrap(),
+            json!("2024-03-01 00:01:02.123456700 -00:30")
+        );
+        assert_eq!(
+            tds_value(&ColumnData::DateTimeOffset(None)).unwrap(),
+            Value::Null
+        );
+    }
+
     #[test]
     fn native_values_preserve_null_binary_and_decimal() {
         assert_eq!(

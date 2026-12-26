@@ -13,14 +13,14 @@ jde-module-sdk = { path = "../../native/crates/jde-module-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.43", features = ["bundled", "hooks", "limits", "extra_check", "column_decltype"] }
-sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "mysql", "runtime-tokio", "tls-rustls-ring-webpki", "chrono", "bigdecimal", "json", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "mysql", "runtime-tokio", "tls-rustls-ring-webpki", "time", "bigdecimal", "json", "uuid"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "macros", "sync", "io-util"] }
 futures-util = { version = "0.3", features = ["io"] }
 base64 = "0.22"
-chrono = "0.4"
+time = { version = "0.3.48", features = ["parsing", "formatting", "macros", "large-dates"] }
 bigdecimal = "0.4"
 uuid = { version = "1", features = ["v4"] }
-tiberius = { version = "0.13", default-features = false, features = ["rustls", "chrono", "bigdecimal", "tds73"] }
+tiberius = { version = "0.13", default-features = false, features = ["rustls", "time", "bigdecimal", "tds73"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 oracle = "0.6.3"
 russh = "0.67.1"

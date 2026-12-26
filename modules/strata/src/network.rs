@@ -10,10 +10,10 @@ use crate::{
         validate_query,
     },
     model::ConnectionConfig,
+    temporal,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bigdecimal::BigDecimal;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use futures_util::TryStreamExt;
 use serde_json::{Value, json};
 use sqlparser::{
@@ -38,6 +38,10 @@ use std::{
     ops::ControlFlow,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
+};
+use time::{
+    Date, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset,
+    format_description::well_known::Rfc3339, macros::format_description,
 };
 use tokio::runtime::Runtime;
 use uuid::Uuid;
@@ -66,7 +70,7 @@ impl Drop for Network {
 }
 
 /// A checked server-inferred binary parameter for text, enums and non-finite
-/// SQL values unsupported by chrono/BigDecimal. The original expected OID is
+/// SQL values unsupported by time/BigDecimal. The original expected OID is
 /// retained; ordinary `String` would instead tell PostgreSQL this is TEXT.
 struct PgEncoded {
     value: Option<Vec<u8>>,
@@ -449,15 +453,36 @@ fn parse_parameter<T: std::str::FromStr>(value: &Value) -> Result<Option<T>, Str
         .transpose()
 }
 
-fn timestamp_parameter(value: &Value) -> Result<Option<NaiveDateTime>, String> {
+fn temporal_parameter<T>(
+    value: &Value,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> Result<Option<T>, String> {
     parameter_text(value)?
-        .map(|value| {
-            value
-                .parse()
-                .or_else(|_| NaiveDateTime::parse_from_str(&value, "%Y-%m-%d %H:%M:%S%.f"))
-                .map_err(|_| "parameter_type_mismatch".into())
-        })
+        .map(|value| parse(&value).ok_or_else(|| "parameter_type_mismatch".to_owned()))
         .transpose()
+}
+
+fn parse_date(s: &str) -> Option<Date> {
+    Date::parse(s, format_description!("[year]-[month]-[day]")).ok()
+}
+
+fn parse_time(s: &str) -> Option<Time> {
+    Time::parse(
+        s,
+        format_description!("[hour]:[minute][optional [:[second][optional [.[subsecond]]]]]"),
+    )
+    .ok()
+}
+
+fn parse_timestamp(s: &str) -> Option<PrimitiveDateTime> {
+    let (date, time) = s.split_once([' ', 'T'])?;
+    Some(parse_date(date)?.with_time(parse_time(time)?))
+}
+
+fn parse_timestamptz(s: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(s, &Rfc3339)
+        .ok()?
+        .checked_to_offset(UtcOffset::UTC)
 }
 
 // Bind according to the server's Parse metadata. In particular NULL and decimal
@@ -488,10 +513,10 @@ fn bind_pg<'q>(
             "NUMERIC" => query.bind(parse_parameter::<BigDecimal>(value)?),
             "UUID" => query.bind(parse_parameter::<Uuid>(value)?),
             "JSON" | "JSONB" => query.bind(parse_parameter::<Value>(value)?),
-            "DATE" => query.bind(parse_parameter::<NaiveDate>(value)?),
-            "TIME" => query.bind(parse_parameter::<NaiveTime>(value)?),
-            "TIMESTAMP" => query.bind(timestamp_parameter(value)?),
-            "TIMESTAMPTZ" => query.bind(parse_parameter::<DateTime<Utc>>(value)?),
+            "DATE" => query.bind(temporal_parameter(value, parse_date)?),
+            "TIME" => query.bind(temporal_parameter(value, parse_time)?),
+            "TIMESTAMP" => query.bind(temporal_parameter(value, parse_timestamp)?),
+            "TIMESTAMPTZ" => query.bind(temporal_parameter(value, parse_timestamptz)?),
             "BYTEA" => {
                 let bytes = if value.is_object() {
                     binary_parameter(value)?
@@ -547,7 +572,7 @@ fn pg_value(row: &PgRow, index: usize) -> Result<Value, String> {
         return Ok(Value::Null);
     }
     let info = row.columns()[index].type_info();
-    // chrono/BigDecimal intentionally exclude PostgreSQL's non-finite sentinels.
+    // time/BigDecimal intentionally exclude PostgreSQL's non-finite sentinels.
     // Preserve those SQL values as text rather than turning a whole grid into a
     // decoding failure or a misleading null.
     if let Some(value) = pg_non_finite(
@@ -591,25 +616,20 @@ fn pg_value(row: &PgRow, index: usize) -> Result<Value, String> {
         ),
         "JSON" | "JSONB" => json!({"json":row.try_get::<Value, _>(index).map_err(database_error)?}),
         "DATE" => json!(
-            row.try_get::<NaiveDate, _>(index)
+            row.try_get::<Date, _>(index)
                 .map_err(database_error)?
                 .to_string()
         ),
-        "TIME" => json!(
-            row.try_get::<NaiveTime, _>(index)
-                .map_err(database_error)?
-                .to_string()
-        ),
-        "TIMESTAMP" => json!(
-            row.try_get::<NaiveDateTime, _>(index)
-                .map_err(database_error)?
-                .to_string()
-        ),
-        "TIMESTAMPTZ" => json!(
-            row.try_get::<DateTime<Utc>, _>(index)
-                .map_err(database_error)?
-                .to_rfc3339()
-        ),
+        "TIME" => Value::String(temporal::clock(row.try_get(index).map_err(database_error)?)),
+        "TIMESTAMP" => Value::String(temporal::timestamp(
+            row.try_get(index).map_err(database_error)?,
+        )),
+        "TIMESTAMPTZ" => {
+            // SQLx decodes the wire instant at UTC. Keep the same explicit
+            // offset and fraction precision as the grid's prepared input.
+            let t: OffsetDateTime = row.try_get(index).map_err(database_error)?;
+            Value::String(format!("{}T{}+00:00", t.date(), temporal::clock(t.time())))
+        }
         "BYTEA" => binary_value(
             row.try_get::<Vec<u8>, _>(index).map_err(database_error)?,
             "base64",

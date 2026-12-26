@@ -233,13 +233,32 @@ fn typed_values_preserve_decimal_and_large_identifier_precision() {
     assert!(parameter_text(&json!({"nested":"value"})).is_err());
     assert_eq!(float_value(f64::INFINITY), json!("inf"));
     assert_eq!(
-        timestamp_parameter(&json!("2026-03-19 12:34:56.123"))
+        temporal_parameter(&json!("2026-03-19 12:34:56.123"), parse_timestamp)
             .unwrap()
-            .unwrap()
-            .to_string(),
-        "2026-03-19 12:34:56.123"
+            .map(temporal::timestamp)
+            .as_deref(),
+        Some("2026-03-19 12:34:56.123")
     );
-    assert_eq!(timestamp_parameter(&Value::Null).unwrap(), None);
+    assert_eq!(
+        temporal_parameter(&Value::Null, parse_timestamp).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn temporal_values_preserve_precision_and_validate_offsets() {
+    assert_eq!(temporal::clock(parse_time("07:08").unwrap()), "07:08:00");
+    assert_eq!(
+        temporal::clock(parse_time("07:08:09.000001").unwrap()),
+        "07:08:09.000001"
+    );
+    assert_eq!(
+        parse_timestamptz("2024-03-01T00:01:02.123456+05:30"),
+        parse_timestamptz("2024-02-29T18:31:02.123456Z")
+    );
+    assert!(parse_timestamp("2023-02-29T01:02:03").is_none());
+    assert!(parse_timestamptz("2024-03-01T00:01:02+25:30").is_none());
+    assert!(temporal_parameter(&json!("24:01:02"), parse_time).is_err());
 }
 
 #[test]
@@ -379,6 +398,28 @@ fn postgres_real_prepared_values_transactions_limits_and_cancellation() {
         json!({"json":{"quoted":"'; DROP TABLE ignored; --"}})
     );
     assert_eq!(result.rows[0][5], Value::Null);
+    let dates = driver
+        .query(
+            "SELECT $1::time, $2::timestamptz, $3::timestamp, $4::timestamptz",
+            &[
+                json!("01:02:03.000001"),
+                json!("2024-03-01T00:01:02.123456+05:30"),
+                json!("1969-12-31T23:59:59"),
+                Value::Null,
+            ],
+            10,
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(
+        dates.rows[0],
+        vec![
+            json!("01:02:03.000001"),
+            json!("2024-02-29T18:31:02.123456+00:00"),
+            json!("1969-12-31 23:59:59"),
+            Value::Null
+        ]
+    );
     let distinct = driver
         .query("SELECT NULL::jsonb, 'null'::jsonb", &[], 10, &cancel)
         .unwrap();
