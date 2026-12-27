@@ -223,6 +223,7 @@ pub(super) fn update_values<T: Serialize + DeserializeOwned>(
 ) -> Reply<()> {
     // Lock the module directory across read-modify-write, including across windows.
     dir.try_lock().map_err(|_| "busy")?;
+    let _lock = crate::FileLock(dir);
     let mut values = load(dir, name)?;
     update(&mut values)?;
     let bytes = serde_json::to_vec(&values).map_err(|_| FAILED)?;

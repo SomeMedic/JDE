@@ -80,14 +80,14 @@ pub struct Manager {
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Debug)]
-struct FileLock(File);
+struct FileLock<F: std::borrow::Borrow<File> = File>(F);
 
-impl Drop for FileLock {
+impl<F: std::borrow::Borrow<File>> Drop for FileLock<F> {
     fn drop(&mut self) {
         // A concurrent process spawn can inherit this open file description
         // before exec closes its descriptor. Closing our File alone would leave
         // the lock held by that copy after this transaction has finished.
-        let _ = self.0.unlock();
+        let _ = self.0.borrow().unlock();
     }
 }
 

@@ -196,6 +196,30 @@ fn paths_cannot_follow_links_or_modify_the_profile() {
 }
 
 #[test]
+fn storage_unlocks_after_each_update_even_with_an_inherited_descriptor() {
+    let (_tmp, root, _) = fixture();
+    let other = files::module_dir(&root, "orbit").unwrap();
+    let cancel = AtomicBool::new(false);
+    for outcome in [Ok(()), Err(LIMIT.to_owned())] {
+        let dir = files::module_dir(&root, "orbit").unwrap();
+        // Keep the open file description alive as a child can between fork and exec.
+        let inherited = dir.try_clone().unwrap();
+        let result = files::update_values::<Value>(&dir, "storage.json", &cancel, |_| {
+            assert!(matches!(
+                other.try_lock(),
+                Err(fs::TryLockError::WouldBlock)
+            ));
+            outcome.clone()
+        });
+        assert_eq!(result, outcome);
+        drop(dir);
+        other.try_lock().unwrap();
+        other.unlock().unwrap();
+        drop(inherited);
+    }
+}
+
+#[test]
 fn storage_is_isolated_and_updated_atomically_in_restricted_mode() {
     let (tmp, root, project) = fixture();
     let load = || Request::Load {
