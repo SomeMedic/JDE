@@ -1,4 +1,4 @@
-//! Explicit native file selection and navigation for Strata. The module cannot
+//! Explicit native file selection and navigation for Kepler. The module cannot
 //! grant itself arbitrary paths or change the user's persistent window layout.
 use super::{ModuleContext, Workbench, manager::STRATA, rail, tr};
 use ::jde_modules::{
@@ -144,7 +144,7 @@ impl Workbench {
                         if result.is_err() {
                             let _ = w.update(cx, |w, cx| {
                                 if context.matches(w) {
-                                    w.notify_error(tr("Could not revoke file access. Strata has been stopped; review its permissions before reopening it.", "Не удалось отозвать доступ к файлам. Strata остановлена; проверьте разрешения перед повторным открытием."));
+                                    w.notify_error(tr("Could not revoke file access. Kepler has been stopped; review its permissions before reopening it.", "Не удалось отозвать доступ к файлам. Kepler остановлена; проверьте разрешения перед повторным открытием."));
                                     cx.notify();
                                 }
                             });
@@ -159,7 +159,7 @@ impl Workbench {
                         }).unwrap_or(true);
                         if done { return; }
                     }
-                    let _ = w.update(cx, |w, cx| { if context.matches(w) { w.notify_error(tr("Strata could not restart. Close its tab and reopen it.", "Не удалось перезапустить Strata. Закройте вкладку и откройте её снова.")); cx.notify(); } });
+                    let _ = w.update(cx, |w, cx| { if context.matches(w) { w.notify_error(tr("Kepler could not restart. Close its tab and reopen it.", "Не удалось перезапустить Kepler. Закройте вкладку и откройте её снова.")); cx.notify(); } });
                 }).detach();
             }
             "strata_pick_file" => {
@@ -180,20 +180,20 @@ impl Workbench {
                 let purpose = message["purpose"].as_str().unwrap_or_default().to_owned();
                 let title = match kind {
                     LocalFileKind::SqliteWrite => tr(
-                        "Allow Strata to Modify This SQLite Database",
-                        "Разрешить Strata изменять эту базу SQLite",
+                        "Allow Kepler to Modify This SQLite Database",
+                        "Разрешить Kepler изменять эту базу SQLite",
                     ),
                     LocalFileKind::SqliteRead => tr(
-                        "Allow Strata to Read This SQLite Database",
-                        "Разрешить Strata читать эту базу SQLite",
+                        "Allow Kepler to Read This SQLite Database",
+                        "Разрешить Kepler читать эту базу SQLite",
                     ),
                     LocalFileKind::OracleClient => tr(
                         "Choose the Oracle Instant Client Folder",
                         "Выберите папку Oracle Instant Client",
                     ),
                     LocalFileKind::ReadFile => tr(
-                        "Choose a Certificate or Private Key for Strata",
-                        "Выберите сертификат или закрытый ключ для Strata",
+                        "Choose a Certificate or Private Key for Kepler",
+                        "Выберите сертификат или закрытый ключ для Kepler",
                     ),
                 };
                 let directory = kind == LocalFileKind::OracleClient;

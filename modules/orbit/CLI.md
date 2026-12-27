@@ -1,15 +1,17 @@
-# Orbit CLI
+# Voyager CLI
 
-`orbit-run` runs a reviewed local Postman v2.1 HTTP collection from a terminal or CI job. The runner uses Orbit's HTTP client and script runtime without opening JDE, reading an editor profile or signing into a service.
+`voyager-run` runs a reviewed local Postman v2.1 HTTP collection from a terminal or CI job. The runner uses Voyager's HTTP client and script runtime without opening JDE, reading an editor profile or signing into a service.
+
+The earlier `orbit-run` Cargo target remains available for scripts. Older GitHub releases use that name for the download as well.
 
 ## Run a collection
 
-On an Apple silicon Mac, download `orbit-run-macos-arm64` and `orbit-run-macos-arm64.sha256` from the same [JDE release](https://github.com/SomeMedic/JDE/releases/tag/v0.1.0). In the download directory, run `shasum -a 256 -c orbit-run-macos-arm64.sha256`. Continue only if it reports OK. Run `chmod +x orbit-run-macos-arm64` and `./orbit-run-macos-arm64 --help`. Use that path in place of `orbit-run` below. The binary has an ad hoc signature and lacks Apple notarization.
+For JDE 0.1.5 and later on an Apple silicon Mac, download `voyager-run-macos-arm64` and `voyager-run-macos-arm64.sha256` from the same [JDE release](https://github.com/SomeMedic/JDE/releases). In the download directory, run `shasum -a 256 -c voyager-run-macos-arm64.sha256`. Continue only if it reports OK. Run `chmod +x voyager-run-macos-arm64` and `./voyager-run-macos-arm64 --help`. Use that path in place of `voyager-run` below. The binary has an ad hoc signature and lacks Apple notarization.
 
-Alternatively, build from the Orbit module directory with `cargo build --locked --release --bin orbit-run`. The binary is in the Cargo target directory under `release/orbit-run`.
+Alternatively, build from the Voyager module directory with `cargo build --locked --release --bin voyager-run`. The binary is in the Cargo target directory under `release/voyager-run`.
 
 ```sh
-orbit-run smoke.postman_collection.json \
+voyager-run smoke.postman_collection.json \
   --origin https://api.example.test \
   --folder Smoke \
   --environment staging.postman_environment.json \
@@ -42,7 +44,7 @@ The nearest request, folder or collection helper supplies authentication. Choose
 
 ## Scripts and reports
 
-For each phase, scripts run from collection through enclosing folders to request. Orbit supports its local `pm` API including assertions, scope updates, `pm.execution.skipRequest()` and `pm.execution.setNextRequest()`. Approved scripts can read supplied variables and responses and send data to the permitted origin through requests. Review scripts before exposing secrets. Orbit disables events in its Postman exports, so explicitly review and enable the desired events in your local file before passing `--allow-scripts`.
+For each phase, scripts run from collection through enclosing folders to request. Voyager supports its local `pm` API including assertions, scope updates, `pm.execution.skipRequest()` and `pm.execution.setNextRequest()`. Approved scripts can read supplied variables and responses and send data to the permitted origin through requests. Review scripts before exposing secrets. Voyager disables events in its Postman exports, so explicitly review and enable the desired events in your local file before passing `--allow-scripts`.
 
 The default JSON report contains a `results` array with one-based iteration and request numbers in depth-first order within the selected scope. Each entry includes HTTP status, elapsed milliseconds, assertion counts, skip state and a fixed error category. JUnit emits one test case per execution. HTML shows summary counts and a table that works offline. All three omit request names, URLs, payloads, response text, variable values, script output and assertion messages. A skipped request sends nothing and can still fail an assertion. Input errors always return a JSON diagnostic with exit code 2.
 
@@ -52,4 +54,4 @@ The default JSON report contains a `results` array with one-based iteration and 
 | 1 | At least one request or assertion failed, including a rejected runtime destination. |
 | 2 | Invalid arguments, input, unsupported collection or missing script consent. |
 
-The file and iteration options follow [Newman](https://github.com/postmanlabs/newman). The use of a process exit status plus a machine-readable report follows the [Hurl test workflow](https://hurl.dev/docs/manual.html). Orbit accepts only local input files and requires one explicit origin.
+The file and iteration options follow [Newman](https://github.com/postmanlabs/newman). The use of a process exit status plus a machine-readable report follows the [Hurl test workflow](https://hurl.dev/docs/manual.html). Voyager accepts only local input files and requires one explicit origin.

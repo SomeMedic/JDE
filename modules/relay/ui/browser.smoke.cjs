@@ -9,7 +9,7 @@ const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'jde-relay-browser-'));
 const screenshotDir = process.env.RELAY_SCREENSHOT_DIR;
 const distribution = values => { const sorted = values.slice().sort((a, b) => a - b); return { min: sorted[0], median: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * .95) - 1)], max: sorted.at(-1), samples: sorted.length }; };
-const html = read('index.html').replace('<!--CSP-->', '').replace('<!--LOGO-->', fs.readFileSync(path.join(__dirname, '../assets/relay-mark.svg'), 'utf8')).replace('<!--STYLE-->', '<style>' + read('style.css') + '\n:root { --vscode-font-family: "JDE Halo Sans", system-ui, sans-serif; --vscode-font-size: 14px; --vscode-editor-font-family: "JDE Halo Mono", monospace; }</style>').replace('<!--MODEL-->', '<script>' + read('model.js') + '</script>').replace('<!--SCRIPT-->', '<script>' + read('app.js') + '</script>');
+const html = read('index.html').replace('<!--CSP-->', '').replace('<!--LOGO-->', fs.readFileSync(path.join(__dirname, '../../../port/preview/icons/pebble/relay.svg'), 'utf8')).replace('<!--STYLE-->', '<style>' + read('style.css') + '\n:root { --vscode-font-family: "JDE Halo Sans", system-ui, sans-serif; --vscode-font-size: 14px; --vscode-editor-font-family: "JDE Halo Mono", monospace; }</style>').replace('<!--MODEL-->', '<script>' + read('model.js') + '</script>').replace('<!--SCRIPT-->', '<script>' + read('app.js') + '</script>');
 fs.writeFileSync(path.join(temporary, 'index.html'), html);
 
 (async () => {
@@ -31,12 +31,12 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
             const patch = 'diff --git a/file.rs b/file.rs\n--- a/file.rs\n+++ b/file.rs\n@@ -1,10000 +1,10000 @@\n' + Array.from({ length: 10000 }, (_, i) => '-old-' + i + '\n+new-' + i).join('\n') + '\n';
             const records = Array.from({ length: 20000 }, (_, i) => ({ path: i ? 'src/file-' + i + '.rs' : '<img src=x onerror=alert(1)>.rs', indexStatus: 'M', worktreeStatus: 'M', staged: true, unstaged: true }));
             records[1].path = 'art/planet.png';
-            const state = args => ({ initialized: true, repository: { path: '.', name: 'Relay Fixture', branch: 'main', ahead: 2, behind: 0, ...window.fixture.repository }, repositories: [{ path: '.', name: 'Relay Fixture' }], files: args.conflictsOnly ? [{ path: 'src/conflict.rs', conflict: true, indexStatus: 'U', worktreeStatus: 'U' }] : records.slice(args.offset || 0, (args.offset || 0) + (args.limit || 500)).map(value => window.fixture.allUnstaged ? { ...value, staged: false, indexStatus: ' ' } : value), total: args.conflictsOnly ? 1 : records.length, totalAll: records.length, stagedTotal: window.fixture.globalStaged, conflictTotal: window.fixture.globalConflicts, hasMore: args.conflictsOnly ? false : (args.offset || 0) + (args.limit || 500) < records.length, branches: [{ name: 'main', current: true }, { name: 'feature', current: false }], remotes: [{ name: 'origin', url: 'https://github.com/example/relay.git' }] });
+            const state = args => ({ initialized: true, repository: { path: '.', name: 'Apollo Fixture', branch: 'main', ahead: 2, behind: 0, ...window.fixture.repository }, repositories: [{ path: '.', name: 'Apollo Fixture' }], files: args.conflictsOnly ? [{ path: 'src/conflict.rs', conflict: true, indexStatus: 'U', worktreeStatus: 'U' }] : records.slice(args.offset || 0, (args.offset || 0) + (args.limit || 500)).map(value => window.fixture.allUnstaged ? { ...value, staged: false, indexStatus: ' ' } : value), total: args.conflictsOnly ? 1 : records.length, totalAll: records.length, stagedTotal: window.fixture.globalStaged, conflictTotal: window.fixture.globalConflicts, hasMore: args.conflictsOnly ? false : (args.offset || 0) + (args.limit || 500) < records.length, branches: [{ name: 'main', current: true }, { name: 'feature', current: false }], remotes: [{ name: 'origin', url: 'https://github.com/example/relay.git' }] });
             window.fixture.pushStatus = () => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'state', state: state({}) } }));
             const reply = (message, result, error) => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'response', id: message.id, ok: !error, result, error } }));
             window.acquireVsCodeApi = () => ({ getState: () => ({}), setState: value => { window.fixture.viewState = value; }, postMessage: message => {
                 window.fixture.messages.push(message);
-                if (message.action === 'ready') { setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'state', locale: 'ru', state: { initialized: false, repository: { path: '.', name: 'Relay Fixture', branch: 'main' }, files: [], drafts: { '.': { summary: 'Восстановленный черновик', description: '', coauthors: '' } }, preferences: { diffMode: 'unified' } } } })), 0); return; }
+                if (message.action === 'ready') { setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'state', locale: 'ru', state: { initialized: false, repository: { path: '.', name: 'Apollo Fixture', branch: 'main' }, files: [], drafts: { '.': { summary: 'Восстановленный черновик', description: '', coauthors: '' } }, preferences: { diffMode: 'unified' } } } })), 0); return; }
                 if (message.action === 'persist') { window.fixture.saved = message.state; return; }
                 if (message.action !== 'relay') return;
                 const op = message.operation, args = message.args || {};
@@ -74,7 +74,7 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         const alternateRepository = { path: 'registered/another-project', name: 'Registered Project With a Long Distinct Name', branch: 'feature/' + 'long-operation-scope/'.repeat(12) };
         await page.evaluate(value => { window.fixture.repository = value; window.fixture.pushStatus(); }, alternateRepository);
         const scope = page.locator('.repository-context');
-        assert.equal(await scope.count(), 1, 'toolbar does not show the active Relay operation scope');
+        assert.equal(await scope.count(), 1, 'toolbar does not show the active Apollo operation scope');
         assert.ok((await scope.innerText()).includes(alternateRepository.name), 'active repository is hidden behind native workspace chrome');
         assert.equal(await scope.getAttribute('title'), alternateRepository.name + ' · ' + alternateRepository.branch);
         assert.ok((await scope.getAttribute('aria-label')).includes(alternateRepository.branch), 'full operation scope is missing from accessible name');
@@ -212,7 +212,7 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.getByRole('tab', { name: /^Изменения/ }).click(); await page.waitForSelector('.code-row.changed');
         await page.waitForTimeout(120);
         assert.equal(await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'commit_files').length), detailReadsBeforeLeaving, 'stale history response selected a commit after leaving History');
-        await contextAction('Настройки Relay');
+        await contextAction('Настройки Apollo');
         await page.waitForSelector('dialog[open]');
         const theme = page.getByRole('combobox', { name: 'Оформление', exact: true });
         for (const name of ['moon', 'eclipse', 'sea', 'frost', 'pine']) {
@@ -282,12 +282,12 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         assert.deepEqual(errors, [], 'browser runtime errors');
         assert.deepEqual(externalRequests, [], 'offline UI made an external network request');
         const unconnected = await browser.newPage(); await unconnected.goto(pathToFileURL(path.join(temporary, 'index.html')).href);
-        assert.equal(await unconnected.getByRole('heading', { name: 'Relay Runs Inside JDE' }).count(), 1);
+        assert.equal(await unconnected.getByRole('heading', { name: 'Apollo Runs Inside JDE' }).count(), 1);
         assert.equal(await unconnected.locator('.file-row').count(), 0, 'unconnected view invented a repository');
         assert.equal(await unconnected.locator('.empty').evaluate(node => [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim() === '0').length), 0, 'offline empty state rendered a stray numeric zero');
         await unconnected.close();
         if (screenshotDir) fs.writeFileSync(path.join(screenshotDir, 'measurements.json'), JSON.stringify(measurements, null, 2));
-        console.log('Relay browser smoke passed: integrated shell, RU/EN, 5 themes, host fonts12–18px, draft/error recovery, serialized RPC, hostile text,20k diff rows, raster diff, history pagination/isolation, keyboard,5 viewport sizes.');
+        console.log('Apollo browser smoke passed: integrated shell, RU/EN, 5 themes, host fonts12–18px, draft/error recovery, serialized RPC, hostile text,20k diff rows, raster diff, history pagination/isolation, keyboard,5 viewport sizes.');
         console.log(JSON.stringify(measurements));
     } finally { await browser?.close(); fs.rmSync(temporary, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

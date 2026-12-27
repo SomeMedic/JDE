@@ -73,5 +73,5 @@ const {request,library,prepare,safeRequest,safeCollection,actualAuth,run,receive
     assert.equal(saved.history.length,1);
     assert.equal(saved.history[0].request.examples,undefined);
     assert(!JSON.stringify(saved).includes('private-'));
-    console.log('Orbit auth preparation, inheritance, redaction and history passed.');
+    console.log('Voyager auth preparation, inheritance, redaction and history passed.');
 })().catch(err=>{console.error(err);process.exitCode=1;});

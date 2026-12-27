@@ -333,7 +333,7 @@ fn headers(req: &Value) -> Result<HeaderMap> {
                     | "te"
                     | "trailer"
             ) {
-                return Err("Remove connection and framing headers managed by Orbit".into());
+                return Err("Remove connection and framing headers managed by Voyager".into());
             }
             let mut field = value(text)?;
             field.set_sensitive(true);

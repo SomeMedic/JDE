@@ -60,7 +60,7 @@ module.exports = async function live(browser, binary) {
                 }
                 send({type:'reply', id:frame.id, result:{Ok:result}});
             }
-            if (!finished) throw Error('Orbit stopped before the request finished');
+            if (!finished) throw Error('Voyager stopped before the request finished');
         };
         const exercise = async () => {
             await page.locator('.welcome .bare').click();
@@ -153,7 +153,7 @@ module.exports = async function live(browser, binary) {
         };
         send({type:'hello',protocol:1,permissions:manifest.permissions});
         await Promise.race([relay(), exercise()]);
-        console.log('Embedded Orbit UI → Rust HTTP, cookies, script consent, local mock, performance and cancellation: OK');
+        console.log('Embedded Voyager UI → Rust HTTP, cookies, script consent, local mock, performance and cancellation: OK');
     } finally {
         finished = true;
         child.stdin.end();

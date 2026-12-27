@@ -1,4 +1,4 @@
-// Exercise Orbit's actual request compiler in an offline JS context without
+// Exercise Voyager's actual request compiler in an offline JS context without
 // a native bridge, browser binaries, user data or network access.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -66,4 +66,4 @@ assert.ok(Number.isFinite(Date.parse(body.date)));
 assert.ok(Math.abs(body.lat) <= 90 && Math.abs(body.lon) <= 180);
 assert.equal(typeof body.active,'boolean');
 assert.match(body.url,/^https:\/\/[a-z]+\d+\.example\.test$/);
-console.log('Orbit request compiler checked ' + names.length + ' dynamic names, masking, URL, query, headers and body');
+console.log('Voyager request compiler checked ' + names.length + ' dynamic names, masking, URL, query, headers and body');

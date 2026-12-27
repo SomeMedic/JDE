@@ -1,4 +1,6 @@
-# Strata Preview Verification
+# Kepler Preview Verification
+
+This report records checks run under the previous module name. See the [module guide](README.md) for current installation instructions.
 
 This report covers the development Strata 0.1.0 package and JDE 0.1.2, build 8, on macOS with Apple Silicon. It describes local evidence, rather than a published release or universal compatibility certification. The installed JDE release and its profile were not replaced.
 

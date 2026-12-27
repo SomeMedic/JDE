@@ -1,4 +1,4 @@
-// Orbit is a local editor. Only the module can execute requests or write to a profile.
+// Voyager is a local editor. Only the module can execute requests or write to a profile.
 (() => {
 'use strict';
 
@@ -309,7 +309,7 @@ function mascot(time) {
 }
 function welcome() {
     return box('welcome', box('sky', document.querySelector('#welcome').content.cloneNode(true), mascot(420)),
-        el('h1', '', 'JDE ', span('mint', 'Orbit')),
+        el('h1', '', 'JDE ', span('mint', 'Voyager')),
         hint(t('Отправьте первый запрос или импортируйте коллекцию.', 'Send your first request or import a collection.')),
         line(button(nameOf({}), newRequest, 'primary', 'add'), button(t('Импортировать', 'Import'), importDialog, 'soft', 'cloud-download')),
         button(t('Открыть пример Kepler API','Explore the Kepler API sample'), sample, 'bare', 'layers'));
@@ -448,7 +448,7 @@ function toolbar() {
     libraryPanel.setAttribute('aria-label',label);
     const env = labelled(button([span('dot mint'),span('truncate',currentEnv().name),icon('chevron-down',13)],
         event => environmentMenu(event.currentTarget),'env'),envLabel() + ' · ' + currentEnv().name);
-    const settingsButton = tool('settings',t('Настройки Orbit','Orbit Settings'),() => navigate('settings'));
+    const settingsButton = tool('settings',t('Настройки Voyager','Voyager Settings'),() => navigate('settings'));
     if (page === 'settings') settingsButton.setAttribute('aria-current','page');
     const bar = el('nav','line topbar',
         trigger,libraryPanel,
@@ -456,14 +456,14 @@ function toolbar() {
         nav('mock',protocolGlyph('mock'),mockLabel(),() => navigate('mock'),mock.id && span('dot mint')),
         space(),nav('import','desktop-download',t('Импорт','Import'),importDialog),
         nav('new','add',nameOf({}),newRequest),span('divider'),env,settingsButton);
-    bar.setAttribute('aria-label','Orbit');
+    bar.setAttribute('aria-label','Voyager');
     return bar;
 }
 function render() {
     closeLibrary();
     const actions = [];
     if (!['request','welcome'].includes(page) && !documents.length)
-        actions.push(button('Orbit',() => navigate('welcome'),'bare mint','orbit'));
+        actions.push(button('Voyager',() => navigate('welcome'),'bare mint','orbit'));
     if (documents.length && (page !== 'request' || documents.length > 1)) {
         actions.push(box('open-tabs', documents.map(d => box('line doc' + (active === d && page === 'request' ? ' sel' : ''),
             button([method(d.r), span('truncate',nameOf(d.r)), d.dirty && span('dot')], () => { active = d; navigate('request'); }, 'bare'),
@@ -479,7 +479,7 @@ function render() {
 }
 function grouped(c) {
     // Keep sibling order, same-named folders, literal slashes and empty folders.
-    // Plain folder paths remain supported for requests created in Orbit.
+    // Plain folder paths remain supported for requests created in Voyager.
     const root = {children:[],path:''}, byId = new Map([['',root]]), paths = new Map();
     const insert = (parent,folder) => {
         const path = parent.path ? parent.path + '/' + folder.name : folder.name;
@@ -767,7 +767,7 @@ function editor() {
         try { openRequest(fromCurl(pasted),null,true); } catch (e) { notify(e.message); }
     };
     const trail = c ? [icon('layers'),button(c.name,() => navigate('collection',c),'bare truncate'),
-        r.folder && span('truncate','›  ' + r.folder),span('truncate','›  ' + nameOf(r))] : [labelled(button(icon('orbit',22),() => navigate('welcome'),'brand'),'Orbit'),span('truncate',r.name || nameOf(r))];
+        r.folder && span('truncate','›  ' + r.folder),span('truncate','›  ' + nameOf(r))] : [labelled(button(icon('orbit',22),() => navigate('welcome'),'brand'),'Voyager'),span('truncate',r.name || nameOf(r))];
     const more = anchor => popup(anchor,
         choice(t('Дублировать','Duplicate'), () => openRequest(r,c,true),false,'copy'),
         choice(t('Экспорт','Export'), () => exportDialog(c || {...library(nameOf(r)), requests:[r]}),false,'export'),
@@ -881,7 +881,7 @@ function pickFile(fn) {
     file.click();
 }
 const mqttExamples = {
-    mqttConnectProperties:'{"sessionExpiryInterval":60,"receiveMaximum":16,"userProperties":{"app":"Orbit"}}',
+    mqttConnectProperties:'{"sessionExpiryInterval":60,"receiveMaximum":16,"userProperties":{"app":"Voyager"}}',
     mqttProperties:'{"contentType":"text/plain","responseTopic":"reply","messageExpiryInterval":30,"correlationData":"AQ==","userProperties":[["key","value"]]}',
     mqttWill:'{"topic":"status","body":"offline","qos":1,"retain":true}'
 };
@@ -1136,8 +1136,8 @@ function orbitCookieManager() {
     closeDialog();
     dialog.className = 'wide';
     dialog.append(line(el('h2','',t('Cookie сеанса','Session Cookies')),space(),tool('close',t('Закрыть','Close'),closeDialog)),
-        hint(t('Cookie удаляются по истечении срока действия или при завершении сеанса Orbit. Значения скрыты.',
-            'Cookies expire automatically or when the Orbit session ends. Values are hidden.')),
+        hint(t('Cookie удаляются по истечении срока действия или при завершении сеанса Voyager. Значения скрыты.',
+            'Cookies expire automatically or when the Voyager session ends. Values are hidden.')),
         box('orbit-cookies',hint(t('Загрузка…','Loading…'))));
     dialog.showModal();
     post('cookies',{operation:'list'});
@@ -1213,7 +1213,7 @@ function mcpElicit(session,message) {
     }));
 }
 // A server can supply arbitrary argument names, defaults and URI templates.
-// Escape placeholders before the normal Orbit {{variable}} expansion pass.
+// Escape placeholders before the normal Voyager {{variable}} expansion pass.
 const mcpBody = rpc => JSON.stringify(rpc,null,2).replaceAll('{{','\\u007b\\u007b');
 function mcpArgs(schema,complete) {
     const node = box('field'), controls = new Map();
@@ -1444,7 +1444,7 @@ function schemaRequest(d) {
         r.method = 'POST';
         let ref = 'kind name';
         for (let i = 0; i < 9; i++) ref = 'kind name ofType { ' + ref + ' }';
-        r.body = 'query OrbitSchema { __schema { queryType { name } mutationType { name } subscriptionType { name } ' +
+        r.body = 'query VoyagerSchema { __schema { queryType { name } mutationType { name } subscriptionType { name } ' +
             'types { name kind fields { name description args { ...Input } type { ...Ref } } ' +
             'inputFields { ...Input } enumValues { name } } } }\n' +
             'fragment Input on __InputValue { name defaultValue type { ...Ref } }\nfragment Ref on __Type { ' + ref + ' }';
@@ -2294,7 +2294,7 @@ function settings() {
         timeout.value = prefs.timeoutMs;
         saveState();
     };
-    return box('page settings',title('settings',t('Настройки Orbit','Orbit Settings'),profile,
+    return box('page settings',title('settings',t('Настройки Voyager','Voyager Settings'),profile,
         button(t('Сбросить','Reset'), () => { state.settings = {...defaults}; saveState(); render(); },'soft','refresh')),
         heading(t('Запросы','Requests')),
         setting(t('Время ожидания, мс','Timeout, ms'),t('Прервать запрос без ответа.','Cancel if the service takes too long.'), timeout),
@@ -2375,8 +2375,8 @@ function scriptEditor(owner, shared=false) {
             return;
         }
         modal(t('Разрешить скрипты?','Allow Scripts?'),[
-            hint(t('Проверьте код обеих вкладок. Скрипты читают переменные и ответ, могут менять параметры запроса. Разрешение действует до правки кода или закрытия Orbit.',
-                'Review both scripts. They can read variables and responses and change request data. Access ends when the code changes or Orbit closes.')),
+            hint(t('Проверьте код обеих вкладок. Скрипты читают переменные и ответ, могут менять параметры запроса. Разрешение действует до правки кода или закрытия Voyager.',
+                'Review both scripts. They can read variables and responses and change request data. Access ends when the code changes or Voyager closes.')),
             ...['preScript','postScript'].filter(key=>owner[key]).map(key=>el('pre','sample',owner[key]))
         ],t('Разрешить в этой сессии','Allow for This Session'),()=>{
             approvals.set(owner.id,JSON.stringify([owner.preScript,owner.postScript]));
@@ -2386,7 +2386,7 @@ function scriptEditor(owner, shared=false) {
     const refresh = () => {
         enable.disabled = !hasScripts(owner);
         enable.textContent = approved(owner)? t('Выключить','Disable') : t('Включить','Enable');
-        info.textContent = approved(owner)? t('Включены до закрытия Orbit','Enabled for this session') : t('Скрипты выключены','Scripts disabled');
+        info.textContent = approved(owner)? t('Включены до закрытия Voyager','Enabled for this session') : t('Скрипты выключены','Scripts disabled');
     };
     const info = span('muted','');
     const paint = () => {
@@ -3468,7 +3468,7 @@ function exportReport(job) {
         durationMs:job.ended - job.started,iterations:job.repeat,delayMs:job.delay,planned:job.total,
         completed:results.length,passed:job.passed,failed:results.length - job.passed - skipped,skipped,stopped:job.stopRequested,results
     };
-    exportJSON('orbit-run.json',report);
+    exportJSON('voyager-run.json',report);
 }
 function startRunner(c) {
     if (!batch?.running && !batch?.monitor?.active && !(batch?.collection === c && batch.monitor?.history.length)) batch = {
@@ -3613,7 +3613,7 @@ function loadPage(job) {
     const stop = ()=>{job.stopRequested=true;post('cancel',{id:job.load.id});};
     return box('page',title('run-all',t('Нагрузочный тест','Performance Test'),job.collection.name,
         job.running ? button(cancel(),stop,'soft red','debug-stop') : button(t('Изменить запуск','Edit Run'),()=>{job.load=null;render();},'soft','edit'),
-        !job.running && button(t('Экспорт отчёта','Export Report'),()=>exportJSON('orbit-performance.json',report),'soft','export')),
+        !job.running && button(t('Экспорт отчёта','Export Report'),()=>exportJSON('voyager-performance.json',report),'soft','export')),
         box('line wrap help',!job.running && badge(job.stopRequested?t('Остановлено','Stopped'):job.load.capped?t('Лимит запросов','Request limit'):
             report.passed?t('Проверка пройдена','Passed'):t('Проверка не пройдена','Failed'),report.passed),
             'p95 ≤ '+ms(job.latency)+' · '+t('Ошибки','Errors')+' ≤ '+job.errorRate+'%'),
@@ -3993,7 +3993,7 @@ function exportEnvironment(env) {
         const values = scrubVariables(globals ? state.globals : env.variables).map(v=>({
             key:v.key,value:include.checked ? v.value : '',enabled:enabled(v),type:v.type === 'secret' ? 'secret' : 'default'
         }));
-        return exportJSON('orbit.postman_'+scope.value+'.json',{name:globals ? 'Globals' : env.name,_postman_variable_scope:scope.value,values});
+        return exportJSON('voyager.postman_'+scope.value+'.json',{name:globals ? 'Globals' : env.name,_postman_variable_scope:scope.value,values});
     });
 }
 function importRequest(c,name,method,url,folder,protocol='http') {
@@ -4328,7 +4328,7 @@ function importArchive(c,log,includeData) {
 function importData(parsed,includeData=false) {
     if (!parsed || typeof parsed !== 'object') throw new Error(t('Неверный формат','Invalid format'));
     const data = parsed.collection || parsed;
-    const c = library(text(data.info?.name || data.info?.title || data.name) || 'Orbit');
+    const c = library(text(data.info?.name || data.info?.title || data.name) || 'Voyager');
     const vars = [];
     if (Array.isArray(data.log?.entries)) importArchive(c,data.log,includeData);
     else if (data.openapi || data.swagger) importOpenApi(c,data,vars);
@@ -4349,7 +4349,7 @@ function importData(parsed,includeData=false) {
         state.environment = env.id;
         saveState();
         return navigate('environments');
-    } else throw new Error(t('Нужны Orbit, Postman или OpenAPI.','Expected Orbit, Postman or OpenAPI.'));
+    } else throw new Error(t('Нужны Voyager, Postman или OpenAPI.','Expected Voyager, Postman or OpenAPI.'));
     c.variables = [...new Map(importedVariables(vars).map(v => [v.key,v])).values()];
     const sanitized = safeCollection(c);
     state.collections.push(sanitized);
@@ -4368,7 +4368,7 @@ function importDialog() {
     refresh();
     const read = async file => { editor.value = await file.text(); refresh(); };
     const drop = box('drop',icon('cloud-download',38),heading(t('Перетащите файл сюда','Drop a File Here')),
-        hint('Orbit · Postman 2.1 · OpenAPI JSON / YAML · HAR · cURL'),
+        hint('Voyager · Postman 2.1 · OpenAPI JSON / YAML · HAR · cURL'),
         hint(t('Коллекции, окружения и глобальные переменные. Существующие глобальные значения сохраняются. Скрипты будут выключены.',
             'Collections, environments and globals. Existing globals are kept. Imported scripts stay disabled.')),
         button(t('Выбрать файл','Choose File'),() => pickFile(read),'soft','folder-opened'));
@@ -4484,7 +4484,7 @@ function exportDialog(c) {
     const includeVars = check(true,'Variables');
     const includeExamples = check(false,'Examples');
     const includeScripts = check(false,t('Включить скрипты в файл','Include scripts in file'));
-    const format = select({orbit:'Orbit JSON',postman:'Postman v2.1'},'orbit',t('Формат','Format'));
+    const format = select({orbit:'Voyager JSON',postman:'Postman v2.1'},'orbit',t('Формат','Format'));
     const warning = box('',hint(t('Экспорт HTTP и GraphQL. Скрипты помечаются как выключенные. Перед запуском проверьте, как их обработал другой клиент.',
         'Exports HTTP and GraphQL. Scripts are marked disabled. Other clients may ignore this flag. Review before running.')),
         el('label','line',includeScripts,includeScripts.title));
@@ -4514,12 +4514,12 @@ function exportDialog(c) {
                     if (!allow?.checked) return false;
                     sanitized.requests = sanitized.requests.filter(r => !excluded.includes(r));
                 }
-                return exportJSON('orbit.postman_collection.json',postmanExport(sanitized,vars,examples,includeScripts.checked));
+                return exportJSON('voyager.postman_collection.json',postmanExport(sanitized,vars,examples,includeScripts.checked));
             }
             const exported = {version:1,collection:sanitized};
             if (includeVars.checked) exported.variables = vars;
             if (includeExamples.checked) exported.examples = examples;
-            return exportJSON('orbit.json',exported);
+            return exportJSON('voyager.json',exported);
         });
 }
 
@@ -4624,7 +4624,7 @@ function snippetSources({method,url,headers,body,timeout,token,name,prefix}) {
             '    }','    response, err := client.Do(req)','    if err != nil { panic(err) }','    defer response.Body.Close()',
             '    if _, err := io.Copy(os.Stdout, response.Body); err != nil { panic(err) }','}'),
         Java: lines('import java.net.URI;', 'import java.net.http.*;', 'import java.time.Duration;', '',
-            'class OrbitRequest {','    public static void main(String[] args) throws Exception {',
+            'class VoyagerRequest {','    public static void main(String[] args) throws Exception {',
             token && '        String token = System.getenv("ORBIT_TOKEN");',
             token && '        if (token == null || token.isEmpty()) throw new IllegalStateException("Set ORBIT_TOKEN");',
             '        var request = HttpRequest.newBuilder(URI.create(' + str(url) + '))',
@@ -4649,7 +4649,7 @@ function codeDialog(d) {
     const snippet = snippetSources(model);
     const instructions = {
         cURL:'sh',Python:'python3 request.py',JavaScript:'node request.mjs · Node.js 18+',
-        Java:'java OrbitRequest.java · Java 11+',Go:'go run request.go',
+        Java:'java VoyagerRequest.java · Java 11+',Go:'go run request.go',
         Rust:'cargo add reqwest && cargo add tokio --features macros,rt'
     };
     const body = box('code-dialog');

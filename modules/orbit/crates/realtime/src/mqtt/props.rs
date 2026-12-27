@@ -1,4 +1,4 @@
-//! Translate Orbit JSON to bounded MQTT properties. MQTT UTF-8 fields and
+//! Translate Voyager JSON to bounded MQTT properties. MQTT UTF-8 fields and
 //! binary properties carry u16 lengths even if the whole packet can be larger.
 use super::{MAX_PACKET, MAX_PAYLOAD, Result, binary_body, number, text};
 use base64::{Engine as _, engine::general_purpose::STANDARD};

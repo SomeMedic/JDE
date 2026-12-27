@@ -434,7 +434,7 @@ fn branch(repo: &Path, operation: &str, args: &Value, cancel: &AtomicBool) -> Re
                         "push",
                         "--include-untracked",
                         "--message",
-                        "JDE Relay branch switch",
+                        "JDE Apollo branch switch",
                     ],
                     b"",
                     cancel,
@@ -821,7 +821,7 @@ fn stash(repo: &Path, operation: &str, args: &Value, cancel: &AtomicBool) -> Rep
         let message = args
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or("JDE Relay stash");
+            .unwrap_or("JDE Apollo stash");
         if message.len() > 1000 || message.contains('\0') {
             return Err(INVALID.into());
         }
@@ -1003,7 +1003,7 @@ fn reset(repo: &Path, args: &Value, cancel: &AtomicBool) -> Reply<Value> {
 fn snapshot_worktree(repo: &Path, cancel: &AtomicBool) -> Reply<Option<String>> {
     let out = git(
         repo,
-        &["stash", "create", "JDE Relay reset recovery"],
+        &["stash", "create", "JDE Apollo reset recovery"],
         b"",
         cancel,
     )?;
@@ -1038,7 +1038,7 @@ fn discard(repo: &Path, args: &Value, cancel: &AtomicBool) -> Reply<Value> {
         "push",
         "--include-untracked",
         "--message",
-        "JDE Relay discard recovery",
+        "JDE Apollo discard recovery",
         "--",
     ];
     argv.extend(selected.iter().map(String::as_str));

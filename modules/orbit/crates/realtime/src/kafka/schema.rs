@@ -173,7 +173,7 @@ fn compile(opts: &Value, topic: &str, link: &mut Link, picker: bool) -> Checked<
             },
             _ => id,
         };
-        // An imported address must not become an Orbit variable expression.
+        // An imported address must not become a Voyager variable expression.
         if super::valid_topic(name) {
             add(&mut topics, name, channel)?;
         }

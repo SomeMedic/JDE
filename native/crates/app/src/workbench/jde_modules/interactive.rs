@@ -41,7 +41,18 @@ impl Workbench {
                     let _ = reply.try_send(Err("invalid_frame".into()));
                     return;
                 }
-                let result = self.open_module_panel(&title, &html, window, cx);
+                let name = self
+                    .modules
+                    .installed
+                    .iter()
+                    .find(|installed| installed.manifest.id == module)
+                    .and_then(|installed| {
+                        super::manager::builtin_display_name(
+                            &installed.manifest,
+                            &installed.public_key,
+                        )
+                    });
+                let result = self.open_module_panel(name.unwrap_or(&title), &html, window, cx);
                 if let Ok(handle) = &result {
                     self.modules.view = Some(View {
                         module,

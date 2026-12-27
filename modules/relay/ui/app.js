@@ -1,4 +1,4 @@
-/* JDE Relay: offline view. Repository reads and writes belong to the Rust broker. */
+/* JDE Apollo: offline view. Repository reads and writes belong to the Rust broker. */
 (() => {
     'use strict';
     const M = window.RelayModel;
@@ -119,8 +119,8 @@
             git_lfs_unavailable: ['Git LFS не установлен. Установите его, затем повторите операцию.', 'Git LFS Is Not Installed. Install It, Then Retry.'],
             git_lfs_custom_hooks_require_manual_setup: ['В репозитории есть собственные Git hooks. Настройте Git LFS вручную, сохранив существующие hooks.', 'This Repository Has Custom Git Hooks. Configure Git LFS Manually and Preserve the Existing Hooks.'],
             git_pr_branch_has_local_changes: ['Локальная ветка PR содержит отличающиеся коммиты. Переименуйте её, чтобы сохранить работу, и повторите открытие PR.', 'The Local PR Branch Has Different Commits. Rename It to Preserve Your Work, Then Check Out the PR Again.'],
-            git_pull_request_repository_mismatch: ['PR относится к другому репозиторию. Обновите состояние и проверьте репозиторий в настройках Relay.', 'This PR Belongs to Another Repository. Refresh and Verify the Repository in Relay Settings.'],
-            github_authentication_required: ['Подключите GitHub в настройках Relay.', 'Connect GitHub in Relay Settings.'],
+            git_pull_request_repository_mismatch: ['PR относится к другому репозиторию. Обновите состояние и проверьте репозиторий в настройках Apollo.', 'This PR Belongs to Another Repository. Refresh and Verify the Repository in Apollo Settings.'],
+            github_authentication_required: ['Подключите GitHub в настройках Apollo.', 'Connect GitHub in Apollo Settings.'],
             github_forbidden_or_rate_limited: ['GitHub отклонил запрос. Проверьте права подключения и лимит запросов.', 'GitHub Rejected the Request. Check Connection Permissions and Rate Limits.'],
             github_not_found: ['GitHub не нашёл ресурс или у подключения нет доступа.', 'GitHub Could Not Find This Resource, or the Connection Has No Access.'],
             github_conflict: ['GitHub сообщил о конфликте. Обновите состояние перед повтором.', 'GitHub Reported a Conflict. Refresh Before Retrying.'],
@@ -128,12 +128,12 @@
             github_rate_limited: ['Достигнут лимит запросов GitHub. Повторите позже.', 'GitHub Rate Limit Reached. Try Again Later.'],
             github_unavailable: ['GitHub временно недоступен.', 'GitHub Is Temporarily Unavailable.'],
             github_request_failed: ['Запрос GitHub не выполнен. Проверьте сеть и подключение.', 'The GitHub Request Failed. Check Your Network and Connection.'],
-            github_repository_required: ['Укажите владельца и имя репозитория в настройках Relay.', 'Set the Repository Owner and Name in Relay Settings.'],
+            github_repository_required: ['Укажите владельца и имя репозитория в настройках Apollo.', 'Set the Repository Owner and Name in Apollo Settings.'],
             confirmation_required: ['Операция требует подтверждения. Откройте её заново.', 'This Operation Requires Confirmation. Open It Again.'],
             invalid_github_origin: ['Укажите HTTPS-адрес API GitHub или GitHub Enterprise.', 'Enter an HTTPS GitHub or GitHub Enterprise API Origin.'],
             invalid_github_configuration: ['Проверьте адрес API, владельца, имя репозитория и выбранное подключение GitHub.', 'Check the API Origin, Owner, Repository Name, and Selected GitHub Connection.'],
-            repository_account_changed: ['Подключение GitHub для репозитория изменилось. Обновите состояние и проверьте аккаунт в настройках Relay.', 'This Repository’s GitHub Connection Changed. Refresh and Verify the Account in Relay Settings.'],
-            repository_identity_changed: ['Адрес репозитория изменился. Обновите состояние и проверьте владельца и имя в настройках Relay.', 'The Repository Destination Changed. Refresh and Verify Its Owner and Name in Relay Settings.'],
+            repository_account_changed: ['Подключение GitHub для репозитория изменилось. Обновите состояние и проверьте аккаунт в настройках Apollo.', 'This Repository’s GitHub Connection Changed. Refresh and Verify the Account in Apollo Settings.'],
+            repository_identity_changed: ['Адрес репозитория изменился. Обновите состояние и проверьте владельца и имя в настройках Apollo.', 'The Repository Destination Changed. Refresh and Verify Its Owner and Name in Apollo Settings.'],
             git_connection_origin_mismatch: ['Выбранное подключение GitHub не соответствует адресу remote. Проверьте подключение и адрес репозитория.', 'The Selected GitHub Connection Does Not Match This Remote. Check the Connection and Repository Destination.'],
             git_connection_multiple_remotes: ['Укажите один remote для выбранного подключения GitHub.', 'Choose One Remote for the Selected GitHub Connection.'],
             git_multiple_push_urls: ['У remote несколько адресов отправки. Проверьте их в настройках Git перед отправкой.', 'This Remote Has Multiple Push Destinations. Review Git Settings Before Pushing.'],
@@ -180,7 +180,7 @@
         bridge.postMessage({ action: 'relay', id: job.id, operation: job.operation, args: job.args });
     }
     function request(operation, args = {}, timeout = 120000) {
-        if (!bridge || closed) return Promise.reject(new Error(t('Откройте Relay внутри JDE. Соединения с модулем нет.', 'Open Relay inside JDE. No module connection is available.')));
+        if (!bridge || closed) return Promise.reject(new Error(t('Откройте Apollo внутри JDE. Соединения с модулем нет.', 'Open Apollo inside JDE. No module connection is available.')));
         const id = 'relay-' + (++serial);
         return new Promise((resolve, reject) => {
             const authentication = ['clone_repository', 'fetch', 'pull', 'push'].includes(operation) ? { origin: github.origin, connection: github.connection, gitAuthentication: github.gitAuthentication } : {};
@@ -390,7 +390,7 @@
         const previous = focusCapture(); disposeVirtuals();
         document.documentElement.lang = locale;
         const header = box('toolbar line');
-        const tabs = box('tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', t('Разделы Relay', 'Relay Sections'));
+        const tabs = box('tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', t('Разделы Apollo', 'Apollo Sections'));
         [['changes', 'changes'], ['history', 'history'], ['branches', 'branch'], ['prs', 'pr']].forEach(([name, glyph]) => {
             const node = button(labelPage(name), () => changePage(name), 'tab' + (page === name ? ' active' : ''), glyph);
             node.setAttribute('role', 'tab'); node.setAttribute('aria-selected', String(page === name)); node.disabled = !repo();
@@ -424,7 +424,7 @@
             if (name) banner.append(button(t('Продолжить', 'Continue'), () => mutate('continue', { operation: name }), 'pill'), button(t('Прервать', 'Abort'), () => confirmMutation(t('Прервать операцию?', 'Abort Operation?'), t('Git попытается восстановить состояние до начала операции. Сначала сохраните открытые файлы.', 'Git will try to restore the state before this operation. Save open files first.'), 'abort', { operation: name }), 'danger'));
             main.append(banner);
         }
-        if (!bridge) main.append(empty(t('Relay работает внутри JDE', 'Relay Runs Inside JDE'), t('Этот экран не подключён к Git. Откройте модуль в установленной JDE или Preview.', 'This view has no Git connection. Open the module in JDE or Preview.'), [], 'shield'));
+        if (!bridge) main.append(empty(t('Apollo работает внутри JDE', 'Apollo Runs Inside JDE'), t('Этот экран не подключён к Git. Откройте модуль в установленной JDE или Preview.', 'This view has no Git connection. Open the module in JDE or Preview.'), [], 'shield'));
         else if (!repo()) main.append(empty(t('Ваш код. Ваша история.', 'Your Code. Your History.'), t('Откройте репозиторий или клонируйте проект. Рабочие файлы остаются на вашем Mac.', 'Open a repository or clone a project. Your working files stay on your Mac.'), [button(t('Открыть репозиторий', 'Open Repository'), () => repositoryForm('add_repository'), 'primary', 'folder'), button(t('Клонировать', 'Clone'), () => repositoryForm('clone_repository'), '', 'down'), button(t('Создать', 'Create'), () => repositoryForm('create_repository'), '', 'plus')], 'branch'));
         else if (['changes', 'conflicts'].includes(page)) main.append(renderPaneNavigation(), renderChanges());
         else if (page === 'history') main.append(renderPaneNavigation(), renderHistory());
@@ -671,7 +671,7 @@
         if (viewListOffset > viewList.length) panel.append(box('line sectionbar', span('small muted grow', t('Записи ', 'Items ') + (viewListOffset - viewList.length + 1) + '–' + viewListOffset), tool(t('К первым записям', 'Back to First Items'), () => loadPageList(false), 'up', viewListLoading)));
         const records = viewList.filter(value => JSON.stringify([value.name, value.ref, value.summary, value.title, value.number]).toLocaleLowerCase().includes(pageFilter.toLocaleLowerCase()));
         if (viewListLoading) panel.append(empty(t('Загружаем данные', 'Loading'), t('Можно переключиться в другой раздел.', 'You Can Switch to Another Section.'), [], 'refresh'));
-        else if (!records.length) panel.append(empty(pageFilter ? t('Ничего не найдено', 'No Matches') : page === 'prs' ? t('Нет открытых Pull Request', 'No Open Pull Requests') : t('Здесь пока пусто', 'Nothing Here Yet'), page === 'prs' ? t('Подключите GitHub и укажите репозиторий в настройках Relay.', 'Connect GitHub and Set Your Repository in Relay Settings.') : t('Измените фильтр или создайте новый элемент.', 'Change Your Filter or Create an Item.'), [], page === 'prs' ? 'pr' : 'branch'));
+        else if (!records.length) panel.append(empty(pageFilter ? t('Ничего не найдено', 'No Matches') : page === 'prs' ? t('Нет открытых Pull Request', 'No Open Pull Requests') : t('Здесь пока пусто', 'Nothing Here Yet'), page === 'prs' ? t('Подключите GitHub и укажите репозиторий в настройках Apollo.', 'Connect GitHub and Set Your Repository in Apollo Settings.') : t('Измените фильтр или создайте новый элемент.', 'Change Your Filter or Create an Item.'), [], page === 'prs' ? 'pr' : 'branch'));
         else panel.append(virtualList(records, innerWidth <= 630 ? 112 : 78, renderListCard, 'list-page', 'page-' + page));
         if (viewListHasMore) { const more = button(t('Загрузить ещё', 'Load More'), () => loadPageList(true), 'load-more', 'down'); more.disabled = viewListLoading; panel.append(more); }
         return panel;
@@ -801,7 +801,7 @@
         actionMenu(t('Репозиторий', 'Repository'), [
             [t('Репозиторий: ', 'Repository: ') + (snapshot.repository?.name || repo() || t('Выбрать…', 'Choose…')), repositoryMenu, 'folder'],
             [t('Ветка: ', 'Branch: ') + branch(), () => changePage('branches'), 'branch', !repo()],
-            [t('Настройки Relay', 'Relay Settings'), settingsDialog, 'settings'],
+            [t('Настройки Apollo', 'Apollo Settings'), settingsDialog, 'settings'],
             [t('Обновить состояние', 'Refresh Repository'), () => refresh(), 'refresh', !repo() || !!busy],
             null,
             [t('Получить изменения (Fetch)', 'Fetch'), () => mutate('fetch'), 'down'],
@@ -956,7 +956,7 @@
         theme.addEventListener('change', () => { preferences.theme = theme.value; applyTheme(theme.value); persist(); });
         const language = select(t('Язык', 'Language'), [['en', 'English'], ['ru', 'Русский']], locale);
         language.addEventListener('change', () => { locale = language.value; render(); });
-        showDialog(t('Настройки Relay', 'Relay Settings'), [el('h3', '', 'GitHub'), field(t('Адрес API', 'API Origin'), origin), box('line', field(t('Владелец', 'Owner'), owner), field(t('Репозиторий', 'Repository'), name)), field(t('Имя подключения', 'Connection Name'), connection), field(t('Авторизация Git', 'Git Authentication'), gitAuthentication), account, accountStatus, el('h3', '', t('Внешний вид', 'Appearance')), field(t('Тема', 'Theme'), theme), field(t('Язык', 'Language'), language), el('h3', '', t('Git в этом репозитории', 'Git in This Repository')), configList, message], [button(t('Готово', 'Done'), async () => {
+        showDialog(t('Настройки Apollo', 'Apollo Settings'), [el('h3', '', 'GitHub'), field(t('Адрес API', 'API Origin'), origin), box('line', field(t('Владелец', 'Owner'), owner), field(t('Репозиторий', 'Repository'), name)), field(t('Имя подключения', 'Connection Name'), connection), field(t('Авторизация Git', 'Git Authentication'), gitAuthentication), account, accountStatus, el('h3', '', t('Внешний вид', 'Appearance')), field(t('Тема', 'Theme'), theme), field(t('Язык', 'Language'), language), el('h3', '', t('Git в этом репозитории', 'Git in This Repository')), configList, message], [button(t('Готово', 'Done'), async () => {
             github = { ...github, connection: connection.value.trim() || 'github', gitAuthentication: gitAuthentication.value, origin: origin.value.trim(), owner: owner.value.trim(), name: name.value.trim(), enterprise: origin.value.trim() !== 'https://api.github.com' }; persist();
             try { await request('github_config', github); flushPersist(); modal.close(); } catch (value) { message.textContent = errorText(value); }
         }, 'primary')]);

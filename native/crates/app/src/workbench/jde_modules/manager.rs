@@ -37,20 +37,42 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
         && manifest.permissions.contains(&Permission::Interactive)
 }
 
+fn builtin_name(id: &str) -> Option<&'static str> {
+    match id {
+        ORBIT => Some("Voyager"),
+        RELAY => Some("Apollo"),
+        STRATA => Some("Kepler"),
+        NEXUS => Some("Hubble"),
+        _ => None,
+    }
+}
+
+// A signed package can predate the rename. Never rewrite its manifest on disk.
+pub(super) fn builtin_display_name(manifest: &Manifest, publisher: &str) -> Option<&'static str> {
+    if !can_open_builtin(manifest, publisher, orbit_key()) {
+        return None;
+    }
+    builtin_name(&manifest.id)
+}
+
+pub(super) fn display_name<'a>(manifest: &'a Manifest, publisher: &str, ru: bool) -> &'a str {
+    builtin_display_name(manifest, publisher).unwrap_or_else(|| manifest.name.get(ru))
+}
+
 pub(super) fn install_orbit_title() -> &'static str {
-    tr("Install Orbit", "Установить Orbit")
+    tr("Install Voyager", "Установить Voyager")
 }
 
 pub(super) fn install_relay_title() -> &'static str {
-    tr("Install Relay", "Установить Relay")
+    tr("Install Apollo", "Установить Apollo")
 }
 
 pub(super) fn install_strata_title() -> &'static str {
-    tr("Install Strata", "Установить Strata")
+    tr("Install Kepler", "Установить Kepler")
 }
 
 pub(super) fn install_nexus_title() -> &'static str {
-    tr("Install Nexus", "Установить Nexus")
+    tr("Install Hubble", "Установить Hubble")
 }
 
 struct Row {
@@ -150,12 +172,7 @@ impl Workbench {
             return;
         };
         let context = super::ModuleContext::capture(self);
-        let name = match id {
-            RELAY => "Relay",
-            STRATA => "Strata",
-            NEXUS => "Nexus",
-            _ => "Orbit",
-        };
+        let Some(name) = builtin_name(id) else { return };
         self.module_job(
             Some((
                 format!(
@@ -286,7 +303,7 @@ impl Workbench {
         }
         for module in &self.modules.installed {
             let manifest = &module.manifest;
-            let name = manifest.name.get(ru);
+            let name = display_name(manifest, &module.public_key, ru);
             let id = manifest.id.clone();
             let status = if module.enabled {
                 tr("Enabled", "Включён")
@@ -459,7 +476,7 @@ impl Workbench {
                     continue;
                 }
             }
-            let title = manifest.name.get(ru).to_owned();
+            let title = display_name(manifest, &entry.public_key, ru).to_owned();
             let detail = manifest.description.get(ru).to_owned();
             let id = manifest.id.clone();
             let version = &manifest.version;
@@ -592,7 +609,11 @@ impl Workbench {
         ));
         rows.push(Row::back());
         self.pick_module_row(
-            format!("{} · {}", manifest.name.get(ru), manifest.version),
+            format!(
+                "{} · {}",
+                display_name(manifest, &module.public_key, ru),
+                manifest.version
+            ),
             rows,
             window,
             cx,

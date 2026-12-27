@@ -1,10 +1,12 @@
-# Strata
+# Kepler
 
-Strata is JDE's optional SQL workspace. It uses the approved Navigator layout and Ribbon mark, with English and Russian interfaces. Its Rust executable, database drivers and connection state are separate from the editor process. Installing JDE does not install or start Strata.
+JDE 0.1.5 calls this module **Kepler**. Earlier releases call it **Strata**. The module ID `jde.strata` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
+
+Kepler is JDE's optional SQL workspace. It uses the approved Navigator layout and Kepler mark, with English and Russian interfaces. Its Rust executable, database drivers and connection state are separate from the editor process. Installing JDE does not install or start Kepler.
 
 ## Workspace
 
-In JDE 0.1.2 or later in the 0.1 series, choose **Modules → Install Strata**. Review the publisher and permissions, then open Strata from the shared Modules menu. Its database navigator temporarily occupies the left side beside JDE's activity bar; selecting Files returns to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
+In JDE 0.1.5 or later in the 0.1 series, choose **Modules → Install Kepler**. Review the publisher and permissions, then open Kepler from the shared Modules menu. Its database navigator temporarily occupies the left side beside JDE's activity bar; selecting Files returns to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
 
 - Create, test, save and open connections to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle. Connections start read-only; enable writing explicitly.
 - Inspect schemas, columns, primary keys, indexes, foreign keys and triggers. Fetch bounded pages of data and filter through bound values.
@@ -22,11 +24,11 @@ TLS defaults to certificate and hostname verification. Disabling TLS is an expli
 
 SQLite opens an existing file selected through JDE's native file picker, or a private `:memory:` database. A file grant belongs to the active profile and exact installed publisher/module. A writable SQLite grant also permits that file's journal, WAL and SHM sidecars. It does not expose the containing directory or another database. Changes to file access take effect after a controlled module restart; JDE preserves the connection description and SQL draft before restarting.
 
-Use Local File Access to inspect and revoke individual approvals, including approvals whose files have moved or disappeared. Removing a connection does not infer that a shared file approval is unused. Revocation disconnects through the transaction-confirmation flow, stops the old process, removes only the reviewed keys and reopens Strata with the reduced sandbox. Saving a SQL draft does not restart or disconnect the session.
+Use Local File Access to inspect and revoke individual approvals, including approvals whose files have moved or disappeared. Removing a connection does not infer that a shared file approval is unused. Revocation disconnects through the transaction-confirmation flow, stops the old process, removes only the reviewed keys and reopens Kepler with the reduced sandbox. Saving a SQL draft does not restart or disconnect the session.
 
 Passwords and private keys are never serialized into connection settings. Saving credentials is optional and uses host-brokered macOS Keychain entries scoped to the profile, publisher and module. The browser only receives whether a saved credential exists. An unavailable saved-credential store produces a warning; SQLite and connections with complete manually supplied credentials remain usable. PEM files must be explicitly selected; the host reads only the approved bounded file. Certificate bodies, hostnames and SQL drafts are local application data and may themselves be sensitive.
 
-Oracle needs a separately installed compatible Oracle Instant Client. Select its directory through JDE; Strata does not bundle or download Oracle's proprietary runtime. Custom Oracle trust configuration uses an Instant Client wallet. Unsupported PEM or verified TLS-over-SSH combinations fail explicitly. Actual Oracle plans require the server's statistics and cursor-view privileges.
+Oracle needs a separately installed compatible Oracle Instant Client. Select its directory through JDE; Kepler does not bundle or download Oracle's proprietary runtime. Custom Oracle trust configuration uses an Instant Client wallet. Unsupported PEM or verified TLS-over-SSH combinations fail explicitly. Actual Oracle plans require the server's statistics and cursor-view privileges.
 
 Read-only is enforced through SQLite authorization or a database read-only transaction where the engine supports it, together with a parsed statement gate. SQL Server connections also need an appropriately restricted server account: SQL text classification cannot prevent side effects inside user-defined server functions. Use least-privilege accounts for every engine. Administrative SQL requires a separate review, and operations with implicit commits cannot run inside a pending write transaction.
 
@@ -38,11 +40,11 @@ The serialized budget bounds the preview returned to the interface. SQLx can tem
 
 Large integers and decimal values retain their text representation when JavaScript numbers would lose precision. Binary and structured values are displayed as bounded previews; unsafe grid edits are rejected. Oracle LOB previews are limited to 32 KiB. Unsupported object types require an explicit projection in SQL.
 
-PostgreSQL and SQLite support transactional schema changes. MySQL, MariaDB and Oracle can implicitly commit DDL, so Strata requires a separate administrative review with no open transaction. Execution-plan formats and privileges differ across engines. Estimated costs are not milliseconds; parent and child timings must not be added as independent costs. ANALYZE executes the query, so the interface requires confirmation even when a plan is the intended output.
+PostgreSQL and SQLite support transactional schema changes. MySQL, MariaDB and Oracle can implicitly commit DDL, so Kepler requires a separate administrative review with no open transaction. Execution-plan formats and privileges differ across engines. Estimated costs are not milliseconds; parent and child timings must not be added as independent costs. ANALYZE executes the query, so the interface requires confirmation even when a plan is the intended output.
 
-MySQL and MariaDB writes require a verifiably transactional storage engine. MyISAM and MEMORY tables are read-only in Strata. The SQL write gate accepts one resolved target; joins with multiple write targets, views, trigger-bearing targets and statements whose effects cannot be classified are rejected rather than promised an atomic rollback. Temporary-table shadowing is checked against the actual table. Ordinary read queries remain available. DDL uses the separate reviewed administration path; procedural grammar unsupported by the parser is rejected explicitly. Server routines and external effects still require least-privilege accounts.
+MySQL and MariaDB writes require a verifiably transactional storage engine. MyISAM and MEMORY tables are read-only in Kepler. The SQL write gate accepts one resolved target; joins with multiple write targets, views, trigger-bearing targets and statements whose effects cannot be classified are rejected rather than promised an atomic rollback. Temporary-table shadowing is checked against the actual table. Ordinary read queries remain available. DDL uses the separate reviewed administration path; procedural grammar unsupported by the parser is rejected explicitly. Server routines and external effects still require least-privilege accounts.
 
-This implementation covers the approved Strata workspace. It does not claim complete feature parity with every pgAdmin administration tool, backup format, database extension or server version. Live verification results and any unavailable engines must accompany a release.
+This implementation covers the approved Kepler workspace. It does not claim complete feature parity with every pgAdmin administration tool, backup format, database extension or server version. Live verification results and any unavailable engines must accompany a release.
 
 ## Build and verify
 
@@ -65,7 +67,7 @@ The host integration tests in `native/crates/jde-modules/tests/strata.rs` instal
 
 See the [Preview verification report](VERIFICATION.md) for completed checks, native acceptance and unavailable live engines.
 
-The CI pipeline builds Strata independently, verifies the exact executable through the signed host integration and retains its checksum. The manual release pipeline signs that tested executable with JDE's publisher key and attaches `JDE-Strata.jdemod` and its catalog to the matching JDE release. No module is downloaded before the user reviews installation and access. See the [module and SDK guide](../../docs/modules.md) for the trust and distribution contract.
+The CI pipeline builds Kepler independently, verifies the exact executable through the signed host integration and retains its checksum. The manual release pipeline signs that tested executable with JDE's publisher key and attaches `JDE-Kepler.jdemod` and its catalog to the matching JDE release. No module is downloaded before the user reviews installation and access. See the [module and SDK guide](../../docs/modules.md) for the trust and distribution contract.
 
 ## Implementation map
 

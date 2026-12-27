@@ -1,11 +1,11 @@
 {
   "id": "jde.strata",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocol": 1,
   "jde": ">=0.1.2, <0.2.0",
   "os": "macos",
   "arch": "aarch64",
-  "name": { "en": "Strata", "ru": "Strata" },
+  "name": { "en": "Kepler", "ru": "Kepler" },
   "description": {
     "en": "Explore SQL databases, review data changes, manage transactions and inspect query plans inside JDE.",
     "ru": "Исследуйте SQL-базы данных, проверяйте изменения, управляйте транзакциями и изучайте планы запросов прямо в JDE."

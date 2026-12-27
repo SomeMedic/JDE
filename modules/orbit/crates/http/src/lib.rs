@@ -1,4 +1,4 @@
-//! HTTP transports for the optional Orbit module. No dependency on JDE or a window.
+//! HTTP transports for the optional Voyager module. No dependency on JDE or a window.
 #![forbid(unsafe_code)]
 
 mod cookies;
@@ -25,7 +25,7 @@ const LIMIT: usize = 512 * 1024;
 const POLL: Duration = Duration::from_millis(25);
 type Result<T> = std::result::Result<T, String>;
 
-/// Runs on Orbit's request thread. The same deadline covers DNS, TLS, redirects,
+/// Runs on Voyager's request thread. The same deadline covers DNS, TLS, redirects,
 /// MCP handshakes and response streaming. Closing the future closes the connection.
 pub fn run(
     req: &Value,

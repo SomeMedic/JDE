@@ -161,8 +161,8 @@ impl SqlServer {
         options.port(endpoint_config.port);
         options.database(&config.database);
         options.authentication(AuthMethod::sql_server(&config.username, &config.password));
-        options.application_name("JDE Strata");
-        options.client_name("JDE Strata");
+        options.application_name("JDE Kepler");
+        options.client_name("JDE Kepler");
         options.readonly(config.read_only);
         options.encryption(if config.tls.mode == "disable" {
             EncryptionLevel::Off

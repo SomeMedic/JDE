@@ -82,7 +82,7 @@ fn junit(rows: &[Value], failures: usize, skipped: usize, total: u128) -> String
         .count();
     let mut out = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="Orbit" tests="{}" failures="{}" errors="{errors}" skipped="{skipped}" time="{}">
+<testsuite name="Voyager" tests="{}" failures="{}" errors="{errors}" skipped="{skipped}" time="{}">
 "#,
         rows.len(),
         failures - errors,
@@ -91,7 +91,7 @@ fn junit(rows: &[Value], failures: usize, skipped: usize, total: u128) -> String
     for (i, row) in rows.iter().enumerate() {
         let _ = write!(
             out,
-            r#"  <testcase classname="Orbit.Iteration{}" name="Request {} (execution {})" time="{}">"#,
+            r#"  <testcase classname="Voyager.Iteration{}" name="Request {} (execution {})" time="{}">"#,
             number(row, "iteration"),
             number(row, "request"),
             i + 1,
@@ -130,7 +130,7 @@ fn html(rows: &[Value], failed: usize, skipped: usize, total: u128) -> String {
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orbit run report</title>
+<title>Voyager run report</title>
 <style>
 :root{color-scheme:dark;background:#202633;color:#edeeff;font:16px/1.5 system-ui,sans-serif}
 body{max-width:62rem;margin:5vh auto;padding:0 1.25rem}
@@ -140,7 +140,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;whit
 th,td{text-align:right;padding:.8rem 1rem}th{color:#c6cfe3;font-weight:500}
 td:first-child,th:first-child{text-align:left}tbody tr{border-top:1px solid #40485c}
 .pass{color:#9ff4d8}.fail{color:#ffabb4}.skip{color:#ffda8b}
-</style></head><body><main><h1>Orbit run report</h1>"#,
+</style></head><body><main><h1>Voyager run report</h1>"#,
     );
     let _ = write!(
         out,

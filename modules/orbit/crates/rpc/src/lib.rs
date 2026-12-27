@@ -1,4 +1,4 @@
-//! Orbit's gRPC and Data clients. A request runs on the module's worker thread.
+//! Voyager's gRPC and Data clients. A request runs on the module's worker thread.
 //! Its deadline includes DNS, TLS, discovery, uploads, and all response messages.
 #![forbid(unsafe_code)]
 

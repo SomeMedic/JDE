@@ -383,7 +383,8 @@ impl Workbench {
             .installed
             .iter()
             .find(|module| module.manifest.id == manifest.id);
-        let name = manifest.name.get(crate::nls::is_russian());
+        let name =
+            super::manager::display_name(manifest, &entry.public_key, crate::nls::is_russian());
         let title = match current {
             Some(module) => format!(
                 "{name} · {} → {}",
@@ -454,7 +455,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let mut prompt = dialog(
-            module.manifest.name.get(crate::nls::is_russian()),
+            super::manager::display_name(
+                &module.manifest,
+                &module.public_key,
+                crate::nls::is_russian(),
+            ),
             package_detail(&module.manifest, &module.public_key, None),
             tr("Back", "Назад"),
         );
@@ -486,7 +491,11 @@ impl Workbench {
         let prompt = dialog(
             format!(
                 "{} · {} → {}",
-                previous.name.get(crate::nls::is_russian()),
+                super::manager::display_name(
+                    &previous,
+                    &module.public_key,
+                    crate::nls::is_russian()
+                ),
                 module.manifest.version,
                 previous.version
             ),

@@ -39,7 +39,7 @@ fn relay_large_repository_worker_measurements() {
     let profile = temporary.path().join("profile");
     fs::create_dir(&project).unwrap();
     git(&project, &["init", "-q", "-b", "main"]);
-    git(&project, &["config", "user.name", "Relay Fixture"]);
+    git(&project, &["config", "user.name", "Apollo Fixture"]);
     git(&project, &["config", "user.email", "relay@example.invalid"]);
     for group in 0..100 {
         let directory = project.join(format!("group-{group:03}"));

@@ -77,6 +77,7 @@
       const use=document.createElementNS(el.namespaceURI,'use');
       use.setAttribute('href','#nx-'+name); el.append(use);
     }
+    if(name==='hubble') el.style.color='var(--mint)';
     el.classList.add('icon');el.setAttribute('aria-hidden','true');
     el.setAttribute('width',size);el.setAttribute('height',size);return el;
   }
@@ -99,7 +100,7 @@
   }
   function modal(title,content,foot){
     if(dialog.open)close();
-    dialog.replaceChildren(node('header','row',icon('fusion',25),node('h2','',title),grow(),tool(t('Close','Закрыть'),'close',close)),
+    dialog.replaceChildren(node('header','row',icon('hubble',25),node('h2','',title),grow(),tool(t('Close','Закрыть'),'close',close)),
       node('section','modal-body',content),node('footer','row',grow(),foot));
     dialog.showModal();
     const focus=dialog.querySelector('input:not([type=hidden]),textarea,footer button');
@@ -466,7 +467,7 @@
     // Hosts predating the native navigator still render the same tree in the page.
     const oldScroll=nav.querySelector('.nx-scroll')?.scrollTop||0;
     const top=node('div','nx-switch',button(t('Files','Файлы'),'folder',()=>host.postMessage({action:'nexus_show_files'})),
-      node('span','row',icon('mono',18),'Nexus'));
+      node('span','row',icon('hubble',18),'Hubble'));
     const heading=node('div','row nx-heading',node('h2','',t('Connections','Подключения')),grow(),
       tool(t('New Connection','Новое подключение'),'add',()=>wizard()),
       state.config?tool(t('Refresh','Обновить'),'refresh',refresh):null,tool(t('More','Ещё'),'ellipsis',settingsMenu));
@@ -535,7 +536,7 @@
         t('Choose a collection in the navigator.','Выберите коллекцию в навигаторе.');
       const action=disconnected?button(t('New Connection','Новое подключение'),'add',()=>wizard(),'primary'):
         state.config.readOnly?button(t('Refresh','Обновить'),'refresh',refresh):button(t('New Collection','Новая коллекция'),'add',()=>createCollection(),'primary');
-      root.append(node('div','nx-empty',icon('fusion',64),node('h1','',title),node('p','',detail),action));
+      root.append(node('div','nx-empty',icon('hubble',64),node('h1','',title),node('p','',detail),action));
       return;
     }
     const view=isRedis?window.NexusRedis:['console','builder'].includes(state.mode)?window.NexusQuery:window.NexusDocuments;

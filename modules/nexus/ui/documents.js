@@ -1,4 +1,4 @@
-/* Nexus: one collection page at a time. Never use a projected row for a write. */
+/* Hubble: one collection page at a time. Never use a projected row for a write. */
 (function (global) {
   'use strict';
 

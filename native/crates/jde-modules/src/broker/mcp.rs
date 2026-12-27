@@ -189,7 +189,7 @@ impl Server<'_> {
         let hello = self.call(&json!({
             "jsonrpc":"2.0", "id":init_id, "method":"initialize",
             "params":{"protocolVersion":CURRENT,"capabilities":{},
-                "clientInfo":{"name":"JDE Orbit","version":env!("CARGO_PKG_VERSION")}}
+                "clientInfo":{"name":"JDE Voyager","version":env!("CARGO_PKG_VERSION")}}
         }))?;
         if hello.get("error").is_some() {
             return Ok(hello);

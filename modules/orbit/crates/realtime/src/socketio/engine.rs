@@ -57,7 +57,7 @@ impl Engine {
             .query_pairs()
             .any(|(key, _)| matches!(key.as_ref(), "transport" | "EIO" | "sid"))
         {
-            return Err("Orbit manages the Engine.IO transport, EIO and sid parameters".into());
+            return Err("Voyager manages the Engine.IO transport, EIO and sid parameters".into());
         }
         url.query_pairs_mut().append_pair("EIO", "4");
         let config = tls(options)?;

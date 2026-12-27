@@ -90,7 +90,7 @@ jobs:
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
-    name: Nexus · MongoDB and Redis
+    name: Hubble · MongoDB and Redis
     needs: changes
     if: needs.changes.outputs.nexus == 'true'
     runs-on: ubuntu-24.04
@@ -166,7 +166,7 @@ jobs:
       - name: Test the extension host protocol against patched sources
         if: github.event_name != 'pull_request'
         run: bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json ./port/patches/ipc.net.test.ts
-      - name: Check the optional Orbit workspace independently
+      - name: Check the optional Voyager workspace independently
         working-directory: native
         run: |
           set -euo pipefail
@@ -185,7 +185,7 @@ jobs:
           done
           orbit_version=$(jq -er '.version' ../modules/orbit/module.json)
           grep -Fxq "version = \"$orbit_version\"" "$manifest"
-      - name: Check the optional Relay workspace independently
+      - name: Check the optional Apollo workspace independently
         working-directory: native
         run: |
           set -euo pipefail
@@ -198,7 +198,7 @@ jobs:
           node --test ../modules/relay/ui/model.test.cjs
           relay_version=$(jq -er '.version' ../modules/relay/module.json)
           grep -Fxq "version = \"$relay_version\"" "$manifest"
-      - name: Check the optional Strata workspace independently
+      - name: Check the optional Kepler workspace independently
         working-directory: native
         run: |
           set -euo pipefail
@@ -212,7 +212,7 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/strata jde-strata --check)
           strata_version=$(jq -er '.version' ../modules/strata/module.json)
           grep -Fxq "version = \"$strata_version\"" "$manifest"
-      - name: Check the optional Nexus workspace independently
+      - name: Check the optional Hubble workspace independently
         working-directory: native
         run: |
           set -euo pipefail
@@ -264,7 +264,7 @@ jobs:
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 "$image" > "$image.sha256"
           shasum -a 256 -c "$image.sha256"
-      - name: Verify the exact Orbit binary for the manual release
+      - name: Verify the exact Voyager binary for the manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         working-directory: native
         env:
@@ -278,15 +278,15 @@ jobs:
           cp "$JDE_ORBIT_BIN" "$RUNNER_TEMP/dist/jde-orbit"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-orbit > jde-orbit.sha256
-          runner="$RUNNER_TEMP/orbit-target/release/orbit-run"
+          runner="$RUNNER_TEMP/orbit-target/release/voyager-run"
           codesign --verify --strict "$runner"
           # Consume all output: grep -q can close the pipe before Rust finishes printing.
-          "$runner" --help | grep -F 'orbit-run COLLECTION' > /dev/null
-          cp "$runner" "$RUNNER_TEMP/dist/orbit-run-macos-arm64"
+          "$runner" --help | grep -F 'voyager-run COLLECTION' > /dev/null
+          cp "$runner" "$RUNNER_TEMP/dist/voyager-run-macos-arm64"
           cd "$RUNNER_TEMP/dist"
-          shasum -a 256 orbit-run-macos-arm64 > orbit-run-macos-arm64.sha256
+          shasum -a 256 voyager-run-macos-arm64 > voyager-run-macos-arm64.sha256
           printf '%s' "$JDE_MODULE_PUBLIC_KEY" > "$RUNNER_TEMP/dist/orbit.pub"
-      - name: Verify the exact Relay binary for the manual release
+      - name: Verify the exact Apollo binary for the manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         working-directory: native
         run: |
@@ -298,7 +298,7 @@ jobs:
           cp "$JDE_RELAY_BIN" "$RUNNER_TEMP/dist/jde-relay"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-relay > jde-relay.sha256
-      - name: Verify the exact Strata binary for the manual release
+      - name: Verify the exact Kepler binary for the manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         working-directory: native
         run: |
@@ -310,7 +310,7 @@ jobs:
           cp "$JDE_STRATA_BIN" "$RUNNER_TEMP/dist/jde-strata"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-strata > jde-strata.sha256
-      - name: Verify the exact Nexus binary for the manual release
+      - name: Verify the exact Hubble binary for the manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         working-directory: native
         run: |

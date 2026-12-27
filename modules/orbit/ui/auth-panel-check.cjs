@@ -90,7 +90,7 @@ async function check(browser,locale) {
     assert(saved.state.collections.some(c=>c.requests.some(r=>r.auth.type==='edgegrid')));
     assert.deepEqual(errors,[]);
     await page.close();
-    console.log(locale + ': Orbit HTTP auth panel passed.');
+    console.log(locale + ': Voyager HTTP auth panel passed.');
 }
 (async () => {
     const browser = await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--disable-background-networking','--disable-sync']});

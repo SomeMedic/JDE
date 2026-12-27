@@ -36,14 +36,14 @@ test('macOS-specific files and CI workflow changes trigger macOS jobs', () => {
 
 test('optional module sources, UI assets and manifests keep the macOS binary checks enabled', () => {
 	for (const module of ['orbit', 'relay', 'strata', 'nexus']) {
-		for (const path of [`modules/${module}/src/main.rs`, `modules/${module}/ui/app.js`, `modules/${module}/ui/style.css`, `modules/${module}/module.json`, `modules/${module}/Cargo.lock`]) {
+		for (const path of [`port/preview/icons/pebble/${module}.svg`, `modules/${module}/src/main.rs`, `modules/${module}/ui/app.js`, `modules/${module}/ui/style.css`, `modules/${module}/module.json`, `modules/${module}/Cargo.lock`]) {
 			expect(changes([path])).toMatchObject({ rust: 'true', macos: 'true' });
 		}
 	}
 });
 
-test('live database checks follow Nexus and its shared inputs only', () => {
-	for (const path of ['modules/nexus/src/cache/replace.lua', 'modules/nexus/Cargo.lock', 'modules/nexus/ui/query.test.cjs', 'modules/strata/ui/fonts.css', 'native/crates/jde-module-sdk/src/lib.rs', 'port/preview/brand/nexus/Fusion.svg', 'port/preview/brand/nexus/Fusion-mono.svg', '.github/workflows/ci.yml', 'port/tools/ci-changes']) {
+test('live database checks follow Hubble and its shared inputs only', () => {
+	for (const path of ['modules/nexus/src/cache/replace.lua', 'modules/nexus/Cargo.lock', 'modules/nexus/ui/query.test.cjs', 'modules/strata/ui/fonts.css', 'native/crates/jde-module-sdk/src/lib.rs', 'port/preview/icons/pebble/nexus.svg', '.github/workflows/ci.yml', 'port/tools/ci-changes']) {
 		expect(changes([path, 'README.md'])).toMatchObject({ rust: 'true', macos: 'true', nexus: 'true' });
 	}
 	expect(changes(['modules/strata/src/main.rs', 'modules/nexus/README.md']).nexus).toBe('false');

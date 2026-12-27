@@ -1,6 +1,6 @@
 "use strict";
 
-/* Strata's offline editor. Rust owns connections, SQL generation and transactions. */
+/* Kepler's offline editor. Rust owns connections, SQL generation and transactions. */
 (function () {
   'use strict';
 
@@ -130,15 +130,15 @@
     sqliteReadAccess: ['SQLite · Read Only', 'SQLite · Только чтение'],
     sqliteWriteAccess: ['SQLite · Read and Write', 'SQLite · Чтение и запись'],
     localReadAccess: ['Read File', 'Чтение файла'],
-    revokeFileHint: ['Disconnect and reopen Strata to revoke this exact file permission? Saved connections will remain, but using this path will require permission again.', 'Отключиться и открыть Strata заново для отзыва именно этого разрешения? Сохранённые подключения останутся, но для этого пути понадобится новое разрешение.'],
-    restartNeeded: ['File Access Approved — Reopen Strata', 'Доступ к файлу разрешён — откройте Strata заново'],
+    revokeFileHint: ['Disconnect and reopen Kepler to revoke this exact file permission? Saved connections will remain, but using this path will require permission again.', 'Отключиться и открыть Kepler заново для отзыва именно этого разрешения? Сохранённые подключения останутся, но для этого пути понадобится новое разрешение.'],
+    restartNeeded: ['File Access Approved — Reopen Kepler', 'Доступ к файлу разрешён — откройте Kepler заново'],
     restartHint: ['Save the connection and restart this module to apply the selected-file permission.', 'Сохраните подключение и перезапустите модуль для применения разрешения.'],
-    reopen: ['Save and Reopen Strata', 'Сохранить и открыть Strata заново'],
+    reopen: ['Save and Reopen Kepler', 'Сохранить и открыть Kepler заново'],
     sshEnabled: ['Connect Through SSH', 'Подключаться через SSH'],
     sshHost: ['SSH Host', 'Сервер SSH'],
     sshUsername: ['SSH Username', 'Пользователь SSH'],
     hostKey: ['Server Key SHA256 Fingerprint', 'SHA256-отпечаток ключа сервера'],
-    pinHint: ['Verify the fingerprint through a trusted channel. Strata never accepts an unknown server key automatically.', 'Проверьте отпечаток по доверенному каналу. Strata не принимает неизвестный ключ автоматически.'],
+    pinHint: ['Verify the fingerprint through a trusted channel. Kepler never accepts an unknown server key automatically.', 'Проверьте отпечаток по доверенному каналу. Kepler не принимает неизвестный ключ автоматически.'],
     privateKey: ['Private Key PEM', 'Приватный ключ PEM'],
     clientCert: ['Client Certificate PEM', 'Клиентский сертификат PEM'],
     caCert: ['Root CA Certificate PEM', 'Корневой сертификат PEM'],
@@ -290,7 +290,7 @@
     review_expired: ['This Review Has Expired; Review the Changes Again', 'Проверка устарела; проверьте изменения заново'],
     row_conflict_batch_rolled_back: ['A Row Changed Externally; the Entire Batch Was Rolled Back', 'Строка изменена извне; весь пакет изменений отменён'],
     transaction_outcome_unknown: ['Connection Lost — Check the Transaction Outcome in the Database', 'Связь потеряна — проверьте результат транзакции в базе'],
-    non_transactional_table_read_only: ['This Table Cannot Roll Back Writes and Is Read Only in Strata', 'Эта таблица не поддерживает откат записей и доступна в Strata только для чтения'],
+    non_transactional_table_read_only: ['This Table Cannot Roll Back Writes and Is Read Only in Kepler', 'Эта таблица не поддерживает откат записей и доступна в Kepler только для чтения'],
     transaction_safety_unknown: ['Transaction Safety Could Not Be Verified for This Statement or Table', 'Не удалось подтвердить безопасность транзакции для этого выражения или таблицы'],
     explicit_transaction_required: ['Start a Transaction Before Writing', 'Перед записью начните транзакцию'],
     mysql_implicit_commit_requires_administrative_workflow: ['Review Statements with Implicit Commits in Administration', 'Выражения с неявной фиксацией проверяйте в разделе администрирования'],
@@ -315,7 +315,7 @@
     invalid_json_cell: ['Enter a Valid JSON Value', 'Введите корректное значение JSON'],
     binary_parameter_limit_exceeded: ['Binary Values Are Limited to 64 KiB', 'Двоичные значения ограничены 64 КиБ'],
     file_permission_required: ['Authorize This File Through the Native File Chooser', 'Разрешите доступ к файлу через системный диалог'],
-    disconnect_before_restart: ['Disconnect Before Reopening Strata', 'Отключитесь перед повторным открытием Strata'],
+    disconnect_before_restart: ['Disconnect Before Reopening Kepler', 'Отключитесь перед повторным открытием Kepler'],
     stored_credentials_unavailable: ['Keychain Is Unavailable; Connecting Without Saved Credentials', 'Связка ключей недоступна; подключение без сохранённых учётных данных'],
   });
   function el(tag, attrs = {}, ...children) {
@@ -705,7 +705,7 @@
     });
     const tabs = el('nav', {
       class: 'tabs',
-      'aria-label': 'Strata'
+      'aria-label': 'Kepler'
     }, button('showNavigator', () => {
       S.navCollapsed = !S.navCollapsed;
       renderNavigator();
@@ -1579,7 +1579,7 @@
       renderView();
     }, {
       glyph: 'fit'
-    }), button('export', () => exportJson(S.relations, 'strata-relations.json'), {
+    }), button('export', () => exportJson(S.relations, 'kepler-relations.json'), {
       glyph: 'download',
       disabled: !S.relations
     })));
@@ -1862,7 +1862,7 @@
     const result = resultObject(source);
     host.postMessage({
       action: 'export',
-      name: (S.table?.name || 'strata-result') + '.csv',
+      name: (S.table?.name || 'kepler-result') + '.csv',
       body: M.csv(result)
     });
   }

@@ -1,4 +1,4 @@
-//! Signed, permission-reviewed Nexus through the real macOS process sandbox.
+//! Signed, permission-reviewed Hubble through the real macOS process sandbox.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use jde_modules::{Event, Manager, Manifest, Permission, ViewInput, catalog, package};
 use serde_json::{Value, json};
@@ -19,13 +19,13 @@ fn install(root: &Path) -> Manager {
     let secret = package::generate_key().unwrap();
     let public = package::public_key(&secret).unwrap();
     let bytes = package::pack(&manifest, &exe, &secret).unwrap();
-    let source = root.join("JDE-Nexus.jdemod.json");
+    let source = root.join("JDE-Hubble.jdemod.json");
     fs::write(
         &source,
-        catalog::sign_entry(&manifest, &bytes, "JDE-Nexus.jdemod", &secret).unwrap(),
+        catalog::sign_entry(&manifest, &bytes, "JDE-Hubble.jdemod", &secret).unwrap(),
     )
     .unwrap();
-    fs::write(root.join("JDE-Nexus.jdemod"), bytes).unwrap();
+    fs::write(root.join("JDE-Hubble.jdemod"), bytes).unwrap();
     let manager = Manager::new(root.join("profile"), env!("CARGO_PKG_VERSION").into());
     let cancel = AtomicBool::new(false);
     manager
@@ -99,7 +99,7 @@ fn tab(
                 reply,
                 ..
             } => {
-                assert_eq!(title, "Nexus");
+                assert_eq!(title, "Hubble");
                 assert!(html.contains("nonce=\"JDE_NONCE\"") && html.contains("<!--CSP-->"));
                 channel.send(json!({"action":"ready"})).unwrap();
                 input = Some(channel);
@@ -125,7 +125,7 @@ fn tab(
 }
 
 #[test]
-#[ignore = "JDE_NEXUS_BIN must point at a separately built macOS Nexus executable"]
+#[ignore = "JDE_NEXUS_BIN must point at a separately built macOS Hubble executable"]
 fn nexus_signed_interactive_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let manager = install(temp.path());

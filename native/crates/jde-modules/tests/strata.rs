@@ -1,4 +1,4 @@
-//! Signed, permission-reviewed Strata through the real macOS process sandbox.
+//! Signed, permission-reviewed Kepler through the real macOS process sandbox.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use jde_modules::{Event, Manager, Manifest, Permission, ViewInput, broker, catalog, package};
 use serde_json::{Value, json};
@@ -19,13 +19,13 @@ fn install(root: &Path) -> Manager {
     let secret = package::generate_key().unwrap();
     let public = package::public_key(&secret).unwrap();
     let bytes = package::pack(&manifest, &exe, &secret).unwrap();
-    let source = root.join("JDE-Strata.jdemod.json");
+    let source = root.join("JDE-Kepler.jdemod.json");
     fs::write(
         &source,
-        catalog::sign_entry(&manifest, &bytes, "JDE-Strata.jdemod", &secret).unwrap(),
+        catalog::sign_entry(&manifest, &bytes, "JDE-Kepler.jdemod", &secret).unwrap(),
     )
     .unwrap();
-    fs::write(root.join("JDE-Strata.jdemod"), bytes).unwrap();
+    fs::write(root.join("JDE-Kepler.jdemod"), bytes).unwrap();
     let manager = Manager::new(root.join("profile"), env!("CARGO_PKG_VERSION").into());
     let cancel = AtomicBool::new(false);
     manager
@@ -99,7 +99,7 @@ fn tab(
                 reply,
                 ..
             } => {
-                assert_eq!(title, "Strata");
+                assert_eq!(title, "Kepler");
                 assert!(html.contains("nonce=\"JDE_NONCE\"") && html.contains("<!--CSP-->"));
                 channel.send(json!({"action":"ready"})).unwrap();
                 input = Some(channel);
@@ -129,7 +129,7 @@ fn config(database: &str, read_only: bool) -> Value {
 }
 
 #[test]
-#[ignore = "JDE_STRATA_BIN must point at the separately built Strata executable"]
+#[ignore = "JDE_STRATA_BIN must point at the separately built Kepler executable"]
 fn strata_signed_interactive_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let manager = install(temp.path());
@@ -237,7 +237,7 @@ fn strata_signed_interactive_roundtrip() {
 }
 
 #[test]
-#[ignore = "JDE_STRATA_BIN must point at the separately built Strata executable"]
+#[ignore = "JDE_STRATA_BIN must point at the separately built Kepler executable"]
 fn strata_signed_sandbox_opens_only_an_explicitly_granted_sqlite_file() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();

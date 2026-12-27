@@ -994,8 +994,8 @@ mod limits_tests {
         let event = Request::PostMessage {
             message: json!({"kind":"stream","body":"next event"}),
         };
-        // Orbit propagates post_message failures to its main event loop. This
-        // burst must not terminate an already-built Orbit or any of its sessions.
+        // Voyager propagates post_message failures to its main event loop. This
+        // burst must not terminate an already-built Voyager or any of its sessions.
         for _ in 0..1024 {
             budget.admit(&mut remaining, &event, true, now).unwrap();
         }

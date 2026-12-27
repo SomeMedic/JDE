@@ -56,7 +56,7 @@ impl Job {
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         std::thread::Builder::new()
-            .name("orbit-transport".into())
+            .name("voyager-transport".into())
             .spawn(move || {
                 let start = Instant::now();
                 let reply = run(&req, &flag, &rx, &mut |event| {

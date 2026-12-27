@@ -1639,3 +1639,9 @@ The Nexus tree shares the workbench sidebar and resize handle. In `native/crates
 JDE's optional Nexus module combines the [MongoDB Compass](https://www.mongodb.com/docs/compass/create-agg-pipeline/) convention of switching between pipeline stages and code with the key-by-type browser in [Redis Insight](https://github.com/redis/RedisInsight). Keep the selected collection shared by the inspector, console and builder. Use the existing JDE tab and file navigator switch instead of an independent window. The [Redis SCAN cursor](https://redis.io/docs/latest/commands/scan/) is opaque. It can return empty batches before completion, so the browser follows the returned cursor instead of using offset pagination or a blocking key listing.
 
 In `modules/nexus/src/session.rs`, `Session::dispatch` separates read commands from reviewed mutations. In `modules/nexus/src/main.rs`, `envelope` preserves BSON field order across the host bridge. Both database clients stay in the separately distributed executable. Verification uses [isolated databases](../modules/nexus/VERIFICATION.md).
+
+## JDE module names in 0.1.5
+
+Voyager (API), Apollo (Git), Kepler (SQL) and Hubble (NoSQL) share the same names in English and Russian and one theme-tinted Pebble mark per module. In `native/crates/app/src/workbench/jde_modules/manager.rs`, `display_name` also handles older built-in packages without modifying signed metadata. The four module IDs, SDK commands, broker namespaces, profile paths and persisted formats stay stable.
+
+In `native/crates/jde-modules/src/catalog.rs`, `pin_release` selects the release filename by host version. `release_source` recognizes both generations when updating existing subscriptions. `release_identity` restricts each index to its own signed filename and module ID. Custom catalogs and historical GitHub assets keep their original paths. Use the [module upgrade guide](../docs/modules.md#updating-existing-modules) when checking both directions.

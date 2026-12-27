@@ -5,7 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const icons = path.resolve(__dirname,'../../../port/preview/icons/pebble');
 const labels = {
-    orbit:'Orbit', http:'HTTP', soap:'SOAP', sse:'SSE', graphql:'GraphQL', 'graphql-ws':'GraphQL WS', ws:'WebSocket', socketio:'Socket.IO',
+    orbit:'Voyager', http:'HTTP', soap:'SOAP', sse:'SSE', graphql:'GraphQL', 'graphql-ws':'GraphQL WS', ws:'WebSocket', socketio:'Socket.IO',
     grpc:'gRPC', mqtt:'MQTT', kafka:'Kafka', ai:'AI', mcp:'MCP', data:'Data / SQL', webhook:'Webhook', mock:'Mock Server'
 };
 const drawings = Object.entries(labels).map(([key,label]) => {
@@ -18,8 +18,8 @@ const drawings = Object.entries(labels).map(([key,label]) => {
 assert.equal(new Set(drawings.map(g => g.svg)).size,drawings.length);
 const source = name => fs.readFileSync(path.join(__dirname,name),'utf8');
 const index = source('index.html');
-const sprite = ['<!-- Pebble Orbit -->',...drawings.map(g => g.symbol),'<!-- /Pebble Orbit -->'].join('\n');
-const next = index.replace(/<!-- Pebble Orbit -->[\s\S]*?<!-- \/Pebble Orbit -->/,() => sprite);
+const sprite = ['<!-- Pebble Voyager -->',...drawings.map(g => g.symbol),'<!-- /Pebble Voyager -->'].join('\n');
+const next = index.replace(/<!-- Pebble Voyager -->[\s\S]*?<!-- \/Pebble Voyager -->/,() => sprite);
 assert(next.includes(sprite),'Missing Pebble SVG insertion point');
 const catalogPath = path.resolve(icons,'../../settings/pebble.tsv');
 const catalog = fs.readFileSync(catalogPath,'utf8');
@@ -36,10 +36,10 @@ if (process.argv.includes('--sync')) {
     if (refreshed !== catalog) fs.writeFileSync(catalogPath,refreshed);
     process.exit(0);
 }
-assert(next === index,'Orbit sprite is stale. Run node icon-check.cjs --sync');
-assert(refreshed === catalog,'Native Orbit glyphs are stale. Run node icon-check.cjs --sync');
+assert(next === index,'Voyager sprite is stale. Run node icon-check.cjs --sync');
+assert(refreshed === catalog,'Native Voyager glyphs are stale. Run node icon-check.cjs --sync');
 if (process.argv.includes('--check')) {
-    console.log(drawings.length, 'unique Orbit drawings match JDE and the embedded UI');
+    console.log(drawings.length, 'unique Voyager drawings match JDE and the embedded UI');
     process.exit(0);
 }
 
@@ -48,7 +48,7 @@ function proof() {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="896" height="702" viewBox="0 0 896 702">' +
         '<defs>' + sprite + '</defs><rect width="896" height="702" fill="#252b39"/>' +
         '<g font-family="system-ui, sans-serif" fill="#e7edf9" color="#99efd6">' + use('orbit',28,23,48) +
-        '<text x="88" y="58" font-size="32" font-weight="600">Orbit</text><text x="864" y="55" font-size="18" text-anchor="end">JDE Pebble · 24 × 24</text>' +
+        '<text x="88" y="58" font-size="32" font-weight="600">Voyager</text><text x="864" y="55" font-size="18" text-anchor="end">JDE Pebble · 24 × 24</text>' +
         [32,460].map(x => '<g transform="translate(' + x + ',0)"><rect y="88" width="404" height="584" rx="18" fill="#333c50"/>' +
             '<rect x="323" y="101" width="68" height="557" rx="11" fill="#edf1f8"/>' +
             '<g text-anchor="middle" fill="#b9c9de" font-size="13"><text x="44" y="130">40 px</text><text x="225" y="130">16 px</text>' +

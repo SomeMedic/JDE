@@ -474,7 +474,7 @@ async function check(browser) {
     assert.equal(await starts(),5);
     assert.deepEqual(errors,[]);
     await page.close();
-    console.log('Orbit roundtrip, folder inheritance, script consent and order, variables, examples, YAML, cURL, runner, monitoring and reports: OK');
+    console.log('Voyager roundtrip, folder inheritance, script consent and order, variables, examples, YAML, cURL, runner, monitoring and reports: OK');
 }
 (async () => {
     const browser = await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--disable-background-networking','--disable-sync']});

@@ -1,4 +1,4 @@
-//! The workbench owns the sidebar and its sash. A Nexus invocation supplies
+//! The workbench owns the sidebar and its sash. A Hubble invocation supplies
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
 use super::{Workbench, manager::NEXUS, rail, tr};
 use crate::workbench::{
@@ -351,7 +351,7 @@ impl Panel<'_> {
             .text_size(px(13.))
             .children([false, true].into_iter().map(|nexus| {
                 let (key, label, command) = if nexus {
-                    ("nexus-tree", "Nexus", Command::Nexus)
+                    ("nexus-tree", "Hubble", Command::Nexus)
                 } else {
                     ("nexus-files", tr("Files", "Файлы"), Command::Files)
                 };

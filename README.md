@@ -8,7 +8,7 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.4](https://github.com/SomeMedic/JDE/releases/tag/v0.1.4)** · Stable · build 10 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.4/JDE-0.1.4-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.4/JDE-0.1.4-macos-arm64.dmg.sha256)
+**[JDE 0.1.5](https://github.com/SomeMedic/JDE/releases/tag/v0.1.5)** · Stable · build 11 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.5/JDE-0.1.5-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.5/JDE-0.1.5-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
@@ -16,37 +16,18 @@ JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Deve
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
-## What's new in JDE 0.1.4
+## What’s new in JDE 0.1.5
 
-[Nexus 0.1.1](modules/nexus/README.md) puts your MongoDB and Redis connections in JDE’s primary sidebar. Switch to **Files**, Search or Source Control while keeping your query open. Return to **Nexus** to pick up at the same collection. Large branches load in pages so you can explore one database at a time.
+Four optional modules have new names and icons. Their IDs stay the same, so you can keep your profile and update each module in place. Open **Manage JDE Modules → Browse Catalog and Updates**, review the updates and reopen the tabs.
 
-If you already have Nexus, update JDE first, then choose **Manage JDE Modules → Browse Catalog and Updates** and update Nexus to 0.1.1. New users can choose **Modules → Install Nexus**.
+| Module | In JDE 0.1.4 | What you can do |
+| --- | --- | --- |
+| [Voyager](modules/orbit/README.md) | Orbit | Send API requests, organize collections and run checks with [voyager-run](modules/orbit/CLI.md). |
+| [Apollo](modules/relay/README.md) | Relay | Review diffs, stage individual lines and manage branches and GitHub pull requests. |
+| [Kepler](modules/strata/README.md) | Strata | Query six SQL engines, inspect plans and review transactions. |
+| [Hubble](modules/nexus/README.md) | Nexus | Browse MongoDB collections and Redis keys from the primary sidebar. |
 
-## What's new in JDE 0.1.3
-
-[Nexus 0.1.0](modules/nexus/README.md) brings MongoDB and Redis into JDE. Choose **Modules → Install Nexus** to inspect documents, build aggregation pipelines, chart query results and browse Redis keys. You can switch back to your files without closing the database tab.
-
-Connections start read-only. When you enable writes, Nexus shows the proposed change and checks for conflicting edits. Editing a Redis value preserves its expiration time.
-
-## What's new in JDE 0.1.2
-
-[Strata 0.1.0](modules/strata/README.md) puts your database explorer, SQL editor and query results in one JDE tab. Choose **Modules → Install Strata** to connect to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server or Oracle. Review the [engine requirements and verification results](modules/strata/VERIFICATION.md) before connecting.
-
-Connections start in read-only mode. Enable writing to edit rows, check the generated SQL and decide whether to commit or roll back the transaction.
-
-## What's new in JDE 0.1.1
-
-[Relay 0.1.0](modules/relay/README.md) brings an optional Git client into the editor. Review text and image changes, stage files, hunks or lines, prepare commits, manage branches and history, and work with GitHub pull requests. Choose **Modules → Install Relay** and review the permissions. The base editor works on its own.
-
-Relay uses one compact toolbar and the same interface typography as JDE. Changes and History keep the diff or details on the left and their list on the right; narrow windows offer explicit list/detail navigation. Orbit and Relay retain independent tabs, drafts and running sessions.
-
-## What's new in JDE 0.1.0
-
-[Orbit 0.4.0](modules/orbit/README.md) lets you test HTTP, GraphQL, WebSocket and gRPC APIs in an editor tab. Search collections from the toolbar without keeping a second sidebar open. Choose **Modules → Install Orbit** and review the permissions. JDE opens the tab as soon as you approve the installation and trust the project.
-
-If you already use Orbit, choose **Manage JDE Modules → Browse Catalog and Updates** after upgrading JDE. The editor works without the module.
-
-Import a collection, send requests, inspect JSON, run approved scripts or start a local mock server. Use the separate [orbit-run command](modules/orbit/CLI.md) to run HTTP collections in a terminal and export JSON, JUnit XML or HTML reports. To build a module of your own, start with the [Rust SDK guide](docs/modules.md).
+[Update installed modules](docs/modules.md#updating-existing-modules) · [Changes in previous releases](CHANGELOG.md)
 
 ## What's new in Beta 3
 
@@ -248,13 +229,13 @@ The [packaging tool](port/tools/package-app) builds the bundled extensions and n
 
 The macOS workbench includes a profile-specific module manager. Open **Manage JDE Modules** from the Command Palette or the Extensions header. The catalog starts empty. You choose the source, verify the publisher key and review permissions before installing a package. Installed modules launch on demand.
 
-[Orbit](modules/orbit/README.md) is the first optional API client. On Apple silicon, builds with the publisher key offer **Modules → Install Orbit**. The editor retrieves a signed catalog from the matching GitHub release. The package downloads after approval. Its networking libraries stay out of the editor binary.
+[Voyager](modules/orbit/README.md) is the first optional API client. On Apple silicon, builds with the publisher key offer **Modules → Install Voyager**. The editor retrieves a signed catalog from the matching GitHub release. The package downloads after approval. Its networking libraries stay out of the editor binary.
 
-[Relay](modules/relay/README.md), the optional Git client, keeps file review, partial commits, branches, history and GitHub pull requests in an editor tab. It requires JDE 0.1.1 or later within the 0.1 series. The [module guide](docs/modules.md#relay-git-client) explains installation and permissions. Its signed package is downloaded separately from the JDE release.
+[Apollo](modules/relay/README.md), the optional Git client, keeps file review, partial commits, branches, history and GitHub pull requests in an editor tab. It requires JDE 0.1.1 or later within the 0.1 series. The [module guide](docs/modules.md#apollo-git-client) explains installation and permissions. Its signed package is downloaded separately from the JDE release.
 
-[Strata](modules/strata/README.md), the optional SQL workspace, adds a shared database navigator, prepared SQL, reviewed data edits, explicit transactions, table relationships and execution plans. It requires JDE 0.1.2 or later in the 0.1 series. See the [module guide](docs/modules.md#strata-sql-workspace) for permissions and file access.
+[Kepler](modules/strata/README.md), the optional SQL workspace, adds a shared database navigator, prepared SQL, reviewed data edits, explicit transactions, table relationships and execution plans. It requires JDE 0.1.2 or later in the 0.1 series. See the [module guide](docs/modules.md#kepler-sql-workspace) for permissions and file access.
 
-[Nexus](modules/nexus/README.md) is the optional NoSQL workspace for MongoDB and Redis 7 or later. It requires JDE 0.1.3 or later in the 0.1 series. See the [module guide](docs/modules.md#nexus-nosql-workspace) for permissions and the [verification guide](modules/nexus/VERIFICATION.md) for testing with disposable databases.
+[Hubble](modules/nexus/README.md) is the optional NoSQL workspace for MongoDB and Redis 7 or later. It requires JDE 0.1.3 or later in the 0.1 series. See the [module guide](docs/modules.md#hubble-nosql-workspace) for permissions and the [verification guide](modules/nexus/VERIFICATION.md) for testing with disposable databases.
 
 The [Rust SDK guide](docs/modules.md) walks through building, signing and testing a standalone module. The [example](port/tools/jde-modules/example) counts lines and words in a project document. Its executable and the developer CLI stay outside the application bundle.
 
@@ -269,7 +250,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Orbit, Relay, Strata and Nexus. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Voyager, Apollo, Kepler and Hubble. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

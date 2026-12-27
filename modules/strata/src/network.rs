@@ -1,4 +1,4 @@
-//! Persistent PostgreSQL and MySQL/MariaDB connections, owned by Strata's worker.
+//! Persistent PostgreSQL and MySQL/MariaDB connections, owned by Kepler's worker.
 //!
 //! Values use the prepared protocol, never SQL substitution. A result preview is
 //! bounded, while completion packets are drained to preserve transaction state.
@@ -191,7 +191,7 @@ fn pg_options(config: &ConnectionConfig) -> Result<PgConnectOptions, String> {
         .database(&config.database)
         .username(&config.username)
         .password(&config.password)
-        .application_name("JDE Strata")
+        .application_name("JDE Kepler")
         // SQLx cannot issue a public CancelRequest after a dropped query. A
         // server-side ceiling also bounds work if the peer disconnects mid-run.
         // Leave a small margin so the client's deadline owns normal reporting.

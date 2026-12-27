@@ -123,7 +123,7 @@ async fn exchange(
         "params":{
             "protocolVersion":if legacy { LEGACY } else { CURRENT },
             "capabilities":if interactive { json!({"elicitation":{"form":{}}}) } else { json!({}) },
-            "clientInfo":{"name":"JDE Orbit", "version":env!("CARGO_PKG_VERSION")}
+            "clientInfo":{"name":"JDE Voyager", "version":env!("CARGO_PKG_VERSION")}
         }
     });
     let mut handshake = connection.call(&init, emit).await?;

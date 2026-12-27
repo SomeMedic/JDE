@@ -74,7 +74,7 @@ impl Tunnel {
         let duration = Duration::from_secs(config.timeout_seconds.clamp(1, 300));
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let (stop_tx, mut stop_rx) = oneshot::channel();
-        let worker = thread::Builder::new().name("strata-ssh".into()).spawn(move || {
+        let worker = thread::Builder::new().name("kepler-ssh".into()).spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(runtime) => runtime,
                 Err(_) => { let _ = ready_tx.send(Err("ssh_runtime_failed".to_string())); return; }
@@ -128,7 +128,7 @@ impl Tunnel {
                 }
                 transfers.abort_all();
                 while transfers.join_next().await.is_some() {}
-                let _ = tokio::time::timeout(Duration::from_secs(1), session.disconnect(russh::Disconnect::ByApplication, "Strata connection closed", "en")).await;
+                let _ = tokio::time::timeout(Duration::from_secs(1), session.disconnect(russh::Disconnect::ByApplication, "Kepler connection closed", "en")).await;
             });
         }).map_err(|_| "ssh_worker_failed")?;
         let mut tunnel = Self {

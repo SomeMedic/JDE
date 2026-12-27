@@ -1,4 +1,4 @@
-//! Relay owns review state in a separate process; Git and credentials stay in JDE's broker.
+//! Apollo owns review state in a separate process; Git and credentials stay in JDE's broker.
 //! One asynchronous job runs at a time. Idle tabs sleep until an actual view event arrives.
 #![forbid(unsafe_code)]
 
@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 
 fn template() -> String {
     include_str!("../ui/index.html")
-        .replace("<!--LOGO-->", include_str!("../assets/relay-mark.svg"))
+        .replace(
+            "<!--LOGO-->",
+            include_str!("../../../port/preview/icons/pebble/relay.svg"),
+        )
         .replace(
             "<!--STYLE-->",
             concat!("<style>", include_str!("../ui/style.css"), "</style>"),
@@ -1136,7 +1139,7 @@ mod tests {
         assert!(!html.contains("<!--MODEL-->"));
         assert!(!html.contains("<!--SCRIPT-->"));
         assert!(!html.contains("<!--LOGO-->"));
-        assert!(html.contains(include_str!("../assets/relay-mark.svg")));
+        assert!(html.contains(include_str!("../../../port/preview/icons/pebble/relay.svg")));
         assert!(html.matches("nonce=\"JDE_NONCE\"").count() >= 2);
     }
 }

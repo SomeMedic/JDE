@@ -32,16 +32,50 @@ const STRATA_FILE: &str = "JDE-Strata.jdemod";
 const NEXUS_INDEX: &str = "JDE-Nexus.jdemod.json";
 const NEXUS_FILE: &str = "JDE-Nexus.jdemod";
 
-// Keep redirect policy and the signed identity check on the same allowlist.
+// Module IDs and publisher pins survive a change of public package name.
+// An index must still reference the exact filename for its own generation.
+struct ReleaseModule {
+    id: &'static str,
+    original: (&'static str, &'static str),
+    current: (&'static str, &'static str),
+}
+
+const RELEASE_MODULES: &[ReleaseModule] = &[
+    ReleaseModule {
+        id: "jde.orbit",
+        original: (ORBIT_INDEX, ORBIT_FILE),
+        current: ("JDE-Voyager.jdemod.json", "JDE-Voyager.jdemod"),
+    },
+    ReleaseModule {
+        id: "jde.relay",
+        original: (RELAY_INDEX, RELAY_FILE),
+        current: ("JDE-Apollo.jdemod.json", "JDE-Apollo.jdemod"),
+    },
+    ReleaseModule {
+        id: "jde.strata",
+        original: (STRATA_INDEX, STRATA_FILE),
+        current: ("JDE-Kepler.jdemod.json", "JDE-Kepler.jdemod"),
+    },
+    ReleaseModule {
+        id: "jde.nexus",
+        original: (NEXUS_INDEX, NEXUS_FILE),
+        current: ("JDE-Hubble.jdemod.json", "JDE-Hubble.jdemod"),
+    },
+];
+
+fn release_index(source: &str) -> Option<&str> {
+    let (version, index) = source.strip_prefix(RELEASES)?.split_once('/')?;
+    semver::Version::parse(version).ok()?;
+    Some(index)
+}
+
 fn release_identity(source: &str) -> Option<(&'static str, &'static str)> {
-    [
-        (ORBIT_INDEX, ORBIT_FILE, "jde.orbit"),
-        (RELAY_INDEX, RELAY_FILE, "jde.relay"),
-        (STRATA_INDEX, STRATA_FILE, "jde.strata"),
-        (NEXUS_INDEX, NEXUS_FILE, "jde.nexus"),
-    ]
-    .into_iter()
-    .find_map(|(index, file, id)| release_source(source, index).then_some((file, id)))
+    let index = release_index(source)?;
+    RELEASE_MODULES.iter().find_map(|module| {
+        [module.original, module.current]
+            .into_iter()
+            .find_map(|(name, file)| (name == index).then_some((file, module.id)))
+    })
 }
 
 fn orbit_source(url: &str) -> bool {
@@ -49,9 +83,11 @@ fn orbit_source(url: &str) -> bool {
 }
 
 fn release_source(url: &str, index: &str) -> bool {
-    url.strip_prefix(RELEASES)
-        .and_then(|path| path.split_once('/'))
-        .is_some_and(|(version, file)| file == index && semver::Version::parse(version).is_ok())
+    release_index(url).is_some_and(|name| {
+        RELEASE_MODULES
+            .iter()
+            .any(|module| module.original.0 == index && (name == index || name == module.current.0))
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -452,7 +488,17 @@ fn pin_release(
     index: &'static str,
 ) -> Result<String, String> {
     let version = semver::Version::parse(version).map_err(|_| "Invalid JDE version")?;
-    let source = format!("{RELEASES}{version}/{index}");
+    let filename = if (version.major, version.minor, version.patch) >= (0, 1, 5) {
+        RELEASE_MODULES
+            .iter()
+            .find(|module| module.original.0 == index)
+            .ok_or("Unknown JDE module")?
+            .current
+            .0
+    } else {
+        index
+    };
+    let source = format!("{RELEASES}{version}/{filename}");
     let key = hex(verifying_key(key)?.as_bytes());
     change_pins(
         root,
@@ -485,7 +531,7 @@ impl crate::Manager {
         Ok(catalog)
     }
 
-    /// Only the explicit Install Orbit action subscribes a profile. Fetch the
+    /// Only the explicit Install Voyager action subscribes a profile. Fetch the
     /// signed index alone and return one compatible entry for normal review.
     pub fn orbit_release(
         &self,
@@ -511,7 +557,7 @@ impl crate::Manager {
         Ok(())
     }
 
-    /// Subscribe only after an explicit Install Relay action. Package review and
+    /// Subscribe only after an explicit Install Apollo action. Package review and
     /// permission approval remain separate from this signed metadata fetch.
     pub fn relay_release(
         &self,
@@ -538,7 +584,7 @@ impl crate::Manager {
         }
         Ok(())
     }
-    /// Subscribe only after an explicit Install Strata action. Package review and
+    /// Subscribe only after an explicit Install Kepler action. Package review and
     /// permission approval remain separate from this signed metadata fetch.
     pub fn strata_release(
         &self,

@@ -376,7 +376,7 @@ mod tests {
         let manifest: Manifest = serde_json::from_value(json!({
             "id":"jde.strata","version":"0.1.0","protocol":1,
             "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
-            "name":{"en":"Strata","ru":"Strata"},"description":{"en":"SQL","ru":"SQL"},
+            "name":{"en":"Kepler","ru":"Kepler"},"description":{"en":"SQL","ru":"SQL"},
             "permissions":["local_files","secrets"],"commands":[{"id":"open","title":{"en":"Open","ru":"Открыть"}}]
         })).unwrap();
         manager

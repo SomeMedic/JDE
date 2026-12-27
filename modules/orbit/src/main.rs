@@ -1,4 +1,4 @@
-//! Orbit runs for the lifetime of one signed editor tab. All network and database
+//! Voyager runs for the lifetime of one signed editor tab. All network and database
 //! libraries live in this executable, outside the editor process and Cargo workspace.
 #![forbid(unsafe_code)]
 

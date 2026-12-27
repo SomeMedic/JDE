@@ -1,4 +1,4 @@
-//! Run the actual signed Relay executable through installation, trust, broker jobs
+//! Run the actual signed Apollo executable through installation, trust, broker jobs
 //! and the interactive bridge. Every Git mutation belongs to a disposable project.
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
@@ -59,7 +59,7 @@ fn with_tab(
     let result = manager.invoke(
         "jde.relay",
         "open",
-        json!({"profile":"Relay Integration Test"}),
+        json!({"profile":"Apollo Integration Test"}),
         Some(project),
         true,
         ru,
@@ -74,7 +74,7 @@ fn with_tab(
                 ..
             } => {
                 assert_eq!(module, "jde.relay");
-                assert_eq!(title, "Relay");
+                assert_eq!(title, "Apollo");
                 assert!(html.contains("<!--CSP-->"));
                 assert!(html.contains("nonce=\"JDE_NONCE\""));
                 assert!(html.contains("acquireVsCodeApi"));
@@ -89,12 +89,12 @@ fn with_tab(
                     cancel.store(true, Ordering::Release);
                 }
             }
-            _ => panic!("Relay must not request an unexpected prompt"),
+            _ => panic!("Apollo must not request an unexpected prompt"),
         },
     );
     let _ = done.send(());
     watchdog.join().unwrap();
-    assert!(completed, "Relay response missing: {result:?}");
+    assert!(completed, "Apollo response missing: {result:?}");
     assert!(started.elapsed() < Duration::from_secs(30));
     assert!(input.unwrap().send(json!({"action":"ready"})).is_err());
 }
@@ -108,7 +108,7 @@ fn wait_for(path: &Path) {
 }
 
 #[test]
-#[ignore = "JDE_RELAY_BIN must point at the separately built Relay executable"]
+#[ignore = "JDE_RELAY_BIN must point at the separately built Apollo executable"]
 fn relay_signed_interactive_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -119,7 +119,7 @@ fn relay_signed_interactive_roundtrip() {
         &["init", "--quiet", "--initial-branch=main", "--template="],
     );
     for (name, value) in [
-        ("user.name", "Relay Integration Test"),
+        ("user.name", "Apollo Integration Test"),
         ("user.email", "relay@example.invalid"),
         ("commit.gpgsign", "false"),
         ("core.hooksPath", ".git/hooks"),
@@ -142,10 +142,10 @@ fn relay_signed_interactive_roundtrip() {
     let key = random.map(|byte| format!("{byte:02x}")).join("");
     let public = package::public_key(&key).unwrap();
     let bytes = package::pack(&manifest, &exe, &key).unwrap();
-    let signed = catalog::sign_entry(&manifest, &bytes, "JDE-Relay.jdemod", &key).unwrap();
-    let source = dir.join("JDE-Relay.jdemod.json");
+    let signed = catalog::sign_entry(&manifest, &bytes, "JDE-Apollo.jdemod", &key).unwrap();
+    let source = dir.join("JDE-Apollo.jdemod.json");
     fs::write(&source, signed).unwrap();
-    fs::write(dir.join("JDE-Relay.jdemod"), bytes).unwrap();
+    fs::write(dir.join("JDE-Apollo.jdemod"), bytes).unwrap();
     let manager = Manager::new(dir.join("profile"), env!("CARGO_PKG_VERSION").into());
     let cancel = AtomicBool::new(false);
     manager
@@ -173,7 +173,7 @@ fn relay_signed_interactive_roundtrip() {
                 false,
                 false,
                 &cancel,
-                &mut |_| panic!("An untrusted project must not open Relay"),
+                &mut |_| panic!("An untrusted project must not open Apollo"),
             )
             .unwrap_err(),
         "untrusted_project"
@@ -211,7 +211,7 @@ fn relay_signed_interactive_roundtrip() {
                     input,
                     "commit",
                     "commit",
-                    json!({"summary":"Verified Relay commit"}),
+                    json!({"summary":"Verified Apollo commit"}),
                 ),
                 "commit" => return true,
                 _ => panic!("Unexpected reply: {message}"),
@@ -224,7 +224,7 @@ fn relay_signed_interactive_roundtrip() {
     assert_eq!(git(&project, &["rev-list", "--count", "HEAD"]), "2");
     assert_eq!(
         git(&project, &["log", "-1", "--format=%s"]),
-        "Verified Relay commit"
+        "Verified Apollo commit"
     );
     assert!(git(&project, &["status", "--porcelain"]).is_empty());
 
@@ -341,7 +341,7 @@ fn relay_signed_interactive_roundtrip() {
                 true,
                 false,
                 &cancel,
-                &mut |_| panic!("Disabled Relay opened")
+                &mut |_| panic!("Disabled Apollo opened")
             )
             .is_err()
     );

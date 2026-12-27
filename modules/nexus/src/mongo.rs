@@ -122,7 +122,7 @@ fn client_options(c: &Config, password: &str) -> Result<ClientOptions> {
             port: Some(c.port),
         }])
         .direct_connection(true)
-        .app_name("JDE Nexus".to_owned())
+        .app_name("JDE Hubble".to_owned())
         .connect_timeout(CONNECT_TIME)
         .server_selection_timeout(CONNECT_TIME)
         .max_pool_size(3_u32)

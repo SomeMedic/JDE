@@ -16,7 +16,7 @@ struct Pending {
     redirect: String,
 }
 
-// One process per Orbit tab. Expired flows are pruned on access without a timer.
+// One process per Voyager tab. Expired flows are pruned on access without a timer.
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
 const TTL: Duration = Duration::from_secs(600);
 

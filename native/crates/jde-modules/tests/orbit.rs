@@ -39,7 +39,7 @@ fn with_tab(
             reply,
             ..
         } => {
-            assert_eq!(title, "Orbit");
+            assert_eq!(title, "Voyager");
             assert!(
                 html.contains("<!--CSP-->")
                     && html.contains("nonce=\"JDE_NONCE\"")
@@ -72,7 +72,7 @@ fn with_tab(
     watchdog.join().unwrap();
     assert!(
         received,
-        "Orbit stopped before receiving response: {result:?}"
+        "Voyager stopped before receiving response: {result:?}"
     );
     assert!(channel.unwrap().send(json!({"action":"ready"})).is_err());
 }
@@ -93,7 +93,7 @@ fn get(url: String, options: Value) -> Value {
 }
 
 #[test]
-#[ignore = "JDE_ORBIT_BIN must point at the separately built Orbit executable"]
+#[ignore = "JDE_ORBIT_BIN must point at the separately built Voyager executable"]
 fn orbit_signed_interactive_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -105,10 +105,10 @@ fn orbit_signed_interactive_roundtrip() {
     let key = random.map(|b| format!("{b:02x}")).join("");
     let public = package::public_key(&key).unwrap();
     let package = package::pack(&manifest, &exe, &key).unwrap();
-    let catalog = catalog::sign_entry(&manifest, &package, "JDE-Orbit.jdemod", &key).unwrap();
-    let source = dir.join("JDE-Orbit.jdemod.json");
+    let catalog = catalog::sign_entry(&manifest, &package, "JDE-Voyager.jdemod", &key).unwrap();
+    let source = dir.join("JDE-Voyager.jdemod.json");
     fs::write(&source, catalog).unwrap();
-    fs::write(dir.join("JDE-Orbit.jdemod"), package).unwrap();
+    fs::write(dir.join("JDE-Voyager.jdemod"), package).unwrap();
     let manager = Manager::new(dir.join("profile"), env!("CARGO_PKG_VERSION").into());
     let cancel = AtomicBool::new(false);
     manager
@@ -157,7 +157,7 @@ fn orbit_signed_interactive_roundtrip() {
         }
         false
     });
-    // Exercise a collection above Orbit's original limit through the real profile broker.
+    // Exercise a collection above Voyager's original limit through the real profile broker.
     let state =
         json!({"collections":[{"name":"Local","description":"x".repeat(460*1024)}],"version":1});
     with_tab(&manager, dir, true, |input, message| {

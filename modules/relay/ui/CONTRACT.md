@@ -1,6 +1,6 @@
-# Relay Interactive View Contract
+# Apollo Interactive View Contract
 
-The host embeds `index.html`, replaces `<!--STYLE-->` with `style.css`, `<!--MODEL-->` with `model.js`, `<!--SCRIPT-->` with `app.js`, and `<!--LOGO-->` with `../assets/relay-mark.svg`. Both scripts use the `JDE_NONCE` nonce. The host supplies the CSP, including raster `img-src data: blob:`, bundled `font-src data:`, and `connect-src 'none'`. The view reuses Orbit's licensed Halo Sans Regular/Semibold and Halo Mono Regular WOFF2 subsets. It has no HTTP client, remote fonts, inline event handlers, or external runtime dependencies.
+The host embeds `index.html`, replaces `<!--STYLE-->` with `style.css`, `<!--MODEL-->` with `model.js`, `<!--SCRIPT-->` with `app.js`, and `<!--LOGO-->` with `../../../port/preview/icons/pebble/relay.svg`. Both scripts use the `JDE_NONCE` nonce. The host supplies the CSP, including raster `img-src data: blob:`, bundled `font-src data:`, and `connect-src 'none'`. The view reuses Voyager's licensed Halo Sans Regular/Semibold and Halo Mono Regular WOFF2 subsets. It has no HTTP client, remote fonts, inline event handlers, or external runtime dependencies.
 
 The view registers its listener before posting `{action:"ready"}`. Requests use `{action:"relay",id,operation,args}`. IDs are opaque strings. Replies use `{kind:"response",id,ok,result,error}`. Only `ok:true` establishes success. An error is a string or `{code,message,recovery}`. One operation runs at a time: the view queues reads and writes, while cancellation and durable draft persistence can bypass the queue. A timeout is a visible failure, never an assumed success.
 
@@ -46,7 +46,7 @@ GitHub arguments are `{origin,enterprise,owner,name,connection,gitAuthentication
 
 ## Host Actions and View State
 
-The view forwards only the reserved `connect`, `disconnect`, `copy`, and `export` actions, plus Relay's typed `relay_open_file:{path,merge?}`, `relay_open_external:{url}` and `relay_open_project`. The host verifies module identity and captured project scope, rejects metadata paths and escaping symlinks, and confirms external HTTPS links. Native merge-editor failure is visible. The view cannot grant trust or filesystem access.
+The view forwards only the reserved `connect`, `disconnect`, `copy`, and `export` actions, plus Apollo's typed `relay_open_file:{path,merge?}`, `relay_open_external:{url}` and `relay_open_project`. The host verifies module identity and captured project scope, rejects metadata paths and escaping symlinks, and confirms external HTTPS links. Native merge-editor failure is visible. The view cannot grant trust or filesystem access.
 
 Durable drafts are debounced by 300 ms using `{action:"persist",state:{drafts,preferences}}`, alongside the host view's `setState` API. A page-close event flushes immediately. Drafts use repository-relative keys and are bounded to 32 entries. UI preferences include diff mode, last view and one of the five theme overrides or following JDE. No credentials, full status snapshots or response bodies are persisted.
 

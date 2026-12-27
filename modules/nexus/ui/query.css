@@ -1,4 +1,4 @@
-/* Nexus Console and aggregation editor use the same local tab and result surface. */
+/* Hubble Console and aggregation editor use the same local tab and result surface. */
 .nq-root {
   --nq-edge: color-mix(in srgb, var(--ink) 12%, transparent);
   --nq-dark: color-mix(in srgb, var(--surface) 72%, var(--bg));

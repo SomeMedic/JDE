@@ -362,7 +362,9 @@ fn orbit_updates_follow_the_app_version_without_repinning_or_resubscribing() {
     assert!(pin_orbit(&f.root, "0.2.0", &other, true).is_err());
     assert_eq!(read_pins(&f.root).unwrap().get(&old), Some(&f.public));
     manager.follow_orbit_release("0.2.0", &f.public).unwrap();
-    let next = old.replace("v0.1.0-beta.3", "v0.2.0");
+    let next = old
+        .replace("v0.1.0-beta.3", "v0.2.0")
+        .replace("JDE-Orbit", "JDE-Voyager");
     let pins = read_pins(&f.root).unwrap();
     assert_eq!(pins.len(), 2);
     assert_eq!(pins.get(&next), Some(&f.public));
@@ -602,4 +604,53 @@ fn signed_orbit_review_is_bound_to_the_index_publisher_filename_and_entry_point(
         fetch(&entry, &RUN).unwrap_err(),
         "Module source is no longer trusted"
     );
+}
+
+#[test]
+fn renamed_releases_follow_only_the_same_module_and_publisher() {
+    let f = TestSource::new();
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    let families = [
+        (ORBIT_INDEX, "Voyager", "jde.orbit"),
+        (RELAY_INDEX, "Apollo", "jde.relay"),
+        (STRATA_INDEX, "Kepler", "jde.strata"),
+        (NEXUS_INDEX, "Hubble", "jde.nexus"),
+    ];
+    for (index, _, _) in families {
+        pin_release(&f.root, "0.1.4", &f.public, true, index).unwrap();
+    }
+    let initial = read_pins(&f.root).unwrap();
+    for (index, brand, id) in families {
+        let old = format!("{RELEASES}0.1.4/{index}");
+        assert_eq!(
+            release_identity(&old),
+            Some((index.strip_suffix(".json").unwrap(), id))
+        );
+        assert!(pin_release(&f.root, "0.1.5", &other, false, index).is_err());
+        assert_eq!(read_pins(&f.root).unwrap().get(&old), Some(&f.public));
+        let next = pin_release(&f.root, "0.1.5", &f.public, false, index).unwrap();
+        let file = format!("JDE-{brand}.jdemod");
+        assert_eq!(next, format!("{RELEASES}0.1.5/{file}.json"));
+        assert_eq!(release_identity(&next), Some((file.as_str(), id)));
+        assert!(release_identity(&format!("{next}?other")).is_none());
+        let mut package = manifest();
+        package.id = id.into();
+        package.commands[0].id = "open".into();
+        let parse = |m: &Manifest, filename: &str| {
+            let signed = sign_entry(m, &f.binary, filename, &f.secret).unwrap();
+            parse_entries(&f.root, &next, &f.public, &signed, &RUN)
+        };
+        assert_eq!(parse(&package, &file).unwrap()[0].manifest, package);
+        assert!(parse(&package, index.strip_suffix(".json").unwrap()).is_err());
+        package.id = "custom.example".into();
+        assert!(parse(&package, &file).is_err());
+        let pins = read_pins(&f.root).unwrap();
+        assert!(!pins.contains_key(&old));
+        assert_eq!(pins.get(&next), Some(&f.public));
+        assert_eq!(pins.len(), initial.len());
+    }
+    for (index, _, _) in families {
+        pin_release(&f.root, "0.1.4", &f.public, false, index).unwrap();
+    }
+    assert_eq!(read_pins(&f.root).unwrap(), initial);
 }

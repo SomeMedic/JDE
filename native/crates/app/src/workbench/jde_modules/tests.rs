@@ -95,8 +95,8 @@ pub(super) fn orbit() -> Installed {
     }
     module.manifest.id = manager::ORBIT.into();
     module.manifest.name = Text {
-        en: "Orbit".into(),
-        ru: "Orbit".into(),
+        en: "Voyager".into(),
+        ru: "Voyager".into(),
     };
     module.manifest.arch = std::env::consts::ARCH.into();
     module.manifest.permissions = vec![Permission::Interactive];
@@ -110,8 +110,8 @@ pub(super) fn relay() -> Installed {
     let mut module = orbit();
     module.manifest.id = manager::RELAY.into();
     module.manifest.name = Text {
-        en: "Relay".into(),
-        ru: "Relay".into(),
+        en: "Apollo".into(),
+        ru: "Apollo".into(),
     };
     module.manifest.permissions.push(Permission::Git);
     module
@@ -121,8 +121,8 @@ pub(super) fn strata() -> Installed {
     let mut module = orbit();
     module.manifest.id = manager::STRATA.into();
     module.manifest.name = Text {
-        en: "Strata".into(),
-        ru: "Strata".into(),
+        en: "Kepler".into(),
+        ru: "Kepler".into(),
     };
     module
         .manifest
@@ -138,6 +138,33 @@ pub(super) fn nexus() -> Installed {
     module.manifest.os = std::env::consts::OS.into();
     module.manifest.arch = std::env::consts::ARCH.into();
     module
+}
+
+#[test]
+fn legacy_packages_use_the_current_brand_without_modifying_the_signed_manifest() {
+    for (mut module, old, current) in [
+        (orbit(), "Orbit", "Voyager"),
+        (relay(), "Relay", "Apollo"),
+        (strata(), "Strata", "Kepler"),
+        (nexus(), "Nexus", "Hubble"),
+    ] {
+        module.manifest.name = Text {
+            en: old.into(),
+            ru: old.into(),
+        };
+        for ru in [false, true] {
+            assert_eq!(
+                manager::display_name(&module.manifest, &module.public_key, ru),
+                current
+            );
+            assert_eq!(module.manifest.name.get(ru), old);
+        }
+        module.manifest.id = "custom.example".into();
+        assert_eq!(
+            manager::display_name(&module.manifest, &module.public_key, false),
+            old
+        );
+    }
 }
 
 #[test]
@@ -500,7 +527,7 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
     });
 }
 
-/// Exercise the real Install Relay action only when a signed local artifact
+/// Exercise the real Install Apollo action only when a signed local artifact
 /// has been built. Trust is refused, so the module executable never starts.
 #[cfg(feature = "jde-preview")]
 #[gpui::test]
@@ -511,7 +538,7 @@ fn signed_relay_preview_install_requires_review_and_project_trust(app: &mut gpui
         app,
         source,
         manager::RELAY,
-        "Relay",
+        "Apollo",
         Permission::Git,
         Workbench::install_relay,
     );
@@ -526,7 +553,7 @@ fn signed_nexus_preview_install_requires_review_and_project_trust(app: &mut gpui
         app,
         source,
         manager::NEXUS,
-        "Nexus",
+        "Hubble",
         Permission::Secrets,
         Workbench::install_nexus,
     );

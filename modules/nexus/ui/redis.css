@@ -1,4 +1,4 @@
-/* Match the Nexus document inspector while keeping Redis controls local to this view. */
+/* Match the Hubble document inspector while keeping Redis controls local to this view. */
 .nx-redis {
   display: flex;
   flex: 1;

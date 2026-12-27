@@ -1,6 +1,6 @@
-# Orbit request scripts
+# Voyager request scripts
 
-Orbit runs each approved script in its own [QuickJS runtime](https://docs.rs/rquickjs/latest/rquickjs/struct.Runtime.html). A pre-request script can edit a request or skip it. A post-response script can check the result and save values for subsequent requests. Only run scripts you trust. They can read supplied headers, bodies and variables, place values in logs, and alter the destination or contents of a future request.
+Voyager runs each approved script in its own [QuickJS runtime](https://docs.rs/rquickjs/latest/rquickjs/struct.Runtime.html). A pre-request script can edit a request or skip it. A post-response script can check the result and save values for subsequent requests. Only run scripts you trust. They can read supplied headers, bodies and variables, place values in logs, and alter the destination or contents of a future request.
 
 ## Pre-request example
 
@@ -72,4 +72,4 @@ The result contains the complete request, `skipRequest`, optional `nextRequest`,
 
 Limits per invocation are 64 KiB of source, 2 MiB of serialized input data, 1 MiB of script output, 100 tests, 100 log entries, a 16 MiB JS heap and a 384 KiB JS stack. QuickJS checks a 300 ms wall-clock deadline at interrupt points. The runtime shares the host process. The deadline is cooperative and native operations can finish later.
 
-Run `cargo gc test -p orbit-scripts --locked` from the Orbit workspace to exercise the runtime and resource limits.
+Run `cargo gc test -p orbit-scripts --locked` from the Voyager workspace to exercise the runtime and resource limits.

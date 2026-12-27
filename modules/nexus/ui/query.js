@@ -1,4 +1,4 @@
-// Nexus query UI. Only structured operations cross the host bridge.
+// Hubble query UI. Only structured operations cross the host bridge.
 // Data, code and errors go into text nodes, never through an HTML or script parser.
 (() => {
   'use strict';
@@ -610,7 +610,7 @@
       if (!builder && result && !result.plan) tools.append(progress);
       if (data) {
         tools.append(rule(), button(t('Export Page', 'Экспорт страницы'), 'cloud-download', () =>
-          api.export('nexus-' + (result.plan ? 'plan' : 'results') + '.json', pretty(data)), '', builder));
+          api.export('hubble-' + (result.plan ? 'plan' : 'results') + '.json', pretty(data)), '', builder));
       }
       if (view.running) {
         content.append(box('nq-placeholder', t('Running…', 'Выполнение…'), cancelButton()));

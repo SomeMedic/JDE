@@ -17,7 +17,7 @@ impl Fixture {
             cancel: AtomicBool::new(false),
         };
         fixture.raw(&["init", "--initial-branch=main"]);
-        fixture.raw(&["config", "user.name", "Relay Test"]);
+        fixture.raw(&["config", "user.name", "Apollo Test"]);
         fixture.raw(&["config", "user.email", "relay@example.invalid"]);
         fixture.raw(&["config", "commit.gpgsign", "false"]);
         fixture.raw(&["config", "tag.gpgsign", "false"]);
@@ -433,14 +433,14 @@ fn git_broker_commit_hook_failure_preserves_index() {
     let hook = f.root.join(".git/hooks/pre-commit");
     fs::write(
         &hook,
-        "#!/bin/sh\necho 'Relay test rejected commit' >&2\nexit 1\n",
+        "#!/bin/sh\necho 'Apollo test rejected commit' >&2\nexit 1\n",
     )
     .unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
     let error = f
         .invoke("commit", json!({"summary":"Rejected"}))
         .unwrap_err();
-    assert!(error.contains("Relay test rejected commit"));
+    assert!(error.contains("Apollo test rejected commit"));
     assert_eq!(f.oid(), head);
     assert_eq!(f.raw(&["show", ":file.txt"]), "staged\n");
 }
@@ -1043,7 +1043,7 @@ fn git_broker_pull_honors_rebase_preference() {
         json!({"path":"clone","url":url.to_str().unwrap()}),
     );
     for (key, value) in [
-        ("user.name", "Relay"),
+        ("user.name", "Apollo"),
         ("user.email", "relay@example.invalid"),
         ("commit.gpgsign", "false"),
         ("core.fsmonitor", "false"),
@@ -1119,7 +1119,7 @@ fn git_broker_submodule_update_initializes_validated_local_dependency() {
     f.seed();
     f.raw(&["init", "--initial-branch=main", "dep-source"]);
     for (key, value) in [
-        ("user.name", "Relay"),
+        ("user.name", "Apollo"),
         ("user.email", "relay@example.invalid"),
         ("commit.gpgsign", "false"),
         ("core.fsmonitor", "false"),
@@ -1215,7 +1215,7 @@ fn git_broker_pull_request_checkout_fetches_fixed_ref_and_preserves_local_work()
     ]);
     f.call("clone_repository", json!({"path":"project","url":url}));
     for (key, value) in [
-        ("user.name", "Relay"),
+        ("user.name", "Apollo"),
         ("user.email", "relay@example.invalid"),
         ("commit.gpgsign", "false"),
         ("core.fsmonitor", "false"),

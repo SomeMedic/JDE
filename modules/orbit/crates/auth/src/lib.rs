@@ -1,4 +1,4 @@
-//! Session-only request signing and OAuth grants for the Orbit editor.
+//! Session-only request signing and OAuth grants for the Voyager editor.
 //! OAuth authorization uses a URL the user opens independently.
 #![forbid(unsafe_code)]
 

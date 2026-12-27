@@ -12,7 +12,7 @@ function fixture(run) {
     const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
     const write = content => fs.writeFileSync(path.join(cwd, 'file.txt'), content);
     const apply = (patch, reverse = false) => execFileSync('git', ['apply', '--cached', ...(reverse ? ['--reverse'] : []), '--recount', '-'], { cwd, input: patch, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
-    try { git('init', '-q'); git('config', 'user.name', 'Relay Test'); git('config', 'user.email', 'relay@example.invalid'); run({ git, write, apply, cwd }); }
+    try { git('init', '-q'); git('config', 'user.name', 'Apollo Test'); git('config', 'user.email', 'relay@example.invalid'); run({ git, write, apply, cwd }); }
     finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 function sources(patch, texts) { return M.parsePatch(patch).rows.filter(row => texts.includes(row.text) && ['add', 'remove'].includes(row.kind)).map(row => row.source); }

@@ -173,7 +173,10 @@ impl State {
         menu.extend(self.commands().map(|(id, module, command)| MenuItem {
             id,
             title: command.title.get(ru).into(),
-            category: Some(format!("JDE · {}", module.manifest.name.get(ru))),
+            category: Some(format!(
+                "JDE · {}",
+                manager::display_name(&module.manifest, &module.public_key, ru)
+            )),
             description: Some(module.manifest.description.get(ru).into()),
             when: None,
             precondition: None,
@@ -643,7 +646,7 @@ impl Workbench {
         let ru = crate::nls::is_russian();
         let title = format!(
             "{} · {}",
-            installed.manifest.name.get(ru),
+            manager::display_name(&installed.manifest, &installed.public_key, ru),
             command.title.get(ru)
         );
         let project = self
@@ -676,8 +679,12 @@ impl Workbench {
                 .workspace()
                 .filter(|_| command.id == "open" && rail::is_builtin(installed))
                 .map(|workspace| {
-                    review::module_trust_dialog(workspace, installed.manifest.name.get(ru))
-                }).unzip();
+                    review::module_trust_dialog(
+                        workspace,
+                        manager::display_name(&installed.manifest, &installed.public_key, ru),
+                    )
+                })
+                .unzip();
             let Outcome::Pending(answer) = self.request_workspace_trust_if(
                 &Value::Null,
                 custom,

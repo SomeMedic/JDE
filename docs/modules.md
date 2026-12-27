@@ -1,34 +1,47 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.4 offers Orbit, Relay, Strata and Nexus as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.5 offers Voyager, Apollo, Kepler and Hubble as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
-## Install Orbit
+## Updating existing modules
 
-On Apple silicon, a release with a configured publisher key offers **Modules → Install Orbit**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Orbit](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
+After upgrading the editor to 0.1.5, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
 
-**Install and Open Orbit** combines the first installation and the request to open the editor. Project trust remains a separate decision. If the project is restricted, check the project path before accepting **Trust and Open Orbit**. Canceling at this point keeps the installed module and leaves the project restricted. Switching projects or profiles interrupts the pending launch. Selecting a running Orbit instance returns to its existing tab.
+| Through 0.1.4 | Current name | Package version | Persistent module ID |
+| --- | --- | --- | --- |
+| Orbit | Voyager | 0.4.1 | `jde.orbit` |
+| Relay | Apollo | 0.1.1 | `jde.relay` |
+| Strata | Kepler | 0.1.1 | `jde.strata` |
+| Nexus | Hubble | 0.1.2 | `jde.nexus` |
 
-## Relay Git Client
+Profile storage, workspace permissions, pins and Keychain references use the persistent IDs. The editor follows a subscribed release catalog under its new filename only with the same publisher key. Removing a source still stops updates. Custom sources retain their own URLs. A package update can require fresh consent for access tied to the exact installed binary.
 
-[Relay](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.1, <0.2.0`; installing it into JDE 0.1.0 is rejected before execution. **Modules → Install Relay** follows the same signed-catalog, permission and project-trust review as Orbit. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Relay does not replace Orbit's editor or message channel.
+## Install Voyager
 
-Relay uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
+On Apple silicon, a release with a configured publisher key offers **Modules → Install Voyager**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Voyager](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
 
-## Nexus NoSQL Workspace
+**Install and Open Voyager** combines the first installation and the request to open the editor. Project trust remains a separate decision. If the project is restricted, check the project path before accepting **Trust and Open Voyager**. Canceling at this point keeps the installed module and leaves the project restricted. Switching projects or profiles interrupts the pending launch. Selecting a running Voyager instance returns to its existing tab.
 
-Choose **Modules → Install Nexus** in JDE 0.1.4 to add [Nexus 0.1.1](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+## Apollo Git Client
 
-JDE 0.1.4 and Nexus 0.1.1 introduce the native Nexus tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
+[Apollo](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.1, <0.2.0`; installing it into JDE 0.1.0 is rejected before execution. **Modules → Install Apollo** follows the same signed-catalog, permission and project-trust review as Voyager. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Apollo does not replace Voyager's editor or message channel.
 
-Within the Nexus tab, a single session owns the driver, a cancellable operation and a single-use write review. Ordered arguments and results cross the webview bridge as JSON strings to preserve compound sort and index order. See [the test guide](../modules/nexus/VERIFICATION.md) for protocol, sandbox and UI checks.
+Apollo uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
 
-## Strata SQL Workspace
+## Hubble NoSQL Workspace
 
-[Strata](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Strata** to review permissions and install Strata 0.1.0 in the current profile.
+Choose **Modules → Install Hubble** in JDE 0.1.5 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
-Strata requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
+JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
+
+Within the Hubble tab, a single session owns the driver, a cancellable operation and a single-use write review. Ordered arguments and results cross the webview bridge as JSON strings to preserve compound sort and index order. See [the test guide](../modules/nexus/VERIFICATION.md) for protocol, sandbox and UI checks.
+
+## Kepler SQL Workspace
+
+[Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Kepler** to review permissions and install Kepler 0.1.0 in the current profile.
+
+Kepler requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
 
 ## Use the manager
 
@@ -140,7 +153,7 @@ window.addEventListener('message', ({ data }) => {
 host.postMessage({ action: 'ready' });
 ```
 
-JDE reserves `copy`, `export`, `connect` and `disconnect` actions for host-controlled clipboard, file and credential interactions. Relay additionally uses `relay_open_file`, `relay_open_external` and `relay_open_project` for validated native handoffs. Use your own actions for other messages. Render data as text. Never interpret response content as HTML or commands. Images can use offline `data:` or `blob:` URLs; the policy does not allow network connections or remote images. The tab keeps its context when hidden. On close, profile switch or trust loss, release resources and exit. The CLI has no interactive tab surface.
+JDE reserves `copy`, `export`, `connect` and `disconnect` actions for host-controlled clipboard, file and credential interactions. Apollo additionally uses `relay_open_file`, `relay_open_external` and `relay_open_project` for validated native handoffs. Use your own actions for other messages. Render data as text. Never interpret response content as HTML or commands. Images can use offline `data:` or `blob:` URLs; the policy does not allow network connections or remote images. The tab keeps its context when hidden. On close, profile switch or trust loss, release resources and exit. The CLI has no interactive tab surface.
 
 Interactive invocations use recoverable per-second request limits instead of a lifetime call allowance. A busy worker rejects another operation rather than blocking the channel. Job identifiers belong to one invocation; closing it cancels its worker. Polling, posting view messages and saving a bounded draft do not consume privileged-operation slots. Noninteractive and delegated calls retain their bounded call-chain budget. The host checks complete serialized reply size, including JSON escaping, before sending it; oversized results return `limit_exceeded` without terminating the editor.
 
@@ -154,7 +167,7 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | `write_project` | `ctx.write(relative_path, text, expected)` creates a file with `None` or compares a digest from a read with `Some(digest)`. On `conflict`, show the user the difference or read again. Never retry a write blindly. |
 | `interactive` | A trusted, offline tab with the module's own script and an isolated event channel. |
 | `outbound` | Native network clients can initiate IP connections, including to local services. Unix sockets require a separate exact path grant. |
-| `loopback_listener` | Allow a local listener for incoming requests. Orbit binds its webhook and mock server to IPv4 loopback. |
+| `loopback_listener` | Allow a local listener for incoming requests. Voyager binds its webhook and mock server to IPv4 loopback. |
 | `network` | `ctx.http(url, method, body, connection)` supports HTTPS GET, POST, PUT, PATCH, DELETE and OPTIONS. The host uses the system curl without redirects or ambient configuration. Granting this capability allows outbound requests to HTTPS hosts. |
 | `connections` | In addition to `network`, authorize a named bearer credential for one HTTPS origin. The host retrieves the token from macOS Keychain. Use a narrowly scoped token and trust the destination service. |
 | `local_files` | Native user-approved exact files. SQLite write access includes only the approved database and its fixed journal/WAL/SHM sidecars. Grants are bound to profile, module, publisher and file identity. |
@@ -163,7 +176,7 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | `invoke_module` | The target must be enabled and its required permissions a subset of the caller's. Delegation to modules that use connections or approved tools is blocked. |
 | `git` | Fixed, validated repository operations in the trusted project. The broker owns arguments, bounds output and serializes mutations per repository. This grant includes configured Git hooks, filters, signing tools and ordinary remote authentication; it is broader than reading a diff. It never accepts a shell command or unrestricted argument vector. |
 
-Use `jde-module --root DIR allow-tool ID PROGRAM EXE [ARG...]` to approve a specific tool. Revoke with `revoke-tool ID PROGRAM`. For a connection, pipe a token from a trusted secret source to `jde-module --root DIR connect ID NAME HTTPS_ORIGIN`. Use `disconnect ID NAME` to revoke it. Use `allow-mcp` and `revoke-mcp` for stdio servers, and `allow-socket` and `revoke-socket` for local Unix sockets. A tool grant does not authorize an MCP conversation. Orbit can also request a Keychain connection through the editor. Do not put secrets in settings, command arguments, the storage API or prompt text. Canceling a command cannot undo work already performed by a remote service or an external tool.
+Use `jde-module --root DIR allow-tool ID PROGRAM EXE [ARG...]` to approve a specific tool. Revoke with `revoke-tool ID PROGRAM`. For a connection, pipe a token from a trusted secret source to `jde-module --root DIR connect ID NAME HTTPS_ORIGIN`. Use `disconnect ID NAME` to revoke it. Use `allow-mcp` and `revoke-mcp` for stdio servers, and `allow-socket` and `revoke-socket` for local Unix sockets. A tool grant does not authorize an MCP conversation. Voyager can also request a Keychain connection through the editor. Do not put secrets in settings, command arguments, the storage API or prompt text. Canceling a command cannot undo work already performed by a remote service or an external tool.
 
 ### Call another module
 

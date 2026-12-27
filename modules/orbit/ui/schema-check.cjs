@@ -188,6 +188,6 @@ async function check(browser,locale) {
     const browser = await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--disable-background-networking','--disable-sync']});
     try {
         for (const locale of ['ru','en']) await check(browser,locale);
-        console.log('Orbit GraphQL, gRPC and Kafka schema checks passed (ru, en)');
+        console.log('Voyager GraphQL, gRPC and Kafka schema checks passed (ru, en)');
     } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

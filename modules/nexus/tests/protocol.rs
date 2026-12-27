@@ -77,7 +77,7 @@ impl Host {
         assert_eq!(view["request"]["type"], "open_view");
         let html = view["request"]["html"].as_str().unwrap();
         assert!(html.len() < 800 * 1024);
-        for marker in ["JDE_NONCE", "JDE Nexus", "data:image/svg+xml;base64,"] {
+        for marker in ["JDE_NONCE", "JDE Hubble", "data:image/svg+xml;base64,"] {
             assert!(html.contains(marker), "missing {marker}");
         }
         for marker in [
@@ -102,7 +102,7 @@ impl Host {
     fn next(&self) -> Value {
         self.frames
             .recv_timeout(Duration::from_secs(8))
-            .expect("bounded response from Nexus")
+            .expect("bounded response from Hubble")
     }
     fn reply(&mut self, frame: &Value, value: Value) {
         assert_eq!(frame["type"], "call");
@@ -161,7 +161,7 @@ impl Host {
                 other => panic!("unexpected request {other}"),
             }
         }
-        panic!("no message from Nexus")
+        panic!("no message from Hubble")
     }
 
     fn ready(&mut self, locale: &str) -> Value {

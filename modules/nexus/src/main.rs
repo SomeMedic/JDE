@@ -1,4 +1,4 @@
-//! Nexus ships separately. SDK calls stay on the main loop, network I/O on one worker.
+//! Hubble ships separately. SDK calls stay on the main loop, network I/O on one worker.
 #![forbid(unsafe_code)]
 mod cache;
 mod mongo;
@@ -34,12 +34,8 @@ fn template() -> String {
         .replace("<!--STYLE-->", &styles)
         .replace("<!--ICONS-->", include_str!("../ui/icons.svg"))
         .replace(
-            "<!--FUSION-->",
-            include_str!("../../../port/preview/brand/nexus/Fusion.svg"),
-        )
-        .replace(
-            "<!--MONO-->",
-            include_str!("../../../port/preview/brand/nexus/Fusion-mono.svg"),
+            "<!--HUBBLE-->",
+            include_str!("../../../port/preview/icons/pebble/nexus.svg"),
         )
         .replace(
             "<!--MONGO-->",

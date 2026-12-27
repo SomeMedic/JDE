@@ -1,4 +1,4 @@
-/* Pure review helpers shared by the isolated Relay view and the Node checks. */
+/* Pure review helpers shared by the isolated Apollo view and the Node checks. */
 (function (root) {
     'use strict';
     const array = value => Array.isArray(value) ? value : [];

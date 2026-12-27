@@ -1,11 +1,11 @@
 {
   "id": "jde.nexus",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "protocol": 1,
   "jde": ">=0.1.3, <0.2.0",
   "os": "macos",
   "arch": "aarch64",
-  "name": { "en": "Nexus", "ru": "Nexus" },
+  "name": { "en": "Hubble", "ru": "Hubble" },
   "description": {
     "en": "Browse MongoDB documents, run queries, build aggregation pipelines and manage Redis keys inside JDE.",
     "ru": "Работайте с документами MongoDB, запросами, агрегациями и ключами Redis прямо в JDE."

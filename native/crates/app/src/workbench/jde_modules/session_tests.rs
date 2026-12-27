@@ -262,7 +262,7 @@ fn orbit_and_relay_keep_separate_editors_messages_focus_and_close_lifetimes(
         assert_eq!(
             w.webview_panels.panels.len(),
             2,
-            "Open reveals the existing Orbit tab"
+            "Open reveals the existing Voyager tab"
         );
         let panel = w
             .webview_panels
@@ -412,7 +412,7 @@ fn relay_native_actions_need_the_enabled_git_grant_and_owning_module(
         assert_eq!(
             calls.get(),
             1,
-            "Orbit cannot exercise Relay's native authority"
+            "Voyager cannot exercise Apollo's native authority"
         );
         w.clear_module_profile(window, cx);
     });

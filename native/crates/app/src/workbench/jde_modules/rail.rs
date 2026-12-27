@@ -18,14 +18,13 @@ use crate::{
     },
 };
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Image, ImageFormat, Rgba, Role, SharedString, Stateful,
+    AnyElement, Context, Div, FontWeight, Rgba, Role, SharedString, Stateful,
     UniformListScrollHandle, Window,
     accesskit::{Action, Toggled},
-    div, img, point,
+    div, point,
     prelude::*,
     px, svg, uniform_list,
 };
-use std::sync::{Arc, LazyLock};
 
 const BUTTON: &str = "jde-modules";
 const ROW: f32 = 34.;
@@ -54,13 +53,13 @@ pub(super) fn is_builtin(module: &Installed) -> bool {
 
 fn label(module: &Installed) -> &str {
     if is_orbit(module) {
-        "Orbit · API"
+        "Voyager · API"
     } else if module.manifest.id == RELAY && is_builtin(module) {
-        "Relay · Git"
+        "Apollo · Git"
     } else if module.manifest.id == STRATA && is_builtin(module) {
-        "Strata · SQL"
+        "Kepler · SQL"
     } else if module.manifest.id == NEXUS && is_builtin(module) {
-        "Nexus · NoSQL"
+        "Hubble · NoSQL"
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -264,22 +263,7 @@ impl Workbench {
                 module.enabled && module.manifest.id == view.module && is_builtin(module)
             })
             .map_or("", |module| module.manifest.id.as_str());
-        // GPUI's svg element is a tint mask. Preserve Fusion's facets on the
-        // tab only, sharing the decoded image across renders and windows.
-        static FUSION: LazyLock<Arc<Image>> = LazyLock::new(|| {
-            Arc::new(Image::from_bytes(
-                ImageFormat::Svg,
-                include_bytes!("../../../../../../port/preview/brand/nexus/Fusion.svg").to_vec(),
-            ))
-        });
-        let icon = if identity == NEXUS && !self.theme.kind.is_high_contrast() {
-            img(FUSION.clone())
-                .size(px(18.))
-                .flex_none()
-                .into_any_element()
-        } else {
-            self.module_icon(identity, &panel.title, 16., color)
-        };
+        let icon = self.module_icon(identity, &panel.title, 16., color);
         Some(div().flex().items_center().h(px(height)).child(icon))
     }
 
@@ -290,41 +274,24 @@ impl Workbench {
         size: f32,
         color: Rgba,
     ) -> AnyElement {
-        if module == ORBIT {
+        let glyph: Option<&'static [u8]> = match module {
+            ORBIT => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/orbit.svg"
+            )),
+            RELAY => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/relay.svg"
+            )),
+            STRATA => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/strata.svg"
+            )),
+            NEXUS => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/nexus.svg"
+            )),
+            _ => None,
+        };
+        if let Some(glyph) = glyph {
             return svg()
-                .data(include_bytes!(
-                    "../../../../../../port/preview/icons/pebble/orbit.svg"
-                ))
-                .size(px(size))
-                .flex_none()
-                .text_color(color)
-                .into_any_element();
-        }
-        if module == RELAY {
-            return svg()
-                .data(include_bytes!(
-                    "../../../../../../port/preview/icons/pebble/relay.svg"
-                ))
-                .size(px(size))
-                .flex_none()
-                .text_color(color)
-                .into_any_element();
-        }
-        if module == STRATA {
-            return svg()
-                .data(include_bytes!(
-                    "../../../../../../port/preview/icons/pebble/strata.svg"
-                ))
-                .size(px(size))
-                .flex_none()
-                .text_color(color)
-                .into_any_element();
-        }
-        if module == NEXUS {
-            return svg()
-                .data(include_bytes!(
-                    "../../../../../../port/preview/brand/nexus/Fusion-mono.svg"
-                ))
+                .data(glyph)
                 .size(px(size))
                 .flex_none()
                 .text_color(color)
@@ -803,8 +770,8 @@ mod tests {
             assert!(w.modules.pinned.is_empty());
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Orbit · API"));
-            assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Relay · Git"));
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Voyager · API"));
+            assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Apollo · Git"));
             assert_eq!(actions.len(), if orbit_key().is_some() { 5 } else { 3 });
             w.run_module_menu_item(1, true, window, cx);
             assert_eq!(w.modules.pinned, [1]);
@@ -827,7 +794,7 @@ mod tests {
             );
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == NEXUS && title == "Nexus · NoSQL"));
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == NEXUS && title == "Hubble · NoSQL"));
             assert!(!w.offers_nexus_install());
             assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_NEXUS)));
             w.run_module_menu_item(0, true, window, cx);

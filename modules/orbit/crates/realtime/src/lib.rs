@@ -1,4 +1,4 @@
-//! Interactive network sessions for the optional Orbit process. Each invocation
+//! Interactive network sessions for the optional Voyager process. Each invocation
 //! owns its reactor and retains only the last message for the response.
 #![forbid(unsafe_code)]
 
@@ -26,7 +26,7 @@ const MAX_MESSAGES: u64 = 4096;
 const MAX_TOTAL: usize = 16 * 1024 * 1024;
 const TICK: Duration = Duration::from_millis(25);
 
-/// Run on an Orbit worker thread. `timeoutMs` includes DNS, TLS and all reads.
+/// Run on a Voyager worker thread. `timeoutMs` includes DNS, TLS and all reads.
 /// `finish` closes a stream successfully, whereas cancellation aborts pending I/O.
 pub fn run(
     req: &Value,
@@ -116,7 +116,7 @@ pub fn run(
         .len()
         > MAX_FRAME
     {
-        return Err("Response exceeds the Orbit frame limit".into());
+        return Err("Response exceeds the Voyager frame limit".into());
     }
     Ok(response)
 }
@@ -242,7 +242,7 @@ fn tls(options: &Value) -> Result<Arc<rustls::ClientConfig>> {
             return Err("Missing PEM certificate".into());
         }
     }
-    // Orbit already ships ring for HTTPS, SQL and gRPC. Its TLS 1.2/1.3
+    // Voyager already ships ring for HTTPS, SQL and gRPC. Its TLS 1.2/1.3
     // provider does not include post-quantum suites.
     #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();

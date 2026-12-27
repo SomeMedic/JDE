@@ -1,5 +1,15 @@
 # JDE changelog
 
+## 0.1.5 · build 11
+
+JDE gives its four optional modules new names and matching icons in English and Russian. **Voyager** (formerly Orbit) handles APIs, **Apollo** (Relay) handles Git, **Kepler** (Strata) handles SQL and **Hubble** (Nexus) handles MongoDB and Redis.
+
+After upgrading JDE, use **Manage JDE Modules → Browse Catalog and Updates**. Review Voyager 0.4.1, Apollo 0.1.1, Kepler 0.1.1 and Hubble 0.1.2, then reopen the updated modules. Existing installations keep their module IDs, profile storage and publisher pins. No reinstall is required.
+
+The standalone API collection runner is now `voyager-run-macos-arm64`. Older releases retain their original filenames. The `orbit-run` Cargo target remains available to local scripts.
+
+Back up `~/.jde` before replacing JDE. The Apple silicon build uses an ad hoc signature and lacks Developer ID signing and Apple notarization.
+
 ## 0.1.4 · build 10
 
 JDE 0.1.4 and [Nexus 0.1.1](https://github.com/SomeMedic/JDE/blob/v0.1.4/modules/nexus/README.md) bring the MongoDB and Redis navigator into JDE’s primary sidebar on Apple silicon Macs.
