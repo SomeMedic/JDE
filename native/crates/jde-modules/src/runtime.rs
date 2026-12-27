@@ -83,6 +83,7 @@ impl InteractiveBudget {
             request,
             Request::PollJob { .. } | Request::Store { .. } | Request::Load { .. }
         ) && !matches!(request, Request::ProjectIo { op, .. } if matches!(op.as_str(), "read" | "write"))
+            && !matches!(request, Request::Containers { operation, .. } if matches!(operation.as_str(), "shell_read" | "shell_input" | "shell_resize"))
         {
             self.actions.admit(now)?;
         }
@@ -442,6 +443,7 @@ mod mac {
                     p,
                     Permission::RunProcess
                         | Permission::Git
+                        | Permission::Containers
                         | Permission::Connections
                         | Permission::Outbound
                         | Permission::LoopbackListener
@@ -562,6 +564,7 @@ mod mac {
         ) -> Result<Value> {
             let channel = std::sync::Arc::new(tx.clone());
             let permissions = &inv.manifest.permissions;
+            let mut terminals = broker::containers::Terminals::default();
             let mut project_io =
                 broker::ProjectIo::new(&self.manager.root, self.project, self.trusted, permissions);
             let mut jobs = super::git_jobs::GitJobs::new(
@@ -642,6 +645,17 @@ mod mac {
                             continue;
                         }
                         let result = match request {
+                            Request::Containers { operation, args }
+                                if operation.starts_with("shell_")
+                                    && self.stack.len() == 1
+                                    && control.interactive.load(Ordering::Acquire)
+                                    && self.trusted
+                                    && self.project.is_some()
+                                    && permissions.contains(&Permission::Containers) =>
+                            {
+                                broker::containers::shell(&mut terminals, &operation, args)
+                            }
+                            Request::Containers { .. } => Err("invalid_job_request".into()),
                             Request::ProjectIo { op, args } => {
                                 project_io.handle(&op, args, &control.cancelled)
                             }

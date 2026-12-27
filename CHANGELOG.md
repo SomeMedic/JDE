@@ -1,5 +1,13 @@
 # JDE changelog
 
+## 0.1.7 · build 13
+
+**Buran 0.1.0** adds an optional container workspace for Apple silicon Macs. Choose **Modules → Install Buran** to work with Compose projects, images, volumes, networks and Buildx. Use the native sidebar to select services and switch between the overview, container list and dependency map. Logs, terminal sessions, inspection and statistics follow the selection.
+
+Use a running local Docker engine or start the dedicated `jde-buran` VM with [Colima and the Docker command line tools](https://github.com/SomeMedic/JDE/blob/v0.1.7/modules/buran/README.md#start-with-a-project). These tools install separately. Grant container access only to trusted code. File sharing is opt-in and switching engines keeps their data separate.
+
+Back up `~/.jde` before replacing JDE. The app uses ad hoc signing and lacks Apple notarization.
+
 ## 0.1.6 · build 12
 
 **Pioneer 0.1.0** adds an optional remote workspace for Apple silicon Macs. Choose **Modules → Install Pioneer**, review its permissions and verify the SSH host fingerprint before connecting. Use the native sidebar to switch servers, open project terminals, edit files over SFTP and forward local ports. The module downloads separately.

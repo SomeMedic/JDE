@@ -1,5 +1,5 @@
 //! Invocation-local broker jobs. The interactive protocol remains sequential, while
-//! slow Git and HTTPS work runs on one owned worker with its own cancellation flag.
+//! slow Git, Docker and HTTPS work runs on one owned worker with its own cancellation flag.
 
 use crate::{Permission, Result, broker};
 use jde_module_sdk::{Request, valid_id};
@@ -33,6 +33,11 @@ impl Scope {
         }
         let allows = |permission| self.permissions.contains(&permission);
         let permitted = match request {
+            Request::Containers { operation, args }
+                if valid_id(operation) && args.is_object() && !operation.starts_with("shell_") =>
+            {
+                allows(Permission::Containers)
+            }
             Request::Git { operation, args } if valid_id(operation) && args.is_object() => {
                 allows(Permission::Git)
             }
@@ -416,6 +421,39 @@ mod tests {
             connection: None,
         };
         assert_eq!(git_only.start(request).unwrap_err(), "permission_denied");
+    }
+
+    #[test]
+    fn container_jobs_require_a_separate_grant_and_do_not_own_terminals() {
+        let req = |op: &str| Request::Containers {
+            operation: op.into(),
+            args: json!({}),
+        };
+        let mut no_permission = scope(
+            &[Permission::Git, Permission::RunProcess, Permission::Network],
+            true,
+        );
+        assert_eq!(
+            no_permission.start(req("snapshot")).unwrap_err(),
+            "permission_denied"
+        );
+        let mut untrusted = scope(&[Permission::Containers], false);
+        assert_eq!(
+            untrusted.start(req("snapshot")).unwrap_err(),
+            "untrusted_project"
+        );
+        let mut allowed = scope(&[Permission::Containers], true);
+        assert_eq!(
+            allowed.start(req("shell_open")).unwrap_err(),
+            "invalid_job_request"
+        );
+        assert_eq!(
+            allowed
+                .start_with(req("snapshot"), |_, _, _| Ok(json!(1)))
+                .unwrap()["job"],
+            1
+        );
+        assert_eq!(done(&mut allowed, 1)["result"], 1);
     }
 
     #[test]

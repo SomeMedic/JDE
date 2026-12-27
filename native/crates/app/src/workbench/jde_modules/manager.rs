@@ -14,6 +14,7 @@ pub(super) const RELAY: &str = "jde.relay";
 pub(super) const STRATA: &str = "jde.strata";
 pub(super) const NEXUS: &str = "jde.nexus";
 pub(super) const PIONEER: &str = "jde.pioneer";
+pub(super) const BURAN: &str = "jde.buran";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -31,13 +32,14 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
     matches!(
         manifest.id.as_str(),
-        ORBIT | RELAY | STRATA | NEXUS | PIONEER
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN
     ) && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
             .iter()
             .any(|c| c.id == "open" && c.surface == Surface::Tab)
         && manifest.permissions.contains(&Permission::Interactive)
+        && (manifest.id != BURAN || manifest.permissions.contains(&Permission::Containers))
 }
 
 fn builtin_name(id: &str) -> Option<&'static str> {
@@ -47,6 +49,7 @@ fn builtin_name(id: &str) -> Option<&'static str> {
         STRATA => Some("Kepler"),
         NEXUS => Some("Hubble"),
         PIONEER => Some("Pioneer"),
+        BURAN => Some("Buran"),
         _ => None,
     }
 }
@@ -81,6 +84,10 @@ pub(super) fn install_nexus_title() -> &'static str {
 
 pub(super) fn install_pioneer_title() -> &'static str {
     tr("Install Pioneer", "Установить Pioneer")
+}
+
+pub(super) fn install_buran_title() -> &'static str {
+    tr("Install Buran", "Установить Buran")
 }
 
 struct Row {
@@ -157,6 +164,10 @@ impl Workbench {
         self.offers_builtin_install(PIONEER)
     }
 
+    pub(super) fn offers_buran_install(&self) -> bool {
+        self.offers_builtin_install(BURAN)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -183,6 +194,10 @@ impl Workbench {
         self.install_builtin(PIONEER, window, cx);
     }
 
+    pub(super) fn install_buran(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(BURAN, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
@@ -199,7 +214,9 @@ impl Workbench {
             )),
             move |manager, cancel, _| {
                 #[cfg(feature = "jde-preview")]
-                if let Some(source) = if id == PIONEER {
+                if let Some(source) = if id == BURAN {
+                    option_env!("JDE_PREVIEW_BURAN_INDEX")
+                } else if id == PIONEER {
                     option_env!("JDE_PREVIEW_PIONEER_INDEX")
                 } else if id == NEXUS {
                     option_env!("JDE_PREVIEW_NEXUS_INDEX")
@@ -225,7 +242,9 @@ impl Workbench {
                         })
                         .ok_or_else(|| "catalog_mismatch".into());
                 }
-                if id == PIONEER {
+                if id == BURAN {
+                    manager.buran_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == PIONEER {
                     manager.pioneer_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == NEXUS {
                     manager.nexus_release(env!("CARGO_PKG_VERSION"), key, cancel)
@@ -384,6 +403,19 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_buran_install() {
+            rows.push(
+                Row::new(
+                    "server-environment",
+                    install_buran_title(),
+                    Self::install_buran,
+                )
+                .detail(tr(
+                    "Review the signed Docker client from the official JDE release on GitHub",
+                    "Проверить подписанный клиент Docker из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -457,6 +489,7 @@ impl Workbench {
                     manager.follow_strata_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_nexus_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_pioneer_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_buran_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

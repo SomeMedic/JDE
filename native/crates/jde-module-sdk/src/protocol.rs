@@ -49,7 +49,7 @@ pub enum ModuleFrame {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     /// Start one cancellable broker operation without blocking the interactive page.
-    /// Only Git, Http and ConnectedHttp payloads are supported; jobs cannot nest.
+    /// Only Git, container and HTTP payloads are supported; jobs cannot nest.
     StartJob {
         request: Box<Request>,
     },
@@ -132,6 +132,12 @@ pub enum Request {
     Run {
         program: String,
         args: Vec<String>,
+    },
+    /// Docker operations run through the broker on a host-selected local socket.
+    /// Shell handles stay bound to the invocation that opened them.
+    Containers {
+        operation: String,
+        args: Value,
     },
     /// A named, validated Git operation. The host chooses the executable, project
     /// boundary and environment; the caller cannot supply shell commands or argv.

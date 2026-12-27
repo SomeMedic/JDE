@@ -418,6 +418,104 @@ fn relay_native_actions_need_the_enabled_git_grant_and_owning_module(
     });
 }
 
+fn buran_rows(revision: u64) -> Value {
+    json!({"action":"buran_navigator","revision":revision,"liveHost":"colima",
+           "rows":[{"kind":"container","level":0,"label":"Containers","count":2,"selected":true},
+                   {"kind":"image","level":0,"label":"Images","count":3},
+                   {"kind":"group","level":0,"label":"Compose Projects","expanded":true},
+                   {"kind":"project","level":1,"label":"App","live":true}]})
+}
+
+#[gpui::test]
+fn buran_context_and_resource_commands_stay_in_their_tab(app: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext};
+    let (w, cx) = open(None, &stores(), app);
+    let (pioneer, buran) = w.update_in(cx, |w, window, cx| {
+        w.replace_modules(vec![tests::pioneer(), tests::buran()], window, cx);
+        let (_, pioneer) = attach(w, manager::PIONEER, window, cx);
+        w.module_panel_event(buran_rows(1), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(pioneer_rows(1), window, cx);
+        let (_, buran) = attach(w, manager::BURAN, window, cx);
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        w.module_ui_event(
+            Event::PostMessage {
+                message: json!({"kind":"state"}),
+                reply,
+            },
+            window,
+            cx,
+        );
+        assert_eq!(result.try_recv().unwrap(), Ok(()));
+        let response = queued(w, &buran);
+        assert_eq!(response[0]["buranNavigator"], 1);
+        assert!(response[0].get("pioneerNavigator").is_none());
+        w.module_panel_event(pioneer_rows(10), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(buran_rows(3), window, cx);
+        w.module_panel_event(buran_rows(2), window, cx);
+        let mut invalid = buran_rows(4);
+        invalid["rows"][1]["kind"] = json!("ubuntu");
+        w.module_panel_event(invalid, window, cx);
+        let mut invalid = buran_rows(5);
+        invalid["liveHost"] = json!("desktop\nlocal");
+        w.module_panel_event(invalid, window, cx);
+        (pioneer, buran)
+    });
+    cx.run_until_parked();
+    let click = |name: &'static str, cx: &mut VisualTestContext| {
+        let bounds = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("pioneer-sidebar").is_none());
+    for name in [
+        "buran-context",
+        "buran-refresh",
+        "buran-item-1",
+        "buran-add",
+        "buran-settings",
+    ] {
+        click(name, cx);
+    }
+    w.read_with(cx, |w, _| {
+        assert!(queued(w, &pioneer).is_empty());
+        assert_eq!(
+            w.module_connection_status(),
+            Some(("server-environment", "Docker", "colima"))
+        );
+        let sent = queued(w, &buran);
+        assert_eq!(sent.len(), 6);
+        for message in &sent[1..] {
+            assert_eq!(message["kind"], "buran_navigation");
+            assert_eq!(message["revision"], 3);
+        }
+        assert_eq!(sent[1]["tool"], "context");
+        assert_eq!(sent[2]["tool"], "refresh");
+        assert_eq!(sent[3]["row"], 1);
+        assert_eq!(sent[3]["menu"], false);
+        assert_eq!(sent[4]["tool"], "add");
+        assert_eq!(sent[5]["tool"], "settings");
+    });
+    click("buran-files", cx);
+    assert!(cx.debug_bounds("buran-context").is_none());
+    click("buran-tree", cx);
+    assert!(cx.debug_bounds("buran-context").is_some());
+    w.update_in(cx, |w, window, cx| {
+        w.module_panel_event(
+            json!({"action":"buran_navigator","revision":6,"rows":[]}),
+            window,
+            cx,
+        );
+        assert!(w.module_connection_status().is_none());
+        assert_eq!(w.editors.editors.len(), 2);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("buran-add").is_some());
+}
+
 fn pioneer_rows(revision: u64) -> Value {
     json!({"action":"pioneer_navigator","revision":revision,
            "rows":[{"kind":"group","level":0,"label":"Projects","expanded":true},
@@ -478,7 +576,10 @@ fn pioneer_native_tree_isolated_from_hubble_and_rejects_stale_rows(app: &mut gpu
     }
     w.read_with(cx, |w, _| {
         assert!(queued(w, &hubble).is_empty());
-        assert_eq!(w.pioneer_host(), Some("Development"));
+        assert_eq!(
+            w.module_connection_status(),
+            Some(("remote", "SSH", "Development"))
+        );
         let sent = queued(w, &pioneer);
         assert_eq!(sent.len(), 6);
         for message in &sent[1..] {

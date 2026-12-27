@@ -177,7 +177,7 @@ fn run_git_bounded(
     run_prepared(cmd, input, cancel, timeout, limit, true)
 }
 
-fn run_prepared(
+pub(super) fn run_prepared(
     mut cmd: Command,
     input: &[u8],
     cancel: &AtomicBool,

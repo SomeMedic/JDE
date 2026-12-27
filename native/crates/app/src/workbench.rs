@@ -2579,9 +2579,9 @@ impl Workbench {
             let item = receipt.unwrap_or_else(|| {
                 let row = div().h_full().flex().items_center().gap(px(6.)).px(px(6.)).text_color(accent);
                 #[cfg(all(feature = "jde-ui", target_os = "macos"))]
-                if let Some(host) = self.pioneer_host() {
-                    return row.child(self.icon("remote", 14., 14., accent))
-                        .child(div().max_w(px(240.)).truncate().child(format!("SSH · {host}")));
+                if let Some((icon, service, host)) = self.module_connection_status() {
+                    return row.child(self.icon(icon, 14., 14., accent))
+                        .child(div().max_w(px(240.)).truncate().child(format!("{service} · {host}")));
                 }
                 row.child(self.icon("check", 14., 14., accent)).child(text)
             });

@@ -54,6 +54,7 @@ jobs:
             /modules/strata/module.json
             /modules/nexus/module.json
             /modules/pioneer/module.json
+            /modules/buran/module.json
       - name: Download the verified build without rebuilding it
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -79,7 +80,7 @@ jobs:
           sha256sum "$image" | cmp - "$image.sha256"
           test -s voyager-run-macos-arm64 && test ! -L voyager-run-macos-arm64 && test ! -L voyager-run-macos-arm64.sha256
           sha256sum voyager-run-macos-arm64 | cmp - voyager-run-macos-arm64.sha256
-          for module in orbit relay strata nexus pioneer; do
+          for module in orbit relay strata nexus pioneer buran; do
             test -s "jde-$module" && test ! -L "jde-$module" && test ! -L "jde-$module.sha256"
             sha256sum "jde-$module" | cmp - "jde-$module.sha256"
           done
@@ -100,7 +101,7 @@ jobs:
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$JDE_MODULE_SIGNING_KEY" > "$key"
           unset JDE_MODULE_SIGNING_KEY
-          for pair in orbit:Voyager relay:Apollo strata:Kepler nexus:Hubble pioneer:Pioneer; do
+          for pair in orbit:Voyager relay:Apollo strata:Kepler nexus:Hubble pioneer:Pioneer buran:Buran; do
             module=${pair%:*}
             name=${pair#*:}
             test -s "$dest/jde-$module" && test ! -L "$dest/jde-$module"
@@ -118,7 +119,7 @@ jobs:
             jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
           channel=(--latest)
           if [[ "$PRERELEASE" == true ]]; then channel=(--prerelease --latest=false); fi
-          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Voyager.jdemod JDE-Voyager.jdemod.json JDE-Apollo.jdemod JDE-Apollo.jdemod.json JDE-Kepler.jdemod JDE-Kepler.jdemod.json JDE-Hubble.jdemod JDE-Hubble.jdemod.json JDE-Pioneer.jdemod JDE-Pioneer.jdemod.json voyager-run-macos-arm64 voyager-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
+          gh release create "$TAG" "$IMAGE" "$IMAGE.sha256" JDE-Voyager.jdemod JDE-Voyager.jdemod.json JDE-Apollo.jdemod JDE-Apollo.jdemod.json JDE-Kepler.jdemod JDE-Kepler.jdemod.json JDE-Hubble.jdemod JDE-Hubble.jdemod.json JDE-Pioneer.jdemod JDE-Pioneer.jdemod.json JDE-Buran.jdemod JDE-Buran.jdemod.json voyager-run-macos-arm64 voyager-run-macos-arm64.sha256 --draft --prerelease="$PRERELEASE" --latest=false \
             --target "$GITHUB_SHA" --title "JDE ${TAG#v} · macOS Apple Silicon · build $BUILD" \
             --notes-file "$RUNNER_TEMP/notes.md"
           gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets |
@@ -133,11 +134,13 @@ jobs:
               --arg nexus_index "sha256:$(sha256sum JDE-Hubble.jdemod.json | cut -d' ' -f1)" \
               --arg pioneer "sha256:$(sha256sum JDE-Pioneer.jdemod | cut -d' ' -f1)" \
               --arg pioneer_index "sha256:$(sha256sum JDE-Pioneer.jdemod.json | cut -d' ' -f1)" \
+              --arg buran "sha256:$(sha256sum JDE-Buran.jdemod | cut -d' ' -f1)" \
+              --arg buran_index "sha256:$(sha256sum JDE-Buran.jdemod.json | cut -d' ' -f1)" \
               --arg cli "sha256:$(sha256sum voyager-run-macos-arm64 | cut -d' ' -f1)" \
               --arg cli_sum "sha256:$(sha256sum voyager-run-macos-arm64.sha256 | cut -d' ' -f1)" \
               --arg dmg "sha256:$(sha256sum "$IMAGE" | cut -d' ' -f1)" \
               --arg sum "sha256:$(sha256sum "$IMAGE.sha256" | cut -d' ' -f1)" '
-              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 14
+              .isDraft and .isPrerelease == $prerelease and .targetCommitish == $sha and (.assets | length) == 16
               and any(.assets[]; .name == "voyager-run-macos-arm64" and .digest == $cli)
               and any(.assets[]; .name == "voyager-run-macos-arm64.sha256" and .digest == $cli_sum)
               and any(.assets[]; .name == "JDE-Voyager.jdemod" and .digest == $orbit)
@@ -150,6 +153,8 @@ jobs:
               and any(.assets[]; .name == "JDE-Hubble.jdemod.json" and .digest == $nexus_index)
               and any(.assets[]; .name == "JDE-Pioneer.jdemod" and .digest == $pioneer)
               and any(.assets[]; .name == "JDE-Pioneer.jdemod.json" and .digest == $pioneer_index)
+              and any(.assets[]; .name == "JDE-Buran.jdemod" and .digest == $buran)
+              and any(.assets[]; .name == "JDE-Buran.jdemod.json" and .digest == $buran_index)
               and any(.assets[]; .name == $image and .digest == $dmg)
               and any(.assets[]; .name == ($image + ".sha256") and .digest == $sum)'
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"

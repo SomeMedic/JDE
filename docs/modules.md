@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.6 offers Voyager, Apollo, Kepler, Hubble and Pioneer as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.7 offers Voyager, Apollo, Kepler, Hubble, Pioneer and Buran as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -31,7 +31,7 @@ Apollo uses the existing index and working tree. Changes made in the terminal or
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.6 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.7 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -48,6 +48,12 @@ Kepler requires the new `local_files` and `secrets` host capabilities. The nativ
 [Pioneer](../modules/pioneer/README.md) requires JDE 0.1.6 or later in the 0.1 series and its own signed catalog. Open **Modules → Install Pioneer** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
 
 The SSH transport, SFTP client and vendored terminal run in Pioneer. The host brokers local files and optional Keychain storage. The host never restores a shell or tunnel by replaying commands at startup. See [Pioneer verification](../modules/pioneer/VERIFICATION.md) for local and loopback checks.
+
+## Buran Container Workspace
+
+[Buran](../modules/buran/README.md) requires a signed catalog and JDE 0.1.7 or later in the 0.1 series on Apple silicon. Open a trusted project, choose **Modules → Install Buran** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
+
+The native navigator and interactive tab share the selected engine, project and service. Use **Overview**, **Containers** and **Dependencies** for status, logs, interactive shells, inspection and statistics. Opening a port launches the requested local URL only after a user action. Changing engines disconnects the shell. VM management is restricted to `jde-buran`. Share the current project explicitly at startup for Compose bind mounts. See [Buran verification](../modules/buran/VERIFICATION.md).
 
 ## Use the manager
 
@@ -143,7 +149,7 @@ The example can replace the starter's main function. To exercise prompts without
 | `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
 | `ctx.secret_get(key)`, `ctx.secret_store(key, value)`, `ctx.secret_delete(key)` | Access only the active module and publisher's Keychain namespace in this profile. Values are bounded; credentials never pass through a text prompt. |
 | `ctx.file_grants()`, `ctx.read_granted_file(key)` | List approved exact file grants and read a selected bounded UTF-8 PEM file. SQLite grants authorize direct sandboxed driver access; they do not authorize a text read. |
-| `ctx.job_start(request)`, `ctx.job_poll(id)`, `ctx.job_cancel(id)` | Run one authorized Git or HTTPS operation on an invocation-owned worker while the interactive channel continues handling drafts and cancellation. |
+| `ctx.job_start(request)`, `ctx.job_poll(id)`, `ctx.job_cancel(id)` | Run one authorized Git, container or HTTPS operation on an invocation-owned worker while the interactive channel continues handling drafts and cancellation. |
 
 The `message` surface uses notifications for short results. `panel` and `tab` use the Output panel and a read-only editor respectively. Text renders directly and structured JSON renders as text. Each command replaces its previous snapshot in memory. Long messages open a tab. For an interactive tab, call `ctx.open_view` in a top-level invocation with the interactive permission. Use the returned receiver for incoming messages. A nested call cannot open a view. There are no persistent module daemons.
 
@@ -182,6 +188,7 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | `secrets` | Host-brokered Keychain access in the active profile/publisher/module namespace. Ordinary storage and browser state do not receive saved values. |
 | `run_process` | `ctx.run(program, args)` needs a separate approval for an exact executable, digest and argument vector. JDE clears the inherited environment. The approved program runs with the user's OS rights in the project directory. Verify tools and project-controlled configuration carefully. |
 | `invoke_module` | The target must be enabled and its required permissions a subset of the caller's. Delegation to modules that use connections or approved tools is blocked. |
+| `containers` | Named Docker, Compose, Buildx and dedicated Colima operations on a selected local engine. Requires project trust. Includes running code in containers, publishing ports and images, reading logs, using mounts and modifying or removing engine resources. Terminal handles belong to one invocation. The host chooses the executable and local socket. |
 | `git` | Fixed, validated repository operations in the trusted project. The broker owns arguments, bounds output and serializes mutations per repository. This grant includes configured Git hooks, filters, signing tools and ordinary remote authentication; it is broader than reading a diff. It never accepts a shell command or unrestricted argument vector. |
 
 Use `jde-module --root DIR allow-tool ID PROGRAM EXE [ARG...]` to approve a specific tool. Revoke with `revoke-tool ID PROGRAM`. For a connection, pipe a token from a trusted secret source to `jde-module --root DIR connect ID NAME HTTPS_ORIGIN`. Use `disconnect ID NAME` to revoke it. Use `allow-mcp` and `revoke-mcp` for stdio servers, and `allow-socket` and `revoke-socket` for local Unix sockets. A tool grant does not authorize an MCP conversation. Voyager can also request a Keychain connection through the editor. Do not put secrets in settings, command arguments, the storage API or prompt text. Canceling a command cannot undo work already performed by a remote service or an external tool.

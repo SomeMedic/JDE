@@ -1,8 +1,8 @@
-//! The workbench owns the sidebar and its sash. Hubble and Pioneer supply
+//! The workbench owns the sidebar and its sash. Hubble, Pioneer and Buran supply
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
 use super::{
     Workbench,
-    manager::{NEXUS, PIONEER},
+    manager::{BURAN, NEXUS, PIONEER},
     rail, tr,
 };
 use crate::workbench::{
@@ -39,6 +39,15 @@ enum Kind {
     Linux,
     Docker,
     Mac,
+    Container,
+    Image,
+    Volume,
+    Network,
+    Build,
+    Compose,
+    Project,
+    Overview,
+    Runtime,
 }
 
 impl Kind {
@@ -73,6 +82,8 @@ struct Snapshot {
     rows: Vec<Row>,
     engine: Option<Kind>,
     live_host: Option<String>,
+    #[serde(skip)]
+    compose_group: Option<usize>,
     #[serde(default)]
     version: String,
     #[serde(default)]
@@ -80,7 +91,7 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn parse(value: Value, pioneer: bool) -> Option<Self> {
+    fn parse(value: Value, module: &str) -> Option<Self> {
         // 32 connections + four branches of 120 entries and their paging controls.
         if value["rows"].as_array()?.len() > 544 {
             return None;
@@ -88,22 +99,27 @@ impl Snapshot {
         let mut data: Self = serde_json::from_value(value).ok()?;
         if data.revision == 0
             || !matches!(data.engine, None | Some(Kind::Mongo | Kind::Redis))
-            || (pioneer && data.engine.is_some())
+            || (module != NEXUS && data.engine.is_some())
             || data.live_host.as_ref().is_some_and(|name| {
-                !pioneer || name.len() > 256 || name.chars().any(char::is_control)
+                module == NEXUS || name.len() > 256 || name.chars().any(char::is_control)
             })
             || data.version.len() > 128
             || data.version.chars().any(char::is_control)
             || data.rows.iter().any(|r| {
                 let allowed = match r.kind {
                     Kind::More | Kind::Bookmark => true,
-                    Kind::Group
-                    | Kind::Server
-                    | Kind::Ubuntu
-                    | Kind::Linux
-                    | Kind::Docker
-                    | Kind::Mac => pioneer,
-                    _ => !pioneer,
+                    Kind::Group | Kind::Server | Kind::Docker => matches!(module, PIONEER | BURAN),
+                    Kind::Ubuntu | Kind::Linux | Kind::Mac => module == PIONEER,
+                    Kind::Container
+                    | Kind::Image
+                    | Kind::Volume
+                    | Kind::Network
+                    | Kind::Build
+                    | Kind::Compose
+                    | Kind::Project
+                    | Kind::Overview
+                    | Kind::Runtime => module == BURAN,
+                    _ => module == NEXUS,
                 };
                 !allowed
                     || r.level > 3
@@ -113,7 +129,10 @@ impl Snapshot {
         {
             return None;
         }
-        if pioneer && data.live_host.is_none() {
+        if module == BURAN {
+            data.compose_group = data.rows.iter().position(|row| row.kind == Kind::Group);
+        }
+        if module == PIONEER && data.live_host.is_none() {
             // Resolve the active host on receipt, not on each status-bar frame.
             data.live_host = data
                 .rows
@@ -129,13 +148,17 @@ pub(super) struct Navigator {
     data: Snapshot,
     pub(super) visible: bool,
     pub(super) selected: bool,
-    pioneer: bool,
+    module: &'static str,
     scroll: UniformListScrollHandle,
 }
 
 impl Navigator {
     fn scope(&self) -> &'static str {
-        if self.pioneer { "pioneer" } else { "nexus" }
+        match self.module {
+            BURAN => "buran",
+            PIONEER => "pioneer",
+            _ => "nexus",
+        }
     }
 }
 
@@ -158,11 +181,12 @@ impl Workbench {
         }
     }
 
-    pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
+    fn active_tree_module(&self) -> Option<&'static str> {
         let view = self.modules.view.as_ref()?;
-        let capability = match view.module.as_str() {
-            PIONEER => "pioneerNavigator",
-            NEXUS => "nexusNavigator",
+        let module = match view.module.as_str() {
+            PIONEER => PIONEER,
+            BURAN => BURAN,
+            NEXUS => NEXUS,
             _ => return None,
         };
         (!view.closed
@@ -170,15 +194,22 @@ impl Workbench {
             && self.modules.installed.iter().any(|item| {
                 item.enabled && item.manifest.id == view.module && rail::is_builtin(item)
             }))
-        .then_some(capability)
+        .then_some(module)
+    }
+
+    pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
+        match self.active_tree_module()? {
+            BURAN => Some("buranNavigator"),
+            PIONEER => Some("pioneerNavigator"),
+            _ => Some("nexusNavigator"),
+        }
     }
 
     pub(super) fn receive_module_tree(&mut self, message: Value, cx: &mut Context<Self>) {
-        let Some(capability) = self.module_tree_capability() else {
+        let Some(module) = self.active_tree_module() else {
             return;
         };
-        let pioneer = capability == "pioneerNavigator";
-        let Some(snapshot) = Snapshot::parse(message, pioneer) else {
+        let Some(snapshot) = Snapshot::parse(message, module) else {
             return;
         };
         let Some(view) = self.modules.view.as_mut() else {
@@ -203,7 +234,7 @@ impl Workbench {
         } else {
             view.navigator = Some(Navigator {
                 data: snapshot,
-                pioneer,
+                module,
                 visible: true,
                 selected: true,
                 scroll: UniformListScrollHandle::new(),
@@ -216,15 +247,23 @@ impl Workbench {
         self.navigator_view()?.navigator.as_ref()
     }
 
-    pub(in crate::workbench) fn pioneer_host(&self) -> Option<&str> {
+    pub(in crate::workbench) fn module_connection_status(
+        &self,
+    ) -> Option<(&'static str, &'static str, &str)> {
         if !self.workspace_trust.is_trusted() {
             return None;
         }
-        self.nexus_navigation()?
+        let nav = self.nexus_navigation()?;
+        let host = nav
             .data
             .live_host
             .as_deref()
-            .filter(|name| !name.is_empty())
+            .filter(|name| !name.is_empty())?;
+        match nav.module {
+            PIONEER => Some(("remote", "SSH", host)),
+            BURAN => Some(("server-environment", "Docker", host)),
+            _ => None,
+        }
     }
 
     fn nexus_navigation_mut(&mut self) -> Option<&mut Navigator> {
@@ -279,9 +318,7 @@ impl Workbench {
             return;
         }
         match command {
-            Command::Files => {
-                self.module_show_files(if nav.pioneer { PIONEER } else { NEXUS }, window, cx)
-            }
+            Command::Files => self.module_show_files(nav.module, window, cx),
             Command::Tree => {
                 self.select_nexus_tree(true);
                 self.focus_webview_panel(handle, window, cx);
@@ -289,10 +326,10 @@ impl Workbench {
             }
             _ if revision != nav.data.revision || !nav.selected => return,
             _ => {
-                let kind = if nav.pioneer {
-                    "pioneer_navigation"
-                } else {
-                    "nexus_navigation"
+                let kind = match nav.module {
+                    PIONEER => "pioneer_navigation",
+                    BURAN => "buran_navigation",
+                    _ => "nexus_navigation",
                 };
                 let mut message = json!({"kind":kind,"revision":revision});
                 match command {
@@ -428,10 +465,11 @@ impl Panel<'_> {
             .px(px(8.))
             .text_size(px(13.))
             .children([false, true].into_iter().map(|tree| {
-                let (module, name) = if self.nav.pioneer {
-                    (PIONEER, "Pioneer")
-                } else {
-                    (NEXUS, "Hubble")
+                let module = self.nav.module;
+                let name = match module {
+                    BURAN => "Buran",
+                    PIONEER => "Pioneer",
+                    _ => "Hubble",
                 };
                 let (key, label, command) = if tree {
                     ("tree", name, Command::Tree)
@@ -470,6 +508,7 @@ impl Panel<'_> {
     fn body(&self, cx: &mut Context<Workbench>) -> Div {
         let w = self.workbench;
         let data = &self.nav.data;
+        let buran = self.nav.module == BURAN;
         let title = div()
             .flex_none()
             .flex()
@@ -485,16 +524,26 @@ impl Panel<'_> {
                     .font_family("JDE Halo Display")
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(16.))
-                    .child(tr("Connections", "Подключения")),
+                    .child(if buran {
+                        tr("Resources", "Ресурсы")
+                    } else {
+                        tr("Connections", "Подключения")
+                    }),
             )
-            .child(self.tool(
-                "add",
-                "add",
-                tr("New Connection", "Новое подключение"),
-                Command::Tool("add"),
-                cx,
-            ))
-            .when(data.engine.is_some() || self.nav.pioneer, |row| {
+            .when(data.compose_group.is_none(), |row| {
+                row.child(self.tool(
+                    "add",
+                    "add",
+                    if buran {
+                        tr("Add Compose Project", "Добавить проект Compose")
+                    } else {
+                        tr("New Connection", "Новое подключение")
+                    },
+                    Command::Tool("add"),
+                    cx,
+                ))
+            })
+            .when(data.engine.is_some() || self.nav.module != NEXUS, |row| {
                 row.child(self.tool(
                     "refresh",
                     "refresh",
@@ -503,19 +552,21 @@ impl Panel<'_> {
                     cx,
                 ))
             })
-            .child(self.tool(
-                "settings",
-                "ellipsis",
-                tr("More", "Ещё"),
-                Command::Tool("settings"),
-                cx,
-            ));
+            .when(!buran, |row| {
+                row.child(self.tool(
+                    "settings",
+                    "ellipsis",
+                    tr("More", "Ещё"),
+                    Command::Tool("settings"),
+                    cx,
+                ))
+            });
         let handle = self.handle.clone();
         let list = uniform_list(
-            if self.nav.pioneer {
-                "pioneer-rows"
-            } else {
-                "nexus-rows"
+            match self.nav.module {
+                BURAN => "buran-rows",
+                PIONEER => "pioneer-rows",
+                _ => "nexus-rows",
             },
             data.rows.len(),
             cx.processor(move |w, range: std::ops::Range<usize>, _, cx| {
@@ -542,16 +593,18 @@ impl Panel<'_> {
         .min_h_0()
         .w_full();
         let muted = w.foreground_or("descriptionForeground");
-        let empty = !data
-            .rows
-            .iter()
-            .any(|r| r.kind.is_server() || matches!(r.kind, Kind::Mongo | Kind::Redis));
+        let empty = !buran
+            && !data
+                .rows
+                .iter()
+                .any(|r| r.kind.is_server() || matches!(r.kind, Kind::Mongo | Kind::Redis));
         let mut body = w
             .side_bar_frame()
             .min_w_0()
             .text_size(px(13.))
+            .when(buran, |body| body.child(self.docker_context(cx)))
             .child(title)
-            .when(self.nav.pioneer, |body| {
+            .when(self.nav.module == PIONEER, |body| {
                 let label = tr("Find Server", "Найти сервер");
                 body.child(
                     self.button("pioneer-search".into(), label, Command::Tool("search"), cx)
@@ -581,7 +634,13 @@ impl Panel<'_> {
             })
             .child(list);
         if data.engine != Some(Kind::Redis) {
-            let (key, icon, text) = if self.nav.pioneer {
+            let (key, icon, text) = if buran {
+                (
+                    "settings",
+                    "settings-gear",
+                    tr("Buran Settings", "Настройки Buran"),
+                )
+            } else if self.nav.module == PIONEER {
                 ("keys", "key", tr("SSH Keys", "Ключи SSH"))
             } else {
                 (
@@ -604,7 +663,7 @@ impl Panel<'_> {
                 .text_color(muted)
                 .child(w.icon(icon, 17., 16., muted))
                 .child(div().flex_1().truncate().child(text))
-                .when(self.nav.pioneer, |footer| {
+                .when(self.nav.module != NEXUS, |footer| {
                     footer.child(w.icon("chevron-right", 16., 14., muted))
                 });
             body = body.child(footer);
@@ -647,6 +706,57 @@ impl Panel<'_> {
         body.pb(px(6.))
     }
 
+    fn docker_context(&self, cx: &mut Context<Workbench>) -> Stateful<Div> {
+        let w = self.workbench;
+        let muted = w.foreground_or("descriptionForeground");
+        let live = self
+            .nav
+            .data
+            .live_host
+            .as_deref()
+            .filter(|host| !host.is_empty());
+        let name = live.unwrap_or(tr("This Mac", "Этот Mac"));
+        let label = format!("{} · {name}", tr("Docker Context", "Контекст Docker"));
+        self.button("buran-context".into(), &label, Command::Tool("context"), cx)
+            .flex_none()
+            .mx(px(8.))
+            .my(px(6.))
+            .h(px(52.))
+            .px(px(9.))
+            .border_1()
+            .border_color(w.color("input.border"))
+            .bg(w.color("input.background"))
+            .child(w.icon("vm", 20., 18., w.foreground_or("sideBar.foreground")))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .text_size(px(12.))
+                            .text_color(muted)
+                            .child(self.live_dot().when(live.is_none(), |dot| dot.bg(muted)))
+                            .child(div().min_w_0().truncate().child(if live.is_some() {
+                                "Docker Engine"
+                            } else {
+                                tr("Disconnected", "Нет подключения")
+                            })),
+                    ),
+            )
+            .child(w.icon("chevron-down", 15., 14., muted))
+    }
+
     fn live_dot(&self) -> Div {
         div().size(px(6.)).flex_none().rounded_full().bg(self
             .workbench
@@ -666,7 +776,12 @@ impl Panel<'_> {
         let text = SharedString::from(row.label.clone());
         // The folded branch uses a 12 pt chevron and a 6 pt gap. Reserve the
         // same slot on leaves so their icons step inward from their parent.
-        let indent = 4. + 12. * row.level as f32 + if row.expanded.is_none() { 18. } else { 0. };
+        let buran = self.nav.module == BURAN;
+        let indent = if buran {
+            7. + 12. * row.level as f32
+        } else {
+            4. + 12. * row.level as f32 + if row.expanded.is_none() { 18. } else { 0. }
+        };
         let mut button = self
             .button(
                 format!("{}-item-{index}", self.nav.scope()),
@@ -698,8 +813,8 @@ impl Panel<'_> {
                 muted,
             ));
         }
-        if row.kind != Kind::Saved {
-            button = button.child(self.row_icon(row.kind));
+        if row.kind != Kind::Saved && !(buran && row.kind == Kind::Group) {
+            button = button.child(self.row_icon(row.kind, row.selected));
         }
         button = button
             .child(
@@ -711,10 +826,10 @@ impl Panel<'_> {
                     .child(text.clone())
                     .child(w.cut_off_text_hover(
                         (
-                            if self.nav.pioneer {
-                                "pioneer-name"
-                            } else {
-                                "nexus-name"
+                            match self.nav.module {
+                                BURAN => "buran-name",
+                                PIONEER => "pioneer-name",
+                                _ => "nexus-name",
                             },
                             index,
                         ),
@@ -728,7 +843,13 @@ impl Panel<'_> {
                 b.child(
                     div()
                         .text_size(px(12.))
-                        .text_color(muted)
+                        .text_color(if buran && row.selected { accent } else { muted })
+                        .when(buran, |badge| {
+                            badge
+                                .bg(w.color("modernActivityBarItem.activeBackground"))
+                                .px(px(6.))
+                                .rounded(px(7.))
+                        })
                         .child(count.to_string()),
                 )
             });
@@ -741,6 +862,17 @@ impl Panel<'_> {
             .px(px(6.))
             .py(px(1.))
             .child(button);
+        if buran {
+            return line.when(self.nav.data.compose_group == Some(index), |line| {
+                line.child(self.tool(
+                    "add",
+                    "add",
+                    tr("Add Compose Project", "Добавить проект Compose"),
+                    Command::Tool("add"),
+                    cx,
+                ))
+            });
+        }
         let menu = match row.kind {
             kind if kind.is_server() || matches!(kind, Kind::Mongo | Kind::Redis) => {
                 Some(tr("Connection Settings", "Настройки подключения"))
@@ -760,7 +892,7 @@ impl Panel<'_> {
         line
     }
 
-    fn row_icon(&self, kind: Kind) -> AnyElement {
+    fn row_icon(&self, kind: Kind, selected: bool) -> AnyElement {
         static MONGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
             Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
@@ -784,6 +916,14 @@ impl Panel<'_> {
                 .flex_none()
                 .into_any_element();
             }
+            Kind::Container => "package",
+            Kind::Image => "layers",
+            Kind::Volume => "database",
+            Kind::Network => "type-hierarchy",
+            Kind::Build => "tools",
+            Kind::Compose | Kind::Project => "project",
+            Kind::Overview => "dashboard",
+            Kind::Runtime => "vm",
             Kind::Group => "folder",
             Kind::Server => "server",
             Kind::Ubuntu => "terminal-ubuntu",
@@ -801,10 +941,11 @@ impl Panel<'_> {
             Kind::Saved => "book",
         };
         let tint = match kind {
+            _ if self.nav.module == BURAN && selected => "modernActivityBarItem.activeForeground",
             Kind::Group | Kind::Linux => "charts.yellow",
             Kind::Ubuntu => "charts.orange",
             Kind::Docker | Kind::Server => "charts.blue",
-            Kind::Bookmark if self.nav.pioneer => "charts.purple",
+            Kind::Bookmark if self.nav.module == PIONEER => "charts.purple",
             _ => "descriptionForeground",
         };
         self.workbench

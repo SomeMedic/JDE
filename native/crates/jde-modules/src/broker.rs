@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 mod connections;
+pub(crate) mod containers;
 mod files;
 mod git;
 mod local_files;
@@ -205,6 +206,10 @@ pub fn handle(
                 "stdout": std::str::from_utf8(&output.stdout).map_err(|_| "invalid_utf8")?,
                 "stderr": std::str::from_utf8(&output.stderr).map_err(|_| "invalid_utf8")?,
             }))
+        }
+        Request::Containers { operation, args } => {
+            require(Permission::Containers)?;
+            containers::handle(project.ok_or(DENIED)?, &operation, args, cancel)
         }
         Request::Git { operation, args } => {
             require(Permission::Git)?;

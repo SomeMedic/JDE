@@ -39,6 +39,8 @@ pub enum Permission {
     /// Host-controlled Git operations in a trusted workspace, including configured
     /// hooks, signing tools and authenticated remote synchronization.
     Git,
+    /// Control a local Docker daemon, including trusted Compose workloads, exec and the Buran VM.
+    Containers,
     /// Access only local files independently selected and approved in JDE.
     LocalFiles,
     /// Store credentials in the host's publisher/profile-scoped vault.
@@ -61,6 +63,7 @@ impl Permission {
             Self::Outbound => "outbound",
             Self::LoopbackListener => "loopback_listener",
             Self::Git => "git",
+            Self::Containers => "containers",
             Self::LocalFiles => "local_files",
             Self::Secrets => "secrets",
         }

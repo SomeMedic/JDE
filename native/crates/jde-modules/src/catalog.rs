@@ -33,6 +33,8 @@ const NEXUS_INDEX: &str = "JDE-Nexus.jdemod.json";
 const NEXUS_FILE: &str = "JDE-Nexus.jdemod";
 const PIONEER_INDEX: &str = "JDE-Pioneer.jdemod.json";
 const PIONEER_FILE: &str = "JDE-Pioneer.jdemod";
+const BURAN_INDEX: &str = "JDE-Buran.jdemod.json";
+const BURAN_FILE: &str = "JDE-Buran.jdemod";
 
 // Module IDs and publisher pins survive a change of public package name.
 // An index must still reference the exact filename for its own generation.
@@ -67,6 +69,11 @@ const RELEASE_MODULES: &[ReleaseModule] = &[
         id: "jde.pioneer",
         original: (PIONEER_INDEX, PIONEER_FILE),
         current: (PIONEER_INDEX, PIONEER_FILE),
+    },
+    ReleaseModule {
+        id: "jde.buran",
+        original: (BURAN_INDEX, BURAN_FILE),
+        current: (BURAN_INDEX, BURAN_FILE),
     },
 ];
 
@@ -620,6 +627,15 @@ impl crate::Manager {
         self.data_release(jde_version, key, cancel, PIONEER_INDEX)
     }
 
+    pub fn buran_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Entry, String> {
+        self.data_release(jde_version, key, cancel, BURAN_INDEX)
+    }
+
     fn data_release(
         &self,
         jde_version: &str,
@@ -646,6 +662,10 @@ impl crate::Manager {
 
     pub fn follow_pioneer_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
         self.follow_data_release(jde_version, key, PIONEER_INDEX)
+    }
+
+    pub fn follow_buran_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        self.follow_data_release(jde_version, key, BURAN_INDEX)
     }
 
     fn follow_data_release(

@@ -13,8 +13,9 @@ function extraNotices() {
 	if (crate === 'jde-strata') {
 		return ['NOTICE', 'LICENSE'].map(name => '\n' + readFileSync(resolve(directory, 'assets/engines', name), 'utf8')).join('');
 	}
-	if (crate === 'jde-pioneer') {
-		const license = readFileSync(resolve(directory, 'ui/vendor/LICENSE'), 'utf8');
+	if (crate === 'jde-pioneer' || crate === 'jde-buran') {
+		// Buran embeds the same offline terminal assets that ship with Pioneer.
+		const license = readFileSync(resolve(directory, '../pioneer/ui/vendor/LICENSE'), 'utf8');
 		if (!license.trim()) throw new Error('Missing xterm.js license');
 		return '\nxterm.js (@xterm/xterm)\n\n' + license;
 	}

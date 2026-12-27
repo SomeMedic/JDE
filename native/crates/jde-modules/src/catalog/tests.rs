@@ -505,6 +505,55 @@ fn pioneer_catalog_pins_package_identity_grants_and_subscription() {
 }
 
 #[test]
+fn buran_catalog_pins_package_identity_grants_and_subscription() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
+    let initial = manager.sources().unwrap();
+    manager.follow_buran_release("0.1.7", &f.public).unwrap();
+    assert!(manager.buran_release("0.1.7", &f.public, &CANCEL).is_err());
+    assert_eq!(manager.sources().unwrap(), initial);
+    let source = pin_release(&f.root, "0.1.7", &f.public, true, BURAN_INDEX).unwrap();
+    assert_eq!(source, format!("{RELEASES}0.1.7/JDE-Buran.jdemod.json"));
+    let mut manifest: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/buran/module.json")).unwrap();
+    manifest.os = std::env::consts::OS.into();
+    manifest.arch = std::env::consts::ARCH.into();
+    assert!(manager.store.supports(&manifest));
+    assert!(
+        !crate::Manager::new(f.root.clone(), "0.1.6".into())
+            .store
+            .supports(&manifest)
+    );
+    assert_eq!(manifest.id, "jde.buran");
+    assert_eq!(manifest.commands.len(), 1);
+    assert_eq!(manifest.commands[0].id, "open");
+    assert_eq!(manifest.commands[0].surface, crate::Surface::Tab);
+    assert_eq!(
+        manifest.permissions,
+        vec![
+            crate::Permission::Interactive,
+            crate::Permission::Containers
+        ]
+    );
+    let parse = |manifest: &Manifest, filename| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(parse(&manifest, BURAN_FILE).unwrap()[0].manifest, manifest);
+    assert!(parse(&manifest, NEXUS_FILE).is_err());
+    manifest.id = "jde.nexus".into();
+    assert!(parse(&manifest, BURAN_FILE).is_err());
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_buran_release("0.1.8", &other).is_err());
+    manager.follow_buran_release("0.1.8", &f.public).unwrap();
+    let next = source.replace("v0.1.7/", "v0.1.8/");
+    assert_eq!(read_pins(&f.root).unwrap().get(&next), Some(&f.public));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_buran_release("0.1.9", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
 fn nexus_release_identity_and_access_match_the_actual_package() {
     let f = TestSource::new();
     let source = pin_release(&f.root, "0.1.3", &f.public, true, NEXUS_INDEX).unwrap();

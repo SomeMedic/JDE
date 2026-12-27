@@ -116,6 +116,10 @@ fn grant(module: &str, permission: Permission) -> &'static str {
             "Read and change Git repositories; run configured hooks, filters and signing tools; contact remotes using your Git credentials",
             "Читать и изменять Git-репозитории; запускать настроенные хуки, фильтры и средства подписи; подключаться к удалённым репозиториям с вашими учётными данными Git",
         ),
+        Permission::Containers => tr(
+            "Control the Docker daemon, run images and Compose in this trusted project, mount and modify files on your Mac, and manage a Colima VM",
+            "Управлять Docker Engine, запускать образы и Compose в доверенном проекте, монтировать и изменять файлы на Mac, управлять виртуальной машиной Colima",
+        ),
         Permission::Connections => tr(
             "Use configured connections",
             "Использовать настроенные подключения",
@@ -151,6 +155,7 @@ fn grant_icon(permission: Permission) -> &'static str {
         Permission::Network | Permission::Outbound => "globe",
         Permission::RunProcess => "terminal",
         Permission::Git => "source-control",
+        Permission::Containers => "server-environment",
         Permission::Connections => "plug",
         Permission::Interactive => "window",
         Permission::LoopbackListener => "radio-tower",
@@ -165,6 +170,9 @@ fn requirement(value: &str) -> &str {
         return value;
     }
     match value {
+        "Docker CLI, Compose, Buildx and a Docker Engine or Colima" => {
+            "Docker CLI, Compose, Buildx и Docker Engine или Colima"
+        }
         "An SSH server with an SFTP subsystem" => "Сервер SSH с поддержкой SFTP",
         "A MongoDB or Redis server" => "Сервер MongoDB или Redis",
         "A database server, or an explicitly approved local SQLite file" => {

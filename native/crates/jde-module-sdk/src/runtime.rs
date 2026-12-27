@@ -289,13 +289,14 @@ impl Context<'_> {
         })
     }
 
-    /// Start a Git, HTTPS or connected HTTPS operation while keeping the page's
+    /// Start a Git, container or HTTPS operation while keeping the page's
     /// event loop available. Only one job may run at a time in this invocation.
     /// The host independently checks the payload's permissions and project trust.
     pub fn job_start(&mut self, request: Request) -> Result<u64, String> {
         if !matches!(
             request,
             Request::Git { .. }
+                | Request::Containers { .. }
                 | Request::ConnectedGit { .. }
                 | Request::Http { .. }
                 | Request::ConnectedHttp { .. }

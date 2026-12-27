@@ -88,6 +88,7 @@ jobs:
           "$deny" --manifest-path modules/strata/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/nexus/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/pioneer/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/buran/Cargo.toml --locked check advisories
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
@@ -241,6 +242,20 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/pioneer jde-pioneer --check)
           pioneer_version=$(jq -er '.version' ../modules/pioneer/module.json)
           grep -Fxq "version = \"$pioneer_version\"" "$manifest"
+      - name: Check the optional Buran workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/buran-target"
+          manifest=../modules/buran/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/buran/ui/*.js ../modules/buran/ui/*.cjs; do node --check "$script"; done
+          node --test ../modules/buran/ui/*.test.cjs
+          (cd .. && bun port/tools/module-notices.ts modules/buran jde-buran --check)
+          buran_version=$(jq -er '.version' ../modules/buran/module.json)
+          grep -Fxq "version = \"$buran_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -353,6 +368,20 @@ jobs:
           cp "$JDE_PIONEER_BIN" "$RUNNER_TEMP/dist/jde-pioneer"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-pioneer > jde-pioneer.sha256
+      - name: Verify the exact Buran binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/buran/Cargo.toml --target-dir "$RUNNER_TEMP/buran-target"
+          export JDE_BURAN_BIN="$RUNNER_TEMP/buran-target/release/jde-buran"
+          codesign --verify --strict "$JDE_BURAN_BIN"
+          "$JDE_BURAN_BIN" --licenses | cmp - ../modules/buran/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test buran -- --ignored --exact buran_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/buran-package.log"
+          grep -Fqx 'test buran_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/buran-package.log"
+          cp "$JDE_BURAN_BIN" "$RUNNER_TEMP/dist/jde-buran"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-buran > jde-buran.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

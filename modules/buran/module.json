@@ -1,0 +1,16 @@
+{
+  "id": "jde.buran",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.7, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {"en": "Buran", "ru": "Buran"},
+  "description": {
+    "en": "Manage Docker containers, Compose projects, images, networks and volumes. Run a Linux VM on this Mac with Colima.",
+    "ru": "Управляйте контейнерами Docker, проектами Compose, образами, сетями и томами. Запускайте Linux на этом Mac через Colima."
+  },
+  "permissions": ["interactive", "containers"],
+  "requires": ["Docker CLI, Compose, Buildx and a Docker Engine or Colima"],
+  "commands": [{"id":"open","title":{"en":"Open Containers","ru":"Открыть контейнеры"},"surface":"tab"}]
+}

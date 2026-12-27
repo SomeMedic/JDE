@@ -151,6 +151,49 @@ pub(super) fn pioneer() -> Installed {
     module
 }
 
+pub(super) fn buran() -> Installed {
+    let mut module = orbit();
+    module.manifest =
+        serde_json::from_str(include_str!("../../../../../../modules/buran/module.json")).unwrap();
+    module.manifest.os = std::env::consts::OS.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module
+}
+
+#[test]
+fn buran_requires_containers_permission_and_discloses_engine_mounts_and_vm() {
+    let mut module = buran();
+    let key = &module.public_key;
+    let manifest = &mut module.manifest;
+    assert!(manager::can_open_builtin(manifest, key, Some(key)));
+    assert!(!manager::can_open_builtin(manifest, "other", Some(key)));
+    let detail = review::package_detail(manifest, key, None);
+    for field in [
+        "Docker daemon",
+        "run images and Compose",
+        "mount and modify files",
+        "Colima VM",
+        "Docker CLI, Compose, Buildx and a Docker Engine or Colima",
+    ] {
+        assert!(detail.contains(field), "{field}");
+    }
+    let _russian = crate::nls::test_pack::russian();
+    let detail = review::package_detail(manifest, key, None);
+    for field in [
+        "Управлять Docker Engine",
+        "запускать образы и Compose",
+        "монтировать и изменять файлы",
+        "виртуальной машиной Colima",
+        "Docker CLI, Compose, Buildx и Docker Engine или Colima",
+    ] {
+        assert!(detail.contains(field), "{field}");
+    }
+    manifest
+        .permissions
+        .retain(|p| *p != Permission::Containers);
+    assert!(!manager::can_open_builtin(manifest, key, Some(key)));
+}
+
 #[test]
 fn pioneer_review_discloses_ssh_keys_files_and_local_listeners() {
     let module = pioneer();
@@ -374,6 +417,11 @@ fn pioneer_refusal_and_stale_prompts_never_grant_trust_or_start_code(
     builtin_refusal_and_stale_prompts(app, pioneer());
 }
 
+#[gpui::test]
+fn buran_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpui::TestAppContext) {
+    builtin_refusal_and_stale_prompts(app, buran());
+}
+
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
@@ -467,6 +515,13 @@ fn signed_pioneer_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, pioneer());
+}
+
+#[gpui::test]
+fn signed_buran_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, buran());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -635,6 +690,21 @@ fn signed_pioneer_preview_install_requires_review_and_project_trust(
         "Pioneer",
         Permission::Secrets,
         Workbench::install_pioneer,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_BURAN_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_buran_preview_install_requires_review_and_project_trust(app: &mut gpui::TestAppContext) {
+    let source = option_env!("JDE_PREVIEW_BURAN_INDEX").expect("JDE_PREVIEW_BURAN_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::BURAN,
+        "Buran",
+        Permission::Containers,
+        Workbench::install_buran,
     );
 }
 
@@ -838,6 +908,7 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
             manager::install_strata_title(),
             manager::install_nexus_title(),
             manager::install_pioneer_title(),
+            manager::install_buran_title(),
         ];
         let install = builtins.len() * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);
