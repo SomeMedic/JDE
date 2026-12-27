@@ -1,6 +1,10 @@
-//! The workbench owns the sidebar and its sash. A Hubble invocation supplies
+//! The workbench owns the sidebar and its sash. Hubble and Pioneer supply
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
-use super::{Workbench, manager::NEXUS, rail, tr};
+use super::{
+    Workbench,
+    manager::{NEXUS, PIONEER},
+    rail, tr,
+};
 use crate::workbench::{
     hover::{HoverContent, HoverOptions},
     search_view::SideBarView,
@@ -29,6 +33,21 @@ enum Kind {
     More,
     Previous,
     Create,
+    Group,
+    Server,
+    Ubuntu,
+    Linux,
+    Docker,
+    Mac,
+}
+
+impl Kind {
+    fn is_server(self) -> bool {
+        matches!(
+            self,
+            Self::Server | Self::Ubuntu | Self::Linux | Self::Docker | Self::Mac
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -43,6 +62,8 @@ struct Row {
     selected: bool,
     #[serde(default)]
     live: bool,
+    #[serde(default)]
+    locked: bool,
 }
 
 #[derive(Deserialize)]
@@ -51,26 +72,54 @@ struct Snapshot {
     revision: u64,
     rows: Vec<Row>,
     engine: Option<Kind>,
+    live_host: Option<String>,
+    #[serde(default)]
     version: String,
+    #[serde(default)]
     read_only: bool,
 }
 
 impl Snapshot {
-    fn parse(value: Value) -> Option<Self> {
+    fn parse(value: Value, pioneer: bool) -> Option<Self> {
         // 32 connections + four branches of 120 entries and their paging controls.
         if value["rows"].as_array()?.len() > 544 {
             return None;
         }
-        let data: Self = serde_json::from_value(value).ok()?;
+        let mut data: Self = serde_json::from_value(value).ok()?;
         if data.revision == 0
             || !matches!(data.engine, None | Some(Kind::Mongo | Kind::Redis))
+            || (pioneer && data.engine.is_some())
+            || data.live_host.as_ref().is_some_and(|name| {
+                !pioneer || name.len() > 256 || name.chars().any(char::is_control)
+            })
             || data.version.len() > 128
             || data.version.chars().any(char::is_control)
             || data.rows.iter().any(|r| {
-                r.level > 3 || r.label.len() > 1024 || r.label.chars().any(char::is_control)
+                let allowed = match r.kind {
+                    Kind::More | Kind::Bookmark => true,
+                    Kind::Group
+                    | Kind::Server
+                    | Kind::Ubuntu
+                    | Kind::Linux
+                    | Kind::Docker
+                    | Kind::Mac => pioneer,
+                    _ => !pioneer,
+                };
+                !allowed
+                    || r.level > 3
+                    || r.label.len() > 1024
+                    || r.label.chars().any(char::is_control)
             })
         {
             return None;
+        }
+        if pioneer && data.live_host.is_none() {
+            // Resolve the active host on receipt, not on each status-bar frame.
+            data.live_host = data
+                .rows
+                .iter()
+                .find(|row| row.kind.is_server() && row.live && row.selected)
+                .map(|row| row.label.clone());
         }
         Some(data)
     }
@@ -79,14 +128,21 @@ impl Snapshot {
 pub(super) struct Navigator {
     data: Snapshot,
     pub(super) visible: bool,
-    selected: bool,
+    pub(super) selected: bool,
+    pioneer: bool,
     scroll: UniformListScrollHandle,
+}
+
+impl Navigator {
+    fn scope(&self) -> &'static str {
+        if self.pioneer { "pioneer" } else { "nexus" }
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Command {
     Files,
-    Nexus,
+    Tree,
     Tool(&'static str),
     Row(usize, bool),
 }
@@ -102,25 +158,27 @@ impl Workbench {
         }
     }
 
-    pub(super) fn can_host_nexus_navigation(&self) -> bool {
-        self.workspace_trust.is_trusted()
-            && self
-                .modules
-                .view
-                .as_ref()
-                .is_some_and(|view| view.module == NEXUS && !view.closed)
-            && self
-                .modules
-                .installed
-                .iter()
-                .any(|item| item.enabled && item.manifest.id == NEXUS && rail::is_builtin(item))
+    pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
+        let view = self.modules.view.as_ref()?;
+        let capability = match view.module.as_str() {
+            PIONEER => "pioneerNavigator",
+            NEXUS => "nexusNavigator",
+            _ => return None,
+        };
+        (!view.closed
+            && self.workspace_trust.is_trusted()
+            && self.modules.installed.iter().any(|item| {
+                item.enabled && item.manifest.id == view.module && rail::is_builtin(item)
+            }))
+        .then_some(capability)
     }
 
-    pub(super) fn receive_nexus_navigation(&mut self, message: Value, cx: &mut Context<Self>) {
-        if !self.can_host_nexus_navigation() {
+    pub(super) fn receive_module_tree(&mut self, message: Value, cx: &mut Context<Self>) {
+        let Some(capability) = self.module_tree_capability() else {
             return;
-        }
-        let Some(snapshot) = Snapshot::parse(message) else {
+        };
+        let pioneer = capability == "pioneerNavigator";
+        let Some(snapshot) = Snapshot::parse(message, pioneer) else {
             return;
         };
         let Some(view) = self.modules.view.as_mut() else {
@@ -145,6 +203,7 @@ impl Workbench {
         } else {
             view.navigator = Some(Navigator {
                 data: snapshot,
+                pioneer,
                 visible: true,
                 selected: true,
                 scroll: UniformListScrollHandle::new(),
@@ -155,6 +214,17 @@ impl Workbench {
 
     fn nexus_navigation(&self) -> Option<&Navigator> {
         self.navigator_view()?.navigator.as_ref()
+    }
+
+    pub(in crate::workbench) fn pioneer_host(&self) -> Option<&str> {
+        if !self.workspace_trust.is_trusted() {
+            return None;
+        }
+        self.nexus_navigation()?
+            .data
+            .live_host
+            .as_deref()
+            .filter(|name| !name.is_empty())
     }
 
     fn nexus_navigation_mut(&mut self) -> Option<&mut Navigator> {
@@ -209,15 +279,22 @@ impl Workbench {
             return;
         }
         match command {
-            Command::Files => self.module_show_files(NEXUS, window, cx),
-            Command::Nexus => {
+            Command::Files => {
+                self.module_show_files(if nav.pioneer { PIONEER } else { NEXUS }, window, cx)
+            }
+            Command::Tree => {
                 self.select_nexus_tree(true);
                 self.focus_webview_panel(handle, window, cx);
                 cx.notify();
             }
             _ if revision != nav.data.revision || !nav.selected => return,
             _ => {
-                let mut message = json!({"kind":"nexus_navigation","revision":revision});
+                let kind = if nav.pioneer {
+                    "pioneer_navigation"
+                } else {
+                    "nexus_navigation"
+                };
+                let mut message = json!({"kind":kind,"revision":revision});
                 match command {
                     Command::Tool(name) => message["tool"] = json!(name),
                     Command::Row(index, menu) if index < nav.data.rows.len() => {
@@ -247,16 +324,17 @@ impl Workbench {
             handle: view.handle.clone().into(),
         };
         let header = panel.switch(cx);
+        let scope = nav.scope();
         let body = if nav.selected {
             panel.body(cx)
         } else {
             self.side_bar_view(window, cx)
         };
         Some(
-            self.action_bar("nexus", true, self.side_bar_frame(), cx)
+            self.action_bar(scope, true, self.side_bar_frame(), cx)
                 .min_w_0()
                 .overflow_hidden()
-                .debug_selector(|| "nexus-sidebar".into())
+                .debug_selector(move || format!("{scope}-sidebar"))
                 .text_color(self.foreground_or("sideBar.foreground"))
                 .child(header)
                 .child(body),
@@ -313,7 +391,7 @@ impl Panel<'_> {
             .on_a11y_action(Action::Click, move |_, window, cx| {
                 let _ = entity.update(cx, |w, cx| activate(w, window, cx));
             });
-        w.action_bar_item_with_tab_stop("nexus", &name, true, button, cx)
+        w.action_bar_item_with_tab_stop(self.nav.scope(), &name, true, button, cx)
             .debug_selector(move || name.to_string())
     }
 
@@ -326,14 +404,14 @@ impl Panel<'_> {
         cx: &mut Context<Workbench>,
     ) -> Stateful<Div> {
         let w = self.workbench;
-        self.button(format!("nexus-{key}"), title, command, cx)
+        self.button(format!("{}-{key}", self.nav.scope()), title, command, cx)
             .size(px(26.))
             .flex_none()
             .justify_center()
             .relative()
             .child(w.icon(icon, 18., 16., w.foreground_or("sideBar.foreground")))
             .child(w.hover_target(
-                SharedString::from(format!("nexus-tip-{key}")),
+                SharedString::from(format!("{}-tip-{key}", self.nav.scope())),
                 HoverContent::Text(title.into()),
                 HoverOptions::mouse(),
             ))
@@ -349,13 +427,18 @@ impl Panel<'_> {
             .gap(px(4.))
             .px(px(8.))
             .text_size(px(13.))
-            .children([false, true].into_iter().map(|nexus| {
-                let (key, label, command) = if nexus {
-                    ("nexus-tree", "Hubble", Command::Nexus)
+            .children([false, true].into_iter().map(|tree| {
+                let (module, name) = if self.nav.pioneer {
+                    (PIONEER, "Pioneer")
                 } else {
-                    ("nexus-files", tr("Files", "Файлы"), Command::Files)
+                    (NEXUS, "Hubble")
                 };
-                let selected = if nexus {
+                let (key, label, command) = if tree {
+                    ("tree", name, Command::Tree)
+                } else {
+                    ("files", tr("Files", "Файлы"), Command::Files)
+                };
+                let selected = if tree {
                     self.nav.selected
                 } else {
                     !self.nav.selected && w.side_bar_view == SideBarView::Explorer
@@ -365,7 +448,7 @@ impl Panel<'_> {
                 } else {
                     "descriptionForeground"
                 });
-                self.button(key.into(), label, command, cx)
+                self.button(format!("{}-{key}", self.nav.scope()), label, command, cx)
                     .flex_1()
                     .justify_center()
                     .h(px(29.))
@@ -375,8 +458,8 @@ impl Panel<'_> {
                         b.bg(w.color("modernActivityBarItem.activeBackground"))
                             .font_weight(FontWeight::SEMIBOLD)
                     })
-                    .child(if nexus {
-                        w.module_icon(NEXUS, label, 17., color)
+                    .child(if tree {
+                        w.module_icon(module, label, 17., color)
                     } else {
                         w.icon("folder", 17., 16., color).into_any_element()
                     })
@@ -411,7 +494,7 @@ impl Panel<'_> {
                 Command::Tool("add"),
                 cx,
             ))
-            .when(data.engine.is_some(), |row| {
+            .when(data.engine.is_some() || self.nav.pioneer, |row| {
                 row.child(self.tool(
                     "refresh",
                     "refresh",
@@ -429,7 +512,11 @@ impl Panel<'_> {
             ));
         let handle = self.handle.clone();
         let list = uniform_list(
-            "nexus-rows",
+            if self.nav.pioneer {
+                "pioneer-rows"
+            } else {
+                "nexus-rows"
+            },
             data.rows.len(),
             cx.processor(move |w, range: std::ops::Range<usize>, _, cx| {
                 let Some(nav) = w.nexus_navigation() else {
@@ -458,12 +545,29 @@ impl Panel<'_> {
         let empty = !data
             .rows
             .iter()
-            .any(|r| matches!(r.kind, Kind::Mongo | Kind::Redis));
+            .any(|r| r.kind.is_server() || matches!(r.kind, Kind::Mongo | Kind::Redis));
         let mut body = w
             .side_bar_frame()
             .min_w_0()
             .text_size(px(13.))
             .child(title)
+            .when(self.nav.pioneer, |body| {
+                let label = tr("Find Server", "Найти сервер");
+                body.child(
+                    self.button("pioneer-search".into(), label, Command::Tool("search"), cx)
+                        .flex_none()
+                        .h(px(30.))
+                        .mx(px(9.))
+                        .mb(px(8.))
+                        .px(px(9.))
+                        .border_1()
+                        .border_color(w.color("input.border"))
+                        .bg(w.color("input.background"))
+                        .text_color(muted)
+                        .child(w.icon("search", 16., 15., muted))
+                        .child(div().min_w_0().truncate().child(label)),
+                )
+            })
             .when(empty, |body| {
                 body.child(
                     div()
@@ -477,17 +581,33 @@ impl Panel<'_> {
             })
             .child(list);
         if data.engine != Some(Kind::Redis) {
-            let text = tr("Query History", "История запросов");
-            let history = self
-                .button("nexus-history".into(), text, Command::Tool("history"), cx)
+            let (key, icon, text) = if self.nav.pioneer {
+                ("keys", "key", tr("SSH Keys", "Ключи SSH"))
+            } else {
+                (
+                    "history",
+                    "history",
+                    tr("Query History", "История запросов"),
+                )
+            };
+            let footer = self
+                .button(
+                    format!("{}-{key}", self.nav.scope()),
+                    text,
+                    Command::Tool(key),
+                    cx,
+                )
                 .flex_none()
                 .h(px(32.))
                 .mx(px(7.))
                 .px(px(7.))
                 .text_color(muted)
-                .child(w.icon("history", 17., 16., muted))
-                .child(div().truncate().child(text));
-            body = body.child(history);
+                .child(w.icon(icon, 17., 16., muted))
+                .child(div().flex_1().truncate().child(text))
+                .when(self.nav.pioneer, |footer| {
+                    footer.child(w.icon("chevron-right", 16., 14., muted))
+                });
+            body = body.child(footer);
         }
         if let Some(engine) = data.engine {
             let label = if engine == Kind::Redis {
@@ -549,7 +669,7 @@ impl Panel<'_> {
         let indent = 4. + 12. * row.level as f32 + if row.expanded.is_none() { 18. } else { 0. };
         let mut button = self
             .button(
-                format!("nexus-item-{index}"),
+                format!("{}-item-{index}", self.nav.scope()),
                 &text,
                 Command::Row(index, false),
                 cx,
@@ -562,9 +682,10 @@ impl Panel<'_> {
             .when(row.selected, |b| {
                 b.bg(w.color("modernActivityBarItem.activeBackground"))
             })
-            .when(row.kind == Kind::Saved || row.selected, |b| {
-                b.font_weight(FontWeight::SEMIBOLD)
-            });
+            .when(
+                matches!(row.kind, Kind::Saved | Kind::Group) || row.selected,
+                |b| b.font_weight(FontWeight::SEMIBOLD),
+            );
         if let Some(expanded) = row.expanded {
             button = button.aria_expanded(expanded).child(w.icon(
                 if expanded {
@@ -589,12 +710,20 @@ impl Panel<'_> {
                     .flex_1()
                     .child(text.clone())
                     .child(w.cut_off_text_hover(
-                        ("nexus-name", index),
+                        (
+                            if self.nav.pioneer {
+                                "pioneer-name"
+                            } else {
+                                "nexus-name"
+                            },
+                            index,
+                        ),
                         text,
                         HoverOptions::mouse(),
                     )),
             )
             .when(row.live, |b| b.child(self.live_dot()))
+            .when(row.locked, |b| b.child(w.icon("lock", 14., 13., muted)))
             .when_some(row.count, |b, count| {
                 b.child(
                     div()
@@ -613,7 +742,9 @@ impl Panel<'_> {
             .py(px(1.))
             .child(button);
         let menu = match row.kind {
-            Kind::Mongo | Kind::Redis => Some(tr("Connection Settings", "Настройки подключения")),
+            kind if kind.is_server() || matches!(kind, Kind::Mongo | Kind::Redis) => {
+                Some(tr("Connection Settings", "Настройки подключения"))
+            }
             Kind::Saved => Some(tr("Manage Queries", "Управление запросами")),
             _ => None,
         };
@@ -653,6 +784,12 @@ impl Panel<'_> {
                 .flex_none()
                 .into_any_element();
             }
+            Kind::Group => "folder",
+            Kind::Server => "server",
+            Kind::Ubuntu => "terminal-ubuntu",
+            Kind::Linux => "terminal-linux",
+            Kind::Docker => "server-environment",
+            Kind::Mac => "vm",
             Kind::Database => "database",
             Kind::Collections => "folder-opened",
             Kind::Views | Kind::View => "eye",
@@ -663,13 +800,15 @@ impl Panel<'_> {
             Kind::Create => "add",
             Kind::Saved => "book",
         };
+        let tint = match kind {
+            Kind::Group | Kind::Linux => "charts.yellow",
+            Kind::Ubuntu => "charts.orange",
+            Kind::Docker | Kind::Server => "charts.blue",
+            Kind::Bookmark if self.nav.pioneer => "charts.purple",
+            _ => "descriptionForeground",
+        };
         self.workbench
-            .icon(
-                icon,
-                16.,
-                15.,
-                self.workbench.foreground_or("descriptionForeground"),
-            )
+            .icon(icon, 16., 15., self.workbench.foreground_or(tint))
             .into_any_element()
     }
 }

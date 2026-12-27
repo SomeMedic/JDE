@@ -8,7 +8,7 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.5](https://github.com/SomeMedic/JDE/releases/tag/v0.1.5)** · Stable · build 11 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.5/JDE-0.1.5-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.5/JDE-0.1.5-macos-arm64.dmg.sha256)
+**[JDE 0.1.6](https://github.com/SomeMedic/JDE/releases/tag/v0.1.6)** · Stable · build 12 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.6/JDE-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.6/JDE-0.1.6-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
@@ -16,12 +16,17 @@ JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Deve
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
-## What’s new in JDE 0.1.5
+## What’s new in JDE 0.1.6
 
-Four optional modules have new names and icons. Their IDs stay the same, so you can keep your profile and update each module in place. Open **Manage JDE Modules → Browse Catalog and Updates**, review the updates and reopen the tabs.
+[Pioneer 0.1.0](modules/pioneer/README.md) brings remote development to JDE. Select a server in the sidebar, open an SSH terminal, edit remote files over SFTP and forward ports to your Mac. Use **Modules → Install Pioneer** to download it separately.
+
+## Optional tools
+
+If you’re upgrading from 0.1.4, your installed modules keep their IDs and profile data. Use **Manage JDE Modules → Browse Catalog and Updates** to get the new names and icons.
 
 | Module | In JDE 0.1.4 | What you can do |
 | --- | --- | --- |
+| [Pioneer](modules/pioneer/README.md) | — | Work with SSH terminals, SFTP files and local port forwarding. |
 | [Voyager](modules/orbit/README.md) | Orbit | Send API requests, organize collections and run checks with [voyager-run](modules/orbit/CLI.md). |
 | [Apollo](modules/relay/README.md) | Relay | Review diffs, stage individual lines and manage branches and GitHub pull requests. |
 | [Kepler](modules/strata/README.md) | Strata | Query six SQL engines, inspect plans and review transactions. |
@@ -237,6 +242,8 @@ The macOS workbench includes a profile-specific module manager. Open **Manage JD
 
 [Hubble](modules/nexus/README.md) is the optional NoSQL workspace for MongoDB and Redis 7 or later. It requires JDE 0.1.3 or later in the 0.1 series. See the [module guide](docs/modules.md#hubble-nosql-workspace) for permissions and the [verification guide](modules/nexus/VERIFICATION.md) for testing with disposable databases.
 
+[Pioneer](modules/pioneer/README.md) requires JDE 0.1.6 or later in the 0.1 series. Verify the SSH host fingerprint before connecting. [Project transfers](docs/modules.md#pioneer-remote-workspace) require separate upload and download permissions.
+
 The [Rust SDK guide](docs/modules.md) walks through building, signing and testing a standalone module. The [example](port/tools/jde-modules/example) counts lines and words in a project document. Its executable and the developer CLI stay outside the application bundle.
 
 ### Repository layout
@@ -250,7 +257,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Voyager, Apollo, Kepler and Hubble. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Voyager, Apollo, Kepler, Hubble and Pioneer. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

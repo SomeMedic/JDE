@@ -2576,8 +2576,15 @@ impl Workbench {
         {
             let text = if crate::nls::is_russian() { "Готово" } else { "Ready" };
             let accent = self.foreground_or("statusBar.focusBorder");
-            let item = receipt.unwrap_or_else(|| div().h_full().flex().items_center().gap(px(6.)).px(px(6.)).text_color(accent)
-                .child(self.icon("check", 14., 14., accent)).child(text));
+            let item = receipt.unwrap_or_else(|| {
+                let row = div().h_full().flex().items_center().gap(px(6.)).px(px(6.)).text_color(accent);
+                #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+                if let Some(host) = self.pioneer_host() {
+                    return row.child(self.icon("remote", 14., 14., accent))
+                        .child(div().max_w(px(240.)).truncate().child(format!("SSH · {host}")));
+                }
+                row.child(self.icon("check", 14., 14., accent)).child(text)
+            });
             self.status_bar_entry("status.ready", text, None, false, item, cx)
         } else {
             None

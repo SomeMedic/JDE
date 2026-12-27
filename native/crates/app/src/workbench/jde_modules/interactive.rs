@@ -2,7 +2,7 @@
 //! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
 use super::{
     Event, Workbench,
-    manager::{NEXUS, STRATA},
+    manager::{NEXUS, PIONEER, STRATA},
     review, tr,
 };
 use ::jde_modules::{Permission, ViewInput, broker};
@@ -75,8 +75,10 @@ impl Workbench {
             Event::PostMessage { mut message, reply } => {
                 // Negotiate per invocation. Older pages ignore this capability and
                 // continue to supply their own navigator inside the editor.
-                if message["kind"] == "state" && self.can_host_nexus_navigation() {
-                    message["nexusNavigator"] = json!(1);
+                if message["kind"] == "state"
+                    && let Some(capability) = self.module_tree_capability()
+                {
+                    message[capability] = json!(1);
                 }
                 let _ = reply.try_send(self.post_module_panel(message));
             }
@@ -128,12 +130,17 @@ impl Workbench {
                 self.relay_native_action(action, &message, window, cx);
             }
             "strata_show_files" if module == STRATA => self.module_show_files(STRATA, window, cx),
-            "nexus_navigator" => self.receive_nexus_navigation(message, cx),
+            "pioneer_navigator" if module == PIONEER => self.receive_module_tree(message, cx),
+            "nexus_navigator" if module == NEXUS => self.receive_module_tree(message, cx),
+            "pioneer_show_files" if module == PIONEER => {
+                self.module_show_files(PIONEER, window, cx)
+            }
             "nexus_show_files" if module == NEXUS => self.module_show_files(NEXUS, window, cx),
             "strata_pick_file" | "strata_restart" | "strata_revoke_files" => {
                 self.strata_native_action(action, &message, window, cx);
             }
-            "strata_show_files" | "nexus_show_files" => {}
+            "strata_show_files" | "nexus_show_files" | "pioneer_show_files" | "nexus_navigator"
+            | "pioneer_navigator" => {}
             "export" => {
                 let Some(body) = message["body"].as_str().map(String::from) else {
                     return;

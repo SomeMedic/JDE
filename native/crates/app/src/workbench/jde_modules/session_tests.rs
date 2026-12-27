@@ -418,6 +418,87 @@ fn relay_native_actions_need_the_enabled_git_grant_and_owning_module(
     });
 }
 
+fn pioneer_rows(revision: u64) -> Value {
+    json!({"action":"pioneer_navigator","revision":revision,
+           "rows":[{"kind":"group","level":0,"label":"Projects","expanded":true},
+                   {"kind":"ubuntu","level":1,"label":"Development","live":true,"selected":true},
+                   {"kind":"server","level":1,"label":"Production","locked":true}]})
+}
+
+#[gpui::test]
+fn pioneer_native_tree_isolated_from_hubble_and_rejects_stale_rows(app: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext};
+    let (w, cx) = open(None, &stores(), app);
+    let (hubble, pioneer) = w.update_in(cx, |w, window, cx| {
+        w.replace_modules(vec![tests::nexus(), tests::pioneer()], window, cx);
+        let (_, hubble) = attach(w, manager::NEXUS, window, cx);
+        w.module_panel_event(pioneer_rows(20), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(nexus_rows(1), window, cx);
+        let (_, pioneer) = attach(w, manager::PIONEER, window, cx);
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        w.module_ui_event(
+            Event::PostMessage {
+                message: json!({"kind":"state"}),
+                reply,
+            },
+            window,
+            cx,
+        );
+        assert_eq!(result.try_recv().unwrap(), Ok(()));
+        let response = queued(w, &pioneer);
+        assert_eq!(response[0]["pioneerNavigator"], 1);
+        assert!(response[0].get("nexusNavigator").is_none());
+        w.module_panel_event(nexus_rows(30), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(pioneer_rows(3), window, cx);
+        w.module_panel_event(pioneer_rows(1), window, cx);
+        let mut invalid = pioneer_rows(4);
+        invalid["rows"][1]["kind"] = json!("mongo");
+        w.module_panel_event(invalid, window, cx);
+        (hubble, pioneer)
+    });
+    cx.run_until_parked();
+    let click = |name: &'static str, cx: &mut VisualTestContext| {
+        let bounds = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("nexus-sidebar").is_none());
+    for name in [
+        "pioneer-add",
+        "pioneer-search",
+        "pioneer-item-1",
+        "pioneer-menu-2",
+        "pioneer-keys",
+    ] {
+        click(name, cx);
+    }
+    w.read_with(cx, |w, _| {
+        assert!(queued(w, &hubble).is_empty());
+        assert_eq!(w.pioneer_host(), Some("Development"));
+        let sent = queued(w, &pioneer);
+        assert_eq!(sent.len(), 6);
+        for message in &sent[1..] {
+            assert_eq!(message["kind"], "pioneer_navigation");
+            assert_eq!(message["revision"], 3);
+        }
+        assert_eq!(sent[1]["tool"], "add");
+        assert_eq!(sent[2]["tool"], "search");
+        assert_eq!(sent[3]["row"], 1);
+        assert_eq!(sent[4]["row"], 2);
+        assert_eq!(sent[4]["menu"], true);
+        assert_eq!(sent[5]["tool"], "keys");
+    });
+    click("pioneer-files", cx);
+    assert!(cx.debug_bounds("pioneer-search").is_none());
+    click("pioneer-tree", cx);
+    assert!(cx.debug_bounds("pioneer-add").is_some());
+    w.read_with(cx, |w, _| assert_eq!(w.editors.editors.len(), 2));
+}
+
 fn nexus_rows(revision: u64) -> Value {
     json!({"action":"nexus_navigator","revision":revision,"engine":"mongo","version":"8","readOnly":true,
         "rows":[{"kind":"mongo","level":0,"label":"Local","expanded":true,"live":true},

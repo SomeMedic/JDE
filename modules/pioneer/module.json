@@ -1,0 +1,16 @@
+{
+  "id": "jde.pioneer",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.6, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": { "en": "Pioneer", "ru": "Pioneer" },
+  "description": {
+    "en": "Open SSH terminals, edit remote projects, transfer files via SFTP and forward ports to this Mac.",
+    "ru": "Работайте по SSH, редактируйте удалённые проекты, передавайте файлы через SFTP и перенаправляйте порты на этот Mac."
+  },
+  "permissions": ["interactive", "outbound", "loopback_listener", "secrets", "project_upload", "project_download"],
+  "requires": ["An SSH server with an SFTP subsystem"],
+  "commands": [{"id":"open","title":{"en":"Open Remote Workspace","ru":"Открыть удалённую рабочую область"},"surface":"tab"}]
+}

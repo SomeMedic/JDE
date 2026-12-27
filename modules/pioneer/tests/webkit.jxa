@@ -1,0 +1,21 @@
+ObjC.import("AppKit");
+ObjC.import("WebKit");
+function run() {
+  const app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
+  const config = $.WKWebViewConfiguration.alloc.init;
+  config.websiteDataStore = $.WKWebsiteDataStore.nonPersistentDataStore;
+  const web = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0,0,1248,840),config);
+  const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+  const src = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding);
+  web.loadHTMLStringBaseURL(src,$.NSURL.URLWithString("about:blank"));
+  const start = Date.now();
+  let title;
+  do {
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05));
+    title = ObjC.unwrap(web.title);
+    if(title && title.indexOf('OK ')===0) return title;
+    if(title && title.indexOf('FAIL ')===0) throw Error(title);
+  } while (Date.now() - start < 18000);
+  throw Error("Timed out at " + title);
+}

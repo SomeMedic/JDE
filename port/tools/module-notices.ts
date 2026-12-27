@@ -9,10 +9,18 @@ if (!workspace || !crate || flags.some(flag => flag !== '--check')) {
 }
 const directory = resolve(workspace);
 const output = resolve(directory, 'THIRD-PARTY-NOTICES.txt');
-const artwork = crate === 'jde-strata'
-	? ['NOTICE', 'LICENSE'].map(name => '\n' + readFileSync(resolve(directory, 'assets/engines', name), 'utf8')).join('')
-	: '';
-const text = ('Third-party notices for ' + crate + '\n' + await crateNotices(crate, 'aarch64-apple-darwin', directory) + artwork)
+function extraNotices() {
+	if (crate === 'jde-strata') {
+		return ['NOTICE', 'LICENSE'].map(name => '\n' + readFileSync(resolve(directory, 'assets/engines', name), 'utf8')).join('');
+	}
+	if (crate === 'jde-pioneer') {
+		const license = readFileSync(resolve(directory, 'ui/vendor/LICENSE'), 'utf8');
+		if (!license.trim()) throw new Error('Missing xterm.js license');
+		return '\nxterm.js (@xterm/xterm)\n\n' + license;
+	}
+	return '';
+}
+const text = ('Third-party notices for ' + crate + '\n' + await crateNotices(crate, 'aarch64-apple-darwin', directory) + extraNotices())
 	.replace(/\r\n/g, '\n')
 	.replace(/[ \t]+$/gm, '');
 if (flags.includes('--check')) {

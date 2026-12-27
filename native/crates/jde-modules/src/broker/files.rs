@@ -11,6 +11,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) mod project_io;
+
 const INVALID_PATH: &str = "invalid_path";
 const CONFLICT: &str = "conflict";
 const STORAGE_LIMIT: usize = 512 * 1024;

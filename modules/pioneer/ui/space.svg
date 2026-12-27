@@ -1,0 +1,65 @@
+<svg viewBox="0 0 660 288" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="body" x2="0.1" y2="1">
+      <stop stop-color="#fff4db"/><stop offset=".2" stop-color="#cbc7d7"/>
+      <stop offset=".54" stop-color="#7e85a1"/><stop offset="1" stop-color="#414e6f"/>
+    </linearGradient>
+    <linearGradient id="ring" x2=".85" y2=".65">
+      <stop stop-color="#fce1c3"/><stop offset=".35" stop-color="#a3adc5"/>
+      <stop offset="1" stop-color="#45597d"/>
+    </linearGradient>
+    <radialGradient id="front" cx=".33" cy=".15" r=".83"><stop stop-color="#3a4764"/><stop offset="1" stop-color="#192643"/></radialGradient>
+    <radialGradient id="atmo" cx=".5" cy=".5" r=".5">
+      <stop offset=".85" stop-color="#2c3453" stop-opacity="0"/><stop offset=".962" stop-color="#3f5189" stop-opacity=".55"/>
+      <stop offset=".982" stop-color="#839edf" stop-opacity=".9"/><stop offset=".985" stop-color="#c2d6ff"/><stop offset=".989" stop-color="#617ecc" stop-opacity=".35"/><stop offset="1" stop-color="#9ab6ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="aura"><stop stop-color="#acffe5" stop-opacity=".85"/><stop offset="1" stop-color="#6dfdda" stop-opacity="0"/></radialGradient>
+    <radialGradient id="cloud"><stop stop-color="#8d84e9" stop-opacity=".4"/><stop offset="1" stop-color="#8071e1" stop-opacity="0"/></radialGradient>
+    <pattern id="cell" width="14" height="11" patternUnits="userSpaceOnUse">
+      <rect width="14" height="11" fill="#38466d" stroke="#9199c1" stroke-width=".8"/>
+      <path d="M0 3h14M0 7h14" stroke="#52618c" stroke-width=".4"/>
+    </pattern>
+    <g id="panel">
+      <rect y="-4" width="55" height="8" rx="2" fill="url(#body)"/>
+      <rect x="14" y="-8" width="9" height="16" rx="3" fill="url(#ring)"/>
+      <rect x="38" y="-22" width="102" height="46" rx="5" fill="#1c233b"/>
+      <rect x="38" y="-24" width="102" height="45" rx="4" stroke="url(#body)" stroke-width="2" fill="url(#cell)"/>
+      <path d="M40 -22h98L52 18H40Z" fill="#f4c7dc" opacity=".11"/>
+    </g>
+    <pattern id="stars" patternUnits="userSpaceOnUse" width="153" height="101">
+      <path d="M22 37h1M121 85h1M84 43h1M89 70h1M41 93h1M10 54h1M46 17h1M65 14h1M133 12h1M117 22h1" stroke="#c0cffa" opacity=".62"/>
+      <circle cx="67" cy="61" r="1.2" fill="#ddd4ff"/><circle cx="115" cy="42" r=".8" fill="#a8f8fc"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#stars)"/>
+  <ellipse cx="526" cy="65" rx="165" ry="36" transform="rotate(-31 526 65)" fill="url(#cloud)"/>
+  <circle cx="556" cy="48" r="21" fill="url(#cloud)"/>
+  <circle cx="556" cy="48" r="2.2" fill="#f0e6ff"/>
+  <path d="M277 130Q442 29 533 170" stroke="#9beedb" fill="none" stroke-width="2" stroke-dasharray="1 8" stroke-linecap="round"/>
+  <circle cx="596" cy="1060" r="905" fill="url(#atmo)"/>
+  <g transform="translate(536 169) rotate(-6)">
+    <path d="M-8 3L-4 -16H5L9 3Z" fill="url(#body)"/>
+    <path d="M-33 -19Q0 -4 33 -19Q0 -32 -33 -19Z" fill="url(#ring)" stroke="#bbcdef"/>
+    <ellipse cy="-21" rx="20" ry="3" fill="#384366"/>
+    <path d="M0 -19v-17" stroke="#ade6ff" stroke-width="2"/>
+    <circle cy="-36" r="12" fill="url(#aura)"/><circle cy="-36" r="2.6" fill="#bffff3"/>
+  </g>
+  <g transform="translate(237 119) rotate(17)">
+    <path d="M-16 42v30M-11 -42v-54" stroke="url(#body)" stroke-width="4"/>
+    <circle cx="-11" cy="-96" r="22" fill="url(#aura)"/>
+    <circle cx="-11" cy="-96" r="5" fill="#bcffeb"/>
+    <circle cx="-16" cy="72" r="4.5" fill="#c2c7d4"/>
+    <use href="#panel" transform="translate(-48 0) scale(-1 1)"/>
+    <rect x="-68" y="-26" width="42" height="52" rx="9" fill="url(#body)"/>
+    <rect x="-55" y="-44" width="79" height="88" rx="25" fill="url(#body)" stroke="#c8cbdd" stroke-width="1"/>
+    <rect x="-35" y="-36" width="15" height="72" rx="5" fill="#303d62" opacity=".3"/>
+    <rect x="-30" y="-18" width="7" height="9" rx="2" fill="#ffe0a6"/>
+    <rect x="-29" y="-4" width="7" height="6" rx="1" fill="#a9fbe4"/>
+    <ellipse cx="10" rx="45" ry="52" fill="url(#body)" stroke="#273459"/>
+    <ellipse cx="23" rx="43" ry="50" fill="url(#ring)" stroke="#a3b0d1"/>
+    <ellipse cx="26" rx="37" ry="43" fill="url(#front)" stroke="#5d6b8f" stroke-width="3"/>
+    <ellipse cx="26" rx="32" ry="37" fill="none" stroke="#64759b"/>
+    <g transform="translate(10 -18) scale(1.4 1.5)" color="#94f4d4" id="ship-mark"/>
+    <use href="#panel" transform="translate(64)"/>
+  </g>
+</svg>

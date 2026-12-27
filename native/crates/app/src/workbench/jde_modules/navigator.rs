@@ -2,13 +2,13 @@
 //! belongs to the active editor, even when multiple modules are running.
 use super::{
     Workbench,
-    manager::{NEXUS, STRATA},
+    manager::{NEXUS, PIONEER, STRATA},
     rail,
 };
 use gpui::{Context, Window};
 
 impl Workbench {
-    /// Opening a native navigator leaves the database editor alive in its tab.
+    /// Opening a native navigator leaves the module editor alive in its tab.
     /// Do not change the selected native section or focus: its action owns both.
     pub(in crate::workbench) fn leave_module_navigator(&mut self, cx: &mut Context<Self>) {
         if !self.module_navigator_active() {
@@ -64,7 +64,7 @@ impl Workbench {
             .find(|panel| panel.shows(editor))?;
         let view = self.modules.view_for_panel(&panel.handle)?;
         let module = view.module.as_str();
-        if !matches!(module, STRATA | NEXUS)
+        if !matches!(module, STRATA | NEXUS | PIONEER)
             || view.closed
             || !self
                 .modules
@@ -81,7 +81,7 @@ impl Workbench {
         Some(view)
     }
 
-    // A background database tab must not be able to switch the active editor.
+    // A background module tab must not be able to switch the active editor.
     pub(super) fn module_show_files(
         &mut self,
         module: &str,

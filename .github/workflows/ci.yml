@@ -87,6 +87,7 @@ jobs:
           "$deny" --manifest-path modules/relay/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/strata/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/nexus/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/pioneer/Cargo.toml --locked check advisories
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
@@ -226,6 +227,20 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/nexus jde-nexus --check)
           nexus_version=$(jq -er '.version' ../modules/nexus/module.json)
           grep -Fxq "version = \"$nexus_version\"" "$manifest"
+      - name: Check the optional Pioneer workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/pioneer-target"
+          manifest=../modules/pioneer/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/pioneer/ui/*.js ../modules/pioneer/ui/*.cjs ../modules/pioneer/ui/vendor/*.js; do node --check "$script"; done
+          node --test ../modules/pioneer/ui/*.test.cjs
+          (cd .. && bun port/tools/module-notices.ts modules/pioneer jde-pioneer --check)
+          pioneer_version=$(jq -er '.version' ../modules/pioneer/module.json)
+          grep -Fxq "version = \"$pioneer_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -324,6 +339,20 @@ jobs:
           cp "$JDE_NEXUS_BIN" "$RUNNER_TEMP/dist/jde-nexus"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-nexus > jde-nexus.sha256
+      - name: Verify the exact Pioneer binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/pioneer/Cargo.toml --target-dir "$RUNNER_TEMP/pioneer-target"
+          export JDE_PIONEER_BIN="$RUNNER_TEMP/pioneer-target/release/jde-pioneer"
+          codesign --verify --strict "$JDE_PIONEER_BIN"
+          "$JDE_PIONEER_BIN" --licenses | cmp - ../modules/pioneer/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test pioneer -- --ignored --exact pioneer_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/pioneer-package.log"
+          grep -Fqx 'test pioneer_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/pioneer-package.log"
+          cp "$JDE_PIONEER_BIN" "$RUNNER_TEMP/dist/jde-pioneer"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-pioneer > jde-pioneer.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -435,12 +435,73 @@ fn current_host_supports_every_bundled_catalog_manifest() {
         include_str!("../../../../../modules/relay/module.json"),
         include_str!("../../../../../modules/strata/module.json"),
         include_str!("../../../../../modules/nexus/module.json"),
+        include_str!("../../../../../modules/pioneer/module.json"),
     ] {
         let mut manifest: Manifest = serde_json::from_str(json).unwrap();
         manifest.os = std::env::consts::OS.into();
         manifest.arch = std::env::consts::ARCH.into();
         assert!(manager.store.supports(&manifest), "{}", manifest.id);
     }
+}
+
+#[test]
+fn pioneer_catalog_pins_package_identity_grants_and_subscription() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
+    let initial = manager.sources().unwrap();
+    manager.follow_pioneer_release("0.1.6", &f.public).unwrap();
+    assert!(
+        manager
+            .pioneer_release("0.1.6", &f.public, &CANCEL)
+            .is_err()
+    );
+    assert_eq!(manager.sources().unwrap(), initial);
+    let source = pin_release(&f.root, "0.1.6", &f.public, true, PIONEER_INDEX).unwrap();
+    assert_eq!(source, format!("{RELEASES}0.1.6/JDE-Pioneer.jdemod.json"));
+    let mut manifest: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/pioneer/module.json")).unwrap();
+    manifest.os = std::env::consts::OS.into();
+    manifest.arch = std::env::consts::ARCH.into();
+    assert!(manager.store.supports(&manifest));
+    assert!(
+        !crate::Manager::new(f.root.clone(), "0.1.5".into())
+            .store
+            .supports(&manifest)
+    );
+    assert_eq!(manifest.id, "jde.pioneer");
+    assert_eq!(manifest.commands.len(), 1);
+    assert_eq!(manifest.commands[0].id, "open");
+    assert_eq!(manifest.commands[0].surface, crate::Surface::Tab);
+    assert_eq!(manifest.permissions.len(), 6);
+    for grant in [
+        crate::Permission::Interactive,
+        crate::Permission::Outbound,
+        crate::Permission::LoopbackListener,
+        crate::Permission::Secrets,
+        crate::Permission::ProjectUpload,
+        crate::Permission::ProjectDownload,
+    ] {
+        assert!(manifest.permissions.contains(&grant));
+    }
+    let parse = |manifest: &Manifest, filename| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(
+        parse(&manifest, PIONEER_FILE).unwrap()[0].manifest,
+        manifest
+    );
+    assert!(parse(&manifest, NEXUS_FILE).is_err());
+    manifest.id = "jde.nexus".into();
+    assert!(parse(&manifest, PIONEER_FILE).is_err());
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_pioneer_release("0.1.7", &other).is_err());
+    manager.follow_pioneer_release("0.1.7", &f.public).unwrap();
+    let next = source.replace("v0.1.6/", "v0.1.7/");
+    assert_eq!(read_pins(&f.root).unwrap().get(&next), Some(&f.public));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_pioneer_release("0.1.8", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
 }
 
 #[test]

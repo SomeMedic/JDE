@@ -23,6 +23,10 @@ impl Text {
 pub enum Permission {
     ReadProject,
     WriteProject,
+    /// List project directories and read binary chunks. Separate from UTF-8 grants.
+    ProjectUpload,
+    /// Create folders and stage new downloads without replacing local files.
+    ProjectDownload,
     Network,
     RunProcess,
     Connections,
@@ -37,7 +41,7 @@ pub enum Permission {
     Git,
     /// Access only local files independently selected and approved in JDE.
     LocalFiles,
-    /// Store database credentials in the host's publisher/profile-scoped vault.
+    /// Store credentials in the host's publisher/profile-scoped vault.
     Secrets,
 }
 
@@ -47,6 +51,8 @@ impl Permission {
         match self {
             Self::ReadProject => "read_project",
             Self::WriteProject => "write_project",
+            Self::ProjectUpload => "project_upload",
+            Self::ProjectDownload => "project_download",
             Self::Network => "network",
             Self::RunProcess => "run_process",
             Self::Connections => "connections",

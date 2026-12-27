@@ -338,3 +338,279 @@ fn keychain_inputs_are_rejected_before_accessing_the_system() {
         );
     }
 }
+
+#[test]
+fn project_io_checks_each_grant_and_never_exposes_the_profile() {
+    use Permission::{ProjectDownload, ProjectUpload};
+    let (tmp, root, project) = fixture();
+    let cancel = AtomicBool::new(false);
+    let entries = json!({"path":""});
+    let mut legacy = ProjectIo::new(
+        &root,
+        Some(&project),
+        true,
+        &[Permission::ReadProject, Permission::WriteProject],
+    );
+    for op in ["list", "read", "write", "mkdir"] {
+        assert_eq!(
+            legacy.handle(op, entries.clone(), &cancel).unwrap_err(),
+            DENIED
+        );
+    }
+    for (scope, trust) in [(None, true), (Some(project.as_path()), false)] {
+        let mut io = ProjectIo::new(&root, scope, trust, &[ProjectUpload, ProjectDownload]);
+        assert_eq!(
+            io.handle("list", entries.clone(), &cancel).unwrap_err(),
+            "untrusted_project"
+        );
+    }
+    for (permission, op) in [
+        (ProjectDownload, "list"),
+        (ProjectDownload, "read"),
+        (ProjectUpload, "mkdir"),
+        (ProjectUpload, "write"),
+        (ProjectUpload, "cancel"),
+    ] {
+        let mut io = ProjectIo::new(&root, Some(&project), true, &[permission]);
+        assert_eq!(io.handle(op, entries.clone(), &cancel).unwrap_err(), DENIED);
+    }
+    let mut io = ProjectIo::new(
+        &root,
+        Some(tmp.path()),
+        true,
+        &[ProjectUpload, ProjectDownload],
+    );
+    let result = io.handle("list", entries, &cancel).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 1);
+    assert_eq!(result[0]["name"], "project");
+    assert_eq!(result[0]["dir"], true);
+    assert_eq!(
+        io.handle("list", json!({"path":"profile"}), &cancel)
+            .unwrap_err(),
+        DENIED
+    );
+    assert_eq!(
+        io.handle("mkdir", json!({"path":"profile/new"}), &cancel)
+            .unwrap_err(),
+        DENIED
+    );
+}
+
+#[test]
+fn project_io_rejects_links_secrets_and_untrusted_paths() {
+    let (_tmp, root, project) = fixture();
+    let mut io = ProjectIo::new(
+        &root,
+        Some(&project),
+        true,
+        &[Permission::ProjectUpload, Permission::ProjectDownload],
+    );
+    let cancel = AtomicBool::new(false);
+    fs::write(root.join("private"), "secret").unwrap();
+    symlink(&root, project.join("alias")).unwrap();
+    symlink(root.join("private"), project.join("link")).unwrap();
+    fs::hard_link(root.join("private"), project.join("hard")).unwrap();
+    fs::create_dir(project.join(".git")).unwrap();
+    fs::write(project.join(".env.local"), "secret").unwrap();
+    assert_eq!(
+        io.handle("list", json!({"path":""}), &cancel).unwrap(),
+        json!([])
+    );
+    for path in [
+        "alias/private",
+        "link",
+        "hard",
+        "../profile/private",
+        "/absolute",
+        "a//b",
+        ".",
+        ".git/config",
+        ".GiT/HEAD",
+        ".env.local",
+        ".ssh/id_rsa",
+        "secret.pem",
+        "a\\b",
+        "a\0b",
+        ".jde-module-stage",
+    ] {
+        assert!(
+            io.handle("read", json!({"path":path, "offset":0}), &cancel)
+                .is_err()
+        );
+        assert!(
+            io.handle(
+                "write",
+                json!({"path":path, "offset":0, "last":true,"data":"YQ=="}),
+                &cancel
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(fs::read(root.join("private")).unwrap(), b"secret");
+}
+
+#[test]
+fn project_io_publishes_binary_files_only_at_the_final_offset() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (_tmp, root, project) = fixture();
+    let mut io = ProjectIo::new(
+        &root,
+        Some(&project),
+        true,
+        &[Permission::ProjectUpload, Permission::ProjectDownload],
+    );
+    let cancel = AtomicBool::new(false);
+    let path = "dir/data";
+    let target = project.join(path);
+    let bytes = vec![255; 65536];
+    let data = STANDARD.encode(&bytes);
+    io.handle("mkdir", json!({"path":"dir"}), &cancel).unwrap();
+    io.handle(
+        "write",
+        json!({"path":path, "offset":0, "data":data, "last":false}),
+        &cancel,
+    )
+    .unwrap();
+    assert!(!target.exists());
+    assert_eq!(
+        io.handle("list", json!({"path":"dir"}), &cancel).unwrap(),
+        json!([])
+    );
+    io.handle(
+        "write",
+        json!({"path":path, "offset":65536, "data":"AA==", "last":true}),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(&target).unwrap(),
+        [bytes.as_slice(), &[0]].concat()
+    );
+    assert_eq!(
+        io.handle("read", json!({"path":path, "offset":0}), &cancel)
+            .unwrap(),
+        json!({"size":65537, "data":data, "eof":false})
+    );
+    assert_eq!(
+        io.handle("read", json!({"path":path, "offset":65536}), &cancel)
+            .unwrap(),
+        json!({"size":65537, "data":"AA==", "eof":true})
+    );
+    assert!(
+        io.handle(
+            "write",
+            json!({"path":"large", "offset":0, "data":STANDARD.encode(vec![1;65537]), "last":true}),
+            &cancel
+        )
+        .is_err()
+    );
+    assert_eq!(
+        io.handle(
+            "write",
+            json!({"path":path,"offset":0, "data":"", "last":true}),
+            &cancel
+        )
+        .unwrap_err(),
+        "conflict"
+    );
+    assert_eq!(target.metadata().unwrap().len(), 65537);
+}
+
+#[test]
+fn project_io_does_not_mix_revisions_in_a_multi_chunk_upload() {
+    let (_tmp, root, project) = fixture();
+    let mut io = ProjectIo::new(&root, Some(&project), true, &[Permission::ProjectUpload]);
+    let cancel = AtomicBool::new(false);
+    let target = project.join("source");
+    fs::write(&target, vec![1; 65537]).unwrap();
+    let first = json!({"path":"source","offset":0});
+    let next = json!({"path":"source","offset":65536});
+    assert!(
+        !io.handle("read", first.clone(), &cancel).unwrap()["eof"]
+            .as_bool()
+            .unwrap()
+    );
+    fs::write(project.join("replacement"), vec![2; 65537]).unwrap();
+    fs::rename(project.join("replacement"), &target).unwrap();
+    assert_eq!(
+        io.handle("read", next.clone(), &cancel).unwrap_err(),
+        "conflict"
+    );
+    io.handle("read", first, &cancel).unwrap();
+    assert_eq!(io.handle("read", next, &cancel).unwrap()["data"], "Ag==");
+}
+
+#[test]
+fn project_io_discards_abandoned_conflicting_and_cancelled_stages() {
+    let (_tmp, root, project) = fixture();
+    let mut io = ProjectIo::new(&root, Some(&project), true, &[Permission::ProjectDownload]);
+    let cancel = AtomicBool::new(false);
+    let start = json!({"path":"dst","offset":0, "data":"AQ==","last":false});
+    let finish = json!({"path":"dst","offset":1, "data":"Ag==","last":true});
+    io.handle("write", start.clone(), &cancel).unwrap();
+    io.handle("cancel", json!({"path":"dst"}), &cancel).unwrap();
+    assert_eq!(project.read_dir().unwrap().count(), 0);
+    io.handle("write", start.clone(), &cancel).unwrap();
+    assert_eq!(
+        io.handle("write", start.clone(), &cancel).unwrap_err(),
+        "conflict"
+    );
+    assert_eq!(project.read_dir().unwrap().count(), 0);
+    io.handle("write", start.clone(), &cancel).unwrap();
+    fs::write(project.join("dst"), b"concurrent").unwrap();
+    assert_eq!(io.handle("write", finish, &cancel).unwrap_err(), "conflict");
+    assert_eq!(fs::read(project.join("dst")).unwrap(), b"concurrent");
+    assert_eq!(project.read_dir().unwrap().count(), 1);
+    io.handle(
+        "write",
+        json!({"path":"other", "offset":0, "data":"AQ==","last":false}),
+        &cancel,
+    )
+    .unwrap();
+    drop(io);
+    assert_eq!(project.read_dir().unwrap().count(), 1);
+}
+
+#[test]
+fn project_io_does_not_follow_replaced_project_or_staging_directories() {
+    let (tmp, root, project) = fixture();
+    let mut io = ProjectIo::new(
+        &root,
+        Some(&project),
+        true,
+        &[Permission::ProjectUpload, Permission::ProjectDownload],
+    );
+    let cancel = AtomicBool::new(false);
+    fs::create_dir(project.join("dir")).unwrap();
+    io.handle(
+        "write",
+        json!({"path":"dir/target","offset":0,"data":"AQ==","last":false}),
+        &cancel,
+    )
+    .unwrap();
+    let moved = project.join("moved");
+    fs::rename(project.join("dir"), &moved).unwrap();
+    fs::create_dir(project.join("dir")).unwrap();
+    assert_eq!(
+        io.handle(
+            "write",
+            json!({"path":"dir/target","offset":1,"data":"Ag==","last":true}),
+            &cancel
+        )
+        .unwrap_err(),
+        "conflict"
+    );
+    assert_eq!(moved.read_dir().unwrap().count(), 0);
+    assert_eq!(project.join("dir").read_dir().unwrap().count(), 0);
+    fs::rename(&project, tmp.path().join("original")).unwrap();
+    symlink(&root, &project).unwrap();
+    fs::write(root.join("outside"), "private").unwrap();
+    assert!(
+        io.handle("read", json!({"path":"outside","offset":0}), &cancel)
+            .is_err()
+    );
+    io.handle("mkdir", json!({"path":"inside"}), &cancel)
+        .unwrap();
+    assert!(tmp.path().join("original/inside").is_dir());
+    assert!(!root.join("inside").exists());
+}

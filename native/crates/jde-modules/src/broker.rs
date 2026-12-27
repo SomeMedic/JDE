@@ -22,6 +22,8 @@ mod process;
 mod secrets;
 mod sockets;
 pub use connections::{list_connections, purge_connections, remove_connection, set_connection};
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) use files::project_io::ProjectIo;
 #[cfg(target_os = "macos")]
 pub(crate) use local_files::{LocalFileGrant, approved_local_files};
 pub use local_files::{
@@ -106,7 +108,9 @@ pub fn handle(
             secrets::delete(root, module, &key)?;
             Ok(Value::Null)
         }
-        Request::OpenView { .. } | Request::PostMessage { .. } => Err(DENIED.into()),
+        Request::OpenView { .. } | Request::PostMessage { .. } | Request::ProjectIo { .. } => {
+            Err(DENIED.into())
+        }
         Request::Read { path } => {
             require(Permission::ReadProject)?;
             let (dir, name) = files::parent(root, project.ok_or(DENIED)?, &path)?;

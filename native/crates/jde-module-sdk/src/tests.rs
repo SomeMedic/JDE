@@ -25,6 +25,8 @@ fn bilingual_manifest_defaults_and_permissions_are_stable() {
     for permission in [
         ReadProject,
         WriteProject,
+        ProjectUpload,
+        ProjectDownload,
         Network,
         RunProcess,
         Connections,
@@ -167,6 +169,13 @@ fn framing_roundtrips_nested_results_and_keeps_each_json_on_one_line() {
                 module: "jde.demo".into(),
                 command: "count".into(),
                 args: json!({"text":"one\ntwo\nthree\n","number":u64::MAX}),
+            },
+        },
+        ModuleFrame::Call {
+            id: 9,
+            request: Request::ProjectIo {
+                op: "write".into(),
+                args: json!({"path":"example.bin", "offset":0, "data":"AA==", "last":true}),
             },
         },
         ModuleFrame::Done {

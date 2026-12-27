@@ -140,6 +140,54 @@ pub(super) fn nexus() -> Installed {
     module
 }
 
+pub(super) fn pioneer() -> Installed {
+    let mut module = orbit();
+    module.manifest = serde_json::from_str(include_str!(
+        "../../../../../../modules/pioneer/module.json"
+    ))
+    .unwrap();
+    module.manifest.os = std::env::consts::OS.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module
+}
+
+#[test]
+fn pioneer_review_discloses_ssh_keys_files_and_local_listeners() {
+    let module = pioneer();
+    let manifest = &module.manifest;
+    assert!(manager::can_open_builtin(
+        manifest,
+        &module.public_key,
+        Some(&module.public_key)
+    ));
+    assert!(!manager::can_open_builtin(
+        manifest,
+        "wrong signer",
+        Some(&module.public_key)
+    ));
+    let detail = review::package_detail(manifest, &module.public_key, None);
+    for field in [
+        "An SSH server with an SFTP subsystem",
+        "SSH port forwarding",
+        "binary files",
+        "SSH passwords",
+    ] {
+        assert!(detail.contains(field), "{field}");
+    }
+    let _russian = crate::nls::test_pack::russian();
+    let detail = review::package_detail(manifest, &module.public_key, None);
+    for field in [
+        "Сервер SSH с поддержкой SFTP",
+        "проброса портов SSH",
+        "двоичные",
+        "ключи SSH",
+    ] {
+        assert!(detail.contains(field), "{field}");
+    }
+    assert!(!detail.contains("баз данных"));
+    assert!(!detail.contains("An SSH server"));
+}
+
 #[test]
 fn legacy_packages_use_the_current_brand_without_modifying_the_signed_manifest() {
     for (mut module, old, current) in [
@@ -319,6 +367,13 @@ fn nexus_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpu
     builtin_refusal_and_stale_prompts(app, nexus());
 }
 
+#[gpui::test]
+fn pioneer_refusal_and_stale_prompts_never_grant_trust_or_start_code(
+    app: &mut gpui::TestAppContext,
+) {
+    builtin_refusal_and_stale_prompts(app, pioneer());
+}
+
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
@@ -405,6 +460,13 @@ fn signed_nexus_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, nexus());
+}
+
+#[gpui::test]
+fn signed_pioneer_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, pioneer());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -556,6 +618,23 @@ fn signed_nexus_preview_install_requires_review_and_project_trust(app: &mut gpui
         "Hubble",
         Permission::Secrets,
         Workbench::install_nexus,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_PIONEER_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_pioneer_preview_install_requires_review_and_project_trust(
+    app: &mut gpui::TestAppContext,
+) {
+    let source = option_env!("JDE_PREVIEW_PIONEER_INDEX").expect("JDE_PREVIEW_PIONEER_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::PIONEER,
+        "Pioneer",
+        Permission::Secrets,
+        Workbench::install_pioneer,
     );
 }
 
@@ -758,6 +837,7 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
             manager::install_relay_title(),
             manager::install_strata_title(),
             manager::install_nexus_title(),
+            manager::install_pioneer_title(),
         ];
         let install = builtins.len() * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);

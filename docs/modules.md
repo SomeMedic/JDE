@@ -1,12 +1,12 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.5 offers Voyager, Apollo, Kepler and Hubble as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.6 offers Voyager, Apollo, Kepler, Hubble and Pioneer as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
 ## Updating existing modules
 
-After upgrading the editor to 0.1.5, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
+After upgrading the editor to 0.1.5 or later, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
 
 | Through 0.1.4 | Current name | Package version | Persistent module ID |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ Apollo uses the existing index and working tree. Changes made in the terminal or
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.5 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.6 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -42,6 +42,12 @@ Within the Hubble tab, a single session owns the driver, a cancellable operation
 [Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Kepler** to review permissions and install Kepler 0.1.0 in the current profile.
 
 Kepler requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
+
+## Pioneer Remote Workspace
+
+[Pioneer](../modules/pioneer/README.md) requires JDE 0.1.6 or later in the 0.1 series and its own signed catalog. Open **Modules → Install Pioneer** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
+
+The SSH transport, SFTP client and vendored terminal run in Pioneer. The host brokers local files and optional Keychain storage. The host never restores a shell or tunnel by replaying commands at startup. See [Pioneer verification](../modules/pioneer/VERIFICATION.md) for local and loopback checks.
 
 ## Use the manager
 
@@ -163,6 +169,8 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 
 | Permission | Host operation and limits |
 | --- | --- |
+| `project_upload` | `ctx.project_io("list", args)` lists eligible entries under a trusted project. `read` takes a relative path and offset and returns at most 64 KiB as Base64 along with size and EOF. Read one file at a time, starting at zero. A new read at zero replaces the cursor. A changed file or discontinuous offset returns `conflict`. |
+| `project_download` | `ctx.project_io("mkdir", args)` creates one directory. `write` stages sequential Base64 chunks until `last` publishes a new file. `cancel` drops the pending write. Existing files are never replaced. |
 | `read_project` | `ctx.read(relative_path)` returns UTF-8 text and its SHA-256 digest. The file is the on-disk version. Unsaved editor text is outside this API. |
 | `write_project` | `ctx.write(relative_path, text, expected)` creates a file with `None` or compares a digest from a read with `Some(digest)`. On `conflict`, show the user the difference or read again. Never retry a write blindly. |
 | `interactive` | A trusted, offline tab with the module's own script and an isolated event channel. |

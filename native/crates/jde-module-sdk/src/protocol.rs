@@ -68,6 +68,11 @@ pub enum Request {
         message: Value,
     },
     ListConnections,
+    /// Bounded, project-relative binary I/O. Staged files belong to this invocation.
+    ProjectIo {
+        op: String,
+        args: Value,
+    },
     /// Enumerate host-selected paths. This request never creates a grant.
     ListFileGrants,
     /// Read one explicitly approved PEM/key file. Never accepts an arbitrary path.

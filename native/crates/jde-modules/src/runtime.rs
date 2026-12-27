@@ -73,6 +73,7 @@ impl InteractiveBudget {
         // and cancellation deadline; reject neither valid stream bursts nor posts
         // merely because an unrelated broker rate was exhausted.
         if matches!(request, Request::CancelJob { .. })
+            || matches!(request, Request::ProjectIo { op, .. } if op == "cancel")
             || matches!(request, Request::PostMessage { message } if message.is_object())
         {
             return Ok(());
@@ -81,7 +82,8 @@ impl InteractiveBudget {
         if !matches!(
             request,
             Request::PollJob { .. } | Request::Store { .. } | Request::Load { .. }
-        ) {
+        ) && !matches!(request, Request::ProjectIo { op, .. } if matches!(op.as_str(), "read" | "write"))
+        {
             self.actions.admit(now)?;
         }
         Ok(())
@@ -560,6 +562,8 @@ mod mac {
         ) -> Result<Value> {
             let channel = std::sync::Arc::new(tx.clone());
             let permissions = &inv.manifest.permissions;
+            let mut project_io =
+                broker::ProjectIo::new(&self.manager.root, self.project, self.trusted, permissions);
             let mut jobs = super::git_jobs::GitJobs::new(
                 &self.manager.root,
                 &inv.manifest.id,
@@ -638,6 +642,9 @@ mod mac {
                             continue;
                         }
                         let result = match request {
+                            Request::ProjectIo { op, args } => {
+                                project_io.handle(&op, args, &control.cancelled)
+                            }
                             Request::OpenView { html }
                                 if self.stack.len() == 1
                                     && permissions.contains(&Permission::Interactive)
@@ -937,6 +944,32 @@ mod limits_tests {
                 args: json!({}),
             }),
         }
+    }
+
+    #[test]
+    fn project_io_chunks_observe_the_call_budget_but_cancellation_is_always_available() {
+        let now = Instant::now();
+        let mut budget = InteractiveBudget::new(now);
+        let mut remaining = 512;
+        let request = |op: &str| Request::ProjectIo {
+            op: op.into(),
+            args: json!({"path":"stream.bin"}),
+        };
+        for _ in 0..120 {
+            for op in ["write", "read"] {
+                budget
+                    .admit(&mut remaining, &request(op), true, now)
+                    .unwrap();
+            }
+        }
+        assert_eq!(
+            budget.admit(&mut remaining, &request("read"), true, now),
+            Err("rate_limited".into())
+        );
+        budget
+            .admit(&mut remaining, &request("cancel"), true, now)
+            .unwrap();
+        assert_eq!(remaining, 512);
     }
 
     #[test]

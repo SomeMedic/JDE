@@ -81,10 +81,35 @@ pub(super) fn input(placeholder: &str, value: &str) -> DialogInput {
     }
 }
 
-fn grant(permission: Permission) -> &'static str {
+fn grant(module: &str, permission: Permission) -> &'static str {
+    if module == manager::PIONEER {
+        match permission {
+            Permission::Secrets => {
+                return tr(
+                    "Store and retrieve SSH passwords, keys and passphrases in Keychain",
+                    "Хранить и получать пароли, ключи SSH и кодовые фразы в Связке ключей",
+                );
+            }
+            Permission::LoopbackListener => {
+                return tr(
+                    "Accept local connections on this Mac for SSH port forwarding",
+                    "Принимать локальные подключения на этом Mac для проброса портов SSH",
+                );
+            }
+            _ => {}
+        }
+    }
     match permission {
         Permission::ReadProject => tr("Read project files", "Читать файлы проекта"),
         Permission::WriteProject => tr("Write project files", "Изменять файлы проекта"),
+        Permission::ProjectUpload => tr(
+            "List project folders and read files, including binary files, for upload",
+            "Просматривать папки проекта и читать файлы, включая двоичные, для отправки на сервер",
+        ),
+        Permission::ProjectDownload => tr(
+            "Create folders and download new files, including binary files, into this project",
+            "Создавать папки и сохранять новые файлы, включая двоичные, в этом проекте",
+        ),
         Permission::Network => tr("Make network requests", "Отправлять сетевые запросы"),
         Permission::RunProcess => tr("Run approved tools", "Запускать разрешённые программы"),
         Permission::Git => tr(
@@ -121,8 +146,8 @@ fn grant(permission: Permission) -> &'static str {
 
 fn grant_icon(permission: Permission) -> &'static str {
     match permission {
-        Permission::ReadProject | Permission::LocalFiles => "files",
-        Permission::WriteProject => "edit",
+        Permission::ProjectUpload | Permission::ReadProject | Permission::LocalFiles => "files",
+        Permission::WriteProject | Permission::ProjectDownload => "edit",
         Permission::Network | Permission::Outbound => "globe",
         Permission::RunProcess => "terminal",
         Permission::Git => "source-control",
@@ -140,6 +165,7 @@ fn requirement(value: &str) -> &str {
         return value;
     }
     match value {
+        "An SSH server with an SFTP subsystem" => "Сервер SSH с поддержкой SFTP",
         "A MongoDB or Redis server" => "Сервер MongoDB или Redis",
         "A database server, or an explicitly approved local SQLite file" => {
             "Сервер базы данных или файл SQLite, к которому вы разрешили доступ"
@@ -194,7 +220,12 @@ fn package_notice(manifest: &Manifest, key: &str, bytes: Option<u64>) -> Notice 
     let mut grants: Vec<_> = manifest
         .permissions
         .iter()
-        .map(|&permission| (grant_icon(permission), grant(permission).to_owned()))
+        .map(|&permission| {
+            (
+                grant_icon(permission),
+                grant(&manifest.id, permission).to_owned(),
+            )
+        })
         .collect();
     if grants.is_empty() {
         grants.push(("info", tr("None", "Нет").to_owned()));

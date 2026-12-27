@@ -1,5 +1,13 @@
 # JDE changelog
 
+## 0.1.6 · build 12
+
+**Pioneer 0.1.0** adds an optional remote workspace for Apple silicon Macs. Choose **Modules → Install Pioneer**, review its permissions and verify the SSH host fingerprint before connecting. Use the native sidebar to switch servers, open project terminals, edit files over SFTP and forward local ports. The module downloads separately.
+
+Project uploads and new downloads have separate grants. Existing modules keep their current file permissions. A lost SSH connection leaves an unsaved remote draft in the open tab. Reconnect to the same server before closing JDE.
+
+Back up `~/.jde` before replacing JDE. The app uses ad hoc signing and lacks Apple notarization.
+
 ## 0.1.5 · build 11
 
 JDE gives its four optional modules new names and matching icons in English and Russian. **Voyager** (formerly Orbit) handles APIs, **Apollo** (Relay) handles Git, **Kepler** (Strata) handles SQL and **Hubble** (Nexus) handles MongoDB and Redis.

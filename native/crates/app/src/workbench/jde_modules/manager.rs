@@ -13,6 +13,7 @@ pub(super) const ORBIT: &str = "jde.orbit";
 pub(super) const RELAY: &str = "jde.relay";
 pub(super) const STRATA: &str = "jde.strata";
 pub(super) const NEXUS: &str = "jde.nexus";
+pub(super) const PIONEER: &str = "jde.pioneer";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -28,8 +29,10 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 }
 
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
-    matches!(manifest.id.as_str(), ORBIT | RELAY | STRATA | NEXUS)
-        && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
+    matches!(
+        manifest.id.as_str(),
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER
+    ) && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
             .iter()
@@ -43,6 +46,7 @@ fn builtin_name(id: &str) -> Option<&'static str> {
         RELAY => Some("Apollo"),
         STRATA => Some("Kepler"),
         NEXUS => Some("Hubble"),
+        PIONEER => Some("Pioneer"),
         _ => None,
     }
 }
@@ -73,6 +77,10 @@ pub(super) fn install_strata_title() -> &'static str {
 
 pub(super) fn install_nexus_title() -> &'static str {
     tr("Install Hubble", "Установить Hubble")
+}
+
+pub(super) fn install_pioneer_title() -> &'static str {
+    tr("Install Pioneer", "Установить Pioneer")
 }
 
 struct Row {
@@ -145,6 +153,10 @@ impl Workbench {
         self.offers_builtin_install(NEXUS)
     }
 
+    pub(super) fn offers_pioneer_install(&self) -> bool {
+        self.offers_builtin_install(PIONEER)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -167,6 +179,10 @@ impl Workbench {
         self.install_builtin(NEXUS, window, cx);
     }
 
+    pub(super) fn install_pioneer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(PIONEER, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
@@ -183,7 +199,9 @@ impl Workbench {
             )),
             move |manager, cancel, _| {
                 #[cfg(feature = "jde-preview")]
-                if let Some(source) = if id == NEXUS {
+                if let Some(source) = if id == PIONEER {
+                    option_env!("JDE_PREVIEW_PIONEER_INDEX")
+                } else if id == NEXUS {
                     option_env!("JDE_PREVIEW_NEXUS_INDEX")
                 } else if id == STRATA {
                     option_env!("JDE_PREVIEW_STRATA_INDEX")
@@ -207,7 +225,9 @@ impl Workbench {
                         })
                         .ok_or_else(|| "catalog_mismatch".into());
                 }
-                if id == NEXUS {
+                if id == PIONEER {
+                    manager.pioneer_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == NEXUS {
                     manager.nexus_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == STRATA {
                     manager.strata_release(env!("CARGO_PKG_VERSION"), key, cancel)
@@ -356,6 +376,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_pioneer_install() {
+            rows.push(
+                Row::new("remote", install_pioneer_title(), Self::install_pioneer).detail(tr(
+                    "Review the signed SSH and SFTP client from the official JDE release on GitHub",
+                    "Проверить подписанный клиент SSH и SFTP из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -428,6 +456,7 @@ impl Workbench {
                     manager.follow_relay_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_strata_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_nexus_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_pioneer_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

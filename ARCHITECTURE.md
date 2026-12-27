@@ -138,6 +138,8 @@ The native workbench registers signed declarations without launching executables
 
 [Hubble](modules/nexus/README.md) keeps the MongoDB and Redis drivers in a separate executable. `modules/nexus/src/main.rs::main` handles interactive messages and preserves key order for database operations. `app/src/workbench/jde_modules/navigator.rs` temporarily replaces the explorer for the active Kepler or Hubble editor and restores it when returning to files.
 
+[Pioneer](modules/pioneer/README.md) uses the same native navigator for server groups and remote projects. `modules/pioneer/src/main.rs::Session` separates PTY and file queues on one authenticated connection. Only the SDK thread contacts the host. `native/crates/jde-modules/src/broker/files/project_io.rs::ProjectIo` pins the trusted project and owns per-invocation staging files. Separate binary transfer grants keep text-only modules on their original permissions.
+
 ## Extension host bridge
 
 The host is upstream's extension host code, bundled by `port/tools/build-exthost` into `out-exthost/` from the checkout with `port/patches` applied. The port does not edit upstream: a needed change is a patch file there.

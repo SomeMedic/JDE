@@ -1,0 +1,100 @@
+.pf,.pf-side,.pf-queue {display:flex;flex-direction:column;min-height:0;min-width:0}
+.pf {flex:1;width:100%;height:100%;overflow:hidden;font:14px var(--sans);color:var(--ink)}
+.pf [hidden] {display:none!important}
+.pf button {white-space:nowrap;font:inherit}
+.pf b,.pf-route,.pf-jump,.pf-row>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pf .tool {width:30px;height:30px;padding:0;flex:none;justify-content:center;color:var(--muted)}
+.pf .tool:hover {color:var(--ink)}
+.pf-panes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1;min-height:0;min-width:0}
+.pf-side {position:relative;padding:0 14px;container-type:inline-size}
+.pf-remote {border-left:1px solid var(--line)}
+.pf-top {display:flex;gap:8px;align-items:center;min-height:84px;padding:9px 5px}
+.pf-address {display:flex;flex-direction:column;gap:4px;min-width:0}
+.pf-address strong {font-size:18px}
+.pf-address svg {height:21px;width:21px;color:var(--muted)}
+.pf-remote strong svg,.pf-done,.pf-job>svg:first-child {color:var(--mint)}
+.pf-path,.pf-address strong {display:flex;gap:12px;align-items:center;line-height:24px}
+.pf-path {gap:6px}
+.pf-path .tool {height:26px}
+.pf-path .tool:first-child {margin-left:-5px}
+.pf-path .tool svg {width:16px;height:16px}
+.pf-path .tool:last-child {opacity:.65;width:24px}
+.pf-path .pf-jump {display:block;padding:0 3px;max-width:100%;color:var(--muted);text-align:left}
+.pf .pf-send {font-size:13px;font-weight:600;border-radius:18px;padding:6px 12px;gap:6px;margin-right:8px}
+.pf-send svg {width:16px;height:16px}
+.pf-menu {position:absolute;right:12px;top:62px;z-index:3;display:flex;flex-direction:column;gap:2px;
+  background:var(--surface);box-shadow:0 9px 28px #0004;border:1px solid var(--line);border-radius:14px;padding:6px;
+  max-width:calc(100% - 24px);max-height:calc(100% - 70px);overflow:auto}
+.pf .pf-item {justify-content:flex-start;padding:8px 12px;gap:10px}
+.pf-search {margin:0 0 10px;width:100%}
+.pf-grid {display:grid;grid-template-columns:minmax(0,1fr) 21% 27%;align-items:center;gap:6px;padding:0 14px}
+.pf-head {background:var(--hover);border-radius:6px 6px 0 0;border-bottom:1px solid var(--line);min-height:36px}
+.pf-head button {justify-content:flex-end;flex-direction:row-reverse;font-size:13px;padding:4px 0;color:var(--muted);overflow:hidden}
+.pf-head button:hover {color:var(--ink)}
+.pf-head svg {width:14px;height:14px}
+.pf-list {flex:1;overflow:auto;min-height:0;padding-bottom:12px}
+.pf-list:focus-visible {outline:1px solid var(--mint);outline-offset:-1px}
+.pf-row {position:relative;min-height:42px;border-bottom:1px solid var(--line);cursor:default;user-select:none}
+.pf-row:hover {background:var(--hover)}
+.pf-row[aria-selected=true] {background:var(--selected);border-radius:6px;border-color:transparent;outline:0}
+.pf-row[aria-selected=true]::before {position:absolute;left:0;top:4px;bottom:4px;width:4px;border-radius:5px;content:"";background:var(--mint)}
+.pf-row>span:not(:first-child) {font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.pf-filename {min-width:0;display:flex;align-items:center;gap:12px;font-size:15px}
+.pf-filename b {font-weight:500}
+.pf-filename svg {flex:none;width:21px;height:21px}
+.pf-gold {color:var(--amber)}
+.pf-purple {color:var(--lavender)}
+.pf-blue {color:var(--blue)}
+.pf-filename :is(.pf-gold,.pf-purple) {fill:color-mix(in srgb,currentColor 28%,transparent)}
+.pf-message {padding:36px 10px;text-align:center}
+.pf-queue {border-top:1px solid var(--line);padding:0 14px;flex:0 1 clamp(118px,22%,220px);background:var(--well)}
+.pf-queue.pf-collapsed {flex-basis:48px}
+.pf-qtitle {min-height:47px;font-size:16px;font-weight:600;padding-right:8px}
+.pf-qtitle small {font-size:13px;line-height:22px;background:var(--hover);border-radius:7px;padding:0 9px}
+.pf-jobs {overflow:auto;min-height:0}
+.pf-job {min-width:0;display:grid;align-items:center;grid-template-columns:18px 18% 22% minmax(0,1fr) 76px;gap:14px;
+  height:48px;padding:0 10px;border-top:1px solid var(--line)}
+.pf-job:last-child {border-bottom:1px solid var(--line)}
+.pf-job>.row:last-child {justify-content:flex-end}
+.pf-job .pf-filename {font-size:14px}
+.pf-job .row {min-width:0}
+.pf-route,.pf-rate {color:var(--muted);font-size:13px}
+.pf-rate {min-width:80px;white-space:nowrap;text-align:right}
+.pf progress {height:10px;min-width:12px;width:100%;accent-color:var(--mint);border:none;border-radius:6px;overflow:hidden;appearance:none}
+.pf progress::-webkit-progress-bar {background:var(--line)}
+.pf progress::-webkit-progress-value {background:var(--mint);border-radius:6px}
+.pf-error {color:var(--red)}
+.pf-editor-title {padding:14px 0}
+.pf-text {flex:1;min-height:0;resize:none;width:100%;font:14px/1.6 var(--mono);padding:14px;tab-size:4;
+  color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:10px;white-space:pre;overflow:auto;margin-bottom:12px}
+.pf-text:focus {outline:0;border-color:var(--mint)}
+.pf-conflict {display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-radius:10px;margin-bottom:8px;color:var(--amber);background:var(--hover)}
+.pf-conflict b {width:100%;white-space:normal}
+@container (max-width:500px) {
+  .pf-grid {grid-template-columns:minmax(0,1fr) 24% 32%;padding:0 8px}
+  .pf-top {gap:4px;padding-inline:0}
+  .pf .pf-send {margin:0;padding:6px 9px;font-size:12px}
+  .pf-address strong {font-size:16px}
+  .pf-filename {gap:8px;font-size:14px}
+}
+@container (max-width:390px) {
+  .pf-grid {grid-template-columns:minmax(0,1fr) 30%}
+  .pf-grid>:last-child {display:none}
+  .pf-top {flex-wrap:wrap;padding:7px 0}
+  .pf-address {flex:1 0 100%;gap:0}
+  .pf-path {line-height:19px}
+  .pf-top>.tool {height:25px}
+  .pf-top>.tool:last-child {margin-left:auto}
+  .pf-editor-title {flex-wrap:wrap}
+}
+@media (max-width:780px) {
+  .pf-side {padding:0 8px}
+  .pf-job {grid-template-columns:17px 32% minmax(0,1fr) 64px;gap:8px;padding:0}
+  .pf-route,.pf-rate {display:none}
+}
+@media (max-width:510px) {
+  .pf-panes {grid-template-columns:100%;grid-template-rows:repeat(2,minmax(194px,1fr));overflow:auto}
+  .pf-remote {border-left:none;border-top:1px solid var(--line)}
+  .pf-row {min-height:34px}
+  .pf-queue {flex-basis:105px}
+}

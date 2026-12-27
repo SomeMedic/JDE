@@ -192,6 +192,21 @@ impl Context<'_> {
         self.typed(Request::Read { path: path.into() })
     }
 
+    /// Browse the trusted project or transfer binary data in chunks of at most 64 KiB.
+    /// All operations take a relative `path`. Use an empty path to list the root.
+    /// `list` and `read` require project_upload. `mkdir`, `write` and `cancel` require
+    /// project_download. Reads take a byte offset and return {data, size, eof}. Writes
+    /// take {offset, data, last}, with standard padded Base64 and sequential offsets.
+    /// The final chunk creates a new file, never overwriting an existing destination.
+    /// Cancel an unfinished write before retrying it. Closing the invocation also
+    /// discards partial files.
+    pub fn project_io(&mut self, op: &str, args: Value) -> Result<Value, String> {
+        self.call(Request::ProjectIo {
+            op: op.to_owned(),
+            args,
+        })
+    }
+
     /// Create a new file with `None` or replace a matching snapshot with `Some(file.sha256)`.
     /// A conflict requires another read and a user decision before a new write.
     pub fn write(

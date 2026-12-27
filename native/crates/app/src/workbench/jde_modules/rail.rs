@@ -3,8 +3,8 @@
 use super::{
     Installed, MANAGE, Workbench,
     manager::{
-        NEXUS, ORBIT, RELAY, STRATA, install_nexus_title, install_orbit_title, install_relay_title,
-        install_strata_title, orbit_key,
+        NEXUS, ORBIT, PIONEER, RELAY, STRATA, install_nexus_title, install_orbit_title,
+        install_pioneer_title, install_relay_title, install_strata_title, orbit_key,
     },
     tr,
 };
@@ -36,6 +36,7 @@ const INSTALL_ORBIT: &str = "jde.modules.installOrbit";
 const INSTALL_RELAY: &str = "jde.modules.installRelay";
 const INSTALL_STRATA: &str = "jde.modules.installStrata";
 const INSTALL_NEXUS: &str = "jde.modules.installNexus";
+const INSTALL_PIONEER: &str = "jde.modules.installPioneer";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -47,8 +48,10 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
 }
 
 pub(super) fn is_builtin(module: &Installed) -> bool {
-    matches!(module.manifest.id.as_str(), ORBIT | RELAY | STRATA | NEXUS)
-        && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
+    matches!(
+        module.manifest.id.as_str(),
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER
+    ) && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
 }
 
 fn label(module: &Installed) -> &str {
@@ -60,6 +63,8 @@ fn label(module: &Installed) -> &str {
         "Kepler · SQL"
     } else if module.manifest.id == NEXUS && is_builtin(module) {
         "Hubble · NoSQL"
+    } else if module.manifest.id == PIONEER && is_builtin(module) {
+        "Pioneer · SSH / SFTP"
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -154,13 +159,18 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let nexus_active = self.nexus_tree_selected() && self.side_bar_visible();
-        let nexus_pin = self
-            .modules
-            .pinned
-            .iter()
-            .copied()
-            .find(|&i| self.modules.installed[i].manifest.id == NEXUS);
+        let active = self.navigator_view().filter(|view| {
+            view.navigator
+                .as_ref()
+                .is_some_and(|nav| nav.selected && nav.visible)
+        });
+        let active_pin = active.and_then(|view| {
+            self.modules
+                .pinned
+                .iter()
+                .copied()
+                .find(|&i| self.modules.installed[i].manifest.id == view.module)
+        });
         std::iter::once(None)
             .chain(
                 self.modules
@@ -178,7 +188,7 @@ impl Workbench {
                     Some(module) => format!("jde-module-{}", module.manifest.id).into(),
                 };
                 let open = index.is_none() && self.module_menu_open();
-                let selected = open || (nexus_active && index == nexus_pin);
+                let selected = open || (active.is_some() && index == active_pin);
                 let color = if selected {
                     self.color("modernActivityBarItem.activeForeground")
                 } else {
@@ -287,6 +297,9 @@ impl Workbench {
             NEXUS => Some(include_bytes!(
                 "../../../../../../port/preview/icons/pebble/nexus.svg"
             )),
+            PIONEER => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/pioneer.svg"
+            )),
             _ => None,
         };
         if let Some(glyph) = glyph {
@@ -389,6 +402,15 @@ impl Workbench {
                 alt: None,
             });
         }
+        if self.offers_pioneer_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_PIONEER.into(),
+                title: install_pioneer_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
         actions.push(MenuAction::Command {
             id: MANAGE.into(),
             title: tr("Manage Modules", "Управление модулями").into(),
@@ -454,6 +476,11 @@ impl Workbench {
         if id == INSTALL_NEXUS {
             self.hide_context_menu(window, cx);
             self.install_nexus(window, cx);
+            return;
+        }
+        if id == INSTALL_PIONEER {
+            self.hide_context_menu(window, cx);
+            self.install_pioneer(window, cx);
             return;
         }
         let index = self
@@ -608,7 +635,7 @@ impl Workbench {
         };
         let install = matches!(
             id.as_str(),
-            INSTALL_ORBIT | INSTALL_RELAY | INSTALL_STRATA | INSTALL_NEXUS
+            INSTALL_ORBIT | INSTALL_RELAY | INSTALL_STRATA | INSTALL_NEXUS | INSTALL_PIONEER
         );
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
@@ -622,6 +649,8 @@ impl Workbench {
                     STRATA
                 } else if id == INSTALL_NEXUS {
                     NEXUS
+                } else if id == INSTALL_PIONEER {
+                    PIONEER
                 } else if self
                     .modules
                     .installed
@@ -762,7 +791,7 @@ mod tests {
             set_profile(w, "builtins");
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS] {
+            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS, INSTALL_PIONEER] {
                 assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
             }
             assert!(w.modules.running.is_none());
@@ -772,12 +801,34 @@ mod tests {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Voyager · API"));
             assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Apollo · Git"));
-            assert_eq!(actions.len(), if orbit_key().is_some() { 5 } else { 3 });
+            assert_eq!(actions.len(), if orbit_key().is_some() { 6 } else { 3 });
             w.run_module_menu_item(1, true, window, cx);
             assert_eq!(w.modules.pinned, [1]);
             assert!(w.modules.running.is_none(), "Pinning never runs module code");
             assert!(!w.offers_relay_install());
             assert!(!w.offers_orbit_install());
+            w.clear_module_profile(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn pioneer_has_one_builtin_menu_entry_and_an_independent_pin(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "pioneer");
+            w.replace_modules(
+                vec![super::super::tests::pioneer(), super::super::tests::nexus()],
+                window,
+                cx,
+            );
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == PIONEER && title == "Pioneer · SSH / SFTP"));
+            assert!(!w.offers_pioneer_install());
+            assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_PIONEER)));
+            w.run_module_menu_item(0, true, window, cx);
+            assert_eq!(w.modules.pinned, [0]);
+            assert!(w.modules.running.is_none());
             w.clear_module_profile(window, cx);
         });
     }
