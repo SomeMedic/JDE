@@ -108,7 +108,7 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 ### Phase 8. Vesper AI
 
-**Deferred.** The AI agent remains planned for a later stage, without a new target date. Remote development is next in the current work order.
+**Deferred.** The AI agent remains planned for a later stage, without a new target date.
 
 **Inspired by Codex and Claude Code.** Vesper will support project chat, context retrieval, proposed edits, diff review, and running commands and tests with permission. For Codex, we plan to integrate with Codex App Server and use the standard ChatGPT OAuth flow to sign in to an OpenAI account. Adapters for other providers will let you bring your own key (BYOK). Available features will vary by provider.
 
