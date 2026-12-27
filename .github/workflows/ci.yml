@@ -89,6 +89,7 @@ jobs:
           "$deny" --manifest-path modules/nexus/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/pioneer/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/buran/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/mission/Cargo.toml --locked check advisories
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
@@ -256,6 +257,20 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/buran jde-buran --check)
           buran_version=$(jq -er '.version' ../modules/buran/module.json)
           grep -Fxq "version = \"$buran_version\"" "$manifest"
+      - name: Check the optional Mission workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/mission-target"
+          manifest=../modules/mission/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/mission/ui/*.js ../modules/mission/ui/*.cjs; do node --check "$script"; done
+          node --test ../modules/mission/ui/*.test.cjs
+          (cd .. && bun port/tools/module-notices.ts modules/mission jde-mission --check)
+          mission_version=$(jq -er '.version' ../modules/mission/module.json)
+          grep -Fxq "version = \"$mission_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -382,6 +397,20 @@ jobs:
           cp "$JDE_BURAN_BIN" "$RUNNER_TEMP/dist/jde-buran"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-buran > jde-buran.sha256
+      - name: Verify the exact Mission binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/mission/Cargo.toml --target-dir "$RUNNER_TEMP/mission-target"
+          export JDE_MISSION_BIN="$RUNNER_TEMP/mission-target/release/jde-mission"
+          codesign --verify --strict "$JDE_MISSION_BIN"
+          "$JDE_MISSION_BIN" --licenses | cmp - ../modules/mission/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test mission -- --ignored --exact mission_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/mission-package.log"
+          grep -Fqx 'test mission_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/mission-package.log"
+          cp "$JDE_MISSION_BIN" "$RUNNER_TEMP/dist/jde-mission"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-mission > jde-mission.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

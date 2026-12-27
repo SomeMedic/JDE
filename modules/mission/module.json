@@ -1,0 +1,15 @@
+{
+  "id": "jde.mission",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.8, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {"en":"Mission", "ru":"Mission"},
+  "description": {
+    "en": "Plan sprints, track personal tasks offline and connect issues to files, Git branches and commits.",
+    "ru": "Планируйте спринты, ведите задачи без сети и связывайте их с файлами, ветками и коммитами Git."
+  },
+  "permissions": ["interactive", "read_project", "git"],
+  "commands": [{"id":"open","title":{"en":"Open Tasks","ru":"Открыть задачи"},"surface":"tab"}]
+}

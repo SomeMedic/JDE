@@ -1,5 +1,13 @@
 # JDE changelog
 
+## 0.1.8 · build 14
+
+**Mission 0.1.0** adds an optional offline task tracker for Apple silicon Macs. Open a trusted folder and choose **Modules → Install Mission**. Plan a sprint, drag tasks across the board, save a filtered list or open Focus to work alongside a linked source file. Creating a branch leaves your current checkout in place.
+
+Import issues from a Linear CSV export or start from an empty board. Tasks stay in your local JDE profile, with a separate board for each project folder and publisher. Export a JSON backup before moving a project or switching from Preview to the release profile.
+
+Back up `~/.jde` before replacing JDE. The app uses ad hoc signing and lacks Apple notarization.
+
 ## 0.1.7 · build 13
 
 **Buran 0.1.0** adds an optional container workspace for Apple silicon Macs. Choose **Modules → Install Buran** to work with Compose projects, images, volumes, networks and Buildx. Use the native sidebar to select services and switch between the overview, container list and dependency map. Logs, terminal sessions, inspection and statistics follow the selection.

@@ -9,6 +9,10 @@ use std::io::{self, BufRead, Read, Write};
 pub const PROTOCOL: u32 = 1;
 /// Upper bound in bytes for one JSON payload, excluding the terminating LF.
 pub const MAX_FRAME: usize = 1024 * 1024;
+/// Compact UTF-8 JSON limit for one module's private workspace snapshot.
+pub const MAX_WORKSPACE_STATE: usize = 8 * 1024 * 1024;
+/// JSON text fragments can double in size when quoted in the protocol envelope.
+pub const WORKSPACE_CHUNK: usize = 384 * 1024;
 
 /// Messages sent by JDE. The host can cancel even while a request is outstanding.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +155,17 @@ pub enum Request {
     Store {
         key: String,
         value: Value,
+    },
+    /// Start at zero, then pass the UTF-8 byte count received so far.
+    WorkspaceLoad {
+        offset: usize,
+    },
+    /// A single invocation may stage one value. Only the last fragment commits it.
+    WorkspaceSave {
+        revision: u64,
+        offset: usize,
+        chunk: String,
+        last: bool,
     },
     Invoke {
         module: String,

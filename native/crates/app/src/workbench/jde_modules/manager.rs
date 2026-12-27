@@ -15,6 +15,7 @@ pub(super) const STRATA: &str = "jde.strata";
 pub(super) const NEXUS: &str = "jde.nexus";
 pub(super) const PIONEER: &str = "jde.pioneer";
 pub(super) const BURAN: &str = "jde.buran";
+pub(super) const MISSION: &str = "jde.mission";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -32,7 +33,7 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
     matches!(
         manifest.id.as_str(),
-        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN | MISSION
     ) && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
@@ -40,6 +41,9 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
             .any(|c| c.id == "open" && c.surface == Surface::Tab)
         && manifest.permissions.contains(&Permission::Interactive)
         && (manifest.id != BURAN || manifest.permissions.contains(&Permission::Containers))
+        && (manifest.id != MISSION
+            || (manifest.permissions.contains(&Permission::ReadProject)
+                && manifest.permissions.contains(&Permission::Git)))
 }
 
 fn builtin_name(id: &str) -> Option<&'static str> {
@@ -50,6 +54,7 @@ fn builtin_name(id: &str) -> Option<&'static str> {
         NEXUS => Some("Hubble"),
         PIONEER => Some("Pioneer"),
         BURAN => Some("Buran"),
+        MISSION => Some("Mission"),
         _ => None,
     }
 }
@@ -88,6 +93,10 @@ pub(super) fn install_pioneer_title() -> &'static str {
 
 pub(super) fn install_buran_title() -> &'static str {
     tr("Install Buran", "Установить Buran")
+}
+
+pub(super) fn install_mission_title() -> &'static str {
+    tr("Install Mission", "Установить Mission")
 }
 
 struct Row {
@@ -168,6 +177,10 @@ impl Workbench {
         self.offers_builtin_install(BURAN)
     }
 
+    pub(super) fn offers_mission_install(&self) -> bool {
+        self.offers_builtin_install(MISSION)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -198,6 +211,10 @@ impl Workbench {
         self.install_builtin(BURAN, window, cx);
     }
 
+    pub(super) fn install_mission(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(MISSION, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
@@ -216,6 +233,8 @@ impl Workbench {
                 #[cfg(feature = "jde-preview")]
                 if let Some(source) = if id == BURAN {
                     option_env!("JDE_PREVIEW_BURAN_INDEX")
+                } else if id == MISSION {
+                    option_env!("JDE_PREVIEW_MISSION_INDEX")
                 } else if id == PIONEER {
                     option_env!("JDE_PREVIEW_PIONEER_INDEX")
                 } else if id == NEXUS {
@@ -244,6 +263,8 @@ impl Workbench {
                 }
                 if id == BURAN {
                     manager.buran_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == MISSION {
+                    manager.mission_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == PIONEER {
                     manager.pioneer_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == NEXUS {
@@ -416,6 +437,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_mission_install() {
+            rows.push(
+                Row::new("checklist", install_mission_title(), Self::install_mission).detail(tr(
+                    "Review the signed task tracker from the official JDE release on GitHub",
+                    "Проверить подписанный трекер задач из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -490,6 +519,7 @@ impl Workbench {
                     manager.follow_nexus_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_pioneer_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_buran_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_mission_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },

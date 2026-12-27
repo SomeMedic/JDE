@@ -2,7 +2,7 @@
 //! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
 use super::{
     Event, Workbench,
-    manager::{BURAN, NEXUS, PIONEER, STRATA},
+    manager::{BURAN, MISSION, NEXUS, PIONEER, STRATA},
     review, tr,
 };
 use ::jde_modules::{Permission, ViewInput, broker};
@@ -126,12 +126,19 @@ impl Workbench {
         let cancel = Arc::clone(&job.cancel);
         let action = message["action"].as_str().unwrap_or_default();
         match action {
-            "relay_open_file" | "relay_open_external" | "relay_open_project" => {
+            "mission_open_file"
+            | "relay_open_file"
+            | "relay_open_external"
+            | "relay_open_project" => {
                 self.relay_native_action(action, &message, window, cx);
             }
             "strata_show_files" if module == STRATA => self.module_show_files(STRATA, window, cx),
             "buran_navigator" if module == BURAN => self.receive_module_tree(message, cx),
+            "mission_navigator" if module == MISSION => self.receive_module_tree(message, cx),
             "buran_show_files" if module == BURAN => self.module_show_files(BURAN, window, cx),
+            "mission_show_files" if module == MISSION => {
+                self.module_show_files(MISSION, window, cx)
+            }
             "pioneer_navigator" if module == PIONEER => self.receive_module_tree(message, cx),
             "nexus_navigator" if module == NEXUS => self.receive_module_tree(message, cx),
             "pioneer_show_files" if module == PIONEER => {
@@ -142,7 +149,8 @@ impl Workbench {
                 self.strata_native_action(action, &message, window, cx);
             }
             "strata_show_files" | "nexus_show_files" | "pioneer_show_files" | "nexus_navigator"
-            | "pioneer_navigator" | "buran_navigator" | "buran_show_files" => {}
+            | "pioneer_navigator" | "buran_navigator" | "buran_show_files"
+            | "mission_navigator" | "mission_show_files" => {}
             "export" => {
                 let Some(body) = message["body"].as_str().map(String::from) else {
                     return;

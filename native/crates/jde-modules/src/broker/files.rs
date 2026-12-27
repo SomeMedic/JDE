@@ -13,6 +13,8 @@ use std::sync::atomic::AtomicBool;
 
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod project_io;
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) mod workspace;
 
 const INVALID_PATH: &str = "invalid_path";
 const CONFLICT: &str = "conflict";
@@ -230,9 +232,14 @@ pub(super) fn update_values<T: Serialize + DeserializeOwned>(
     if bytes.len() > STORAGE_LIMIT || values.len() > 1024 {
         return Err(LIMIT.into());
     }
+    replace_locked(dir, name, &bytes, cancel)
+}
+
+/// Callers hold the module directory lock from revision check through rename.
+fn replace_locked(dir: &File, name: &str, bytes: &[u8], cancel: &AtomicBool) -> Reply<()> {
     let (temp, mut staged) = temporary(dir)?;
     let result = (|| -> Reply<()> {
-        staged.write_all(&bytes).map_err(|_| FAILED)?;
+        staged.write_all(bytes).map_err(|_| FAILED)?;
         staged.sync_all().map_err(|_| FAILED)?;
         check_cancel(cancel)?;
         fs::renameat(dir, &*temp, dir, name).map_err(|_| FAILED.into())

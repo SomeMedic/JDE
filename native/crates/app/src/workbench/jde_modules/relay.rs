@@ -1,6 +1,10 @@
-//! The Git module may request a small set of explicit native actions. It cannot
-//! supply command ids, absolute file paths, shell commands or browser schemes.
-use super::{ModuleContext, Workbench, manager::RELAY, rail, review, tr};
+//! Apollo and Mission can request specific native actions. Both open checked
+//! project files. Only Apollo may request a merge editor, a URL or a project picker.
+use super::{
+    ModuleContext, Workbench,
+    manager::{MISSION, RELAY},
+    rail, review, tr,
+};
 use crate::commands::Outcome;
 use ::jde_modules::Permission;
 use gpui::{Context, Window};
@@ -62,14 +66,24 @@ impl Workbench {
         let Some(job) = &self.modules.running else {
             return;
         };
-        if view.module != RELAY
+        let mission = action == "mission_open_file";
+        let (origin, grant) = if mission {
+            (MISSION, Permission::ReadProject)
+        } else {
+            (RELAY, Permission::Git)
+        };
+        if view.module != origin
+            || (mission
+                && self
+                    .navigator_view()
+                    .is_none_or(|active| active.handle != view.handle))
             || view.closed
             || job.cancel.load(Ordering::Acquire)
             || !self.modules.installed.iter().any(|module| {
                 module.enabled
-                    && module.manifest.id == RELAY
+                    && module.manifest.id == origin
                     && rail::is_builtin(module)
-                    && module.manifest.permissions.contains(&Permission::Git)
+                    && module.manifest.permissions.contains(&grant)
             })
         {
             return;
@@ -118,21 +132,45 @@ impl Workbench {
                     cx,
                 );
             }
-            "relay_open_file" => {
+            "relay_open_file" | "mission_open_file" => {
                 let Some(root) = job.project.clone() else {
                     return;
                 };
                 let Some(relative) = message["path"].as_str().map(str::to_owned) else {
                     return;
                 };
-                let merge = message["merge"].as_bool().unwrap_or(false);
+                let merge = !mission && message["merge"].as_bool().unwrap_or(false);
                 cx.spawn_in(window, async move |w, cx| {
                     let path = cx.background_executor().spawn(async move { project_file(&root, &relative) }).await;
                     let outcome = w.update_in(cx, |w, window, cx| {
                         if cancel.load(Ordering::Acquire) || !context.matches(w) || !w.workspace_trust.is_trusted() { return None; }
+                        if mission && w.navigator_view().is_none_or(|active| active.handle != handle) {
+                            return None;
+                        }
                         match path {
                             Ok(path) => {
                                 let uri = crate::editor::uri_value("file", &path);
+                                if mission {
+                                    // Preserve the task beside the file, including when a model
+                                    // is already open with unsaved edits in the other group.
+                                    let options = serde_json::json!({
+                                        "position": super::super::webview_panels::SIDE_GROUP,
+                                        "pinned": true,
+                                        "preserveFocus": true
+                                    });
+                                    let origin_group = w.editors.id;
+                                    let result = w.try_show_text_document(&uri, &options, window, cx);
+                                    // preserveFocus keeps keyboard focus, but the editor service still
+                                    // activates the target group. Keep the original navigator selected.
+                                    if w.editors.id != origin_group {
+                                        w.activate_group(origin_group);
+                                        w.editors_changed(cx);
+                                    }
+                                    if result.is_err() {
+                                        w.view_notice(&handle, tr("Could not open the file in the editor.", "Не удалось открыть файл в редакторе."));
+                                    }
+                                    return None;
+                                }
                                 // The built-in Git extension supplies index stages and
                                 // native three-way merge inputs. Its activation and
                                 // errors follow the same command path as the SCM view.

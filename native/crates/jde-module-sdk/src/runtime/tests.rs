@@ -66,6 +66,123 @@ fn session_with_permissions<H>(
 }
 
 #[test]
+fn workspace_json_roundtrips_multibyte_fragments_beyond_a_protocol_frame() {
+    session(
+        |ctx, _| {
+            let value = json!({"title":"🚀\"\\".repeat(180_000)});
+            assert_eq!(ctx.workspace_save(8, value.clone())?, 9);
+            assert_eq!(
+                ctx.workspace_load()?,
+                json!({"name":"Atlas", "revision":9, "value":value})
+            );
+            Ok(Value::Null)
+        },
+        |host| {
+            let mut written = String::new();
+            loop {
+                let ModuleFrame::Call {
+                    id,
+                    request:
+                        Request::WorkspaceSave {
+                            revision: 8,
+                            offset,
+                            chunk,
+                            last,
+                        },
+                } = read_frame(host).unwrap()
+                else {
+                    panic!("expected workspace save")
+                };
+                assert_eq!(offset, written.len());
+                assert!(!chunk.is_empty() && chunk.len() <= crate::WORKSPACE_CHUNK);
+                written.push_str(&chunk);
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(if last { json!(9) } else { Value::Null }),
+                    },
+                )
+                .unwrap();
+                if last {
+                    break;
+                }
+            }
+            assert!(written.len() > crate::MAX_FRAME);
+            let mut offset = 0;
+            while offset < written.len() {
+                let ModuleFrame::Call {
+                    id,
+                    request: Request::WorkspaceLoad { offset: actual },
+                } = read_frame(host).unwrap()
+                else {
+                    panic!("expected workspace load")
+                };
+                assert_eq!(offset, actual);
+                let end = written.floor_char_boundary(offset + crate::WORKSPACE_CHUNK);
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(json!({
+                            "name":"Atlas","revision":9,"chunk":&written[offset..end],
+                            "last":end==written.len()
+                        })),
+                    },
+                )
+                .unwrap();
+                offset = end;
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
+fn workspace_client_rejects_a_mixed_revision_and_an_invalid_save_ack() {
+    session(
+        |ctx, _| {
+            assert_eq!(ctx.workspace_load().unwrap_err(), "invalid_reply");
+            assert_eq!(
+                ctx.workspace_save(3, json!({})).unwrap_err(),
+                "invalid_reply"
+            );
+            Ok(Value::Null)
+        },
+        |host| {
+            for reply in [
+                json!({"name":"Atlas","revision":2,"chunk":"[","last":false}),
+                json!({"name":"Atlas","revision":3,"chunk":"]","last":true}),
+                json!(5),
+            ] {
+                let ModuleFrame::Call { id, .. } = read_frame(host).unwrap() else {
+                    panic!("expected workspace call")
+                };
+                write_frame(
+                    host.get_mut(),
+                    &HostFrame::Reply {
+                        id,
+                        result: Ok(reply),
+                    },
+                )
+                .unwrap();
+            }
+            assert!(matches!(
+                read_frame(host).unwrap(),
+                ModuleFrame::Done {
+                    result: Ok(Value::Null)
+                }
+            ));
+        },
+    );
+}
+
+#[test]
 fn connected_git_job_transmits_only_account_name_origin_and_typed_arguments() {
     session_with_permissions(
         vec![

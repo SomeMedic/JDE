@@ -160,6 +160,39 @@ pub(super) fn buran() -> Installed {
     module
 }
 
+pub(super) fn mission() -> Installed {
+    let mut module = orbit();
+    module.manifest = serde_json::from_str(include_str!(
+        "../../../../../../modules/mission/module.json"
+    ))
+    .unwrap();
+    module.manifest.os = std::env::consts::OS.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module
+}
+
+#[test]
+fn mission_requires_the_signer_and_all_three_permissions() {
+    let module = mission();
+    let key = &module.public_key;
+    let manifest = &module.manifest;
+    assert!(manager::can_open_builtin(manifest, key, Some(key)));
+    assert!(!manager::can_open_builtin(
+        manifest,
+        key,
+        Some("different-key")
+    ));
+    for grant in [
+        Permission::Interactive,
+        Permission::ReadProject,
+        Permission::Git,
+    ] {
+        let mut reduced = manifest.clone();
+        reduced.permissions.retain(|p| *p != grant);
+        assert!(!manager::can_open_builtin(&reduced, key, Some(key)));
+    }
+}
+
 #[test]
 fn buran_requires_containers_permission_and_discloses_engine_mounts_and_vm() {
     let mut module = buran();
@@ -422,6 +455,13 @@ fn buran_refusal_and_stale_prompts_never_grant_trust_or_start_code(app: &mut gpu
     builtin_refusal_and_stale_prompts(app, buran());
 }
 
+#[gpui::test]
+fn mission_refusal_and_stale_prompts_never_grant_trust_or_start_code(
+    app: &mut gpui::TestAppContext,
+) {
+    builtin_refusal_and_stale_prompts(app, mission());
+}
+
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
     use crate::workbench::part_grid::tests::{open, stores};
     let folder = std::path::Path::new(env!("VSCODE_SRC")).join("extensions/theme-defaults");
@@ -522,6 +562,13 @@ fn signed_buran_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, buran());
+}
+
+#[gpui::test]
+fn signed_mission_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, mission());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -705,6 +752,23 @@ fn signed_buran_preview_install_requires_review_and_project_trust(app: &mut gpui
         "Buran",
         Permission::Containers,
         Workbench::install_buran,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_MISSION_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_mission_preview_install_requires_review_and_project_trust(
+    app: &mut gpui::TestAppContext,
+) {
+    let source = option_env!("JDE_PREVIEW_MISSION_INDEX").expect("JDE_PREVIEW_MISSION_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::MISSION,
+        "Mission",
+        Permission::ReadProject,
+        Workbench::install_mission,
     );
 }
 
@@ -909,6 +973,7 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
             manager::install_nexus_title(),
             manager::install_pioneer_title(),
             manager::install_buran_title(),
+            manager::install_mission_title(),
         ];
         let install = builtins.len() * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);

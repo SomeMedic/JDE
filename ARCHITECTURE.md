@@ -142,6 +142,8 @@ The native workbench registers signed declarations without launching executables
 
 [Pioneer](modules/pioneer/README.md) uses the same native navigator for server groups and remote projects. `modules/pioneer/src/main.rs::Session` separates PTY and file queues on one authenticated connection. Only the SDK thread contacts the host. `native/crates/jde-modules/src/broker/files/project_io.rs::ProjectIo` pins the trusted project and owns per-invocation staging files. Separate binary transfer grants keep text-only modules on their original permissions.
 
+[Mission](modules/mission/README.md) uses the host navigator for the project tree and a tab for its dashboard, board, list and task detail. The command loop in `modules/mission/src/main.rs::run` sends task operations to `modules/mission/src/model.rs::apply`. The Rust model validates a candidate document before persistence. The broker in `native/crates/jde-modules/src/broker/files/workspace.rs::WorkspaceStore` verifies the expected revision under a write lock. Only a successful replacement advances the session’s state or undo history. A local Git branch is a separate side effect, so failed writes after branch creation require manual relinking.
+
 ## Extension host bridge
 
 The host is upstream's extension host code, bundled by `port/tools/build-exthost` into `out-exthost/` from the checkout with `port/patches` applied. The port does not edit upstream: a needed change is a patch file there.

@@ -81,7 +81,11 @@ impl InteractiveBudget {
         self.calls.admit(now)?;
         if !matches!(
             request,
-            Request::PollJob { .. } | Request::Store { .. } | Request::Load { .. }
+            Request::PollJob { .. }
+                | Request::Store { .. }
+                | Request::Load { .. }
+                | Request::WorkspaceLoad { .. }
+                | Request::WorkspaceSave { .. }
         ) && !matches!(request, Request::ProjectIo { op, .. } if matches!(op.as_str(), "read" | "write"))
             && !matches!(request, Request::Containers { operation, .. } if matches!(operation.as_str(), "shell_read" | "shell_input" | "shell_resize"))
         {
@@ -430,6 +434,7 @@ mod mac {
 
     struct Invocation<'a> {
         manifest: &'a Manifest,
+        publisher: &'a str,
         command: &'a str,
         args: Value,
         settings: Value,
@@ -535,6 +540,7 @@ mod mac {
                 let result = self.exchange(
                     Invocation {
                         manifest,
+                        publisher: &installed.public_key,
                         command,
                         args,
                         settings,
@@ -567,6 +573,14 @@ mod mac {
             let mut terminals = broker::containers::Terminals::default();
             let mut project_io =
                 broker::ProjectIo::new(&self.manager.root, self.project, self.trusted, permissions);
+            let mut workspace = broker::WorkspaceStore::new(
+                &self.manager.root,
+                &inv.manifest.id,
+                inv.publisher,
+                self.project,
+                self.trusted,
+                permissions,
+            );
             let mut jobs = super::git_jobs::GitJobs::new(
                 &self.manager.root,
                 &inv.manifest.id,
@@ -659,6 +673,15 @@ mod mac {
                             Request::ProjectIo { op, args } => {
                                 project_io.handle(&op, args, &control.cancelled)
                             }
+                            Request::WorkspaceLoad { offset } => {
+                                workspace.load(offset, &control.cancelled)
+                            }
+                            Request::WorkspaceSave {
+                                revision,
+                                offset,
+                                chunk,
+                                last,
+                            } => workspace.save(revision, offset, chunk, last, &control.cancelled),
                             Request::OpenView { html }
                                 if self.stack.len() == 1
                                     && permissions.contains(&Permission::Interactive)

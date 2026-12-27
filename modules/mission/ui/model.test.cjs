@@ -1,0 +1,66 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const M=require('./model.js');
+const now='2028-02-29';
+const date=n=>M.iso(M.day(now)+n);
+const timestamp=n=>new Date(date(n)+'T12:00:00').getTime()/1000;
+const sprint={id:1,name:'A',start:date(-3),end:date(4)};
+const task=(id,patch={})=>({id,status:'todo',title:'Fix',description:'',blockedBy:[],files:[],commits:[],
+  labels:[],steps:[],comments:[],due:'',priority:0,estimate:1,sprint:1,...patch});
+const state={prefix:'JDE',sprints:[sprint],activeSprint:1,labels:[{id:2,name:'Сеть',color:'#ffcc88'}],
+  tasks:[task(1,{status:'done',estimate:3}),task(2,{status:'doing',labels:[2],files:['src/retry.rs']}),
+  task(3,{blockedBy:[2],due:date(-1),priority:4}),task(4,{status:'canceled'}),task(5,{archived:true}),
+  task(6,{due:date(1),sprint:0,favorite:true})],activity:[]};
+const idx=M.index(state,now);
+test('local dates, overdue tasks, favorites, blockers and backlog',()=>{
+  assert.equal(date(1),'2028-03-01');
+  assert.deepEqual(idx.get('today').map(x=>x.id),[2,3]);
+  assert.equal(idx.get('tomorrow')[0].id,6);
+  assert.equal(idx.get('blocked')[0].id,3);
+  assert.equal(idx.get('archive').length,1);
+  assert.equal(idx.get('s0')[0].id,6);
+  assert.equal(idx.queue[0].id,2);
+  assert.equal(idx.get('starred')[0].id,6);
+});
+test('canceling a task removes its weight and archived tasks leave active views',()=>{
+  const p=M.progress(idx.get('s1'));
+  assert.equal(p.total,3);assert.equal(p.points,5);assert.equal(p.earned,3);assert.equal(p.percent,33);
+  assert.equal(M.progress([]).percent,0);
+});
+test('search matches labels, IDs and paths together without changing the manual order',()=>{
+  const f={query:'сеть JDE-2 Retry',priority:'',sort:'priority'};
+  assert.deepEqual(M.filter(idx,state,'all',f).map(x=>x.id),[2]);
+  assert.equal(M.filter(idx,state,'all',{...f,query:'',blocked:true})[0].id,3);
+  assert.equal(idx.get('all')[0].id,1);
+});
+test('burndown accounts for scope additions, exits and dates in the future',()=>{
+  const s={tasks:[task(1,{status:'done'}),task(2)],activity:[
+    {task:1,at:timestamp(0),sprint:1,previousSprint:1,status:'done',previousStatus:'doing'},
+    {task:3,at:timestamp(-1),sprint:0,previousSprint:1,status:'doing',previousStatus:'doing'},
+    {task:2,at:timestamp(-2),sprint:1,previousSprint:0,status:'todo',previousStatus:''},
+  ]};
+  assert.deepEqual(M.remaining(s,sprint,now).data.map(p=>p.count),[2,3,2,1]);
+  assert.deepEqual(M.remaining(s,sprint,date(-9)).data,[]);
+});
+test('navigator bounds large workspaces and keeps the active task available',()=>{
+  const large=M.index({...state,views:Array.from({length:128},(_,id)=>({id:id+1,name:'V'})),sprints:Array.from({length:1024},(_,id)=>({id:id+1,name:'A'})),
+    labels:Array.from({length:256},(_,id)=>({id:id+1,name:'L',color:'#555555'}))},now);
+  const nav=M.navigation(large,en=>en,'all','task:2',new Set());
+  assert.ok(nav.rows.length<=544);
+  assert.equal(nav.rows.length,nav.routes.length);
+  assert.equal(nav.rows.filter(x=>x.selected).length,1);
+  assert.equal(nav.rows[nav.routes.indexOf('task:2')].status,'doing');
+  assert.equal(nav.rows[nav.routes.indexOf('l1')].color,'#555555');
+  assert.equal(nav.rows[nav.routes.indexOf('view:128')].kind,'board');
+});
+test('a full task title precedes mixed numeric ID and word matches',()=>{
+  const s={...state,tasks:[task(449,{title:'Large task 293'}),task(605,{title:'Large task 449'})]};
+  assert.deepEqual(M.filter(M.index(s,now),s,'all',{query:'large task 449',priority:''}).map(x=>x.id),[605,449]);
+});
+test('archived work leaves the burndown on the day it was archived',()=>{
+  const s={tasks:[task(1,{archived:true})],activity:[
+    {task:1,at:timestamp(-1),sprint:1,previousSprint:1,status:'todo',previousStatus:'todo',archived:true}
+  ]};
+  assert.deepEqual(M.remaining(s,sprint,now).data.map(p=>p.count),[1,1,0,0]);
+});

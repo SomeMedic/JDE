@@ -18,6 +18,8 @@ use crate::{
     write_frame,
 };
 
+mod workspace;
+
 /// The command, arguments, effective profile settings, and display language for this invocation.
 pub struct Invocation {
     pub command: String,

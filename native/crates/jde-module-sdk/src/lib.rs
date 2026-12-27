@@ -21,7 +21,10 @@ mod protocol;
 mod runtime;
 
 pub use manifest::{Command, Manifest, Permission, Setting, Surface, Text, valid_id, valid_prompt};
-pub use protocol::{HostFrame, MAX_FRAME, ModuleFrame, PROTOCOL, Request, read_frame, write_frame};
+pub use protocol::{
+    HostFrame, MAX_FRAME, MAX_WORKSPACE_STATE, ModuleFrame, PROTOCOL, Request, WORKSPACE_CHUNK,
+    read_frame, write_frame,
+};
 pub use runtime::{Context, HttpResponse, Invocation, ProcessOutput, ProjectFile, serve};
 pub use serde_json::{Value, json};
 

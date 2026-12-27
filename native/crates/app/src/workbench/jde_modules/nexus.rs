@@ -1,8 +1,8 @@
-//! The workbench owns the sidebar and its sash. Hubble, Pioneer and Buran supply
+//! The workbench owns the sidebar and its sash. Signed modules supply
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
 use super::{
     Workbench,
-    manager::{BURAN, NEXUS, PIONEER},
+    manager::{BURAN, MISSION, NEXUS, PIONEER},
     rail, tr,
 };
 use crate::workbench::{
@@ -48,6 +48,17 @@ enum Kind {
     Project,
     Overview,
     Runtime,
+    Today,
+    AllTasks,
+    Favorite,
+    Sprint,
+    Backlog,
+    Completed,
+    Label,
+    Task,
+    Settings,
+    Board,
+    Search,
 }
 
 impl Kind {
@@ -57,6 +68,50 @@ impl Kind {
             Self::Server | Self::Ubuntu | Self::Linux | Self::Docker | Self::Mac
         )
     }
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum TaskStatus {
+    Todo,
+    Doing,
+    Review,
+    Done,
+    Canceled,
+}
+
+impl TaskStatus {
+    fn appearance(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Todo => (
+                "circle-outline",
+                "descriptionForeground",
+                tr("To Do", "К выполнению"),
+            ),
+            Self::Doing => ("clock", "charts.yellow", tr("In Progress", "В работе")),
+            Self::Review => ("eye", "charts.purple", tr("In Review", "На проверке")),
+            Self::Done => ("pass", "charts.green", tr("Done", "Готово")),
+            Self::Canceled => (
+                "circle-slash",
+                "descriptionForeground",
+                tr("Canceled", "Отменено"),
+            ),
+        }
+    }
+}
+
+// Accept only a solid RGB swatch. Module input never controls the surrounding
+// label, selection colors, icon paths or the transparency of a row.
+fn label_color<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<u32>, D::Error> {
+    let Some(value) = Option::<String>::deserialize(de)? else {
+        return Ok(None);
+    };
+    value
+        .strip_prefix('#')
+        .filter(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .map(Some)
+        .ok_or_else(|| serde::de::Error::custom("invalid label color"))
 }
 
 #[derive(Deserialize)]
@@ -73,6 +128,9 @@ struct Row {
     live: bool,
     #[serde(default)]
     locked: bool,
+    status: Option<TaskStatus>,
+    #[serde(default, deserialize_with = "label_color")]
+    color: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -101,14 +159,31 @@ impl Snapshot {
             || !matches!(data.engine, None | Some(Kind::Mongo | Kind::Redis))
             || (module != NEXUS && data.engine.is_some())
             || data.live_host.as_ref().is_some_and(|name| {
-                module == NEXUS || name.len() > 256 || name.chars().any(char::is_control)
+                !matches!(module, PIONEER | BURAN)
+                    || name.len() > 256
+                    || name.chars().any(char::is_control)
             })
             || data.version.len() > 128
             || data.version.chars().any(char::is_control)
             || data.rows.iter().any(|r| {
                 let allowed = match r.kind {
-                    Kind::More | Kind::Bookmark => true,
-                    Kind::Group | Kind::Server | Kind::Docker => matches!(module, PIONEER | BURAN),
+                    Kind::More => true,
+                    Kind::Bookmark => module != MISSION,
+                    Kind::Group => matches!(module, PIONEER | BURAN | MISSION),
+                    Kind::Server | Kind::Docker => matches!(module, PIONEER | BURAN),
+                    Kind::Overview => matches!(module, BURAN | MISSION),
+                    Kind::Create => matches!(module, NEXUS | MISSION),
+                    Kind::Today
+                    | Kind::AllTasks
+                    | Kind::Favorite
+                    | Kind::Sprint
+                    | Kind::Backlog
+                    | Kind::Completed
+                    | Kind::Label
+                    | Kind::Task
+                    | Kind::Settings
+                    | Kind::Board
+                    | Kind::Search => module == MISSION,
                     Kind::Ubuntu | Kind::Linux | Kind::Mac => module == PIONEER,
                     Kind::Container
                     | Kind::Image
@@ -117,11 +192,12 @@ impl Snapshot {
                     | Kind::Build
                     | Kind::Compose
                     | Kind::Project
-                    | Kind::Overview
                     | Kind::Runtime => module == BURAN,
                     _ => module == NEXUS,
                 };
                 !allowed
+                    || (r.status.is_some() && r.kind != Kind::Task)
+                    || (r.color.is_some() && r.kind != Kind::Label)
                     || r.level > 3
                     || r.label.len() > 1024
                     || r.label.chars().any(char::is_control)
@@ -156,6 +232,7 @@ impl Navigator {
     fn scope(&self) -> &'static str {
         match self.module {
             BURAN => "buran",
+            MISSION => "mission",
             PIONEER => "pioneer",
             _ => "nexus",
         }
@@ -186,6 +263,7 @@ impl Workbench {
         let module = match view.module.as_str() {
             PIONEER => PIONEER,
             BURAN => BURAN,
+            MISSION => MISSION,
             NEXUS => NEXUS,
             _ => return None,
         };
@@ -200,6 +278,7 @@ impl Workbench {
     pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
         match self.active_tree_module()? {
             BURAN => Some("buranNavigator"),
+            MISSION => Some("missionNavigator"),
             PIONEER => Some("pioneerNavigator"),
             _ => Some("nexusNavigator"),
         }
@@ -329,6 +408,7 @@ impl Workbench {
                 let kind = match nav.module {
                     PIONEER => "pioneer_navigation",
                     BURAN => "buran_navigation",
+                    MISSION => "mission_navigation",
                     _ => "nexus_navigation",
                 };
                 let mut message = json!({"kind":kind,"revision":revision});
@@ -468,6 +548,7 @@ impl Panel<'_> {
                 let module = self.nav.module;
                 let name = match module {
                     BURAN => "Buran",
+                    MISSION => "Mission",
                     PIONEER => "Pioneer",
                     _ => "Hubble",
                 };
@@ -509,6 +590,7 @@ impl Panel<'_> {
         let w = self.workbench;
         let data = &self.nav.data;
         let buran = self.nav.module == BURAN;
+        let mission = self.nav.module == MISSION;
         let title = div()
             .flex_none()
             .flex()
@@ -524,7 +606,9 @@ impl Panel<'_> {
                     .font_family("JDE Halo Display")
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(16.))
-                    .child(if buran {
+                    .child(if mission {
+                        tr("Tasks", "Задачи")
+                    } else if buran {
                         tr("Resources", "Ресурсы")
                     } else {
                         tr("Connections", "Подключения")
@@ -534,7 +618,9 @@ impl Panel<'_> {
                 row.child(self.tool(
                     "add",
                     "add",
-                    if buran {
+                    if mission {
+                        tr("New Task", "Новая задача")
+                    } else if buran {
                         tr("Add Compose Project", "Добавить проект Compose")
                     } else {
                         tr("New Connection", "Новое подключение")
@@ -543,16 +629,28 @@ impl Panel<'_> {
                     cx,
                 ))
             })
-            .when(data.engine.is_some() || self.nav.module != NEXUS, |row| {
+            .when(mission, |row| {
                 row.child(self.tool(
-                    "refresh",
-                    "refresh",
-                    tr("Refresh", "Обновить"),
-                    Command::Tool("refresh"),
+                    "search",
+                    "search",
+                    tr("Find Task", "Найти задачу"),
+                    Command::Tool("search"),
                     cx,
                 ))
             })
-            .when(!buran, |row| {
+            .when(
+                !mission && (data.engine.is_some() || self.nav.module != NEXUS),
+                |row| {
+                    row.child(self.tool(
+                        "refresh",
+                        "refresh",
+                        tr("Refresh", "Обновить"),
+                        Command::Tool("refresh"),
+                        cx,
+                    ))
+                },
+            )
+            .when(!buran && !mission, |row| {
                 row.child(self.tool(
                     "settings",
                     "ellipsis",
@@ -565,6 +663,7 @@ impl Panel<'_> {
         let list = uniform_list(
             match self.nav.module {
                 BURAN => "buran-rows",
+                MISSION => "mission-rows",
                 PIONEER => "pioneer-rows",
                 _ => "nexus-rows",
             },
@@ -594,6 +693,7 @@ impl Panel<'_> {
         .w_full();
         let muted = w.foreground_or("descriptionForeground");
         let empty = !buran
+            && !mission
             && !data
                 .rows
                 .iter()
@@ -634,7 +734,13 @@ impl Panel<'_> {
             })
             .child(list);
         if data.engine != Some(Kind::Redis) {
-            let (key, icon, text) = if buran {
+            let (key, icon, text) = if mission {
+                (
+                    "settings",
+                    "settings-gear",
+                    tr("Mission Settings", "Настройки Mission"),
+                )
+            } else if buran {
                 (
                     "settings",
                     "settings-gear",
@@ -776,16 +882,19 @@ impl Panel<'_> {
         let text = SharedString::from(row.label.clone());
         // The folded branch uses a 12 pt chevron and a 6 pt gap. Reserve the
         // same slot on leaves so their icons step inward from their parent.
-        let buran = self.nav.module == BURAN;
-        let indent = if buran {
+        let compact = matches!(self.nav.module, BURAN | MISSION);
+        let indent = if compact {
             7. + 12. * row.level as f32
         } else {
             4. + 12. * row.level as f32 + if row.expanded.is_none() { 18. } else { 0. }
         };
+        let accessible_label = row
+            .status
+            .map(|status| format!("{text} · {}", status.appearance().2));
         let mut button = self
             .button(
                 format!("{}-item-{index}", self.nav.scope()),
-                &text,
+                accessible_label.as_deref().unwrap_or(&text),
                 Command::Row(index, false),
                 cx,
             )
@@ -813,8 +922,8 @@ impl Panel<'_> {
                 muted,
             ));
         }
-        if row.kind != Kind::Saved && !(buran && row.kind == Kind::Group) {
-            button = button.child(self.row_icon(row.kind, row.selected));
+        if row.kind != Kind::Saved && !(compact && row.kind == Kind::Group) {
+            button = button.child(self.row_icon(row));
         }
         button = button
             .child(
@@ -828,6 +937,7 @@ impl Panel<'_> {
                         (
                             match self.nav.module {
                                 BURAN => "buran-name",
+                                MISSION => "mission-name",
                                 PIONEER => "pioneer-name",
                                 _ => "nexus-name",
                             },
@@ -843,8 +953,12 @@ impl Panel<'_> {
                 b.child(
                     div()
                         .text_size(px(12.))
-                        .text_color(if buran && row.selected { accent } else { muted })
-                        .when(buran, |badge| {
+                        .text_color(if compact && row.selected {
+                            accent
+                        } else {
+                            muted
+                        })
+                        .when(compact, |badge| {
                             badge
                                 .bg(w.color("modernActivityBarItem.activeBackground"))
                                 .px(px(6.))
@@ -862,7 +976,7 @@ impl Panel<'_> {
             .px(px(6.))
             .py(px(1.))
             .child(button);
-        if buran {
+        if self.nav.module == BURAN {
             return line.when(self.nav.data.compose_group == Some(index), |line| {
                 line.child(self.tool(
                     "add",
@@ -892,7 +1006,25 @@ impl Panel<'_> {
         line
     }
 
-    fn row_icon(&self, kind: Kind, selected: bool) -> AnyElement {
+    fn row_icon(&self, row: &Row) -> AnyElement {
+        let kind = row.kind;
+        if let Some(color) = row.color {
+            return div()
+                .size(px(16.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().size(px(9.)).rounded_full().bg(gpui::rgb(color)))
+                .into_any_element();
+        }
+        if let Some(status) = row.status {
+            let (icon, tint, _) = status.appearance();
+            return self
+                .workbench
+                .icon(icon, 16., 15., self.workbench.foreground_or(tint))
+                .into_any_element();
+        }
         static MONGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
             Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
@@ -921,7 +1053,17 @@ impl Panel<'_> {
             Kind::Volume => "database",
             Kind::Network => "type-hierarchy",
             Kind::Build => "tools",
-            Kind::Compose | Kind::Project => "project",
+            Kind::Compose | Kind::Project | Kind::Board => "project",
+            Kind::Today => "calendar",
+            Kind::AllTasks => "checklist",
+            Kind::Favorite => "star-empty",
+            Kind::Sprint => "rocket",
+            Kind::Backlog => "inbox",
+            Kind::Completed => "pass",
+            Kind::Label => "tag",
+            Kind::Task => "circle-outline",
+            Kind::Settings => "settings-gear",
+            Kind::Search => "search",
             Kind::Overview => "dashboard",
             Kind::Runtime => "vm",
             Kind::Group => "folder",
@@ -941,7 +1083,9 @@ impl Panel<'_> {
             Kind::Saved => "book",
         };
         let tint = match kind {
-            _ if self.nav.module == BURAN && selected => "modernActivityBarItem.activeForeground",
+            _ if matches!(self.nav.module, BURAN | MISSION) && row.selected => {
+                "modernActivityBarItem.activeForeground"
+            }
             Kind::Group | Kind::Linux => "charts.yellow",
             Kind::Ubuntu => "charts.orange",
             Kind::Docker | Kind::Server => "charts.blue",
@@ -951,5 +1095,44 @@ impl Panel<'_> {
         self.workbench
             .icon(icon, 16., 15., self.workbench.foreground_or(tint))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mission_rows_accept_the_task_vocabulary_without_changing_other_modules() {
+        let mut rows: Vec<Value> = [
+            "group",
+            "overview",
+            "today",
+            "alltasks",
+            "favorite",
+            "sprint",
+            "backlog",
+            "completed",
+            "create",
+            "settings",
+            "more",
+            "board",
+            "search",
+        ]
+        .into_iter()
+        .map(|kind| json!({"kind":kind,"label":kind,"level":0}))
+        .collect();
+        for status in ["todo", "doing", "review", "done", "canceled"] {
+            rows.push(json!({"kind":"task","label":"Task","status":status,"level":1}));
+        }
+        rows.push(json!({"kind":"label","label":"Design","color":"#03abC9","level":1}));
+        let data = Snapshot::parse(json!({"revision":1,"rows":rows}), MISSION).unwrap();
+        assert_eq!(data.rows.last().unwrap().color, Some(0x03abc9));
+        for module in [PIONEER, BURAN, NEXUS] {
+            for kind in ["sprint", "today", "task", "label", "alltasks"] {
+                let message = json!({"revision":1,"rows":[{"kind":kind,"label":kind,"level":0}]});
+                assert!(Snapshot::parse(message, module).is_none());
+            }
+        }
     }
 }

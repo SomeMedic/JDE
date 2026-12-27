@@ -3,6 +3,7 @@
 # No trailing slash: a symlinked upstream must be ignored too, or port/tools/studio syncs it as a broken link.
 /upstream
 /native/target
+/modules/mission/target/
 /out-exthost/
 /node_modules
 /port/results/raw

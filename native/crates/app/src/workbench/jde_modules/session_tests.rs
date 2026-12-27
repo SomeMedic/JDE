@@ -516,6 +516,156 @@ fn buran_context_and_resource_commands_stay_in_their_tab(app: &mut gpui::TestApp
     assert!(cx.debug_bounds("buran-add").is_some());
 }
 
+fn mission_rows(revision: u64) -> Value {
+    json!({"action":"mission_navigator","revision":revision,"rows":[
+        {"kind":"alltasks","level":0,"label":"All Tasks","count":2,"selected":true},
+        {"kind":"task","level":1,"label":"Review the release","status":"review"},
+        {"kind":"group","level":0,"label":"Labels","expanded":true},
+        {"kind":"label","level":1,"label":"Design","color":"#76bDE2"}
+    ]})
+}
+
+#[gpui::test]
+fn mission_routes_only_valid_current_rows_and_tools_to_its_own_tab(app: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext};
+    let (w, cx) = open(None, &stores(), app);
+    let (buran, mission) = w.update_in(cx, |w, window, cx| {
+        w.replace_modules(vec![tests::buran(), tests::mission()], window, cx);
+        let (_, buran) = attach(w, manager::BURAN, window, cx);
+        w.module_panel_event(mission_rows(1), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(buran_rows(1), window, cx);
+        let (_, mission) = attach(w, manager::MISSION, window, cx);
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        w.module_ui_event(
+            Event::PostMessage {
+                message: json!({"kind":"state"}),
+                reply,
+            },
+            window,
+            cx,
+        );
+        assert_eq!(result.try_recv().unwrap(), Ok(()));
+        let response = queued(w, &mission);
+        assert_eq!(response[0]["missionNavigator"], 1);
+        assert!(response[0].get("buranNavigator").is_none());
+        w.module_panel_event(buran_rows(7), window, cx);
+        assert!(w.modules.view.as_ref().unwrap().navigator.is_none());
+        w.module_panel_event(mission_rows(3), window, cx);
+        w.module_panel_event(mission_rows(2), window, cx);
+        for (index, field, value) in [
+            (0, "kind", "container"),
+            (0, "status", "done"),
+            (1, "status", "unknown"),
+            (1, "color", "#334455"),
+            (3, "color", "#0033gg"),
+            (3, "color", "#aabbccdd"),
+            (3, "color", "#+00000"),
+        ] {
+            let mut invalid = mission_rows(4);
+            invalid["rows"][index][field] = json!(value);
+            w.module_panel_event(invalid, window, cx);
+        }
+        (buran, mission)
+    });
+    cx.run_until_parked();
+    let click = |name: &'static str, cx: &mut VisualTestContext| {
+        let bounds = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    assert!(cx.debug_bounds("buran-sidebar").is_none());
+    assert!(cx.debug_bounds("mission-refresh").is_none());
+    for name in [
+        "mission-search",
+        "mission-item-1",
+        "mission-add",
+        "mission-settings",
+    ] {
+        click(name, cx);
+    }
+    w.read_with(cx, |w, _| {
+        assert!(queued(w, &buran).is_empty());
+        assert!(w.module_connection_status().is_none());
+        let sent = queued(w, &mission);
+        assert_eq!(sent.len(), 5, "Mission events: {sent:?}");
+        for message in &sent[1..] {
+            assert_eq!(message["kind"], "mission_navigation");
+            assert_eq!(message["revision"], 3);
+        }
+        assert_eq!(sent[1]["tool"], "search");
+        assert_eq!(sent[2]["row"], 1);
+        assert_eq!(sent[2]["menu"], false);
+        assert_eq!(sent[3]["tool"], "add");
+        assert_eq!(sent[4]["tool"], "settings");
+    });
+    w.update_in(cx, |w, window, cx| {
+        w.module_panel_event(json!({"action":"mission_show_files"}), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("mission-add").is_none());
+    click("mission-tree", cx);
+    assert!(cx.debug_bounds("mission-add").is_some());
+}
+
+#[gpui::test]
+fn mission_opens_project_files_beside_the_task_without_taking_apollo_actions(
+    app: &mut gpui::TestAppContext,
+) {
+    let root = std::path::Path::new(env!("VSCODE_SRC"))
+        .join("extensions/theme-defaults")
+        .canonicalize()
+        .unwrap();
+    let (w, cx) = open(Some(root.clone()), &stores(), app);
+    let mission = w.update_in(cx, |w, window, cx| {
+        w.replace_modules(vec![tests::mission()], window, cx);
+        let (_, mission) = attach(w, manager::MISSION, window, cx);
+        w.modules.running.as_mut().unwrap().project = Some(root.clone());
+        w.module_panel_event(mission_rows(1), window, cx);
+        w.module_panel_event(
+            json!({"action":"relay_open_external","url":"https://example.org"}),
+            window,
+            cx,
+        );
+        w.module_panel_event(
+            json!({"action":"mission_open_file","path":"../package.json"}),
+            window,
+            cx,
+        );
+        mission
+    });
+    cx.run_until_parked();
+    w.update_in(cx, |w, window, cx| {
+        assert!(w.dialogs.is_empty());
+        assert_eq!(queued(w, &mission)[0]["kind"], "notice");
+        assert_eq!(w.groups_in_grid_order().len(), 1);
+        w.module_panel_event(
+            json!({"action":"mission_open_file","path":"package.json","merge":true}),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    w.read_with(cx, |w, _| {
+        assert_eq!(w.navigator_view().unwrap().handle, mission);
+        let groups = w.groups_in_grid_order();
+        assert_eq!(groups.len(), 2);
+        let side = groups
+            .into_iter()
+            .find(|group| *group != w.editors.id)
+            .unwrap();
+        assert!(
+            w.editors
+                .group_tabs(side)
+                .0
+                .iter()
+                .any(|editor| editor.document().is("file", &root.join("package.json")))
+        );
+    });
+}
+
 fn pioneer_rows(revision: u64) -> Value {
     json!({"action":"pioneer_navigator","revision":revision,
            "rows":[{"kind":"group","level":0,"label":"Projects","expanded":true},

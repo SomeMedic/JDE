@@ -26,6 +26,8 @@ pub use connections::{list_connections, purge_connections, remove_connection, se
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) use files::project_io::ProjectIo;
 #[cfg(target_os = "macos")]
+pub(crate) use files::workspace::WorkspaceStore;
+#[cfg(target_os = "macos")]
 pub(crate) use local_files::{LocalFileGrant, approved_local_files};
 pub use local_files::{
     LocalFileKind, allow_local_file, check_local_file_revocation, list_file_grants,
@@ -109,9 +111,11 @@ pub fn handle(
             secrets::delete(root, module, &key)?;
             Ok(Value::Null)
         }
-        Request::OpenView { .. } | Request::PostMessage { .. } | Request::ProjectIo { .. } => {
-            Err(DENIED.into())
-        }
+        Request::OpenView { .. }
+        | Request::PostMessage { .. }
+        | Request::ProjectIo { .. }
+        | Request::WorkspaceLoad { .. }
+        | Request::WorkspaceSave { .. } => Err(DENIED.into()),
         Request::Read { path } => {
             require(Permission::ReadProject)?;
             let (dir, name) = files::parent(root, project.ok_or(DENIED)?, &path)?;

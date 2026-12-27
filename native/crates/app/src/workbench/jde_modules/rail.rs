@@ -3,9 +3,9 @@
 use super::{
     Installed, MANAGE, Workbench,
     manager::{
-        BURAN, NEXUS, ORBIT, PIONEER, RELAY, STRATA, install_buran_title, install_nexus_title,
-        install_orbit_title, install_pioneer_title, install_relay_title, install_strata_title,
-        orbit_key,
+        BURAN, MISSION, NEXUS, ORBIT, PIONEER, RELAY, STRATA, install_buran_title,
+        install_mission_title, install_nexus_title, install_orbit_title, install_pioneer_title,
+        install_relay_title, install_strata_title, orbit_key,
     },
     tr,
 };
@@ -39,6 +39,7 @@ const INSTALL_STRATA: &str = "jde.modules.installStrata";
 const INSTALL_NEXUS: &str = "jde.modules.installNexus";
 const INSTALL_PIONEER: &str = "jde.modules.installPioneer";
 const INSTALL_BURAN: &str = "jde.modules.installBuran";
+const INSTALL_MISSION: &str = "jde.modules.installMission";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -52,7 +53,7 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
 pub(super) fn is_builtin(module: &Installed) -> bool {
     matches!(
         module.manifest.id.as_str(),
-        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN | MISSION
     ) && orbit_key().is_none_or(|key| key.eq_ignore_ascii_case(&module.public_key))
 }
 
@@ -69,6 +70,8 @@ fn label(module: &Installed) -> &str {
         "Pioneer · SSH / SFTP"
     } else if module.manifest.id == BURAN && is_builtin(module) {
         "Buran · Docker"
+    } else if module.manifest.id == MISSION && is_builtin(module) {
+        tr("Mission · Tasks", "Mission · Задачи")
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -307,6 +310,9 @@ impl Workbench {
             BURAN => Some(include_bytes!(
                 "../../../../../../port/preview/icons/pebble/buran.svg"
             )),
+            MISSION => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/mission.svg"
+            )),
             _ => None,
         };
         if let Some(glyph) = glyph {
@@ -427,6 +433,15 @@ impl Workbench {
                 alt: None,
             });
         }
+        if self.offers_mission_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_MISSION.into(),
+                title: install_mission_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
         actions.push(MenuAction::Command {
             id: MANAGE.into(),
             title: tr("Manage Modules", "Управление модулями").into(),
@@ -502,6 +517,11 @@ impl Workbench {
         if id == INSTALL_BURAN {
             self.hide_context_menu(window, cx);
             self.install_buran(window, cx);
+            return;
+        }
+        if id == INSTALL_MISSION {
+            self.hide_context_menu(window, cx);
+            self.install_mission(window, cx);
             return;
         }
         let index = self
@@ -662,6 +682,7 @@ impl Workbench {
                 | INSTALL_NEXUS
                 | INSTALL_PIONEER
                 | INSTALL_BURAN
+                | INSTALL_MISSION
         );
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
@@ -677,6 +698,8 @@ impl Workbench {
                     NEXUS
                 } else if id == INSTALL_BURAN {
                     BURAN
+                } else if id == INSTALL_MISSION {
+                    MISSION
                 } else if id == INSTALL_PIONEER {
                     PIONEER
                 } else if self
@@ -819,7 +842,8 @@ mod tests {
             set_profile(w, "builtins");
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            for id in [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS, INSTALL_PIONEER, INSTALL_BURAN] {
+            let installs = [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS, INSTALL_PIONEER, INSTALL_BURAN, INSTALL_MISSION];
+            for id in installs {
                 assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
             }
             assert!(w.modules.running.is_none());
@@ -829,7 +853,10 @@ mod tests {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == ORBIT && title == "Voyager · API"));
             assert!(matches!(&actions[1], MenuAction::Command {id, title, ..} if id == RELAY && title == "Apollo · Git"));
-            assert_eq!(actions.len(), if orbit_key().is_some() { 7 } else { 3 });
+            // Installing a built-in replaces its catalog row. The last row
+            // always opens the manager, including in a build without a key.
+            let expected = if orbit_key().is_some() { installs.len() } else { 2 };
+            assert_eq!(actions.len(), expected + 1);
             w.run_module_menu_item(1, true, window, cx);
             assert_eq!(w.modules.pinned, [1]);
             assert!(w.modules.running.is_none(), "Pinning never runs module code");
@@ -876,6 +903,28 @@ mod tests {
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == BURAN && title == "Buran · Docker"));
             assert!(!w.offers_buran_install());
             assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_BURAN)));
+            w.run_module_menu_item(0, true, window, cx);
+            assert_eq!(w.modules.pinned, [0]);
+            assert!(w.modules.running.is_none());
+            w.clear_module_profile(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn mission_has_one_builtin_menu_entry_and_an_independent_pin(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "mission");
+            w.replace_modules(
+                vec![super::super::tests::mission(), super::super::tests::pioneer()],
+                window,
+                cx,
+            );
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == MISSION && title == tr("Mission · Tasks", "Mission · Задачи")));
+            assert!(!w.offers_mission_install());
+            assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_MISSION)));
             w.run_module_menu_item(0, true, window, cx);
             assert_eq!(w.modules.pinned, [0]);
             assert!(w.modules.running.is_none());

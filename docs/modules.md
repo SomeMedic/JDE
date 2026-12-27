@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.7 offers Voyager, Apollo, Kepler, Hubble, Pioneer and Buran as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.8 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran and Mission as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -31,7 +31,7 @@ Apollo uses the existing index and working tree. Changes made in the terminal or
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.7 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.8 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -54,6 +54,14 @@ The SSH transport, SFTP client and vendored terminal run in Pioneer. The host br
 [Buran](../modules/buran/README.md) requires a signed catalog and JDE 0.1.7 or later in the 0.1 series on Apple silicon. Open a trusted project, choose **Modules → Install Buran** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
 
 The native navigator and interactive tab share the selected engine, project and service. Use **Overview**, **Containers** and **Dependencies** for status, logs, interactive shells, inspection and statistics. Opening a port launches the requested local URL only after a user action. Changing engines disconnects the shell. VM management is restricted to `jde-buran`. Share the current project explicitly at startup for Compose bind mounts. See [Buran verification](../modules/buran/VERIFICATION.md).
+
+## Mission task tracker
+
+[Mission 0.1.0](../modules/mission/README.md) requires JDE 0.1.8 or later in the 0.1 series on Apple silicon. Choose **Modules → Install Mission** to download the signed package from the matching JDE release. Review the interactive tab, project read and Git permissions. Grant trust only for a project whose code you trust. The workbench continues to the task tab after approval.
+
+Mission uses the native navigator for project tasks and a single tab for Overview, Board, List and Focus. It works offline. The local Git broker can create a branch at HEAD without switching branches or requiring Apollo. Opening a file uses the editor’s project path checks.
+
+The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `native/crates/jde-module-sdk/src/runtime/workspace.rs`. These require a trusted local project and `read_project`. The host binds one nonsecret JSON document to the profile, module ID, publisher and canonical project directory. First load returns revision 0 with a null value. Pass the last read revision when saving. Treat a conflict as a request to reload and reconcile. No automatic last-writer-wins retry is safe. The SDK chunks up to 8 MiB of compact JSON and the host publishes only a complete, validated document.
 
 ## Use the manager
 
@@ -145,6 +153,7 @@ The example can replace the starter's main function. To exercise prompts without
 | `ctx.progress(percent, message)`, `ctx.check_cancelled()` | Report 0–100 percent and check for cancellation during long computations. |
 | `ctx.prompt(label)`, `ctx.choose(label, items)` | Request non-secret text or a searchable choice. Dismissal returns `None`. A choice is one of the original strings. Up to 100 unique choices and eight prompts per call chain. |
 | `ctx.load(key)`, `ctx.store(key, value)` | Store JSON in the module's private profile namespace. Missing keys return null. Total storage is bounded to 512 KiB. Use a schema version when changing your data format. |
+| `ctx.workspace_load()`, `ctx.workspace_save(revision, value)` | Read and atomically replace a project-specific JSON document of up to 8 MiB. Requires a trusted local folder and `read_project`. A stale revision fails with `conflict`. |
 | `ctx.available(module, command)`, `ctx.invoke(module, command, args)` | Discover and invoke another module through the host. A nested result goes to the caller. |
 | `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
 | `ctx.secret_get(key)`, `ctx.secret_store(key, value)`, `ctx.secret_delete(key)` | Access only the active module and publisher's Keychain namespace in this profile. Values are bounded; credentials never pass through a text prompt. |
