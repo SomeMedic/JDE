@@ -3,9 +3,10 @@
 use super::{
     Installed, MANAGE, Workbench,
     manager::{
-        BURAN, HORIZON, MISSION, NEXUS, ORBIT, PIONEER, RELAY, STRATA, install_buran_title,
-        install_horizon_title, install_mission_title, install_nexus_title, install_orbit_title,
-        install_pioneer_title, install_relay_title, install_strata_title, orbit_key,
+        BURAN, CASSINI, HORIZON, MISSION, NEXUS, ORBIT, PIONEER, RELAY, STRATA,
+        install_buran_title, install_cassini_title, install_horizon_title, install_mission_title,
+        install_nexus_title, install_orbit_title, install_pioneer_title, install_relay_title,
+        install_strata_title, orbit_key,
     },
     tr,
 };
@@ -41,6 +42,7 @@ const INSTALL_PIONEER: &str = "jde.modules.installPioneer";
 const INSTALL_BURAN: &str = "jde.modules.installBuran";
 const INSTALL_MISSION: &str = "jde.modules.installMission";
 const INSTALL_HORIZON: &str = "jde.modules.installHorizon";
+const INSTALL_CASSINI: &str = "jde.modules.installCassini";
 
 fn title() -> &'static str {
     tr("Modules", "Модули")
@@ -52,7 +54,7 @@ pub(super) fn is_orbit(module: &Installed) -> bool {
 }
 
 pub(super) fn is_builtin(module: &Installed) -> bool {
-    if module.manifest.id == HORIZON {
+    if matches!(module.manifest.id.as_str(), HORIZON | CASSINI) {
         return super::manager::can_open_builtin(&module.manifest, &module.public_key, orbit_key());
     }
     matches!(
@@ -78,6 +80,8 @@ fn label(module: &Installed) -> &str {
         tr("Mission · Tasks", "Mission · Задачи")
     } else if module.manifest.id == HORIZON && is_builtin(module) {
         tr("Horizon · Browser", "Horizon · Браузер")
+    } else if module.manifest.id == CASSINI && is_builtin(module) {
+        tr("Cassini · Documents", "Cassini · Документы")
     } else {
         module.manifest.name.get(crate::nls::is_russian())
     }
@@ -322,6 +326,9 @@ impl Workbench {
             HORIZON => Some(include_bytes!(
                 "../../../../../../port/preview/icons/pebble/horizon.svg"
             )),
+            CASSINI => Some(include_bytes!(
+                "../../../../../../port/preview/icons/pebble/cassini.svg"
+            )),
             _ => None,
         };
         if let Some(glyph) = glyph {
@@ -460,6 +467,15 @@ impl Workbench {
                 alt: None,
             });
         }
+        if self.offers_cassini_install() {
+            actions.push(MenuAction::Command {
+                id: INSTALL_CASSINI.into(),
+                title: install_cassini_title().into(),
+                enabled: true,
+                checked: false,
+                alt: None,
+            });
+        }
         actions.push(MenuAction::Command {
             id: MANAGE.into(),
             title: tr("Manage Modules", "Управление модулями").into(),
@@ -545,6 +561,11 @@ impl Workbench {
         if id == INSTALL_HORIZON {
             self.hide_context_menu(window, cx);
             self.install_horizon(window, cx);
+            return;
+        }
+        if id == INSTALL_CASSINI {
+            self.hide_context_menu(window, cx);
+            self.install_cassini(window, cx);
             return;
         }
         let index = self
@@ -707,6 +728,7 @@ impl Workbench {
                 | INSTALL_BURAN
                 | INSTALL_MISSION
                 | INSTALL_HORIZON
+                | INSTALL_CASSINI
         );
         let icon = if manage {
             self.icon("package", 18., 16., color).into_any_element()
@@ -726,6 +748,8 @@ impl Workbench {
                     MISSION
                 } else if id == INSTALL_HORIZON {
                     HORIZON
+                } else if id == INSTALL_CASSINI {
+                    CASSINI
                 } else if id == INSTALL_PIONEER {
                     PIONEER
                 } else if self
@@ -868,7 +892,7 @@ mod tests {
             set_profile(w, "builtins");
             w.show_module_menu(window, cx);
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
-            let installs = [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS, INSTALL_PIONEER, INSTALL_BURAN, INSTALL_MISSION, INSTALL_HORIZON];
+            let installs = [INSTALL_ORBIT, INSTALL_RELAY, INSTALL_STRATA, INSTALL_NEXUS, INSTALL_PIONEER, INSTALL_BURAN, INSTALL_MISSION, INSTALL_HORIZON, INSTALL_CASSINI];
             for id in installs {
                 assert_eq!(actions.iter().any(|action| matches!(action, MenuAction::Command {id: candidate, ..} if candidate == id)), orbit_key().is_some());
             }
@@ -973,6 +997,28 @@ mod tests {
             assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == HORIZON && title == tr("Horizon · Browser", "Horizon · Браузер")));
             assert!(!w.offers_horizon_install());
             assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_HORIZON)));
+            w.run_module_menu_item(0, true, window, cx);
+            assert_eq!(w.modules.pinned, [0]);
+            assert!(w.modules.running.is_none());
+            w.clear_module_profile(window, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn cassini_has_one_builtin_menu_entry_and_an_independent_pin(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update_in(cx, |w, window, cx| {
+            set_profile(w, "cassini");
+            w.replace_modules(
+                vec![super::super::tests::cassini(), super::super::tests::pioneer()],
+                window,
+                cx,
+            );
+            w.show_module_menu(window, cx);
+            let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
+            assert!(matches!(&actions[0], MenuAction::Command {id, title, ..} if id == CASSINI && title == tr("Cassini · Documents", "Cassini · Документы")));
+            assert!(!w.offers_cassini_install());
+            assert!(!actions.iter().any(|action| matches!(action, MenuAction::Command {id,..} if id == INSTALL_CASSINI)));
             w.run_module_menu_item(0, true, window, cx);
             assert_eq!(w.modules.pinned, [0]);
             assert!(w.modules.running.is_none());

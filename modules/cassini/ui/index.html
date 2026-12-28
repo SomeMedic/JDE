@@ -1,0 +1,29 @@
+<!doctype html><html><head><!--CSP-->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JDE Cassini</title>
+<style>/*CSS*/</style></head>
+<body>
+<template id="folio"><!--FOLIO--></template>
+<section id="home" hidden>
+  <div id="library">
+    <header><span id="brand"></span><div><h1>Cassini</h1><div id="location"></div></div><button id="refresh" data-action="refresh"></button></header>
+    <div id="filterLine"><span id="lens"></span><input type="search" id="filter" spellcheck="false"></div>
+    <div id="recent"></div><div id="directory"></div>
+    <div id="files"></div><div id="empty"></div>
+  </div>
+</section>
+<section id="reader" hidden>
+  <nav id="tools"></nav>
+  <div id="find" hidden>
+    <input id="query" type="search" maxlength="128" spellcheck="false" autocomplete="off">
+    <span id="matches" role="status"></span>
+    <button data-action="prevHit"></button><button data-action="nextHit"></button><button data-action="closeFind"></button>
+  </div>
+  <div id="viewport" tabindex="0"><div id="stage"></div></div>
+  <button data-action="prev" class="edge left"></button><button data-action="next" class="edge right"></button>
+  <div id="popup" hidden></div>
+</section>
+<div id="busy" hidden role="status"></div>
+<div id="notice" role="status" hidden><span></span><button data-action="dismiss"></button></div>
+<div id="measure" aria-hidden="true"></div>
+<script nonce="JDE_NONCE">/*JS*/</script></body></html>

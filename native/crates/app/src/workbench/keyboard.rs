@@ -60,6 +60,16 @@ impl Default for Keybindings {
 }
 
 impl Workbench {
+    /// A registered command can also arrive from extension RPC or a command link.
+    /// Only a direct Explorer keybinding carries a gesture to open a native module.
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(super) fn dispatching_explorer_open(&self, window: &Window) -> bool {
+        self.explorer.focus.is_focused(window) && matches!(
+            self.keybindings.dispatching.as_deref(),
+            Some("list.select" | "list.selectAndPreserveFocus" | "explorer.openAndPassFocus" | "filesExplorer.openFilePreserveFocus")
+        )
+    }
+
     /// Sets the default and user keybindings.
     pub fn load_keybindings(&mut self, defaults: Vec<Item>, user_file: PathBuf) {
         self.keybindings.user_file = Some(user_file.clone());

@@ -39,6 +39,8 @@ const MISSION_INDEX: &str = "JDE-Mission.jdemod.json";
 const MISSION_FILE: &str = "JDE-Mission.jdemod";
 const HORIZON_INDEX: &str = "JDE-Horizon.jdemod.json";
 const HORIZON_FILE: &str = "JDE-Horizon.jdemod";
+const CASSINI_INDEX: &str = "JDE-Cassini.jdemod.json";
+const CASSINI_FILE: &str = "JDE-Cassini.jdemod";
 
 // Module IDs and publisher pins survive a change of public package name.
 // An index must still reference the exact filename for its own generation.
@@ -88,6 +90,11 @@ const RELEASE_MODULES: &[ReleaseModule] = &[
         id: "jde.horizon",
         original: (HORIZON_INDEX, HORIZON_FILE),
         current: (HORIZON_INDEX, HORIZON_FILE),
+    },
+    ReleaseModule {
+        id: "jde.cassini",
+        original: (CASSINI_INDEX, CASSINI_FILE),
+        current: (CASSINI_INDEX, CASSINI_FILE),
     },
 ];
 
@@ -668,6 +675,15 @@ impl crate::Manager {
         self.data_release(jde_version, key, cancel, HORIZON_INDEX)
     }
 
+    pub fn cassini_release(
+        &self,
+        jde_version: &str,
+        key: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Entry, String> {
+        self.data_release(jde_version, key, cancel, CASSINI_INDEX)
+    }
+
     fn data_release(
         &self,
         jde_version: &str,
@@ -706,6 +722,10 @@ impl crate::Manager {
 
     pub fn follow_horizon_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
         self.follow_data_release(jde_version, key, HORIZON_INDEX)
+    }
+
+    pub fn follow_cassini_release(&self, jde_version: &str, key: &str) -> Result<(), String> {
+        self.follow_data_release(jde_version, key, CASSINI_INDEX)
     }
 
     fn follow_data_release(

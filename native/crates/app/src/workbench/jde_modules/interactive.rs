@@ -2,7 +2,7 @@
 //! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
 use super::{
     Event, Workbench,
-    manager::{BURAN, HORIZON, MISSION, NEXUS, PIONEER, STRATA},
+    manager::{BURAN, CASSINI, HORIZON, MISSION, NEXUS, PIONEER, STRATA},
     review, tr,
 };
 use ::jde_modules::{Permission, ViewInput, broker};
@@ -61,6 +61,7 @@ impl Workbench {
                         closed: false,
                         navigator: None,
                     });
+                    self.flush_cassini_open(handle);
                     if let Some(key) = self
                         .modules
                         .running
@@ -126,6 +127,12 @@ impl Workbench {
         let cancel = Arc::clone(&job.cancel);
         let action = message["action"].as_str().unwrap_or_default();
         match action {
+            "cassini_mode" if module == CASSINI => self.cassini_mode(&message, window, cx),
+            "cassini_navigator" if module == CASSINI => self.receive_module_tree(message, cx),
+            "cassini_show_files" if module == CASSINI => {
+                self.module_show_files(CASSINI, window, cx)
+            }
+            "cassini_mode" | "cassini_navigator" | "cassini_show_files" => {}
             "horizon_browser" | "horizon_split" if module == HORIZON => {
                 self.horizon_action(&message, window, cx);
             }

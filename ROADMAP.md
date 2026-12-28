@@ -6,7 +6,7 @@
 
 ## Where we are today
 
-**[JDE 0.1.9, build 15](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
+**[JDE 0.1.10, build 16](CHANGELOG.md) is the current stable release for Macs with Apple silicon.** The main build includes the workbench, built-in pages, an extension marketplace with 34 curated collections, five themes, configurable fonts, and an interface in English and Russian. JDE uses the main JDE profile. [Preview](port/preview/README.md) keeps its profile separate. The [architecture guide](ARCHITECTURE.md) describes the current implementation.
 
 We’re testing [installation from a disk image, offline startup, manual updates, and rollback](docs/JDE-beta.md). The goal is to open a local project, edit code, run a test, review changes in Git, and pick up where you left off after restarting JDE. The [37 workflow checks](docs/JDE.md#37-workflow-checks) cover these scenarios and document their limitations. We’ve deferred Developer ID signing, Apple notarization, testing on a second Mac, and the Windows build.
 
@@ -23,7 +23,7 @@ Since 0.1.5, JDE has used [new module names](docs/modules.md#updating-existing-m
 | 1. Stabilization | Test how the editor, terminal, Git, debugger, and extensions work together in JDE. Measure editing latency in large files separately. | Reproduce a typical workday. Check typing, undo, session recovery, and saving when changes conflict. Compare behavior with and without the relevant SDKs installed. |
 | 2. JDE identity | The main build uses the JDE application name, the `jde` command, the `~/.jde` profile, and its own product version. | Check names in Finder, the UI, the CLI, and error reports. Verify that upgrades and rollbacks preserve the profile, projects, and extensions. |
 | 4. Modules and SDK | JDE includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
-| 6–11. Optional tools | Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, [Mission](#mission) and [Horizon](#horizon--browser) are available. Document viewing remains in phase 11. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
+| 6–11. Optional tools | Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, [Mission](#mission), [Horizon](#horizon--browser) and [Cassini](#cassini--document-viewer) are available. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
 | 8. Vesper AI, deferred | Keep the agent planned for later, without a new target date. | Resume with provider integration, context review, proposed edits, permission controls and cancellation checks. |
 | 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
 | 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
@@ -102,7 +102,7 @@ Users will choose languages and extensions separately. Enabling AI, signing in t
 
 ### Phase 7. JDE Git · Apollo
 
-**[Apollo 0.1.1](modules/relay/README.md) is an optional module for JDE 0.1.9.** The compact interface keeps the project tree in JDE, details on the left and changes with the commit draft on the right, with one-pane navigation in narrow windows. It covers repository setup, branches, partial commits, history editing, conflicts, stashes, tags and pull requests. The built-in Git tools and the module use the same index and working tree. Disposable-repository, signed executable, localization and browser interaction checks cover the implemented paths; [operating limits](modules/relay/README.md#operating-limits) and live hosting/account validation remain explicit. Full GitHub Desktop parity is a continuing goal.
+**[Apollo 0.1.1](modules/relay/README.md) is an optional module for JDE 0.1.10.** The compact interface keeps the project tree in JDE, details on the left and changes with the commit draft on the right, with one-pane navigation in narrow windows. It covers repository setup, branches, partial commits, history editing, conflicts, stashes, tags and pull requests. The built-in Git tools and the module use the same index and working tree. Disposable-repository, signed executable, localization and browser interaction checks cover the implemented paths; [operating limits](modules/relay/README.md#operating-limits) and live hosting/account validation remain explicit. Full GitHub Desktop parity is a continuing goal.
 
 **Acceptance test.** Create a branch from a task or by hand, split changes into two commits, resolve a conflict, push the branch, and open a pull request. Disable the module with work still in progress and continue using the built-in tools.
 
@@ -120,7 +120,7 @@ The SQL and NoSQL modules will share components for choosing connections, storin
 
 #### Kepler SQL workspace
 
-**[Kepler 0.1.1](modules/strata/README.md) is an optional module for JDE 0.1.9.** The approved interface is **Navigator**, concept 1, in its entirety: the shared database explorer on the left, SQL above and results below, integrated into the JDE workbench.
+**[Kepler 0.1.1](modules/strata/README.md) is an optional module for JDE 0.1.10.** The approved interface is **Navigator**, concept 1, in its entirety: the shared database explorer on the left, SQL above and results below, integrated into the JDE workbench.
 
 **Approved connection design.** One modal over the Navigator workbench covers database engine selection, connection parameters, SSH/TLS, and connection testing. The approved set includes successful testing and recovery from a TLS certificate hostname mismatch, with separate save-only and save-and-connect actions.
 
@@ -136,7 +136,7 @@ The SQL and NoSQL modules will share components for choosing connections, storin
 
 #### Hubble NoSQL workspace
 
-**[Hubble 0.1.2](modules/nexus/README.md) is an optional module for JDE 0.1.9.** Its MongoDB and Redis navigator shares the primary sidebar with the file explorer. The [verification guide](modules/nexus/VERIFICATION.md) covers the standalone module and its JDE integration. The signed release package is a separate download.
+**[Hubble 0.1.2](modules/nexus/README.md) is an optional module for JDE 0.1.10.** Its MongoDB and Redis navigator shares the primary sidebar with the file explorer. The [verification guide](modules/nexus/VERIFICATION.md) covers the standalone module and its JDE integration. The signed release package is a separate download.
 
 The [Hubble mark](port/preview/icons/pebble/nexus.svg) uses the same theme tint as the other modules in the sidebar and editor tabs.
 
@@ -170,7 +170,7 @@ The [Hubble mark](port/preview/icons/pebble/nexus.svg) uses the same theme tint 
 
 #### Mission
 
-**Current scope.** [Mission 0.1.0](modules/mission/README.md) is a personal issue tracker for a trusted local project in JDE 0.1.9. Work offline, bring in a Linear export, and link tasks to files, branches and commits. Team collaboration and a hosted service are outside this milestone.
+**Current scope.** [Mission 0.1.0](modules/mission/README.md) is a personal issue tracker for a trusted local project in JDE 0.1.10. Work offline, bring in a Linear export, and link tasks to files, branches and commits. Team collaboration and a hosted service are outside this milestone.
 
 **Approved layout.** The workbench owns a single navigator. Overview opens Mission Control with a sprint goal, progress, daily agenda and remaining work. Board and List share filters and selection context. Focus opens the task with a checklist, dependencies, comments and code alongside it when the editor has room.
 
@@ -184,13 +184,17 @@ The [Hubble mark](port/preview/icons/pebble/nexus.svg) uses the same theme tint 
 
 **Approved layout.** Panorama keeps browser tabs, servers and the library in the shared sidebar. Side by Side puts the running page next to the project editor. Inspector pairs desktop and phone previews with the DOM tree, styles, console, storage and network timeline. All three modes use the same project session.
 
-[Horizon 0.1.0](modules/horizon/README.md) is available as a separate download in JDE 0.1.9. It uses WebKit on macOS with separate browsing data for each project. A signed local interface controls guest views that have no workbench bridge. The [verification guide](modules/horizon/VERIFICATION.md) covers the package, native UI and local browser tests. The inspector shows page-level timings and storage keys. Full Web Inspector protocol support remains outside this milestone.
+[Horizon 0.1.0](modules/horizon/README.md) is available as a separate download in JDE 0.1.10. It uses WebKit on macOS with separate browsing data for each project. A signed local interface controls guest views that have no workbench bridge. The [verification guide](modules/horizon/VERIFICATION.md) covers the package, native UI and local browser tests. The inspector shows page-level timings and storage keys. Full Web Inspector protocol support remains outside this milestone.
 
 **Acceptance test.** Open a local site alongside the code, inspect a request and a console error, navigate to the project file, and verify the fix. Confirm that the sign-in session stays in the first profile.
 
-#### JDE Documents
+#### Cassini · Document viewer
 
-**Inspired by native document viewers.** Users will be able to read PDF, DOC, DOCX, and ODT files in the workspace, search and copy text, navigate pages, and zoom. The viewer must never run macros and should warn users when support for a format is incomplete.
+**Approved identity.** Cassini uses the [Folio mark](port/preview/icons/pebble/cassini.svg) (concept 01). Two open pages frame a four-pointed star. The mark inherits the theme color in the shared sidebar, module menu and editor tabs.
+
+**Approved layout.** Use Atlas as the default, with page thumbnails, outline, bookmarks and search in the shared JDE sidebar. Spread puts the controls below the book and shows a single cover followed by facing pages. Side by Side keeps source code in the left editor group and the document in the right one.
+
+[Cassini 0.1.0](modules/cassini/README.md) is available separately in JDE 0.1.10. It opens PDF, DOC, DOCX and ODT files through a document-only permission. Search, selection, zoom and reading position work locally. Office documents use a paginated preview with a fidelity notice. The module ignores macros, embedded programs and remote resources. See the [verification guide](modules/cassini/VERIFICATION.md).
 
 **Acceptance test.** Open a document in each format containing Cyrillic text, tables, and images. Find a passage and return to it after restarting JDE. Verify that the original files remain unchanged and test how the viewer handles a damaged document.
 

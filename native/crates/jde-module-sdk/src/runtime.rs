@@ -196,7 +196,9 @@ impl Context<'_> {
 
     /// Browse the trusted project or transfer binary data in chunks of at most 64 KiB.
     /// All operations take a relative `path`. Use an empty path to list the root.
-    /// `list` and `read` require project_upload. `mkdir`, `write` and `cancel` require
+    /// `list` and `read` require project_upload or read_documents. The latter only
+    /// lists folders and documents and reads PDF, DOC, DOCX or ODT (up to 64 MiB).
+    /// `mkdir`, `write` and `cancel` require
     /// project_download. Reads take a byte offset and return {data, size, eof}. Writes
     /// take {offset, data, last}, with standard padded Base64 and sequential offsets.
     /// The final chunk creates a new file, never overwriting an existing destination.

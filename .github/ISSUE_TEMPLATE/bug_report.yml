@@ -41,9 +41,9 @@ body:
       description: Find the version in About JDE.
       options:
         # release-options:start
-        - "0.1.9 - latest"
+        - "0.1.10 - latest"
+        - "0.1.9"
         - "0.1.8"
-        - "0.1.7"
         # release-options:end
         - Other / not listed
     validations:

@@ -1,5 +1,13 @@
 # JDE changelog
 
+## 0.1.10 · build 16
+
+**[Cassini 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.10/modules/cassini/README.md)** brings a read-only document viewer to JDE on Apple silicon. In a trusted local project, choose **Modules → Install Cassini** and review the permission to read PDF, DOC, DOCX and ODT files up to 64 MiB each.
+
+Read a document beside your code, switch to a two-page spread or jump to a page from the sidebar. Search the text, add bookmarks and resume reading when you return to the project. Cassini processes documents locally. Office previews may differ from the original layout.
+
+Back up `~/.jde` before replacing JDE. The app uses ad hoc signing and lacks Apple notarization.
+
 ## 0.1.9 · build 15
 
 **[Horizon 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.9/modules/horizon/README.md)** adds an optional WebKit browser for Apple silicon Macs. Choose **Modules → Install Horizon** in a trusted project. Open a site in Panorama or move it beside the editor to check your changes as you work.

@@ -2445,6 +2445,8 @@ impl Workbench {
                             true if mode.expand_on_double_click && !double_click => {}
                             true => tree.toggle(&path),
                             false if mode.open_on_double_click && !double_click => {}
+                            #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+                            false if workbench.try_open_cassini_document(&path, window, cx) => {}
                             false => workbench.open_explorer_file(path.clone(), double_click, window, cx),
                         }
                     }))

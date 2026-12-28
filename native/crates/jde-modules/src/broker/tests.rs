@@ -638,3 +638,42 @@ fn project_io_does_not_follow_replaced_project_or_staging_directories() {
     assert!(tmp.path().join("original/inside").is_dir());
     assert!(!root.join("inside").exists());
 }
+
+#[test]
+fn document_reader_only_sees_folders_and_document_files() {
+    let (_tmp, root, project) = fixture();
+    let cancel = AtomicBool::new(false);
+    let permissions = &[Permission::ReadDocuments];
+    fs::create_dir(project.join("docs")).unwrap();
+    fs::write(project.join("src.rs"), "private").unwrap();
+    fs::write(project.join("plan.PdF"), "%PDF-").unwrap();
+    fs::write(project.join("plan.pdf.bak"), "private").unwrap();
+    symlink(project.join("src.rs"), project.join("fake.pdf")).unwrap();
+    let mut io = ProjectIo::new(&root, Some(&project), true, permissions);
+    let rows = io.handle("list", json!({"path":""}), &cancel).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    for name in ["plan.PdF", "docs"] {
+        assert!(rows.as_array().unwrap().iter().any(|r| r["name"] == name));
+    }
+    let read = |path: &str| json!({"path":path,"offset":0});
+    assert_eq!(
+        io.handle("read", read("plan.PdF"), &cancel).unwrap()["size"],
+        5
+    );
+    for path in ["src.rs", "fake.pdf", "plan.pdf.bak", "../plan.PdF"] {
+        assert!(io.handle("read", read(path), &cancel).is_err());
+    }
+    for op in ["write", "mkdir", "cancel"] {
+        assert_eq!(
+            io.handle(op, read("plan.PdF"), &cancel).unwrap_err(),
+            DENIED
+        );
+    }
+    fs::File::create(project.join("large.doc"))
+        .unwrap()
+        .set_len(64 * 1024 * 1024 + 1)
+        .unwrap();
+    assert!(io.handle("read", read("large.doc"), &cancel).is_err());
+    let mut blocked = ProjectIo::new(&root, Some(&project), false, permissions);
+    assert!(blocked.handle("read", read("plan.PdF"), &cancel).is_err());
+}

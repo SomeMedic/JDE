@@ -430,14 +430,21 @@ fn relay_catalog_rejects_another_modules_identity_filename_or_entry_point() {
 fn current_host_supports_every_bundled_catalog_manifest() {
     let root = tempfile::tempdir().unwrap();
     let manager = crate::Manager::new(root.path().to_owned(), env!("CARGO_PKG_VERSION").into());
-    for json in [
+    let manifests = [
         include_str!("../../../../../modules/orbit/module.json"),
         include_str!("../../../../../modules/relay/module.json"),
         include_str!("../../../../../modules/strata/module.json"),
         include_str!("../../../../../modules/nexus/module.json"),
         include_str!("../../../../../modules/pioneer/module.json"),
-    ] {
+        include_str!("../../../../../modules/buran/module.json"),
+        include_str!("../../../../../modules/mission/module.json"),
+        include_str!("../../../../../modules/horizon/module.json"),
+        include_str!("../../../../../modules/cassini/module.json"),
+    ];
+    assert_eq!(manifests.len(), RELEASE_MODULES.len());
+    for (json, release) in manifests.into_iter().zip(RELEASE_MODULES) {
         let mut manifest: Manifest = serde_json::from_str(json).unwrap();
+        assert_eq!(manifest.id, release.id);
         manifest.os = std::env::consts::OS.into();
         manifest.arch = std::env::consts::ARCH.into();
         assert!(manager.store.supports(&manifest), "{}", manifest.id);
@@ -664,6 +671,62 @@ fn horizon_catalog_pins_package_identity_grants_and_subscription() {
     assert_eq!(read_pins(&f.root).unwrap().get(&next), Some(&f.public));
     manager.remove_catalog(&next).unwrap();
     manager.follow_horizon_release("0.1.11", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
+fn cassini_catalog_pins_package_identity_grants_and_subscription() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
+    let initial = manager.sources().unwrap();
+    manager.follow_cassini_release("0.1.10", &f.public).unwrap();
+    assert!(
+        manager
+            .cassini_release("0.1.10", &f.public, &CANCEL)
+            .is_err()
+    );
+    assert_eq!(manager.sources().unwrap(), initial);
+    let source = pin_release(&f.root, "0.1.10", &f.public, true, CASSINI_INDEX).unwrap();
+    assert_eq!(source, format!("{RELEASES}0.1.10/JDE-Cassini.jdemod.json"));
+    let mut manifest: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/cassini/module.json")).unwrap();
+    manifest.os = std::env::consts::OS.into();
+    manifest.arch = std::env::consts::ARCH.into();
+    assert!(manager.store.supports(&manifest));
+    assert!(
+        !crate::Manager::new(f.root.clone(), "0.1.9".into())
+            .store
+            .supports(&manifest)
+    );
+    assert_eq!(manifest.id, "jde.cassini");
+    assert_eq!(manifest.commands.len(), 1);
+    assert_eq!(manifest.commands[0].id, "open");
+    assert_eq!(manifest.commands[0].surface, crate::Surface::Tab);
+    assert_eq!(
+        manifest.permissions,
+        vec![
+            crate::Permission::Interactive,
+            crate::Permission::ReadDocuments
+        ]
+    );
+    let parse = |manifest: &Manifest, filename| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(
+        parse(&manifest, CASSINI_FILE).unwrap()[0].manifest,
+        manifest
+    );
+    assert!(parse(&manifest, HORIZON_FILE).is_err());
+    manifest.id = "jde.horizon".into();
+    assert!(parse(&manifest, CASSINI_FILE).is_err());
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_cassini_release("0.1.11", &other).is_err());
+    manager.follow_cassini_release("0.1.11", &f.public).unwrap();
+    let next = source.replace("v0.1.10/", "v0.1.11/");
+    assert_eq!(read_pins(&f.root).unwrap().get(&next), Some(&f.public));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_cassini_release("0.1.12", &f.public).unwrap();
     assert_eq!(manager.sources().unwrap(), initial);
 }
 

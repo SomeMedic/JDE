@@ -5,7 +5,7 @@ use serde_json::json;
 
 const HTML: &str = "<!DOCTYPE html><html><head><!--CSP--></head><body><script nonce=\"JDE_NONCE\">acquireVsCodeApi()</script></body></html>";
 
-fn attach(
+pub(super) fn attach(
     w: &mut Workbench,
     module: &str,
     window: &mut Window,
@@ -43,7 +43,7 @@ fn attach(
     (cancel, handle)
 }
 
-fn queued(w: &Workbench, handle: &str) -> Vec<Value> {
+pub(super) fn queued(w: &Workbench, handle: &str) -> Vec<Value> {
     w.webview_panels
         .panels
         .iter()
@@ -987,5 +987,109 @@ fn horizon_routes_tab_and_inspector_actions_and_opens_source_in_the_existing_spl
         w.module_panel_event(json!({"action":"horizon_split"}), window, cx);
         assert_eq!(w.groups_in_grid_order().len(), 1);
         assert!(w.nexus_tree_selected());
+    });
+}
+
+#[gpui::test]
+fn cassini_uses_native_pages_and_restores_its_own_split(app: &mut gpui::TestAppContext) {
+    let root = std::path::Path::new(env!("VSCODE_SRC"))
+        .join("extensions/theme-defaults")
+        .canonicalize()
+        .unwrap();
+    let (w, cx) = open(Some(root.clone()), &stores(), app);
+    let panel = w.update_in(cx, |w, window, cx| {
+        w.replace_modules(vec![tests::cassini()], window, cx);
+        w.open_file(root.join("package.json"), true, window, cx);
+        let (_, panel) = attach(w, manager::CASSINI, window, cx);
+        w.modules.running.as_mut().unwrap().project = Some(root.clone());
+        assert_eq!(w.module_tree_capability(), Some("cassiniNavigator"));
+        let mut snapshot = json!({
+            "action":"cassini_navigator", "revision":4, "title":"Atlas.pdf",
+            "section":"pages", "pages":3, "page":1, "rows":[
+                {"kind":"page", "label":"Page 1", "level":0, "count":1, "selected":true},
+                {"kind":"page", "label":"Page 2", "level":0, "count":2, "live":true},
+                {"kind":"page", "label":"Page 3", "level":0, "count":3}
+            ]
+        });
+        w.module_panel_event(snapshot.clone(), window, cx);
+        snapshot["title"] = json!("older.pdf");
+        snapshot["revision"] = json!(3);
+        w.module_panel_event(snapshot.clone(), window, cx);
+        snapshot["revision"] = json!(5);
+        snapshot["rows"][0]["thumbnail"] = json!("<svg/>");
+        w.module_panel_event(snapshot, window, cx);
+        assert_eq!(w.webview_panel_mut(&panel).unwrap().title, "Atlas.pdf");
+        assert_eq!(w.module_connection_status().unwrap().1, "Cassini");
+        panel
+    });
+    cx.run_until_parked();
+    let left = cx.debug_bounds("cassini-item-0").unwrap();
+    let right = cx.debug_bounds("cassini-item-1").unwrap();
+    assert!(right.left() >= left.right());
+    assert_eq!(left.top(), right.top());
+    for key in [
+        "cassini-item-1",
+        "cassini-outline",
+        "cassini-bookmarks",
+        "cassini-search",
+        "cassini-documents",
+    ] {
+        let b = cx.debug_bounds(key).unwrap();
+        cx.simulate_click(b.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+    w.update_in(cx, |w, window, cx| {
+        let sent = queued(w, &panel);
+        assert_eq!(sent.len(), 5);
+        assert!(
+            sent.iter()
+                .all(|m| m["kind"] == "cassini_navigation" && m["revision"] == 4)
+        );
+        assert_eq!(sent[0]["row"], 1);
+        assert_eq!(sent[1]["tool"], "outline");
+        assert_eq!(sent[2]["tool"], "bookmarks");
+        assert_eq!(sent[3]["tool"], "search");
+        assert_eq!(sent[4]["tool"], "files");
+        let command = |mode: &str| json!({"action":"cassini_mode","mode":mode});
+        w.modules.running.as_mut().unwrap().project = Some(root.join("other"));
+        w.module_panel_event(command("split"), window, cx);
+        assert_eq!(w.groups_in_grid_order().len(), 1);
+        w.modules.running.as_mut().unwrap().project = Some(root.clone());
+        for _ in 0..2 {
+            w.module_panel_event(command("spread"), window, cx);
+            assert!(!w.side_bar_visible());
+        }
+        for _ in 0..2 {
+            w.module_panel_event(command("split"), window, cx);
+            assert!(w.side_bar_visible());
+            let groups = w.groups_in_grid_order();
+            assert_eq!(groups.len(), 2);
+            assert_eq!(groups[1], w.editors.id);
+            let (tabs, active) = w.editors.group_tabs(groups[0]);
+            assert!(
+                tabs[active.unwrap()]
+                    .document()
+                    .is("file", &root.join("package.json"))
+            );
+        }
+        w.module_panel_event(command("atlas"), window, cx);
+        assert_eq!(w.groups_in_grid_order().len(), 1);
+        assert_eq!(w.navigator_view().unwrap().handle, panel);
+        let search = json!({
+            "action":"cassini_navigator", "revision":6, "title":"Atlas.pdf",
+            "section":"search", "pages":3, "query":"Кассини", "rows":[
+                {"kind":"search", "label":"Деление Кассини", "level":0, "count":2, "selected":true}
+            ]
+        });
+        w.module_panel_event(search, window, cx);
+    });
+    cx.run_until_parked();
+    let b = cx.debug_bounds("cassini-item-0").unwrap();
+    cx.simulate_click(b.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    w.read_with(cx, |w, _| {
+        let sent = queued(w, &panel);
+        assert_eq!(sent.last().unwrap()["revision"], 6);
+        assert_eq!(sent.last().unwrap()["row"], 0);
     });
 }

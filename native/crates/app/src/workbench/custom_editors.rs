@@ -234,6 +234,12 @@ impl Workbench {
         (view_type != TEXT_EDITOR_ID).then_some(view_type)
     }
 
+    /// An explicit choice of the text editor takes precedence over optional document viewers too.
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(super) fn has_file_editor_association(&self, path: &Path) -> bool {
+        resource_matcher("file", path).is_some_and(|matches| !self.matching_associations(&matches, false).is_empty())
+    }
+
     /// editorResolverService.ts `resolveEditor` of a diff: the custom editor its modified side opens in by the diff
     /// editor's associations and priorities, None for the text diff editor.
     pub(super) fn custom_diff_editor_for(&self, modified: &Side) -> Option<String> {

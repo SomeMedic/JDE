@@ -19,6 +19,7 @@ use crate::{
     notifications::{Action, Notification, Progress, Run, Severity},
 };
 
+mod cassini_explorer;
 mod errors;
 mod horizon;
 mod interactive;
@@ -51,6 +52,8 @@ pub(super) struct State {
     profile: u64,
     inventory: u64,
     pending_trust: Option<ModuleContext>,
+    // Keep only the most recent Explorer gesture during a cold viewer launch.
+    pending_document: Option<(std::sync::Weak<AtomicBool>, String)>,
     running: Option<Running>,
     view: Option<interactive::View>,
     // Interactive processes remain alive when another module becomes active.
@@ -290,6 +293,7 @@ impl Workbench {
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.modules.profile += 1;
         self.modules.pending_trust = None;
+        self.modules.pending_document = None;
         let sessions: Vec<_> = self
             .modules
             .sessions

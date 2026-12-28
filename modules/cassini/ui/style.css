@@ -1,0 +1,98 @@
+:root {
+  --base:var(--vscode-editor-background,#2b3242);
+  --fg:var(--vscode-editor-foreground,#edf1fc);
+  --sub:var(--vscode-descriptionForeground,#b9c5db);
+  --bar:var(--vscode-sideBar-background,#252c3b);
+  --mint:var(--vscode-focusBorder,#9aefd3);
+  --line:color-mix(in srgb,var(--sub) 18%,var(--base));
+  --hover:color-mix(in srgb,var(--fg) 8%,transparent);
+  --active:color-mix(in srgb,var(--mint) 14%,transparent);
+  --shadow:0 8px 32px #080c1930,0 2px 6px #080c1914;
+  --desk:color-mix(in srgb,#080d18 30%,var(--base));
+  --ui:var(--vscode-font-family,"JDE Halo Sans",system-ui,sans-serif);
+  font:var(--vscode-font-size,15px)/1.36 var(--ui);
+  background:var(--base);color:var(--fg);color-scheme:dark;
+}
+body.vscode-light{--desk:color-mix(in srgb,#7491ac 18%,var(--base));color-scheme:light}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--sub) 35%,transparent) transparent}
+html,body,section{width:100%;height:100%;margin:0;padding:0;overflow:hidden}
+[hidden]{display:none!important}
+body{user-select:none;-webkit-user-select:none}
+input,button{font:inherit;color:inherit;border:0;background:transparent;outline:0}
+input{min-width:0;user-select:text;-webkit-user-select:text}
+button{display:inline-flex;align-items:center;justify-content:center;padding:0 8px;gap:.4rem;min-width:32px;min-height:32px;border-radius:8px;cursor:pointer;transition:background .1s}
+button:disabled{opacity:.35;cursor:default}
+button:enabled:hover,.entry:focus-within{background:var(--hover)}
+button:focus-visible,input:focus-visible,#filterLine:focus-within{outline:1.5px solid var(--mint);outline-offset:-1px}
+button[aria-pressed=true],button[aria-pressed=true]:hover{background:var(--active);color:var(--mint)}
+svg{display:block;flex-shrink:0}
+#home{overflow:auto}
+#library{margin:clamp(24px,9vh,100px) auto 36px;width:min(640px,90%)}
+header,#location,#filterLine,.entry,#directory,.group,#tools,#find,#notice,#busy{display:flex;align-items:center}
+header{gap:16px;margin-bottom:26px}h1{margin:0;font:600 2rem/1.2 "JDE Halo Sans",sans-serif}
+#brand{color:var(--mint)}#brand svg{width:52px;height:52px}
+#location{font-size:.95rem;margin-top:4px;color:var(--sub);overflow-wrap:anywhere}
+#refresh{margin-left:auto}
+#filterLine,#query,#page{background:var(--desk);border-radius:9px}
+#filterLine{gap:10px;padding:0 14px;color:var(--sub);margin-bottom:20px}
+#filter{flex:1;outline:0;height:44px;color:var(--fg)}
+#directory,h2{font:600 1rem var(--ui);gap:4px;margin:20px 0 6px;flex-wrap:wrap}
+#directory button{color:var(--sub);min-width:0;overflow-wrap:anywhere;justify-content:flex-start}
+#directory button:last-child{color:var(--fg)}
+.entry>button:first-child{width:100%;min-width:0;justify-content:flex-start;gap:12px;min-height:46px;text-align:left}
+.entry small{color:var(--sub);margin-left:auto;padding-left:8px;white-space:nowrap}
+.name{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.tag{display:flex;align-items:center;justify-content:center;width:40px;min-width:40px;padding:4px 0;font-size:.7rem;font-weight:650;border-radius:6px;color:var(--mint);background:color-mix(in srgb,currentColor 12%,transparent)}
+.pdf{color:#ff9991}.docx,.doc{color:#94bfff}.odt{color:#c3b1ff}
+.vscode-light .pdf{color:#a13a32}.vscode-light .docx,.vscode-light .doc{color:#305c99}.vscode-light .odt{color:#60479a}
+#empty{padding:22px 6px;line-height:1.7;color:var(--sub)}
+#reader{position:relative;display:flex;flex-direction:column;background:var(--desk);--space:18px}
+#tools{flex-shrink:0;min-height:48px;justify-content:space-between;gap:6px;padding:6px 14px;background:var(--base);flex-wrap:wrap}
+.group{gap:2px;white-space:nowrap}#tools button{color:var(--sub);min-width:30px;padding:0 6px}
+#tools [aria-pressed=true]{color:var(--mint)}
+.sep{height:17px;width:1px;background:var(--line);margin:0 5px}
+#page{height:27px;width:5.6ch;min-width:32px;text-align:center;font-variant-numeric:tabular-nums;border-radius:6px}
+#of{font-size:.91rem;color:var(--sub);margin:0 6px}
+#zoom{font-variant-numeric:tabular-nums;min-width:66px!important}
+.modes{padding:2px;border-radius:9px;background:color-mix(in srgb,var(--desk) 72%,transparent)}
+#find{justify-content:flex-end;gap:4px;padding:6px 14px;background:var(--base);border-top:1px solid var(--line)}
+#find input{flex:1;max-width:340px;height:32px;padding:0 10px}
+#matches{font-size:.85rem;color:var(--sub);padding:0 6px}
+#popup,#notice,.spread #tools{box-shadow:var(--shadow);border:1px solid var(--line);border-radius:14px;background:var(--base)}
+#popup{position:absolute;display:flex;flex-direction:column;z-index:8;padding:6px;min-width:min(208px,94%);max-width:96%;max-height:75%;overflow:auto}
+#popup button{min-height:34px;justify-content:flex-start;flex-shrink:0;text-align:left}
+#viewport{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;outline:none}
+#stage{display:flex;align-items:flex-start;justify-content:center;min-width:100%;min-height:100%;width:max-content;padding:var(--space);margin:auto}
+.paper{position:relative;background:white;box-shadow:var(--shadow);flex:none;overflow:hidden;cursor:text;user-select:text;-webkit-user-select:text;color:#162138;margin-block:auto}
+.paper>img{width:100%;height:100%;display:block;pointer-events:none}
+.paper :is(mark,span)::selection,.paper ::selection{background:#6aa7fa70}
+.layer,.layer span{position:absolute;white-space:pre;line-height:1;transform-origin:0 0;color:transparent}
+.layer{inset:0;font-family:Arial,sans-serif;overflow:hidden;mix-blend-mode:multiply}
+mark{color:inherit;background:rgba(255,205,73,.42);border-radius:2px}
+mark.current{background:#ffb9297a;box-shadow:0 0 0 1px #e19b21}
+/* PDF glyph boxes can overlap. Blend once per layer so their seams stay invisible. */
+.layer mark{background:#ffeab3;border-radius:0;box-shadow:none}
+.layer mark.current{background:#ffde99}
+#measure{position:fixed;top:0;left:-20000px;visibility:hidden;pointer-events:none;contain:layout style}
+.office{position:relative;transform-origin:0 0;background:white;min-height:1123px;padding:78px 76px;white-space:pre-wrap;overflow-wrap:anywhere;color:#172336;font:20px/1.48 Georgia,"Times New Roman",serif;display:flow-root}
+.office p{margin:0 0 12px}.office p,.office h1,.office h2,.office h3,.office h4,.office h5,.office h6{white-space:pre-line}
+.office :is(h1,h2,h3,h4,h5,h6){margin:12px 0 18px;font-family:Georgia,serif;font-weight:600;line-height:1.23}
+.office h1{font-size:36px}.office h2{font-size:29px}.office h3{font-size:24px}
+.office img{display:block;height:auto;max-width:100%;max-height:932px;margin:12px auto;object-fit:contain}
+.office table{border-collapse:collapse;width:100%;table-layout:fixed;margin:12px 0 18px;font:16px/1.4 system-ui,sans-serif;white-space:normal}
+.office td,.office th{padding:8px 10px;border:1px solid #cad3df;vertical-align:top;text-align:left}
+.office th{background:#edf1f8}
+.edge{display:none}.spread .edge{position:absolute;top:calc(50% - 25px);display:flex;border-radius:50%;width:41px;height:41px;background:var(--base);box-shadow:var(--shadow)}
+.edge.left{left:16px}.edge.right{right:16px}
+.spread #stage{padding:18px 64px var(--clearance,74px)}
+.spread #tools{position:absolute;z-index:3;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:98%;min-height:40px;gap:6px;justify-content:center;padding:4px 8px}
+#busy,#notice{position:absolute;left:50%;transform:translateX(-50%);padding:10px 14px;gap:10px;max-width:95%;width:max-content;font-size:.91rem;z-index:11}
+#busy{top:18%;background:var(--base);border-radius:12px;box-shadow:var(--shadow)}
+#busy::before{content:'';width:13px;height:13px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--mint);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#notice{bottom:18px;max-width:min(92%,665px);padding:6px 8px 6px 16px}
+#reader #notice{position:static;transform:none;align-self:center;flex-shrink:0;max-height:30%;overflow:auto;margin:0 0 8px;box-shadow:none}
+#reader.spread #notice{order:-1;margin:8px 0 0}
+@media(max-width:790px){.wide{display:none}#tools,.spread #tools{padding-inline:6px;gap:2px}.sep{margin:0 2px}#reader{--space:12px}}
+@media(max-width:550px){.compactHide{display:none!important}#tools button{min-width:27px;padding:0 4px}#tools,.group{gap:0}#of{margin:0 3px}.spread .edge{width:30px;height:32px}.edge.left{left:5px}.edge.right{right:5px}.spread #stage{padding-inline:40px}#find{padding-inline:5px}.spread #tools{bottom:6px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

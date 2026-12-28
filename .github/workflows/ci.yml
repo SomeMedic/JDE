@@ -96,6 +96,7 @@ jobs:
           "$deny" --manifest-path modules/buran/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/mission/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/horizon/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/cassini/Cargo.toml --locked check advisories
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
@@ -295,44 +296,25 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/horizon jde-horizon --check)
           horizon_version=$(jq -er '.version' ../modules/horizon/module.json)
           grep -Fxq "version = \"$horizon_version\"" "$manifest"
-      - name: Build the default JDE binary
-        if: github.event_name != 'pull_request'
+      - name: Check the optional Cassini workspace independently
         working-directory: native
-        env:
-          JDE_MODULE_PUBLIC_KEY: ${{ vars.JDE_MODULE_PUBLIC_KEY }}
-        run: cargo build --release -p app --locked --features gpui_platform/runtime_shaders
-      - name: Package the default JDE build from source
-        if: github.event_name != 'pull_request'
-        run: |
-          JDE_MAC_RUNTIME="$RUNNER_TEMP/jde-mac-runtime" OUT="$RUNNER_TEMP/JDE.app" bun port/tools/package-app --local
-          codesign --verify --deep --strict "$RUNNER_TEMP/JDE.app"
-          jq -e --arg commit "${GITHUB_SHA}-local" --slurpfile product port/product.json '
-            .commit == $commit and .jdeVersion == $product[0].jdeVersion and .release == $product[0].release
-            and .applicationName == "jde" and .dataFolderName == ".jde"
-            and .jdeUpdateChannel == "manual" and (.updateUrl | not)
-          ' "$RUNNER_TEMP/JDE.app/Contents/Resources/app/product.json"
-      - name: Smoke test the packaged editor
-        if: github.event_name != 'pull_request'
-        run: APP="$RUNNER_TEMP/JDE.app/Contents/MacOS/jde" port/tools/linux/smoke
-      - name: Check editor and extension host crash recovery
-        if: github.event_name != 'pull_request'
-        run: python3 -B port/tools/jde-recovery-check "$RUNNER_TEMP/JDE.app" --report "$RUNNER_TEMP/jde-recovery.json"
-      - name: Verify workflows, recovery and large files in the packaged editor
-        if: github.event_name != 'pull_request'
-        run: python3 -B port/tools/jde-verify "$RUNNER_TEMP/JDE.app" --reports "$RUNNER_TEMP/jde-checks"
-      - name: Create and verify the Apple Silicon disk image
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         run: |
           set -euo pipefail
-          version=$(jq -er '.jdeVersion' port/product.json)
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || exit 1
-          image="JDE-$version-macos-arm64.dmg"
-          python3 -B port/tools/test_jde_mac_image.py
-          mkdir "$RUNNER_TEMP/dist"
-          python3 -B port/tools/jde-mac-image "$RUNNER_TEMP/JDE.app" "$RUNNER_TEMP/dist/$image"
-          cd "$RUNNER_TEMP/dist"
-          shasum -a 256 "$image" > "$image.sha256"
-          shasum -a 256 -c "$image.sha256"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/cassini-target"
+          manifest=../modules/cassini/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/cassini/ui/*.js ../modules/cassini/tests/*.cjs; do node --check "$script"; done
+          node --test ../modules/cassini/tests/*.test.cjs
+          (cd .. && bun port/tools/module-notices.ts modules/cassini jde-cassini --check)
+          cassini_version=$(jq -er '.version' ../modules/cassini/module.json)
+          grep -Fxq "version = \"$cassini_version\"" "$manifest"
+      - name: Build, test and package JDE
+        if: github.event_name != 'pull_request'
+        uses: ./.github/actions/package-macos
+        env:
+          JDE_MODULE_PUBLIC_KEY: ${{ vars.JDE_MODULE_PUBLIC_KEY }}
       - name: Verify the exact Voyager binary for the manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         working-directory: native
@@ -449,6 +431,20 @@ jobs:
           cp "$JDE_HORIZON_BIN" "$RUNNER_TEMP/dist/jde-horizon"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-horizon > jde-horizon.sha256
+      - name: Verify the exact Cassini binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/cassini/Cargo.toml --target-dir "$RUNNER_TEMP/cassini-target"
+          export JDE_CASSINI_BIN="$RUNNER_TEMP/cassini-target/release/jde-cassini"
+          codesign --verify --strict "$JDE_CASSINI_BIN"
+          "$JDE_CASSINI_BIN" --licenses | cmp - ../modules/cassini/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test cassini -- --ignored --exact cassini_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/cassini-package.log"
+          grep -Fqx 'test cassini_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/cassini-package.log"
+          cp "$JDE_CASSINI_BIN" "$RUNNER_TEMP/dist/jde-cassini"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-cassini > jde-cassini.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

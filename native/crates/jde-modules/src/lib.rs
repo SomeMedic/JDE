@@ -2,7 +2,9 @@
 //! The blocking API is for workers. No network, disk or process operations belong in a GPUI render.
 #![forbid(unsafe_code)]
 
+mod document_paths;
 pub use catalog::Entry;
+pub use document_paths::is_document_path;
 pub use jde_module_sdk::{Command, Manifest, Permission, Setting, Surface, Text, valid_id};
 pub use package::Installed;
 use serde_json::Value;

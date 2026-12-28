@@ -102,6 +102,10 @@ fn grant(module: &str, permission: Permission) -> &'static str {
     match permission {
         Permission::ReadProject => tr("Read project files", "Читать файлы проекта"),
         Permission::WriteProject => tr("Write project files", "Изменять файлы проекта"),
+        Permission::ReadDocuments => tr(
+            "List project folders and read PDF, DOC, DOCX and ODT files up to 64 MiB each",
+            "Просматривать папки проекта и читать файлы PDF, DOC, DOCX и ODT до 64 МиБ каждый",
+        ),
         Permission::ProjectUpload => tr(
             "List project folders and read files, including binary files, for upload",
             "Просматривать папки проекта и читать файлы, включая двоичные, для отправки на сервер",
@@ -150,6 +154,7 @@ fn grant(module: &str, permission: Permission) -> &'static str {
 
 fn grant_icon(permission: Permission) -> &'static str {
     match permission {
+        Permission::ReadDocuments => "book",
         Permission::ProjectUpload | Permission::ReadProject | Permission::LocalFiles => "files",
         Permission::WriteProject | Permission::ProjectDownload => "edit",
         Permission::Network | Permission::Outbound => "globe",

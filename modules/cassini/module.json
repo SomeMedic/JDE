@@ -1,0 +1,15 @@
+{
+  "id": "jde.cassini",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.10, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {"en":"Cassini","ru":"Cassini"},
+  "description": {
+    "en": "Read PDF, DOC, DOCX and ODT documents alongside your code. Search text and bookmark pages in this project.",
+    "ru": "Читайте PDF, DOC, DOCX и ODT рядом с кодом. Ищите по тексту и сохраняйте закладки в проекте."
+  },
+  "permissions": ["interactive", "read_documents"],
+  "commands": [{"id":"open","title":{"en":"Open Document Viewer","ru":"Открыть просмотрщик документов"},"surface":"tab"}]
+}

@@ -8,7 +8,7 @@ JDE is an open-source development environment. Edit code, run tasks and tests, w
 
 JDE's core engine, **Vesper**, is written in Rust. **Halo** renders the interface using GPUI. Extensions use the VS Code API and run in a separate Bun process.
 
-**[JDE 0.1.9](https://github.com/SomeMedic/JDE/releases/tag/v0.1.9)** · Stable · build 15 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.9/JDE-0.1.9-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.9/JDE-0.1.9-macos-arm64.dmg.sha256)
+**[JDE 0.1.10](https://github.com/SomeMedic/JDE/releases/tag/v0.1.10)** · Stable · build 16 · Apple silicon Macs · [Download the DMG](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg.sha256)
 
 JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Developer ID signature and Apple notarization, macOS may block the first launch. JDE uses your main `~/.jde` profile. Back it up before replacing the app.
 
@@ -16,9 +16,9 @@ JDE requires macOS 13.0 or later. This build uses ad hoc signing. Without a Deve
 
 [Roadmap](ROADMAP.md) · [Module SDK](docs/modules.md) · [First launch](#first-launch) · [Working with a project](#working-with-a-project) · [Build JDE](#build-jde-on-macos) · [Checks](#checks) · [Contributing](#contributing) · [License](#credits-and-license)
 
-## What’s new in JDE 0.1.9
+## What’s new in JDE 0.1.10
 
-[Horizon 0.1.0](modules/horizon/README.md) brings a WebKit browser into your workspace. Open a trusted folder and choose **Modules → Install Horizon**. Run your development server, open its address beside your code and press **⌥⌘I** to compare desktop and phone layouts. Select an element to inspect its styles or open the matching project file when the page exposes its source path.
+[Cassini 0.1.0](modules/cassini/README.md) lets you read PDF, DOC, DOCX and ODT files beside your code. Open a trusted folder and choose **Modules → Install Cassini**. Use thumbnails and search to find a page, switch to a two-page spread or bookmark a passage for later. Cassini reads files locally and leaves the originals unchanged.
 
 ## Optional tools
 
@@ -26,6 +26,7 @@ If you’re upgrading from 0.1.4, your installed modules keep their IDs and prof
 
 | Module | In JDE 0.1.4 | What you can do |
 | --- | --- | --- |
+| [Cassini](modules/cassini/README.md) | — | Read project documents, search text and bookmark pages beside your code. |
 | [Horizon](modules/horizon/README.md) | — | Browse sites, preview layouts and inspect page activity alongside your code. |
 | [Mission](modules/mission/README.md) | — | Plan sprints, track tasks and link files, branches and commits. |
 | [Buran](modules/buran/README.md) | — | Run a local Docker engine, manage Compose projects and inspect containers. |
@@ -245,6 +246,8 @@ The macOS workbench includes a profile-specific module manager. Open **Manage JD
 
 [Hubble](modules/nexus/README.md) is the optional NoSQL workspace for MongoDB and Redis 7 or later. It requires JDE 0.1.3 or later in the 0.1 series. See the [module guide](docs/modules.md#hubble-nosql-workspace) for permissions and the [verification guide](modules/nexus/VERIFICATION.md) for testing with disposable databases.
 
+[Cassini](modules/cassini/README.md) requires JDE 0.1.10 or later in the 0.1 series. Files can be up to 64 MiB each. Office previews may differ from the original layout. See the [local verification guide](modules/cassini/VERIFICATION.md).
+
 [Horizon](modules/horizon/README.md) requires JDE 0.1.9 or later in the 0.1 series. Browse a site beside its source code, compare phone and desktop layouts, and inspect elements without leaving your project. See the [local verification guide](modules/horizon/VERIFICATION.md) for build and signing steps.
 
 [Mission](modules/mission/README.md) requires JDE 0.1.8 or later in the 0.1 series. Export a JSON backup before moving a project or switching profiles. The [verification guide](modules/mission/VERIFICATION.md) covers local builds and the signed package.
@@ -266,7 +269,7 @@ The [Rust SDK guide](docs/modules.md) walks through building, signing and testin
 
 ## Checks
 
-[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) takes the verified artifacts from one successful run. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission and Horizon. See [Publishing a release](docs/JDE.md#publishing-a-release).
+[CI](.github/workflows/ci.yml) checks the code and builds the Apple silicon disk image from `master`. The [release workflow](.github/workflows/release.yml) uses artifacts from a successful CI run by default. Maintainers can also build the editor and modules in parallel in a direct release. It publishes the DMG, terminal runner, both checksums and signed packages with catalogs for Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission, Horizon and Cassini. See [Publishing a release](docs/JDE.md#publishing-a-release).
 
 Before changing the editor, choose a relevant scenario from the [JDE test guide](docs/JDE.md). You can reproduce the [workbench checks](port/tools/jde-workflows/README.md) and [performance measurements](port/tools/jde-performance/README.md).
 

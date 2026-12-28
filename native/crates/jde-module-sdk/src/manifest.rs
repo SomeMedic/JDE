@@ -22,6 +22,8 @@ impl Text {
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
     ReadProject,
+    /// List project folders and read bounded PDF, DOC, DOCX and ODT files only.
+    ReadDocuments,
     WriteProject,
     /// List project directories and read binary chunks. Separate from UTF-8 grants.
     ProjectUpload,
@@ -51,6 +53,7 @@ impl Permission {
     /// The stable identifier used in the manifest and protocol.
     pub fn id(&self) -> &'static str {
         match self {
+            Self::ReadDocuments => "read_documents",
             Self::ReadProject => "read_project",
             Self::WriteProject => "write_project",
             Self::ProjectUpload => "project_upload",

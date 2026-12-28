@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.9 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission and Horizon as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.10 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission, Horizon and Cassini as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -31,7 +31,7 @@ Apollo uses the existing index and working tree. Changes made in the terminal or
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.9 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.10 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -61,7 +61,13 @@ The native navigator and interactive tab share the selected engine, project and 
 
 Mission uses the native navigator for project tasks and a single tab for Overview, Board, List and Focus. It works offline. The local Git broker can create a branch at HEAD without switching branches or requiring Apollo. Opening a file uses the editor’s project path checks.
 
-The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `native/crates/jde-module-sdk/src/runtime/workspace.rs`. These require a trusted local project and `read_project`. The host binds one nonsecret JSON document to the profile, module ID, publisher and canonical project directory. First load returns revision 0 with a null value. Pass the last read revision when saving. Treat a conflict as a request to reload and reconcile. No automatic last-writer-wins retry is safe. The SDK chunks up to 8 MiB of compact JSON and the host publishes only a complete, validated document.
+The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `native/crates/jde-module-sdk/src/runtime/workspace.rs`. These require a trusted local project with either `read_project` or `read_documents`. The host binds one nonsecret JSON document to the profile, module ID, publisher and canonical project directory. First load returns revision 0 with a null value. Pass the last read revision when saving. Treat a conflict as a request to reload and reconcile. No automatic last-writer-wins retry is safe. The SDK chunks up to 8 MiB of compact JSON and the host publishes only a complete, validated document.
+
+## Cassini document viewer
+
+[Cassini](../modules/cassini/README.md) requires JDE 0.1.10 or later in the 0.1 series. Open a trusted folder and choose **Modules → Install Cassini**. Cassini requests `interactive` and `read_documents`. It receives document bytes from the first trusted local project folder. The native panel supplies the Files switch, navigation, page previews and editor groups.
+
+JDE routes an explicit Explorer open through `native/crates/app/src/workbench/jde_modules/cassini_explorer.rs` (`Workbench::try_open_cassini_document`) when the signed built-in module is enabled. Existing text editors and explicit file associations retain priority. Files outside the project and remote providers keep the normal resolver. The module command also opens a project library. See [verification](../modules/cassini/VERIFICATION.md) for packaging, offline tests and the release checklist.
 
 ## Horizon browser
 
@@ -161,7 +167,7 @@ The example can replace the starter's main function. To exercise prompts without
 | `ctx.progress(percent, message)`, `ctx.check_cancelled()` | Report 0–100 percent and check for cancellation during long computations. |
 | `ctx.prompt(label)`, `ctx.choose(label, items)` | Request non-secret text or a searchable choice. Dismissal returns `None`. A choice is one of the original strings. Up to 100 unique choices and eight prompts per call chain. |
 | `ctx.load(key)`, `ctx.store(key, value)` | Store JSON in the module's private profile namespace. Missing keys return null. Total storage is bounded to 512 KiB. Use a schema version when changing your data format. |
-| `ctx.workspace_load()`, `ctx.workspace_save(revision, value)` | Read and atomically replace a project-specific JSON document of up to 8 MiB. Requires a trusted local folder and `read_project`. A stale revision fails with `conflict`. |
+| `ctx.workspace_load()`, `ctx.workspace_save(revision, value)` | Read and atomically replace a project-specific JSON document of up to 8 MiB. Requires a trusted local folder with either `read_project` or `read_documents`. A stale revision fails with `conflict`. |
 | `ctx.available(module, command)`, `ctx.invoke(module, command, args)` | Discover and invoke another module through the host. A nested result goes to the caller. |
 | `ctx.open_view(html)`, `ctx.post_message(value)` | Open one isolated editor and exchange JSON objects for the lifetime of the tab. |
 | `ctx.secret_get(key)`, `ctx.secret_store(key, value)`, `ctx.secret_delete(key)` | Access only the active module and publisher's Keychain namespace in this profile. Values are bounded; credentials never pass through a text prompt. |
@@ -194,6 +200,7 @@ The broker in `jde-modules/src/broker.rs::handle` uses the first workspace folde
 | --- | --- |
 | `project_upload` | `ctx.project_io("list", args)` lists eligible entries under a trusted project. `read` takes a relative path and offset and returns at most 64 KiB as Base64 along with size and EOF. Read one file at a time, starting at zero. A new read at zero replaces the cursor. A changed file or discontinuous offset returns `conflict`. |
 | `project_download` | `ctx.project_io("mkdir", args)` creates one directory. `write` stages sequential Base64 chunks until `last` publishes a new file. `cancel` drops the pending write. Existing files are never replaced. |
+| `read_documents` | `ctx.project_io("list", args)` lists permitted directories and PDF, DOC, DOCX or ODT files. `ctx.project_io("read", args)` reads these files by relative path and byte offset, up to 64 KiB per request and 64 MiB per file. This permission also allows per-project module state. |
 | `read_project` | `ctx.read(relative_path)` returns UTF-8 text and its SHA-256 digest. The file is the on-disk version. Unsaved editor text is outside this API. |
 | `write_project` | `ctx.write(relative_path, text, expected)` creates a file with `None` or compares a digest from a read with `Some(digest)`. On `conflict`, show the user the difference or read again. Never retry a write blindly. |
 | `interactive` | A trusted, offline tab with the module's own script and an isolated event channel. |

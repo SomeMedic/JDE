@@ -1,8 +1,10 @@
 //! The workbench owns the sidebar and its sash. Signed modules supply
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
+mod cassini;
+
 use super::{
     Workbench,
-    manager::{BURAN, HORIZON, MISSION, NEXUS, PIONEER},
+    manager::{BURAN, CASSINI, HORIZON, MISSION, NEXUS, PIONEER},
     rail, tr,
 };
 use crate::workbench::{
@@ -66,6 +68,9 @@ enum Kind {
     Code,
     Profile,
     Search,
+    Page,
+    Outline,
+    Document,
 }
 
 impl Kind {
@@ -153,15 +158,23 @@ struct Snapshot {
     version: String,
     #[serde(default)]
     read_only: bool,
+    #[serde(skip)]
+    document: Option<Box<cassini::Document>>,
 }
 
 impl Snapshot {
-    fn parse(value: Value, module: &str) -> Option<Self> {
+    fn parse(mut value: Value, module: &str) -> Option<Self> {
         // 32 connections + four branches of 120 entries and their paging controls.
         if value["rows"].as_array()?.len() > 544 {
             return None;
         }
+        let document = if module == CASSINI {
+            Some(Box::new(cassini::Document::parse(&mut value)?))
+        } else {
+            None
+        };
         let mut data: Self = serde_json::from_value(value).ok()?;
+        data.document = document;
         if data.revision == 0
             || !matches!(data.engine, None | Some(Kind::Mongo | Kind::Redis))
             || (module != NEXUS && data.engine.is_some())
@@ -174,6 +187,18 @@ impl Snapshot {
             || data.version.chars().any(char::is_control)
             || data.rows.iter().any(|r| {
                 let allowed = match r.kind {
+                    kind if module == CASSINI => matches!(
+                        kind,
+                        Kind::Page
+                            | Kind::Outline
+                            | Kind::Document
+                            | Kind::Bookmark
+                            | Kind::Search
+                            | Kind::Group
+                            | Kind::More
+                            | Kind::Previous
+                    ),
+                    Kind::Page | Kind::Outline | Kind::Document => false,
                     kind if module == HORIZON => matches!(
                         kind,
                         Kind::Group
@@ -257,12 +282,14 @@ pub(super) struct Navigator {
     pub(super) selected: bool,
     module: &'static str,
     scroll: UniformListScrollHandle,
+    cassini: Option<cassini::Layout>,
 }
 
 impl Navigator {
     fn scope(&self) -> &'static str {
         match self.module {
             BURAN => "buran",
+            CASSINI => "cassini",
             HORIZON => "horizon",
             MISSION => "mission",
             PIONEER => "pioneer",
@@ -295,6 +322,7 @@ impl Workbench {
         let module = match view.module.as_str() {
             PIONEER => PIONEER,
             BURAN => BURAN,
+            CASSINI => CASSINI,
             HORIZON => HORIZON,
             MISSION => MISSION,
             NEXUS => NEXUS,
@@ -311,6 +339,7 @@ impl Workbench {
     pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
         match self.active_tree_module()? {
             BURAN => Some("buranNavigator"),
+            CASSINI => Some("cassiniNavigator"),
             HORIZON => Some("horizonNavigator"),
             MISSION => Some("missionNavigator"),
             PIONEER => Some("pioneerNavigator"),
@@ -322,15 +351,45 @@ impl Workbench {
         let Some(module) = self.active_tree_module() else {
             return;
         };
+        if module == CASSINI
+            && !self.modules.running.as_ref().is_some_and(|job| {
+                job.module.as_deref() == Some(CASSINI)
+                    && job.project.is_some()
+                    && job.project.as_deref() == self.cassini_project()
+            })
+        {
+            return;
+        }
+        if let Some(nav) = self
+            .modules
+            .view
+            .as_ref()
+            .and_then(|view| view.navigator.as_ref())
+            && message["revision"]
+                .as_u64()
+                .is_none_or(|revision| revision <= nav.data.revision)
+        {
+            return;
+        }
         let Some(snapshot) = Snapshot::parse(message, module) else {
             return;
         };
         let Some(view) = self.modules.view.as_mut() else {
             return;
         };
+        let title = snapshot.document.as_ref().map(|doc| doc.title.clone());
         if let Some(nav) = &mut view.navigator {
-            if snapshot.revision <= nav.data.revision {
-                return;
+            if snapshot
+                .document
+                .as_ref()
+                .map(|doc| (doc.section, &doc.title))
+                != nav
+                    .data
+                    .document
+                    .as_ref()
+                    .map(|doc| (doc.section, &doc.title))
+            {
+                nav.scroll = UniformListScrollHandle::new();
             }
             // Follow a jump from a saved query, but leave manual scrolling
             // alone when an unrelated toolbar or document update arrives.
@@ -341,17 +400,42 @@ impl Workbench {
                     .get(index)
                     .is_some_and(|old| old.selected && old.label == snapshot.rows[index].label)
             {
-                nav.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                nav.scroll.scroll_to_item(
+                    snapshot
+                        .document
+                        .as_ref()
+                        .map_or(index, |doc| doc.slot(index)),
+                    ScrollStrategy::Nearest,
+                );
             }
             nav.data = snapshot;
         } else {
+            let scroll = UniformListScrollHandle::new();
+            if let Some(doc) = &snapshot.document
+                && let Some(index) = snapshot.rows.iter().position(|row| row.selected)
+            {
+                scroll.scroll_to_item(doc.slot(index), ScrollStrategy::Nearest);
+            }
             view.navigator = Some(Navigator {
                 data: snapshot,
                 module,
                 visible: true,
                 selected: true,
-                scroll: UniformListScrollHandle::new(),
+                scroll,
+                cassini: (module == CASSINI).then(cassini::Layout::default),
             });
+        }
+        if let Some(title) = title {
+            let handle = view.handle.clone();
+            if let Some(panel) = self.webview_panel_mut(&handle)
+                && panel.title != title
+            {
+                panel.title = title;
+                if let Some(webview) = &mut panel.webview {
+                    webview.send("set-title", json!(panel.title));
+                }
+                self.editors_changed(cx);
+            }
         }
         cx.notify();
     }
@@ -367,6 +451,9 @@ impl Workbench {
             return None;
         }
         let nav = self.nexus_navigation()?;
+        if let Some(document) = &nav.data.document {
+            return Some(("lock", "Cassini", &document.status));
+        }
         let host = nav
             .data
             .live_host
@@ -442,6 +529,7 @@ impl Workbench {
                 let kind = match nav.module {
                     PIONEER => "pioneer_navigation",
                     BURAN => "buran_navigation",
+                    CASSINI => "cassini_navigation",
                     HORIZON => "horizon_navigation",
                     MISSION => "mission_navigation",
                     _ => "nexus_navigation",
@@ -478,7 +566,11 @@ impl Workbench {
         let header = panel.switch(cx);
         let scope = nav.scope();
         let body = if nav.selected {
-            panel.body(cx)
+            if let Some(document) = &nav.data.document {
+                panel.cassini_body(document, cx)
+            } else {
+                panel.body(cx)
+            }
         } else {
             self.side_bar_view(window, cx)
         };
@@ -583,6 +675,7 @@ impl Panel<'_> {
                 let module = self.nav.module;
                 let name = match module {
                     BURAN => "Buran",
+                    CASSINI => "Cassini",
                     HORIZON => "Horizon",
                     MISSION => "Mission",
                     PIONEER => "Pioneer",
@@ -939,7 +1032,7 @@ impl Panel<'_> {
         let text = SharedString::from(row.label.clone());
         // The folded branch uses a 12 pt chevron and a 6 pt gap. Reserve the
         // same slot on leaves so their icons step inward from their parent.
-        let compact = matches!(self.nav.module, BURAN | MISSION | HORIZON);
+        let compact = matches!(self.nav.module, BURAN | MISSION | HORIZON | CASSINI);
         let indent = if row.kind == Kind::Dom {
             2.
         } else if compact {
@@ -998,6 +1091,7 @@ impl Panel<'_> {
                         (
                             match self.nav.module {
                                 BURAN => "buran-name",
+                                CASSINI => "cassini-name",
                                 HORIZON => "horizon-name",
                                 MISSION => "mission-name",
                                 PIONEER => "pioneer-name",
@@ -1146,6 +1240,8 @@ impl Panel<'_> {
                 .flex_none()
                 .into_any_element();
             }
+            Kind::Page | Kind::Document => "file",
+            Kind::Outline => "list-tree",
             Kind::Webtab => "globe",
             Kind::History => "history",
             Kind::Download => "cloud-download",

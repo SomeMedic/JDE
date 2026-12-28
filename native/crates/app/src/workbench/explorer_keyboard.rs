@@ -194,6 +194,10 @@ impl Workbench {
 
     /// `open_file` of an Explorer item: one under a root of another scheme opens by its URI, through its provider.
     pub(super) fn open_explorer_file(&mut self, path: PathBuf, pinned: bool, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if self.dispatching_explorer_open(window) && self.try_open_cassini_document(&path, window, cx) {
+            return;
+        }
         let Some(resource) = self.folder.as_ref().and_then(|tree| tree.provider_resource(&path)) else { return self.open_file(path, pinned, window, cx) };
         let uri = json!({ "$mid": 1, "scheme": resource.scheme, "authority": resource.authority, "path": resource.path });
         drop(self.open_with_resolver(&uri, None, json!({ "pinned": pinned, "preserveFocus": !pinned }), window, cx));

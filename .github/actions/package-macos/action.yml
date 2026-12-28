@@ -1,0 +1,51 @@
+name: Package JDE for Apple silicon
+description: Build the default editor and verify the signed app, product metadata and disk image.
+inputs:
+  full-checks:
+    description: Run smoke, recovery, large file and disk image tests in the full CI lane.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Build the default JDE binary
+      working-directory: native
+      shell: bash
+      run: cargo build --release -p app --locked --features gpui_platform/runtime_shaders
+    - name: Package the default JDE build from source
+      shell: bash
+      run: |
+        JDE_MAC_RUNTIME="$RUNNER_TEMP/jde-mac-runtime" OUT="$RUNNER_TEMP/JDE.app" bun port/tools/package-app --local
+        codesign --verify --deep --strict "$RUNNER_TEMP/JDE.app"
+        jq -e --arg commit "${GITHUB_SHA}-local" --slurpfile product port/product.json '
+          .commit == $commit and .jdeVersion == $product[0].jdeVersion and .release == $product[0].release
+          and .applicationName == "jde" and .dataFolderName == ".jde"
+          and .jdeUpdateChannel == "manual" and (.updateUrl | not)
+        ' "$RUNNER_TEMP/JDE.app/Contents/Resources/app/product.json"
+    - name: Smoke test the packaged editor
+      if: inputs.full-checks == 'true'
+      shell: bash
+      run: APP="$RUNNER_TEMP/JDE.app/Contents/MacOS/jde" port/tools/linux/smoke
+    - name: Check editor and extension host crash recovery
+      if: inputs.full-checks == 'true'
+      shell: bash
+      run: python3 -B port/tools/jde-recovery-check "$RUNNER_TEMP/JDE.app" --report "$RUNNER_TEMP/jde-recovery.json"
+    - name: Verify workflows, recovery and large files in the packaged editor
+      if: inputs.full-checks == 'true'
+      shell: bash
+      run: python3 -B port/tools/jde-verify "$RUNNER_TEMP/JDE.app" --reports "$RUNNER_TEMP/jde-checks"
+    - name: Create and verify the Apple Silicon disk image
+      if: github.ref == 'refs/heads/master'
+      env:
+        FULL_CHECKS: ${{ inputs.full-checks }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=$(jq -er '.jdeVersion' port/product.json)
+        [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[1-9][0-9]*)?$ ]] || exit 1
+        image="JDE-$version-macos-arm64.dmg"
+        if [[ "$FULL_CHECKS" == true ]]; then python3 -B port/tools/test_jde_mac_image.py; fi
+        mkdir "$RUNNER_TEMP/dist"
+        python3 -B port/tools/jde-mac-image "$RUNNER_TEMP/JDE.app" "$RUNNER_TEMP/dist/$image"
+        cd "$RUNNER_TEMP/dist"
+        shasum -a 256 "$image" > "$image.sha256"
+        shasum -a 256 -c "$image.sha256"

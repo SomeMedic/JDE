@@ -204,6 +204,17 @@ pub(super) fn horizon() -> Installed {
     module
 }
 
+pub(super) fn cassini() -> Installed {
+    let mut module = orbit();
+    module.manifest = serde_json::from_str(include_str!(
+        "../../../../../../modules/cassini/module.json"
+    ))
+    .unwrap();
+    module.manifest.os = std::env::consts::OS.into();
+    module.manifest.arch = std::env::consts::ARCH.into();
+    module
+}
+
 #[test]
 fn horizon_requires_the_signer_and_all_three_permissions() {
     let module = horizon();
@@ -220,6 +231,44 @@ fn horizon_requires_the_signer_and_all_three_permissions() {
         Permission::ReadProject,
         Permission::Outbound,
     ] {
+        let mut reduced = manifest.clone();
+        reduced.permissions.retain(|p| *p != grant);
+        assert!(!manager::can_open_builtin(&reduced, key, Some(key)));
+    }
+}
+
+#[test]
+fn cassini_discloses_document_read_access_in_both_languages() {
+    let module = cassini();
+    let detail = || review::package_detail(&module.manifest, &module.public_key, None);
+    assert!(detail().contains("read PDF, DOC, DOCX and ODT files up to 64 MiB"));
+    assert!(!detail().contains("for upload"));
+    let _russian = crate::nls::test_pack::russian();
+    assert!(detail().contains("читать файлы PDF, DOC, DOCX и ODT до 64 МиБ"));
+    assert!(!detail().contains("для отправки на сервер"));
+}
+
+#[test]
+fn cassini_requires_the_signer_and_only_viewer_permissions() {
+    let module = cassini();
+    let key = &module.public_key;
+    let manifest = &module.manifest;
+    assert!(manager::can_open_builtin(manifest, key, Some(key)));
+    assert!(!manager::can_open_builtin(
+        manifest,
+        key,
+        Some("different-key")
+    ));
+    for grant in [
+        Permission::ReadProject,
+        Permission::ProjectUpload,
+        Permission::Outbound,
+    ] {
+        let mut broader = manifest.clone();
+        broader.permissions.push(grant);
+        assert!(!manager::can_open_builtin(&broader, key, Some(key)));
+    }
+    for grant in [Permission::Interactive, Permission::ReadDocuments] {
         let mut reduced = manifest.clone();
         reduced.permissions.retain(|p| *p != grant);
         assert!(!manager::can_open_builtin(&reduced, key, Some(key)));
@@ -438,7 +487,7 @@ fn orbit_auto_open_requires_the_expected_publisher_and_interactive_command() {
     assert!(!eligible(&manifest, Some(key)));
 }
 
-fn restrict_project(w: &mut Workbench) {
+pub(super) fn restrict_project(w: &mut Workbench) {
     use crate::workspace_trust::{Startup, WorkspaceTrust};
     let trust = WorkspaceTrust::new(
         Arc::new(std::sync::Mutex::new(storage::Storage::in_memory())),
@@ -500,6 +549,13 @@ fn horizon_refusal_and_stale_prompts_never_grant_trust_or_start_code(
     app: &mut gpui::TestAppContext,
 ) {
     builtin_refusal_and_stale_prompts(app, horizon());
+}
+
+#[gpui::test]
+fn cassini_refusal_and_stale_prompts_never_grant_trust_or_start_code(
+    app: &mut gpui::TestAppContext,
+) {
+    builtin_refusal_and_stale_prompts(app, cassini());
 }
 
 fn builtin_refusal_and_stale_prompts(app: &mut gpui::TestAppContext, module: Installed) {
@@ -616,6 +672,13 @@ fn signed_horizon_install_continues_to_trust_and_rechecks_enablement_on_launch(
     app: &mut gpui::TestAppContext,
 ) {
     signed_builtin_install(app, horizon());
+}
+
+#[gpui::test]
+fn signed_cassini_install_continues_to_trust_and_rechecks_enablement_on_launch(
+    app: &mut gpui::TestAppContext,
+) {
+    signed_builtin_install(app, cassini());
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
@@ -837,6 +900,23 @@ fn signed_horizon_preview_install_requires_review_and_project_trust(
 }
 
 #[cfg(feature = "jde-preview")]
+#[gpui::test]
+#[ignore = "requires compiled JDE_PREVIEW_CASSINI_INDEX and JDE_MODULE_PUBLIC_KEY"]
+fn signed_cassini_preview_install_requires_review_and_project_trust(
+    app: &mut gpui::TestAppContext,
+) {
+    let source = option_env!("JDE_PREVIEW_CASSINI_INDEX").expect("JDE_PREVIEW_CASSINI_INDEX");
+    preview_install(
+        app,
+        source,
+        manager::CASSINI,
+        "Cassini",
+        Permission::ReadDocuments,
+        Workbench::install_cassini,
+    );
+}
+
+#[cfg(feature = "jde-preview")]
 fn preview_install(
     app: &mut gpui::TestAppContext,
     source: &str,
@@ -1039,6 +1119,7 @@ fn manage_command_opens_empty_profile_and_cancelling_setup_leaves_it_empty(
             manager::install_buran_title(),
             manager::install_mission_title(),
             manager::install_horizon_title(),
+            manager::install_cassini_title(),
         ];
         let install = builtins.len() * usize::from(manager::orbit_key().is_some());
         assert_eq!(picker.items().len(), install + 1);

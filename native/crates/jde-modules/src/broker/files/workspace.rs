@@ -119,7 +119,11 @@ impl Binding {
         if !trusted || project.is_none() {
             return Err("untrusted_project".into());
         }
-        if !permissions.contains(&Permission::ReadProject) || publisher.is_empty() {
+        if publisher.is_empty()
+            || !permissions
+                .iter()
+                .any(|p| matches!(p, Permission::ReadProject | Permission::ReadDocuments))
+        {
             return Err(DENIED.into());
         }
         id(module)?;

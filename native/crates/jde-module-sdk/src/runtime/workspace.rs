@@ -14,7 +14,7 @@ struct Chunk {
 
 impl Context<'_> {
     /// Load private state for the active trusted workspace, profile and signed module.
-    /// Requires ReadProject. Returns {name, revision, value}, initially revision 0 and null.
+    /// Requires ReadProject or ReadDocuments. Returns {name, revision, value}, initially revision 0 and null.
     /// The display name is never a project identifier or an absolute path.
     pub fn workspace_load(&mut self) -> Result<Value, String> {
         let mut text = String::new();

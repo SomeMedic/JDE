@@ -24,6 +24,7 @@ fn bilingual_manifest_defaults_and_permissions_are_stable() {
     use Permission::*;
     for permission in [
         ReadProject,
+        ReadDocuments,
         WriteProject,
         ProjectUpload,
         ProjectDownload,

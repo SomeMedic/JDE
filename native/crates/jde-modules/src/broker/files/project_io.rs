@@ -4,7 +4,10 @@ use super::{
     CONFLICT, DENIED, FAILED, INVALID_PATH, LIMIT, Reply, check_cancel, parent, regular, same_file,
     subdir, temporary,
 };
-use crate::broker::INVALID;
+use crate::{
+    broker::INVALID,
+    document_paths::{allowed, document, is_document_path},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jde_module_sdk::Permission;
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, RenameFlags};
@@ -18,6 +21,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 const CHUNK: usize = 64 * 1024;
+const MAX_DOCUMENT: u64 = 64 * 1024 * 1024;
+
 const MAX_STAGES: usize = 8;
 const MAX_ENTRIES: usize = 4096;
 
@@ -48,7 +53,7 @@ impl Root {
         Ok(dir)
     }
 
-    fn list(&self, path: &str, cancel: &AtomicBool) -> Reply<Value> {
+    fn list(&self, path: &str, documents_only: bool, cancel: &AtomicBool) -> Reply<Value> {
         let dir = self.dir(path)?;
         let mut rows = Vec::new();
         for item in Dir::read_from(&dir).map_err(|_| FAILED)? {
@@ -70,6 +75,9 @@ impl Root {
                 FileType::RegularFile if stat.st_nlink == 1 => false,
                 _ => continue,
             };
+            if documents_only && !is_dir && !document(name) {
+                continue;
+            }
             if rows.len() >= MAX_ENTRIES {
                 return Err(LIMIT.into());
             }
@@ -80,34 +88,6 @@ impl Root {
         }
         Ok(Value::Array(rows))
     }
-}
-
-fn allowed(name: &str) -> bool {
-    if name.len() > 255 || name.contains(['/', '\\']) || name.chars().any(char::is_control) {
-        return false;
-    }
-    let lower = name.to_ascii_lowercase();
-    !matches!(
-        lower.as_str(),
-        "" | "."
-            | ".."
-            | ".git"
-            | ".ssh"
-            | ".gnupg"
-            | ".aws"
-            | ".kube"
-            | ".netrc"
-            | ".npmrc"
-            | ".pypirc"
-            | ".env"
-            | "id_rsa"
-            | "id_dsa"
-            | "id_ecdsa"
-            | "id_ed25519"
-    ) && !lower.starts_with(".env.")
-        && !lower.starts_with(".jde-module-")
-        && !lower.ends_with(".pem")
-        && !lower.ends_with(".key")
 }
 
 struct Stage {
@@ -192,6 +172,7 @@ impl Revision {
 pub(crate) struct ProjectIo {
     root: Reply<Root>,
     read: bool,
+    documents_only: bool,
     write: bool,
     source: Option<(String, u64, Revision)>,
     pending: BTreeMap<String, Stage>,
@@ -204,7 +185,8 @@ impl ProjectIo {
         trusted: bool,
         permissions: &[Permission],
     ) -> Self {
-        let read = permissions.contains(&Permission::ProjectUpload);
+        let upload = permissions.contains(&Permission::ProjectUpload);
+        let read = upload || permissions.contains(&Permission::ReadDocuments);
         let write = permissions.contains(&Permission::ProjectDownload);
         let root = match project {
             Some(project) if trusted && (read || write) => Root::open(root, project),
@@ -214,6 +196,7 @@ impl ProjectIo {
         Self {
             root,
             read,
+            documents_only: !upload,
             write,
             source: None,
             pending: BTreeMap::new(),
@@ -236,13 +219,16 @@ impl ProjectIo {
             return Err(INVALID_PATH.into());
         }
         if op == "list" {
-            return root.list(path, cancel);
+            return root.list(path, self.documents_only, cancel);
         }
         if op == "cancel" {
             self.pending.remove(path);
             return Ok(Value::Null);
         }
         let (relative, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if op == "read" && self.documents_only && !is_document_path(path) {
+            return Err(DENIED.into());
+        }
         let dir = root.dir(relative)?;
         if op == "mkdir" {
             fs::mkdirat(&dir, name, Mode::RWXU)
@@ -257,6 +243,9 @@ impl ProjectIo {
             let mut file = regular(&dir, name)?.ok_or("not_found")?;
             let revision = Revision::read(&file)?;
             let size = revision.len;
+            if self.documents_only && size > MAX_DOCUMENT {
+                return Err(LIMIT.into());
+            }
             if offset != 0
                 && !source.is_some_and(|(p, next, version)| {
                     p == path && next == offset && version == revision
