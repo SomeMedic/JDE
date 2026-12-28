@@ -2,7 +2,7 @@
 //! belongs to the active editor, even when multiple modules are running.
 use super::{
     Workbench,
-    manager::{BURAN, MISSION, NEXUS, PIONEER, STRATA},
+    manager::{BURAN, HORIZON, MISSION, NEXUS, PIONEER, STRATA},
     rail,
 };
 use gpui::{Context, Window};
@@ -64,7 +64,7 @@ impl Workbench {
             .find(|panel| panel.shows(editor))?;
         let view = self.modules.view_for_panel(&panel.handle)?;
         let module = view.module.as_str();
-        if !matches!(module, STRATA | NEXUS | PIONEER | BURAN | MISSION)
+        if !matches!(module, STRATA | NEXUS | PIONEER | BURAN | MISSION | HORIZON)
             || view.closed
             || !self
                 .modules

@@ -1,0 +1,25 @@
+<!doctype html><html><head><!--CSP-->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JDE Horizon</title>
+<style>/*CSS*/</style></head><body>
+<template id="transit"><!--TRANSIT--></template>
+<nav id="controls" hidden>
+  <div id="historyButtons"></div>
+  <div id="address">
+    <span id="protocol"></span>
+    <input id="location" type="text" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="off" maxlength="4096" inputmode="url" dir="ltr">
+    <button id="zoom" data-cmd="zoom"></button><span id="save"></span>
+  </div>
+  <div id="actions"></div>
+  <div id="progress" hidden></div>
+</nav>
+<div id="findBar" hidden></div>
+<output id="notice" role="status" hidden></output>
+<main id="workspace" aria-busy="true">
+  <section id="desktop"></section>
+  <section id="mobile" hidden></section>
+</main>
+<section id="dock" hidden></section>
+<section id="sheet" hidden></section>
+<script nonce="JDE_NONCE">/*JS*/</script>
+</body></html>

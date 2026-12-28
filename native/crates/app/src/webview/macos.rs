@@ -273,8 +273,34 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
     view
 }
 
+#[cfg(feature = "jde-ui")]
+unsafe extern "C" {
+    fn jde_horizon_command(host: *const WKWebView, scope: *const NSString, json: *const NSString, probe: *const NSString, console: *const NSString);
+    fn jde_horizon_dispose(host: *const WKWebView);
+}
+
+#[cfg(feature = "jde-ui")]
+impl Native {
+    pub(super) fn horizon_command(&self, scope: &str, json: &str) {
+        thread_local! {
+            static PROBE: Retained<NSString> = NSString::from_str(include_str!("horizon-probe.js"));
+            static CONSOLE: Retained<NSString> = NSString::from_str(include_str!("horizon-console.js"));
+        }
+        let scope = NSString::from_str(scope);
+        let json = NSString::from_str(json);
+        PROBE.with(|probe| CONSOLE.with(|console| {
+            // SAFETY: the retained WKWebView and four NSStrings are live on the AppKit thread for the
+            // synchronous call. horizon.m copies saved strings and owns guest views through ARC.
+            unsafe { jde_horizon_command(&*self.view, &*scope, &*json, probe.as_ref(), console.as_ref()) };
+        }));
+    }
+}
+
 impl Drop for Native {
     fn drop(&mut self) {
+        #[cfg(feature = "jde-ui")]
+        // SAFETY: the host is still retained on the main thread. The adapter detaches only its own subviews.
+        unsafe { jde_horizon_dispose(&*self.view) };
         // SAFETY: the view is alive in its own drop, on the main thread.
         let content = unsafe { self.view.configuration().userContentController() };
         // SAFETY: removing a handler name is valid whether or not it is still registered.

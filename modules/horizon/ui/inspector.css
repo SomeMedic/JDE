@@ -1,0 +1,96 @@
+#dock {
+  display:flex;flex-direction:column;background:var(--panel);
+  border-top:1px solid var(--line);color:var(--fg);
+  container-type:inline-size;font-size:.95rem;
+}
+#dock svg{display:block;flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#dock .hi-head,#dock .hi-panels,#dock .hi-tools,#dock .hi-resource,#dock .hi-edit{display:flex;align-items:center}
+#dock .hi-head{gap:16px;padding:0 14px;height:44px;flex:none;white-space:nowrap;color:var(--muted)}
+#dock .hi-panels{flex:none;gap:5px}
+#dock .hi-tools{flex:none;gap:2px;margin-left:auto}
+#dock .hi-caption{height:32px;gap:9px;padding:0 10px;font-size:1em}
+#dock .hi-tool{height:30px;width:30px;border-radius:8px;padding:0}
+#dock .hi-tool:last-child{margin-left:10px;position:relative}
+#dock .hi-tool:last-child:before{content:"";height:15px;width:1px;position:absolute;left:-6px;background:var(--line)}
+#dock button[aria-pressed=true],#dock .hi-ok{color:var(--mint)}
+#dock .hi-caption[aria-pressed=true]{font-weight:600}
+#dock .hi-caption[aria-pressed=true] svg{display:none}
+#dock .hi-caption[aria-pressed=true]:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#dock .hi-stats{color:var(--muted);font-size:.9em;overflow:hidden;text-overflow:ellipsis;margin-left:auto;white-space:pre}
+#dock .hi-stats+.hi-tools{margin-left:0}
+#dock .hi-head .hi-input{margin-left:auto;width:200px}
+#dock .hi-input{padding:4px 10px;border-radius:7px;box-shadow:0 0 0 1px var(--line) inset;background:var(--well)}
+#dock .hi-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text;font-size:.95em}
+#dock .hi-empty{font-size:1.05em;padding:18px 16px;color:var(--muted);text-align:center}
+#dock .hi-request {
+  width:100%;display:grid;grid-template-columns:1.58fr .73fr .8fr .78fr .72fr 2.7fr;
+  align-items:center;gap:8px;min-height:29px;text-align:left;border-radius:0;
+  font:1em/1.3 var(--mono);letter-spacing:-.25px;padding:3px 25px;
+}
+#dock .hi-request>*,
+#dock .hi-resource>span,#dock .hi-message .hi-caption>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dock .hi-resource{gap:10px}
+#dock .hi-resource svg{color:var(--blue);width:16px;height:16px}
+#dock .hi-request[data-kind=document] svg{color:var(--yellow)}
+#dock .hi-request[data-kind=script] svg{color:var(--lilac)}
+#dock .hi-request[data-kind=img] svg{color:var(--mint)}
+#dock .hi-keys{position:sticky;top:0;z-index:1;background:color-mix(in srgb,var(--fg) 4%,var(--panel));font:1.02em var(--display);letter-spacing:0;color:var(--muted)}
+#dock .hi-markers{display:grid;grid-template-columns:repeat(5,1fr);font-size:.9em}
+#dock .hi-markers span{overflow:hidden;text-overflow:ellipsis}
+#dock .hi-waterfall{display:flex;align-items:center;height:100%;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 20%);color:var(--blue)}
+#dock .hi-request[data-kind=img] .hi-waterfall{color:var(--mint)}
+#dock .hi-request[data-kind=script] .hi-waterfall{color:var(--lilac)}
+#dock .hi-request[data-kind=link] .hi-waterfall{color:var(--yellow)}
+#dock .hi-bar{display:inline-block;height:8px;border-radius:6px;background:currentColor;min-width:3px}
+#dock .hi-message {
+  display:grid;grid-template-columns:auto 5ch minmax(0,1fr) auto;align-items:start;
+  gap:14px;line-height:1.5;padding:6px 23px;overflow-wrap:anywhere;font-family:var(--mono)
+}
+#dock .hi-message+.hi-message{border-top:1px solid var(--line)}
+#dock .hi-message .hi-caption{color:var(--blue);height:auto;max-width:25vw;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:inherit}
+#dock .hi-error{color:var(--red)}
+#dock .hi-warn{color:var(--yellow)}
+#dock .hi-dim,#dock .hi-debug,#dock .hi-meta{color:var(--muted)}
+#dock .hi-detail,#dock .hi-store{padding:10px 22px;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:9px;align-items:flex-start;min-width:0}
+#dock .hi-stores{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#dock .hi-uri,#dock .hi-store-key,#dock .hi-selector,#dock .hi-label{font:1em var(--mono)}
+#dock .hi-store-title,#dock .hi-detail .hi-caption,#dock .hi-selector{color:var(--blue)}
+#dock .hi-detail .hi-caption{padding:0 8px}
+#dock .hi-edit{flex-wrap:wrap;gap:9px}
+#dock .hi-edit .hi-input{max-width:220px;min-width:110px;font-family:var(--mono)}
+#dock .hi-color{height:27px;width:32px;border-radius:6px;cursor:pointer}
+#dock .hi-apply{background:var(--active);color:var(--mint);padding:6px 12px}
+@container (max-width:865px){
+  #dock .hi-head{gap:8px;padding:0 8px}
+  #dock .hi-panels{gap:2px}
+  #dock .hi-caption{padding:0 7px;font-size:.95em}
+  #dock .hi-request{padding:3px 14px;grid-template-columns:1.6fr .75fr .86fr .8fr .73fr 1.6fr}
+  #dock .hi-markers span:nth-child(even){visibility:hidden}
+  #dock .hi-markers span{overflow:visible;text-overflow:clip}
+  #dock .hi-stats{display:none}
+  #dock .hi-stats+.hi-tools{margin-left:auto}
+}
+@container (max-width:680px){
+  #dock .hi-request{grid-template-columns:1.8fr .75fr .96fr .96fr .95fr}
+  #dock .hi-waterfall,#dock .hi-markers{display:none}
+  #dock .hi-panels .hi-caption:not([aria-pressed=true]) span{display:none}
+  #dock .hi-message{padding:6px 10px;gap:7px}
+  #dock .hi-tools{gap:0}
+}
+@container (max-width:520px){
+  #dock .hi-head{height:39px;padding:0 5px;gap:5px}
+  #dock .hi-panels .hi-caption[aria-pressed=true] svg{display:block}
+  #dock .hi-panels .hi-caption[aria-pressed=true]:before,#dock .hi-panels .hi-caption span{display:none}
+  #dock .hi-tool{width:26px}
+  #dock .hi-request{grid-template-columns:1.8fr .8fr .97fr .84fr;padding:3px 9px;font-size:.92em}
+  #dock .hi-request>*:nth-child(3){display:none}
+  #dock .hi-message{grid-template-columns:5ch minmax(0,1fr) auto}
+  #dock .hi-message span:first-child{display:none}
+  #dock .hi-stores{grid-template-columns:1fr}
+}
+@container (max-width:390px){
+  #dock .hi-panels .hi-caption{padding:0 4px}
+  #dock .hi-head:has(.hi-input) .hi-panels{display:none}
+  #dock .hi-tools{overflow-x:auto}
+  #dock .hi-tool{flex:none}
+}

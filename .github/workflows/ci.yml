@@ -90,6 +90,7 @@ jobs:
           "$deny" --manifest-path modules/pioneer/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/buran/Cargo.toml --locked check advisories
           "$deny" --manifest-path modules/mission/Cargo.toml --locked check advisories
+          "$deny" --manifest-path modules/horizon/Cargo.toml --locked check advisories
 
   # Live driver tests mutate data. Only use fresh services on this disposable runner.
   nexus-databases:
@@ -271,6 +272,21 @@ jobs:
           (cd .. && bun port/tools/module-notices.ts modules/mission jde-mission --check)
           mission_version=$(jq -er '.version' ../modules/mission/module.json)
           grep -Fxq "version = \"$mission_version\"" "$manifest"
+      - name: Check the optional Horizon workspace independently
+        working-directory: native
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/horizon-target"
+          manifest=../modules/horizon/Cargo.toml
+          cargo fmt --manifest-path "$manifest" -- --check
+          cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          cargo test --locked --manifest-path "$manifest"
+          for script in ../modules/horizon/ui/*.js ../modules/horizon/tests/*.cjs crates/app/src/webview/horizon-*.js; do node --check "$script"; done
+          node --test ../modules/horizon/tests/*.test.cjs
+          bash ../modules/horizon/tests/native.sh
+          (cd .. && bun port/tools/module-notices.ts modules/horizon jde-horizon --check)
+          horizon_version=$(jq -er '.version' ../modules/horizon/module.json)
+          grep -Fxq "version = \"$horizon_version\"" "$manifest"
       - name: Build the default JDE binary
         if: github.event_name != 'pull_request'
         working-directory: native
@@ -411,6 +427,20 @@ jobs:
           cp "$JDE_MISSION_BIN" "$RUNNER_TEMP/dist/jde-mission"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-mission > jde-mission.sha256
+      - name: Verify the exact Horizon binary for the manual release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path ../modules/horizon/Cargo.toml --target-dir "$RUNNER_TEMP/horizon-target"
+          export JDE_HORIZON_BIN="$RUNNER_TEMP/horizon-target/release/jde-horizon"
+          codesign --verify --strict "$JDE_HORIZON_BIN"
+          "$JDE_HORIZON_BIN" --licenses | cmp - ../modules/horizon/THIRD-PARTY-NOTICES.txt
+          cargo test --locked -p jde-modules --test horizon -- --ignored --exact horizon_signed_interactive_roundtrip --format pretty --color never | tee "$RUNNER_TEMP/horizon-package.log"
+          grep -Fqx 'test horizon_signed_interactive_roundtrip ... ok' "$RUNNER_TEMP/horizon-package.log"
+          cp "$JDE_HORIZON_BIN" "$RUNNER_TEMP/dist/jde-horizon"
+          cd "$RUNNER_TEMP/dist"
+          shasum -a 256 jde-horizon > jde-horizon.sha256
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

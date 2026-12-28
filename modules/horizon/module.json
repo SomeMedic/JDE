@@ -1,0 +1,15 @@
+{
+  "id": "jde.horizon",
+  "version": "0.1.0",
+  "protocol": 1,
+  "jde": ">=0.1.9, <0.2.0",
+  "os": "macos",
+  "arch": "aarch64",
+  "name": {"en":"Horizon", "ru":"Horizon"},
+  "description": {
+    "en": "Browse the web, preview local sites alongside your code and inspect pages in a separate session for this project.",
+    "ru": "Открывайте сайты рядом с кодом и проверяйте вёрстку в браузере с отдельной сессией для каждого проекта."
+  },
+  "permissions": ["interactive", "read_project", "outbound"],
+  "commands": [{"id":"open","title":{"en":"Open Browser","ru":"Открыть браузер"},"surface":"tab"}]
+}

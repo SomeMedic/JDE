@@ -889,3 +889,103 @@ fn nexus_toolbar_and_tree_dispatch_only_live_rows_to_their_own_editor(
     assert!(cx.debug_bounds("nexus-add").is_some());
     w.read_with(cx, |w, _| assert_eq!(w.editors.editors.len(), 1));
 }
+
+#[gpui::test]
+fn horizon_routes_tab_and_inspector_actions_and_opens_source_in_the_existing_split(
+    app: &mut gpui::TestAppContext,
+) {
+    use gpui::Modifiers;
+    let root = std::path::Path::new(env!("VSCODE_SRC"))
+        .join("extensions/theme-defaults")
+        .canonicalize()
+        .unwrap();
+    let (w, cx) = open(Some(root.clone()), &stores(), app);
+    let panel = w.update_in(cx, |w,window,cx| {
+        let home = std::env::temp_dir().join("jde-horizon-test-profile");
+        w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
+            current: storage::profiles::to_profile("horizon","Horizon",&home,&home,&Default::default(),None),workspace:None,
+        });
+        w.replace_modules(vec![tests::horizon()],window,cx);
+        w.open_file(root.join("package.json"),true,window,cx);
+        let (_,panel) = attach(w,manager::HORIZON,window,cx);
+        w.modules.running.as_mut().unwrap().project=Some(root.clone());
+        assert_eq!(w.module_tree_capability(),Some("horizonNavigator"));
+        w.module_panel_event(json!({"action":"horizon_navigator","revision":3,"rows":[
+            {"kind":"group","label":"Tabs","level":0},
+            {"kind":"webtab","label":"Nord","selected":true,"level":0},
+            {"kind":"server","label":"Vite","live":true,"level":0},
+            {"kind":"history","label":"History","level":0},
+            {"kind":"dom","label":"h1","level":3,"expanded":true},
+            {"kind":"style","label":"Color","level":0},
+            {"kind":"download","label":"Downloads","level":0},
+            {"kind":"code","label":"Open in code","level":0},
+            {"kind":"search","label":"Pick an element","level":0},
+            {"kind":"profile","label":"Profile · Nord","level":0},
+            {"kind":"settings","label":"Horizon settings","level":0}]}),window,cx);
+        w.module_panel_event(json!({"action":"horizon_navigator","revision":4,"rows":[{"kind":"container","label":"bad","level":0}]}),window,cx);
+        w.module_panel_event(json!({"action":"horizon_navigator","revision":2,"rows":[]}),window,cx);
+        panel
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("horizon-history").is_none());
+    let profile = cx.debug_bounds("horizon-item-9").unwrap();
+    let last = cx.debug_bounds("horizon-item-8").unwrap();
+    assert!(profile.top() > last.bottom() + gpui::px(10.));
+    for name in [
+        "horizon-item-1",
+        "horizon-close-1",
+        "horizon-add",
+        "horizon-settings",
+        "horizon-item-4",
+        "horizon-fold-4",
+        "horizon-item-10",
+    ] {
+        let bounds = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+    w.update_in(cx, |w, window, cx| {
+        let sent = queued(w, &panel);
+        assert_eq!(sent.len(), 7);
+        assert_eq!(sent[6]["row"], 10);
+        assert!(
+            sent.iter()
+                .all(|m| m["kind"] == "horizon_navigation" && m["revision"] == 3)
+        );
+        assert_eq!(sent[0]["row"], 1);
+        assert_eq!(sent[1]["menu"], true);
+        assert_eq!(sent[2]["tool"], "new");
+        assert_eq!(sent[3]["tool"], "options");
+        assert_eq!(sent[4]["row"], 4);
+        assert_eq!(sent[4]["menu"], false);
+        assert_eq!(sent[5]["row"], 4);
+        assert_eq!(sent[5]["menu"], true);
+        w.module_panel_event(json!({"action":"horizon_split"}), window, cx);
+        assert_eq!(w.groups_in_grid_order().len(), 2);
+        assert!(!w.nexus_tree_selected());
+        w.module_panel_event(
+            json!({"action":"horizon_open_file","path":"package.json","line":2,"merge":true}),
+            window,
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    w.update_in(cx, |w, window, cx| {
+        assert_eq!(w.navigator_view().unwrap().handle, panel);
+        assert!(w.dialogs.is_empty());
+        let groups = w.groups_in_grid_order();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[1], w.editors.id);
+        let (tabs, active) = w.editors.group_tabs(groups[0]);
+        assert!(
+            tabs[active.unwrap()]
+                .document()
+                .is("file", &root.join("package.json"))
+        );
+        w.module_panel_event(json!({"action":"horizon_split"}), window, cx);
+        assert_eq!(w.groups_in_grid_order().len(), 1);
+        assert!(w.nexus_tree_selected());
+    });
+}

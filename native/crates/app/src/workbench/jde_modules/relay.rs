@@ -1,8 +1,8 @@
-//! Apollo and Mission can request specific native actions. Both open checked
-//! project files. Only Apollo may request a merge editor, a URL or a project picker.
+//! Apollo, Mission and Horizon open checked project files. Only Apollo can request
+//! a merge or a project picker. External links always need confirmation.
 use super::{
     ModuleContext, Workbench,
-    manager::{MISSION, RELAY},
+    manager::{HORIZON, MISSION, RELAY},
     rail, review, tr,
 };
 use crate::commands::Outcome;
@@ -38,6 +38,10 @@ fn project_file(root: &Path, relative: &str) -> Result<PathBuf, &'static str> {
 }
 
 fn web_url(raw: &str) -> Option<String> {
+    checked_url(raw, false)
+}
+
+pub(super) fn checked_url(raw: &str, allow_http: bool) -> Option<String> {
     if raw.len() > 8192
         || raw.contains(|c: char| c.is_control() || c.is_whitespace())
         || raw.contains('\\')
@@ -45,7 +49,7 @@ fn web_url(raw: &str) -> Option<String> {
         return None;
     }
     let url = url::Url::parse(raw).ok()?;
-    (url.scheme() == "https"
+    ((url.scheme() == "https" || (allow_http && url.scheme() == "http"))
         && url.host_str().is_some()
         && url.username().is_empty()
         && url.password().is_none())
@@ -67,13 +71,17 @@ impl Workbench {
             return;
         };
         let mission = action == "mission_open_file";
-        let (origin, grant) = if mission {
+        let horizon = matches!(action, "horizon_open_file" | "horizon_open_external");
+        let beside = mission || horizon;
+        let (origin, grant) = if horizon {
+            (HORIZON, Permission::ReadProject)
+        } else if mission {
             (MISSION, Permission::ReadProject)
         } else {
             (RELAY, Permission::Git)
         };
         if view.module != origin
-            || (mission
+            || (beside
                 && self
                     .navigator_view()
                     .is_none_or(|active| active.handle != view.handle))
@@ -109,8 +117,14 @@ impl Workbench {
             return;
         }
         match action {
-            "relay_open_external" => {
-                let Some(url) = message["url"].as_str().and_then(web_url) else {
+            "relay_open_external" | "horizon_open_external" => {
+                let Some(url) = message["url"].as_str().and_then(|raw| {
+                    if horizon {
+                        checked_url(raw, true)
+                    } else {
+                        web_url(raw)
+                    }
+                }) else {
                     return;
                 };
                 let prompt = review::dialog(
@@ -132,32 +146,49 @@ impl Workbench {
                     cx,
                 );
             }
-            "relay_open_file" | "mission_open_file" => {
+            "relay_open_file" | "mission_open_file" | "horizon_open_file" => {
                 let Some(root) = job.project.clone() else {
                     return;
                 };
                 let Some(relative) = message["path"].as_str().map(str::to_owned) else {
                     return;
                 };
-                let merge = !mission && message["merge"].as_bool().unwrap_or(false);
+                let line = message["line"]
+                    .as_u64()
+                    .unwrap_or(1)
+                    .clamp(1, u32::MAX as u64);
+                let column = message["column"]
+                    .as_u64()
+                    .unwrap_or(1)
+                    .clamp(1, u32::MAX as u64);
+                let merge = !beside && message["merge"].as_bool().unwrap_or(false);
                 cx.spawn_in(window, async move |w, cx| {
                     let path = cx.background_executor().spawn(async move { project_file(&root, &relative) }).await;
                     let outcome = w.update_in(cx, |w, window, cx| {
                         if cancel.load(Ordering::Acquire) || !context.matches(w) || !w.workspace_trust.is_trusted() { return None; }
-                        if mission && w.navigator_view().is_none_or(|active| active.handle != handle) {
+                        if beside && w.navigator_view().is_none_or(|active| active.handle != handle) {
                             return None;
                         }
                         match path {
                             Ok(path) => {
                                 let uri = crate::editor::uri_value("file", &path);
-                                if mission {
-                                    // Preserve the task beside the file, including when a model
+                                if beside {
+                                    // Preserve the module beside the file, including when a model
                                     // is already open with unsaved edits in the other group.
-                                    let options = serde_json::json!({
+                                    let mut options = serde_json::json!({
                                         "position": super::super::webview_panels::SIDE_GROUP,
                                         "pinned": true,
                                         "preserveFocus": true
                                     });
+                                    if horizon {
+                                        options["selection"] = serde_json::json!({"startLineNumber":line,"startColumn":column});
+                                        if let Some(left) = w.group_in_direction(crate::editor_grid::Direction::Left)
+                                            && !w.editors.locked.contains(&left)
+                                            && let Some(index) = w.groups_in_grid_order().iter().position(|id| *id == left)
+                                        {
+                                            options["position"] = Value::from(index);
+                                        }
+                                    }
                                     let origin_group = w.editors.id;
                                     let result = w.try_show_text_document(&uri, &options, window, cx);
                                     // preserveFocus keeps keyboard focus, but the editor service still

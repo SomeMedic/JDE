@@ -23,19 +23,19 @@ test('one path outside the docs list runs Rust, while keeping deps and macOS off
 });
 
 test('dependency and license files trigger deps checks', () => {
-	for (const path of ['native/Cargo.lock', 'native/Cargo.toml', 'native/crates/app/Cargo.toml', 'modules/orbit/Cargo.lock', 'modules/relay/Cargo.lock', 'modules/relay/Cargo.toml', 'modules/strata/Cargo.lock', 'modules/strata/Cargo.toml', 'modules/nexus/Cargo.lock', 'modules/nexus/Cargo.toml', 'modules/pioneer/Cargo.lock', 'modules/pioneer/Cargo.toml', 'modules/buran/Cargo.lock', 'modules/buran/Cargo.toml', 'modules/mission/Cargo.lock', 'modules/mission/Cargo.toml', 'native/deny.toml', 'port/tools/check-licenses']) {
+	for (const path of ['native/Cargo.lock', 'native/Cargo.toml', 'native/crates/app/Cargo.toml', 'modules/orbit/Cargo.lock', 'modules/relay/Cargo.lock', 'modules/relay/Cargo.toml', 'modules/strata/Cargo.lock', 'modules/strata/Cargo.toml', 'modules/nexus/Cargo.lock', 'modules/nexus/Cargo.toml', 'modules/pioneer/Cargo.lock', 'modules/pioneer/Cargo.toml', 'modules/buran/Cargo.lock', 'modules/buran/Cargo.toml', 'modules/mission/Cargo.lock', 'modules/mission/Cargo.toml', 'modules/horizon/Cargo.lock', 'modules/horizon/Cargo.toml', 'native/deny.toml', 'port/tools/check-licenses']) {
 		expect(changes([path]).deps).toBe('true');
 	}
 });
 
 test('macOS-specific files and CI workflow changes trigger macOS jobs', () => {
-	for (const path of ['native/crates/app/src/webview/macos.rs', 'native/vendor/gpui-fast/crates/gpui_platform_apple/src/lib.rs', 'native/crates/app/build.rs', 'port/AppIcon.icon/icon.json', 'port/product.json', '.github/workflows/ci.yml', '.github/workflows/release.yml', 'port/tools/ci-changes']) {
+	for (const path of ['native/crates/app/src/webview/macos.rs', 'native/crates/app/src/webview/horizon-probe.js', 'native/vendor/gpui-fast/crates/gpui_platform_apple/src/lib.rs', 'native/crates/app/build.rs', 'port/AppIcon.icon/icon.json', 'port/product.json', '.github/workflows/ci.yml', '.github/workflows/release.yml', 'port/tools/ci-changes']) {
 		expect(changes(['README.md', path])).toMatchObject({ rust: 'true', macos: 'true' });
 	}
 });
 
 test('optional module sources, UI assets and manifests keep the macOS binary checks enabled', () => {
-	for (const module of ['orbit', 'relay', 'strata', 'nexus', 'pioneer', 'buran', 'mission']) {
+	for (const module of ['orbit', 'relay', 'strata', 'nexus', 'pioneer', 'buran', 'mission', 'horizon']) {
 		for (const path of [`port/preview/icons/pebble/${module}.svg`, `modules/${module}/src/main.rs`, `modules/${module}/ui/app.js`, `modules/${module}/ui/style.css`, `modules/${module}/module.json`, `modules/${module}/Cargo.lock`]) {
 			expect(changes([path])).toMatchObject({ rust: 'true', macos: 'true' });
 		}
@@ -46,7 +46,7 @@ test('live database checks follow Hubble and its shared inputs only', () => {
 	for (const path of ['modules/nexus/src/cache/replace.lua', 'modules/nexus/Cargo.lock', 'modules/nexus/ui/query.test.cjs', 'modules/strata/ui/fonts.css', 'native/crates/jde-module-sdk/src/lib.rs', 'port/preview/icons/pebble/nexus.svg', '.github/workflows/ci.yml', 'port/tools/ci-changes']) {
 		expect(changes([path, 'README.md'])).toMatchObject({ rust: 'true', macos: 'true', nexus: 'true' });
 	}
-	expect(changes(['modules/strata/src/main.rs', 'modules/nexus/README.md', 'modules/pioneer/ui/vendor/LICENSE', 'modules/buran/ui/app.js', 'modules/mission/ui/app.js']).nexus).toBe('false');
+	expect(changes(['modules/strata/src/main.rs', 'modules/nexus/README.md', 'modules/pioneer/ui/vendor/LICENSE', 'modules/buran/ui/app.js', 'modules/mission/ui/app.js', 'modules/horizon/ui/app.js']).nexus).toBe('false');
 	expect(changes(['port/tools/module-notices.ts']).macos).toBe('true');
 });
 

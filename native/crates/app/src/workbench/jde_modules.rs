@@ -20,6 +20,7 @@ use crate::{
 };
 
 mod errors;
+mod horizon;
 mod interactive;
 mod manager;
 mod navigator;

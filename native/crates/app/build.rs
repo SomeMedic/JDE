@@ -36,6 +36,9 @@ fn main() {
     std::fs::write(out.join("nls_index.tsv"), index).unwrap();
     match std::env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
         "macos" => {
+            if std::env::var_os("CARGO_FEATURE_JDE_UI").is_some() {
+                compile_horizon(&out);
+            }
             embed_info_plist();
             render_app_icons();
         }
@@ -177,4 +180,31 @@ fn compile_russian(index: &str, out: &Path) {
         code.push_str("];\n");
     }
     std::fs::write(out.join("ru.rs"), code).unwrap();
+}
+
+/// Compile only the native surface adapter. The optional browser and UI live in jde.horizon.
+fn compile_horizon(out: &Path) {
+    use std::process::Command;
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        "x86_64" => "x86_64",
+        _ => panic!("unsupported macOS architecture"),
+    };
+    let object = out.join("horizon.o");
+    let archive = out.join("libjde_horizon_view.a");
+    println!("cargo::rerun-if-changed=src/webview/horizon.m");
+    println!("cargo::rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+    let deployment = std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".into());
+    let compile = Command::new("xcrun")
+        .args(["--sdk", "macosx", "clang", "-arch", arch, "-O2", "-fobjc-arc", "-fblocks"])
+        .arg(format!("-mmacosx-version-min={deployment}"))
+        .args(["-c", "src/webview/horizon.m", "-o"])
+        .arg(&object).status().expect("compile the Horizon WebKit adapter");
+    assert!(compile.success(), "could not compile Horizon");
+    let pack = Command::new("xcrun").args(["ar","rcs"]).arg(archive).arg(object)
+        .status().expect("archive the Horizon WebKit adapter");
+    assert!(pack.success(), "could not archive Horizon");
+    println!("cargo::rustc-link-search=native={}", out.display());
+    println!("cargo::rustc-link-lib=static=jde_horizon_view");
+    println!("cargo::rustc-link-lib=framework=WebKit");
 }

@@ -101,6 +101,11 @@ pub struct Webview {
 }
 
 impl Webview {
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(crate) fn horizon_command(&self, scope: &str, json: &str) {
+        self.native.horizon_command(scope, json);
+    }
+
     /// A hidden webview over `window` loading the host page; `origin` is the webview's `this.origin`, the salt of its host name.
     pub fn new(window: &gpui::Window, id: &str, origin: &str, extension_id: &str, pre_dir: PathBuf, roots: Vec<files::Resource>, events: UnboundedSender<WebviewEvent>) -> Self {
         let resources = Rc::new(Resources { id: id.to_string(), pre_dir, roots: RefCell::new(roots), events });

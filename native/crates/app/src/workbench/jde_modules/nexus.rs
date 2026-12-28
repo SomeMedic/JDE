@@ -2,7 +2,7 @@
 //! display rows, never commands, HTML, paths to icons or executable callbacks.
 use super::{
     Workbench,
-    manager::{BURAN, MISSION, NEXUS, PIONEER},
+    manager::{BURAN, HORIZON, MISSION, NEXUS, PIONEER},
     rail, tr,
 };
 use crate::workbench::{
@@ -58,6 +58,13 @@ enum Kind {
     Task,
     Settings,
     Board,
+    Webtab,
+    History,
+    Download,
+    Dom,
+    Style,
+    Code,
+    Profile,
     Search,
 }
 
@@ -167,6 +174,30 @@ impl Snapshot {
             || data.version.chars().any(char::is_control)
             || data.rows.iter().any(|r| {
                 let allowed = match r.kind {
+                    kind if module == HORIZON => matches!(
+                        kind,
+                        Kind::Group
+                            | Kind::Webtab
+                            | Kind::Bookmark
+                            | Kind::History
+                            | Kind::Download
+                            | Kind::Server
+                            | Kind::Settings
+                            | Kind::Search
+                            | Kind::Dom
+                            | Kind::Style
+                            | Kind::Code
+                            | Kind::Profile
+                            | Kind::Create
+                            | Kind::More
+                    ),
+                    Kind::Webtab
+                    | Kind::History
+                    | Kind::Download
+                    | Kind::Dom
+                    | Kind::Style
+                    | Kind::Code
+                    | Kind::Profile => false,
                     Kind::More => true,
                     Kind::Bookmark => module != MISSION,
                     Kind::Group => matches!(module, PIONEER | BURAN | MISSION),
@@ -232,6 +263,7 @@ impl Navigator {
     fn scope(&self) -> &'static str {
         match self.module {
             BURAN => "buran",
+            HORIZON => "horizon",
             MISSION => "mission",
             PIONEER => "pioneer",
             _ => "nexus",
@@ -263,6 +295,7 @@ impl Workbench {
         let module = match view.module.as_str() {
             PIONEER => PIONEER,
             BURAN => BURAN,
+            HORIZON => HORIZON,
             MISSION => MISSION,
             NEXUS => NEXUS,
             _ => return None,
@@ -278,6 +311,7 @@ impl Workbench {
     pub(super) fn module_tree_capability(&self) -> Option<&'static str> {
         match self.active_tree_module()? {
             BURAN => Some("buranNavigator"),
+            HORIZON => Some("horizonNavigator"),
             MISSION => Some("missionNavigator"),
             PIONEER => Some("pioneerNavigator"),
             _ => Some("nexusNavigator"),
@@ -408,6 +442,7 @@ impl Workbench {
                 let kind = match nav.module {
                     PIONEER => "pioneer_navigation",
                     BURAN => "buran_navigation",
+                    HORIZON => "horizon_navigation",
                     MISSION => "mission_navigation",
                     _ => "nexus_navigation",
                 };
@@ -548,6 +583,7 @@ impl Panel<'_> {
                 let module = self.nav.module;
                 let name = match module {
                     BURAN => "Buran",
+                    HORIZON => "Horizon",
                     MISSION => "Mission",
                     PIONEER => "Pioneer",
                     _ => "Hubble",
@@ -591,6 +627,7 @@ impl Panel<'_> {
         let data = &self.nav.data;
         let buran = self.nav.module == BURAN;
         let mission = self.nav.module == MISSION;
+        let horizon = self.nav.module == HORIZON;
         let title = div()
             .flex_none()
             .flex()
@@ -606,7 +643,9 @@ impl Panel<'_> {
                     .font_family("JDE Halo Display")
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(16.))
-                    .child(if mission {
+                    .child(if horizon {
+                        "Horizon"
+                    } else if mission {
                         tr("Tasks", "Задачи")
                     } else if buran {
                         tr("Resources", "Ресурсы")
@@ -618,14 +657,16 @@ impl Panel<'_> {
                 row.child(self.tool(
                     "add",
                     "add",
-                    if mission {
+                    if horizon {
+                        tr("New Tab", "Новая вкладка")
+                    } else if mission {
                         tr("New Task", "Новая задача")
                     } else if buran {
                         tr("Add Compose Project", "Добавить проект Compose")
                     } else {
                         tr("New Connection", "Новое подключение")
                     },
-                    Command::Tool("add"),
+                    Command::Tool(if horizon { "new" } else { "add" }),
                     cx,
                 ))
             })
@@ -639,7 +680,7 @@ impl Panel<'_> {
                 ))
             })
             .when(
-                !mission && (data.engine.is_some() || self.nav.module != NEXUS),
+                !mission && !horizon && (data.engine.is_some() || self.nav.module != NEXUS),
                 |row| {
                     row.child(self.tool(
                         "refresh",
@@ -655,19 +696,30 @@ impl Panel<'_> {
                     "settings",
                     "ellipsis",
                     tr("More", "Ещё"),
-                    Command::Tool("settings"),
+                    Command::Tool(if horizon { "options" } else { "settings" }),
                     cx,
                 ))
             });
         let handle = self.handle.clone();
+        // The inspector replaces Horizon's library, including its two profile actions.
+        // Keep original row indices so either view routes clicks to the published snapshot.
+        let scroll_count = match data.rows.as_slice() {
+            [rows @ .., profile, settings]
+                if horizon && profile.kind == Kind::Profile && settings.kind == Kind::Settings =>
+            {
+                rows.len()
+            }
+            rows => rows.len(),
+        };
         let list = uniform_list(
             match self.nav.module {
                 BURAN => "buran-rows",
+                HORIZON => "horizon-rows",
                 MISSION => "mission-rows",
                 PIONEER => "pioneer-rows",
                 _ => "nexus-rows",
             },
-            data.rows.len(),
+            scroll_count,
             cx.processor(move |w, range: std::ops::Range<usize>, _, cx| {
                 let Some(nav) = w.nexus_navigation() else {
                     return Vec::new();
@@ -692,7 +744,8 @@ impl Panel<'_> {
         .min_h_0()
         .w_full();
         let muted = w.foreground_or("descriptionForeground");
-        let empty = !buran
+        let empty = !horizon
+            && !buran
             && !mission
             && !data
                 .rows
@@ -733,7 +786,11 @@ impl Panel<'_> {
                 )
             })
             .child(list);
-        if data.engine != Some(Kind::Redis) {
+        if horizon {
+            for (index, row) in data.rows.iter().enumerate().skip(scroll_count) {
+                body = body.child(self.row(index, row, cx).flex_none());
+            }
+        } else if data.engine != Some(Kind::Redis) {
             let (key, icon, text) = if mission {
                 (
                     "settings",
@@ -882,8 +939,10 @@ impl Panel<'_> {
         let text = SharedString::from(row.label.clone());
         // The folded branch uses a 12 pt chevron and a 6 pt gap. Reserve the
         // same slot on leaves so their icons step inward from their parent.
-        let compact = matches!(self.nav.module, BURAN | MISSION);
-        let indent = if compact {
+        let compact = matches!(self.nav.module, BURAN | MISSION | HORIZON);
+        let indent = if row.kind == Kind::Dom {
+            2.
+        } else if compact {
             7. + 12. * row.level as f32
         } else {
             4. + 12. * row.level as f32 + if row.expanded.is_none() { 18. } else { 0. }
@@ -910,7 +969,9 @@ impl Panel<'_> {
                 matches!(row.kind, Kind::Saved | Kind::Group) || row.selected,
                 |b| b.font_weight(FontWeight::SEMIBOLD),
             );
-        if let Some(expanded) = row.expanded {
+        if let Some(expanded) = row.expanded
+            && row.kind != Kind::Dom
+        {
             button = button.aria_expanded(expanded).child(w.icon(
                 if expanded {
                     "chevron-down"
@@ -937,6 +998,7 @@ impl Panel<'_> {
                         (
                             match self.nav.module {
                                 BURAN => "buran-name",
+                                HORIZON => "horizon-name",
                                 MISSION => "mission-name",
                                 PIONEER => "pioneer-name",
                                 _ => "nexus-name",
@@ -974,8 +1036,33 @@ impl Panel<'_> {
             .flex()
             .items_center()
             .px(px(6.))
-            .py(px(1.))
-            .child(button);
+            .py(px(1.));
+        if row.kind == Kind::Dom {
+            line = line.pl(px(6. + 12. * row.level as f32));
+            if let Some(expanded) = row.expanded {
+                line = line.child(
+                    self.tool(
+                        &format!("fold-{index}"),
+                        if expanded {
+                            "chevron-down"
+                        } else {
+                            "chevron-right"
+                        },
+                        if expanded {
+                            tr("Collapse", "Свернуть")
+                        } else {
+                            tr("Expand", "Развернуть")
+                        },
+                        Command::Row(index, true),
+                        cx,
+                    )
+                    .aria_expanded(expanded),
+                );
+            } else {
+                line = line.child(div().flex_none().w(px(26.)));
+            }
+        }
+        line = line.child(button);
         if self.nav.module == BURAN {
             return line.when(self.nav.data.compose_group == Some(index), |line| {
                 line.child(self.tool(
@@ -983,6 +1070,17 @@ impl Panel<'_> {
                     "add",
                     tr("Add Compose Project", "Добавить проект Compose"),
                     Command::Tool("add"),
+                    cx,
+                ))
+            });
+        }
+        if self.nav.module == HORIZON {
+            return line.when(row.kind == Kind::Webtab, |line| {
+                line.child(self.tool(
+                    &format!("close-{index}"),
+                    "close",
+                    tr("Close Tab", "Закрыть вкладку"),
+                    Command::Row(index, true),
                     cx,
                 ))
             });
@@ -1048,6 +1146,13 @@ impl Panel<'_> {
                 .flex_none()
                 .into_any_element();
             }
+            Kind::Webtab => "globe",
+            Kind::History => "history",
+            Kind::Download => "cloud-download",
+            Kind::Dom => "symbol-class",
+            Kind::Style => "symbol-color",
+            Kind::Code => "code",
+            Kind::Profile => "shield",
             Kind::Container => "package",
             Kind::Image => "layers",
             Kind::Volume => "database",

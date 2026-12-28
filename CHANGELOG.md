@@ -1,5 +1,15 @@
 # JDE changelog
 
+## 0.1.9 · build 15
+
+**[Horizon 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.9/modules/horizon/README.md)** adds an optional WebKit browser for Apple silicon Macs. Choose **Modules → Install Horizon** in a trusted project. Open a site in Panorama or move it beside the editor to check your changes as you work.
+
+Press **⌥⌘I** to compare desktop and phone layouts, inspect elements and styles, and check console messages, request timings and storage keys. For local sites, jump to the matching project file when the page provides a source path.
+
+Tabs, bookmarks and browsing history stay separate for each project and profile. On macOS 14 and later, WebKit also keeps website data between sessions. On macOS 13, website data is temporary.
+
+Back up `~/.jde` before replacing JDE. The app uses ad hoc signing and lacks Apple notarization.
+
 ## 0.1.8 · build 14
 
 **Mission 0.1.0** adds an optional offline task tracker for Apple silicon Macs. Open a trusted folder and choose **Modules → Install Mission**. Plan a sprint, drag tasks across the board, save a filtered list or open Focus to work alongside a linked source file. Creating a branch leaves your current checkout in place.

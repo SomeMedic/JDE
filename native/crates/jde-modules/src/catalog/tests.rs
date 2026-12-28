@@ -611,6 +611,63 @@ fn mission_catalog_pins_package_identity_grants_and_subscription() {
 }
 
 #[test]
+fn horizon_catalog_pins_package_identity_grants_and_subscription() {
+    let f = TestSource::new();
+    let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
+    let initial = manager.sources().unwrap();
+    manager.follow_horizon_release("0.1.9", &f.public).unwrap();
+    assert!(
+        manager
+            .horizon_release("0.1.9", &f.public, &CANCEL)
+            .is_err()
+    );
+    assert_eq!(manager.sources().unwrap(), initial);
+    let source = pin_release(&f.root, "0.1.9", &f.public, true, HORIZON_INDEX).unwrap();
+    assert_eq!(source, format!("{RELEASES}0.1.9/JDE-Horizon.jdemod.json"));
+    let mut manifest: Manifest =
+        serde_json::from_str(include_str!("../../../../../modules/horizon/module.json")).unwrap();
+    manifest.os = std::env::consts::OS.into();
+    manifest.arch = std::env::consts::ARCH.into();
+    assert!(manager.store.supports(&manifest));
+    assert!(
+        !crate::Manager::new(f.root.clone(), "0.1.8".into())
+            .store
+            .supports(&manifest)
+    );
+    assert_eq!(manifest.id, "jde.horizon");
+    assert_eq!(manifest.commands.len(), 1);
+    assert_eq!(manifest.commands[0].id, "open");
+    assert_eq!(manifest.commands[0].surface, crate::Surface::Tab);
+    assert_eq!(
+        manifest.permissions,
+        vec![
+            crate::Permission::Interactive,
+            crate::Permission::ReadProject,
+            crate::Permission::Outbound
+        ]
+    );
+    let parse = |manifest: &Manifest, filename| {
+        let bytes = sign_entry(manifest, &f.binary, filename, &f.secret).unwrap();
+        parse_entries(&f.root, &source, &f.public, &bytes, &RUN)
+    };
+    assert_eq!(
+        parse(&manifest, HORIZON_FILE).unwrap()[0].manifest,
+        manifest
+    );
+    assert!(parse(&manifest, MISSION_FILE).is_err());
+    manifest.id = "jde.mission".into();
+    assert!(parse(&manifest, HORIZON_FILE).is_err());
+    let other = package::public_key(&package::generate_key().unwrap()).unwrap();
+    assert!(manager.follow_horizon_release("0.1.10", &other).is_err());
+    manager.follow_horizon_release("0.1.10", &f.public).unwrap();
+    let next = source.replace("v0.1.9/", "v0.1.10/");
+    assert_eq!(read_pins(&f.root).unwrap().get(&next), Some(&f.public));
+    manager.remove_catalog(&next).unwrap();
+    manager.follow_horizon_release("0.1.11", &f.public).unwrap();
+    assert_eq!(manager.sources().unwrap(), initial);
+}
+
+#[test]
 fn nexus_release_identity_and_access_match_the_actual_package() {
     let f = TestSource::new();
     let source = pin_release(&f.root, "0.1.3", &f.public, true, NEXUS_INDEX).unwrap();

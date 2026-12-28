@@ -1651,3 +1651,7 @@ In `modules/nexus/src/session.rs`, `Session::dispatch` separates read commands f
 Voyager (API), Apollo (Git), Kepler (SQL) and Hubble (NoSQL) share the same names in English and Russian and one theme-tinted Pebble mark per module. In `native/crates/app/src/workbench/jde_modules/manager.rs`, `display_name` also handles older built-in packages without modifying signed metadata. The four module IDs, SDK commands, broker namespaces, profile paths and persisted formats stay stable.
 
 In `native/crates/jde-modules/src/catalog.rs`, `pin_release` selects the release filename by host version. `release_source` recognizes both generations when updating existing subscriptions. `release_identity` restricts each index to its own signed filename and module ID. Custom catalogs and historical GitHub assets keep their original paths. Use the [module upgrade guide](../docs/modules.md#updating-existing-modules) when checking both directions.
+
+## Horizon browser
+
+Horizon follows the separate page and session model in VS Code's [BrowserView](https://github.com/microsoft/vscode/blob/main/src/vs/platform/browserView/electron-main/browserView.ts) and the platform view and data store approach in [Wry on macOS](https://github.com/tauri-apps/wry/blob/dev/src/wkwebview/mod.rs). JDE keeps the signed module offline. Only the native child WebKit views load sites. They have no module message port, project scheme or editor commands. A dedicated content world forwards bounded inspector observations as untrusted data.

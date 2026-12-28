@@ -1,6 +1,6 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.8 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran and Mission as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE for macOS includes the module manager. JDE 0.1.9 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission and Horizon as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
@@ -31,7 +31,7 @@ Apollo uses the existing index and working tree. Changes made in the terminal or
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.8 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.9 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -62,6 +62,14 @@ The native navigator and interactive tab share the selected engine, project and 
 Mission uses the native navigator for project tasks and a single tab for Overview, Board, List and Focus. It works offline. The local Git broker can create a branch at HEAD without switching branches or requiring Apollo. Opening a file uses the editor’s project path checks.
 
 The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `native/crates/jde-module-sdk/src/runtime/workspace.rs`. These require a trusted local project and `read_project`. The host binds one nonsecret JSON document to the profile, module ID, publisher and canonical project directory. First load returns revision 0 with a null value. Pass the last read revision when saving. Treat a conflict as a request to reload and reconcile. No automatic last-writer-wins retry is safe. The SDK chunks up to 8 MiB of compact JSON and the host publishes only a complete, validated document.
+
+## Horizon browser
+
+[Horizon](../modules/horizon/README.md) requires JDE 0.1.9 or later in the 0.1 series on macOS. In a trusted local project, open **Modules → Install Horizon**. Review the signed publisher, interactive view, outbound network and project read permissions. The browser uses the shared sidebar for tabs, the library, local servers and the element tree. The editor can split to show code and a web page together.
+
+The Rust module stores a revisioned library through the workspace broker. WebKit keeps site data separately. Clear website data in Horizon to sign out of sites in this project. A local development server must already be running. Choosing a suggestion opens the address without executing a package script.
+
+Only a built-in module matching the pinned publisher can use the native browser integration. See [WebKit guest views](webviews.md#horizon-guest-views) and the [package and install checks](../modules/horizon/VERIFICATION.md).
 
 ## Use the manager
 

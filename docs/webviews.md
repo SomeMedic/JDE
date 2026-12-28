@@ -78,6 +78,14 @@ Three more rules sit outside `serve`:
 - The Linux proxy answers only connections of its own user (`app/src/webview/linux.rs::is_own_connection`): any local user can reach a loopback port.
 - Cut, Copy, Paste, Select All, Undo and Redo on WebKit run the view's own editing actions (`Webview::edit_command`). The host page's `execCommand` would need a clipboard setting that every page in the webview would get. They run in the webview whose context menu ran them, else in the one that has the keyboard (`run_in_webview`, upstream's `overrideCommandForWebview`): index.html prevents their keys but Select All's in the page and forwards them as `did-keydown`, and WebKit leaves Cmd+A to the app, so without that the keys do nothing in a webview. Undo and Redo reach it after the editor, the explorer, a custom editor and a notebook decline them, as upstream's priorities order them; a webview panel that is not a custom editor declines them in `custom_text_editor_undo`. WKWebView does not answer `undo:` and `redo:` (sending them throws), so the port runs its `undoManager`.
 
+## Horizon guest views
+
+The offline panel in `modules/horizon/ui/app.js` controls the browser. `Workbench::horizon_action` in `native/crates/app/src/workbench/jde_modules/horizon.rs` checks the active module, pinned publisher, workspace identity and trust before routing a bounded command. `jde_horizon_command` in `native/crates/app/src/webview/horizon.m` owns a separate WebKit configuration for remote content. Guest pages do not receive the host panel’s API, custom resource handler or editor commands.
+
+`browser_scope` partitions website data by profile, project and publisher. Named stores persist on macOS 14 and later. Earlier versions use an in-memory store. Tab views share this store within a project. The second viewport loads the current address independently. Its layout width changes without emulating a complete phone.
+
+The main-frame probe in `native/crates/app/src/webview/horizon-probe.js` uses an isolated content world. Console output from the page is untrusted telemetry. Size limits and typed events keep it separate from the command channel. The user must request a source jump. The existing workbench file broker checks paths inside the current project. `jde_horizon_dispose` detaches the guest views when the host closes.
+
 ## Lifetime
 
 A panel outlives its webview. `WebviewPanel` holds the HTML, options and state; `WebviewPanel.webview` is an `Option`.

@@ -2,7 +2,7 @@
 //! Secrets, clipboard writes and file exports are handled by JDE, outside the page's process.
 use super::{
     Event, Workbench,
-    manager::{BURAN, MISSION, NEXUS, PIONEER, STRATA},
+    manager::{BURAN, HORIZON, MISSION, NEXUS, PIONEER, STRATA},
     review, tr,
 };
 use ::jde_modules::{Permission, ViewInput, broker};
@@ -126,7 +126,16 @@ impl Workbench {
         let cancel = Arc::clone(&job.cancel);
         let action = message["action"].as_str().unwrap_or_default();
         match action {
-            "mission_open_file"
+            "horizon_browser" | "horizon_split" if module == HORIZON => {
+                self.horizon_action(&message, window, cx);
+            }
+            "horizon_navigator" if module == HORIZON => self.receive_module_tree(message, cx),
+            "horizon_show_files" if module == HORIZON => {
+                self.module_show_files(HORIZON, window, cx)
+            }
+            "horizon_open_file"
+            | "horizon_open_external"
+            | "mission_open_file"
             | "relay_open_file"
             | "relay_open_external"
             | "relay_open_project" => {

@@ -16,6 +16,7 @@ pub(super) const NEXUS: &str = "jde.nexus";
 pub(super) const PIONEER: &str = "jde.pioneer";
 pub(super) const BURAN: &str = "jde.buran";
 pub(super) const MISSION: &str = "jde.mission";
+pub(super) const HORIZON: &str = "jde.horizon";
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -31,9 +32,14 @@ pub(super) fn can_open_orbit(manifest: &Manifest, publisher: &str, key: Option<&
 }
 
 pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option<&str>) -> bool {
+    // A user-pinned catalog alone cannot opt a package into native WebKit.
+    // Unkeyed unit tests use in-memory module fixtures without a release key.
+    if manifest.id == HORIZON && key.is_none() && !cfg!(test) {
+        return false;
+    }
     matches!(
         manifest.id.as_str(),
-        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN | MISSION
+        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN | MISSION | HORIZON
     ) && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
@@ -41,6 +47,9 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
             .any(|c| c.id == "open" && c.surface == Surface::Tab)
         && manifest.permissions.contains(&Permission::Interactive)
         && (manifest.id != BURAN || manifest.permissions.contains(&Permission::Containers))
+        && (manifest.id != HORIZON
+            || (manifest.permissions.contains(&Permission::ReadProject)
+                && manifest.permissions.contains(&Permission::Outbound)))
         && (manifest.id != MISSION
             || (manifest.permissions.contains(&Permission::ReadProject)
                 && manifest.permissions.contains(&Permission::Git)))
@@ -55,6 +64,7 @@ fn builtin_name(id: &str) -> Option<&'static str> {
         PIONEER => Some("Pioneer"),
         BURAN => Some("Buran"),
         MISSION => Some("Mission"),
+        HORIZON => Some("Horizon"),
         _ => None,
     }
 }
@@ -97,6 +107,10 @@ pub(super) fn install_buran_title() -> &'static str {
 
 pub(super) fn install_mission_title() -> &'static str {
     tr("Install Mission", "Установить Mission")
+}
+
+pub(super) fn install_horizon_title() -> &'static str {
+    tr("Install Horizon", "Установить Horizon")
 }
 
 struct Row {
@@ -181,6 +195,10 @@ impl Workbench {
         self.offers_builtin_install(MISSION)
     }
 
+    pub(super) fn offers_horizon_install(&self) -> bool {
+        self.offers_builtin_install(HORIZON)
+    }
+
     fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
@@ -215,6 +233,10 @@ impl Workbench {
         self.install_builtin(MISSION, window, cx);
     }
 
+    pub(super) fn install_horizon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_builtin(HORIZON, window, cx);
+    }
+
     fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
@@ -233,6 +255,8 @@ impl Workbench {
                 #[cfg(feature = "jde-preview")]
                 if let Some(source) = if id == BURAN {
                     option_env!("JDE_PREVIEW_BURAN_INDEX")
+                } else if id == HORIZON {
+                    option_env!("JDE_PREVIEW_HORIZON_INDEX")
                 } else if id == MISSION {
                     option_env!("JDE_PREVIEW_MISSION_INDEX")
                 } else if id == PIONEER {
@@ -263,6 +287,8 @@ impl Workbench {
                 }
                 if id == BURAN {
                     manager.buran_release(env!("CARGO_PKG_VERSION"), key, cancel)
+                } else if id == HORIZON {
+                    manager.horizon_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == MISSION {
                     manager.mission_release(env!("CARGO_PKG_VERSION"), key, cancel)
                 } else if id == PIONEER {
@@ -445,6 +471,14 @@ impl Workbench {
                 )),
             );
         }
+        if self.offers_horizon_install() {
+            rows.push(
+                Row::new("globe", install_horizon_title(), Self::install_horizon).detail(tr(
+                    "Review the signed browser from the official JDE release on GitHub",
+                    "Проверить подписанный браузер из официального выпуска JDE на GitHub",
+                )),
+            );
+        }
         rows.push(
             Row::new(
                 "add",
@@ -520,6 +554,7 @@ impl Workbench {
                     manager.follow_pioneer_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_buran_release(env!("CARGO_PKG_VERSION"), key)?;
                     manager.follow_mission_release(env!("CARGO_PKG_VERSION"), key)?;
+                    manager.follow_horizon_release(env!("CARGO_PKG_VERSION"), key)?;
                 }
                 manager.catalog_with_errors(cancel)
             },
