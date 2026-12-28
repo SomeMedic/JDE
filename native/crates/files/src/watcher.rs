@@ -1069,19 +1069,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_suspended_watch_that_fails_once_its_folder_appears_reaches_on_error_as_unexpected() {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         let dir = std::env::temp_dir().join(format!("files-watch-resume-denied-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (errors, seen) = channel();
         let mut watcher = Watcher::new(|_| {}).unwrap();
         watcher.on_error(Arc::new(move |error: &notify::Error| errors.send(is_unexpected(error)).unwrap()));
         watcher.watch(1, &dir, true, &[]).unwrap();
-        // The folder appears without read permission at once, before the poller can see it readable.
-        let staged = dir.with_extension("staged");
-        let _ = std::fs::remove_dir(&staged);
-        std::fs::create_dir(&staged).unwrap();
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o000)).unwrap();
-        std::fs::rename(&staged, &dir).unwrap();
+        // The poller must never see a readable folder. macOS can deny renaming a mode-000 directory.
+        std::fs::DirBuilder::new().mode(0o000).create(&dir).unwrap();
         let unexpected = seen.recv_timeout(Duration::from_secs(3));
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
