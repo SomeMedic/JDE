@@ -10,6 +10,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_fallback:
+        description: Use macOS 15 arm64 with Xcode 26.3 if macOS 26 runners are unavailable
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -153,9 +158,12 @@ jobs:
     name: JDE macOS arm64
     needs: changes
     if: needs.changes.outputs.rust == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.macos == 'true')
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_fallback && 'macos-15' || 'macos-26' }}
     timeout-minutes: 120
     steps:
+      - name: Select Xcode 26 on the fallback image
+        if: inputs.macos_fallback
+        run: echo 'DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -163,7 +171,7 @@ jobs:
         with:
           upstream-mode: ${{ github.event_name == 'pull_request' && 'source' || 'package' }}
           build-exthost: ${{ github.event_name != 'pull_request' }}
-          rust-cache-job: safety-smoke
+          rust-cache-job: ${{ inputs.macos_fallback && 'safety-smoke-macos15' || 'safety-smoke' }}
           save-rust-cache: true
       - working-directory: native
         run: cargo clippy --workspace --all-targets --locked --features gpui_platform/runtime_shaders -- -D warnings
@@ -493,15 +501,18 @@ jobs:
     name: test (macos arm64)
     needs: changes
     if: needs.changes.outputs.rust == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.macos == 'true')
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_fallback && 'macos-15' || 'macos-26' }}
     timeout-minutes: 120
     steps:
+      - name: Select Xcode 26 on the fallback image
+        if: inputs.macos_fallback
+        run: echo 'DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           # Unlike package-app, workspace tests read their runtime data from upstream/node_modules.
           upstream-mode: full
-          rust-cache-job: test
+          rust-cache-job: ${{ inputs.macos_fallback && 'test-macos15' || 'test' }}
           build-exthost: false
       - name: cargo test
         working-directory: native
