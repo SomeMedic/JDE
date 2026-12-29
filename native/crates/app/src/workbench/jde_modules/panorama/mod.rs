@@ -12,7 +12,7 @@ use gpui::{Context, Window};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const IDS: [&str; 9] = [
+pub(super) const IDS: [&str; 9] = [
     ORBIT, RELAY, STRATA, NEXUS, PIONEER, BURAN, MISSION, HORIZON, CASSINI,
 ];
 

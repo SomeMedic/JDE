@@ -260,6 +260,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.install_builtin_then(id, None, window, cx);
+    }
+
+    pub(super) fn install_builtin_then(
+        &mut self,
+        id: &'static str,
+        complete: Option<futures::channel::oneshot::Sender<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
         };
@@ -331,7 +341,7 @@ impl Workbench {
             },
             move |w, entry, window, cx| {
                 if context.matches(w) && w.offers_builtin_install(id) {
-                    w.review_module(entry, window, cx);
+                    w.review_module_then(entry, complete, window, cx);
                 }
             },
             window,

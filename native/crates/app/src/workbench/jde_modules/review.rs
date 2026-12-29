@@ -421,6 +421,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.review_module_then(entry, None, window, cx);
+    }
+
+    pub(super) fn review_module_then(
+        &mut self,
+        entry: Entry,
+        complete: Option<futures::channel::oneshot::Sender<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let manifest = &entry.manifest;
         let current = self
             .modules
@@ -436,7 +446,8 @@ impl Workbench {
             ),
             None => format!("{name} · {}", manifest.version),
         };
-        let open = current.is_none()
+        let setup = complete.is_some();
+        let open = !setup && current.is_none()
             && manager::can_open_builtin(manifest, &entry.public_key, manager::orbit_key());
         let accept = if open {
             format!("{} {name}", tr("Install and Open", "Установить и открыть"))
@@ -453,7 +464,7 @@ impl Workbench {
             prompt,
             move |w, _, window, cx| {
                 if !context.matches(w)
-                    || (open && w.modules.installed.iter().any(|m| m.manifest.id == id))
+                    || ((open || setup) && w.modules.installed.iter().any(|m| m.manifest.id == id))
                 {
                     return;
                 }
@@ -462,7 +473,7 @@ impl Workbench {
                     move |manager, cancel, _| {
                         let package =
                             manager.install(&entry, &entry.manifest.permissions, cancel)?;
-                        let sources = if open { None } else { Some(manager.sources()?) };
+                        let sources = if open || setup { None } else { Some(manager.sources()?) };
                         Ok((package, manager.installed()?, sources))
                     },
                     move |w, (package, installed, sources), window, cx| {
@@ -471,7 +482,12 @@ impl Workbench {
                         if !resume {
                             return;
                         }
-                        if let Some(sources) = sources {
+                        if let Some(done) = complete {
+                            // First-run configuration never executes a package or asks for project trust.
+                            if w.modules.installed.contains(&package) {
+                                let _ = done.send(());
+                            }
+                        } else if let Some(sources) = sources {
                             w.module_home(sources, window, cx);
                         } else if package.enabled
                             && package.previous.is_none()

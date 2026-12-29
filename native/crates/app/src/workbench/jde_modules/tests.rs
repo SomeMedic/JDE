@@ -682,6 +682,16 @@ fn signed_cassini_install_continues_to_trust_and_rechecks_enablement_on_launch(
 }
 
 fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
+    check_signed_install(app, module, false);
+}
+
+#[cfg(feature = "jde-preview")]
+#[gpui::test]
+fn onboarding_install_requires_consent_and_never_launches_the_module(app: &mut gpui::TestAppContext) {
+    check_signed_install(app, orbit(), true);
+}
+
+fn check_signed_install(app: &mut gpui::TestAppContext, module: Installed, setup: bool) {
     use crate::workbench::part_grid::tests::{open, stores};
     use ::jde_modules::{catalog, package};
     use std::fs;
@@ -693,7 +703,7 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
     let _fixture = Fixture(home.clone());
     let folder = home.join("project");
     fs::create_dir(&folder).unwrap();
-    let (w, cx) = open(Some(folder), &stores(), app);
+    let (w, cx) = open((!setup).then_some(folder), &stores(), app);
     let manager = w.update(cx, |w, _| {
         restrict_project(w);
         let user = home.join("User");
@@ -736,6 +746,26 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
         .pinned_local_catalog(source, &key, &run)
         .unwrap()
         .remove(0);
+    if setup {
+        for accept in [false, true] {
+            let (tx, mut result) = futures::channel::oneshot::channel();
+            w.update_in(cx, |w, window, cx| {
+                w.review_module_then(entry.clone(), Some(tx), window, cx);
+                assert!(!w.dialogs[0].dialog.buttons[0].label.contains(name));
+                w.close_custom_dialog(usize::from(!accept), cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(result.try_recv().ok().flatten().is_some(), accept);
+            assert_eq!(manager.installed().unwrap().len(), usize::from(accept));
+            w.read_with(cx, |w, _| {
+                assert_eq!(w.modules.installed.len(), usize::from(accept));
+                assert!(w.dialogs.is_empty() && w.quick_inputs.current().is_none());
+                assert!(w.modules.running.is_none() && w.modules.sessions.is_empty());
+                assert!(w.editors.active().is_none());
+            });
+        }
+        return;
+    }
     w.update_in(cx, |w, window, cx| {
         w.review_module(entry.clone(), window, cx);
         let dialog = &w.dialogs[0].dialog;

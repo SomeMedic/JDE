@@ -49,7 +49,7 @@ pub(super) fn offline_html(template: &str) -> Result<String, String> {
     Ok(format!("{prefix}{policy}{content}"))
 }
 
-fn decode_message(data: &Value) -> Option<Value> {
+pub(super) fn decode_message(data: &Value) -> Option<Value> {
     // The extension bridge transports ArrayBuffers out of band. Modules speak JSON only.
     if !data["buffers"].as_array()?.is_empty() {
         return None;

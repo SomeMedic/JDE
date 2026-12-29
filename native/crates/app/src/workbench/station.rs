@@ -213,6 +213,15 @@ impl Workbench {
     }
 
     pub(super) fn station_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        if self.has_onboarding() {
+            // A keystroke can finish Liftoff, but cannot trigger a hidden Station action.
+            if let Some(scene) = self.station.as_mut() && scene.offset < READY {
+                scene.finish();
+                cx.notify();
+            }
+            return false;
+        }
         let Some(scene) = self.station.as_mut() else { return false };
         if scene.resume || !scene.focus.is_focused(window) || self.quick_inputs.current().is_some() || !self.dialogs.is_empty() {
             return false;
@@ -258,6 +267,10 @@ impl Workbench {
     }
 
     pub(super) fn station_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        if !self.on_station() {
+            self.discard_onboarding();
+        }
         self.station.as_ref()?;
         if self.workspace().is_some() {
             self.station = None;
@@ -272,6 +285,8 @@ impl Workbench {
             }
             return None;
         }
+        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        let studio = self.has_onboarding();
         let count = projects(&self.recently_opened).count();
         let blank = count == 0;
         let reduced = self.is_motion_reduced();
@@ -284,6 +299,11 @@ impl Workbench {
         }
         let pause = !window.is_window_active() || !window.is_visible() || self.quick_inputs.current().is_some();
         let t = scene.time(Instant::now(), pause, reduced);
+        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        if t >= INTRO && studio {
+            scene.finish();
+            return Some(self.onboarding_layer(window, cx));
+        }
         let mode = if scene.frozen() {
             // Frozen headless captures do not have a foreground desktop window.
             Playback::Still

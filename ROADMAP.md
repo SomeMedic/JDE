@@ -25,7 +25,7 @@ Since 0.1.5, JDE has used [new module names](docs/modules.md#updating-existing-m
 | 4. Modules and SDK | JDE includes a per-profile module manager, signed catalogs, [Rust SDK and protocol v1](docs/modules.md). | The test packages exercise installation, invocation, upgrades, rollback and removal. The signed workbench probe checks that a crash preserves a draft and terminal history. |
 | 6–11. Optional tools | Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, [Mission](#mission), [Horizon](#horizon--browser) and [Cassini](#cassini--document-viewer) are available. | Test each module alone, together and after uninstalling it. Keep core workflows available offline. |
 | 8. Vesper AI, deferred | Keep the agent planned for later, without a new target date. | Resume with provider integration, context review, proposed edits, permission controls and cancellation checks. |
-| 5. First launch, deferred | Add setup once several useful modules are available. Let users revisit choices in Settings. | Complete setup offline without an account. When choosing packages, review the contents and size, interrupt installation and resume later. |
+| 5. First launch, macOS Preview | Studio lets users set up JDE before choosing a project. | Complete setup offline without an account. Test Skip, review edits, permission denials, both languages, reduced motion and the next launch. |
 | 3. Standalone Vesper, deferred | Move editor and project operations behind explicit interfaces independently of UI work. | Open, edit and safely save a file after an external change from a small program without the JDE window. |
 
 Phase numbers are stable references. The table follows the current order of work. JDE ships the module manager. Voyager is the first of ten planned optional tools.
@@ -77,20 +77,19 @@ The [module guide](docs/modules.md) covers the macOS manager introduced in Beta 
 
 ## First launch
 
-After the “Liftoff” animation, users will be able to set up their environment or go straight to the “Station” project picker. Choosing a specialty will populate a list of recommendations. Users can deselect any item or skip the step entirely. Resuming a project won’t repeat onboarding.
+The macOS Preview shows **Studio** on the first empty launch after Liftoff. It fills the existing window and keeps the macOS window controls available. Opening a specific project, restoring a session or using `--skip-welcome` bypasses setup. Existing profiles keep their settings.
 
-| Setup | Suggested modules |
+| Step | Choices |
 | --- | --- |
-| Minimal | JDE core only |
-| Frontend | Git, Browser, API |
-| Backend | Git, Containers, API, SQL, Remote |
-| Full stack | Git, Containers, API, SQL, Browser |
-| DevOps | Git, Containers, Remote |
-| Data analysis | SQL, NoSQL, API |
-| Mobile development | Git, API, Documents |
-| Custom | Choose modules and extensions individually |
+| Welcome | Choose English or Russian. Start setup or skip directly to Station. |
+| Editor | Preview the five JDE themes, change the code font size and toggle the minimap. |
+| Extensions | Search the twelve suggestions, select a Web, Backend or Mobile bundle, or choose individual extensions. |
+| Modules | Preview and independently select any of the nine tools in Panorama. |
+| Review | Edit any choice, then apply the settings and request installation of the selected tools. |
 
-Users will choose languages and extensions separately. Enabling AI, signing in to a provider, and sharing project context will each require an explicit choice. The catalog will show only versions available to install. Onboarding is deferred until several production modules are available.
+The visual previews run locally. Every optional package starts unselected. Hovering changes only the preview. Skip discards the pending choices. Users can finish without downloading anything or signing in.
+
+After confirmation, Station opens and the standard installers handle selected packages. Extension publisher checks and individual module permission reviews still apply. Installing a module here does not run it or grant trust to a project. Users can revisit their preferences in Settings and manage packages through Extensions and Panorama.
 
 ## Ten modules
 

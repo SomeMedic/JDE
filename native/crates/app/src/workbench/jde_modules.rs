@@ -26,6 +26,8 @@ mod interactive;
 mod manager;
 mod navigator;
 mod nexus;
+#[cfg(feature = "jde-preview")]
+mod onboarding;
 mod panel;
 mod panorama;
 mod prompt;
@@ -44,6 +46,8 @@ fn tr(en: &'static str, ru: &'static str) -> &'static str {
 
 #[derive(Default)]
 pub(super) struct State {
+    #[cfg(feature = "jde-preview")]
+    onboarding: Option<onboarding::Session>,
     panorama: panorama::Panorama,
     installed: Vec<Installed>,
     // Indices into this inventory, rebuilt only on profile, package or pin changes.
@@ -293,6 +297,8 @@ impl Workbench {
     }
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-preview")]
+        self.discard_onboarding();
         self.modules.profile += 1;
         if let Some(handle) = self.modules.panorama.handle.take() {
             self.close_module_panel_handle(&handle, window, cx);

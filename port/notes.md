@@ -1657,3 +1657,9 @@ In `native/crates/jde-modules/src/catalog.rs`, `pin_release` selects the release
 ## Horizon browser
 
 Horizon follows the separate page and session model in VS Code's [BrowserView](https://github.com/microsoft/vscode/blob/main/src/vs/platform/browserView/electron-main/browserView.ts) and the platform view and data store approach in [Wry on macOS](https://github.com/tauri-apps/wry/blob/dev/src/wkwebview/mod.rs). JDE keeps the signed module offline. Only the native child WebKit views load sites. They have no module message port, project scheme or editor commands. A dedicated content world forwards bounded inspector observations as untrusted data.
+
+## Studio first-run setup in JDE Preview
+
+The approved Studio design extends the existing Liftoff and Station sequence on macOS. The first interactive screen is Welcome with a language picker, the JDE mark and animated orbits. Editor, Extensions, Modules and Review follow in one window. Keep the settings and previews in focus, with no guided character tour. Review lets users revisit a choice without losing the others. Skip discards unconfirmed choices. The original first-launch gate remains in `native/crates/app/src/preview.rs` at `first_run`.
+
+`native/crates/app/src/workbench/jde_modules/onboarding/mod.rs` at `Workbench::begin_onboarding` reuses Panorama’s offline webview policy, Halo fonts and Pebble icons. The page gets display preferences and fixed local examples. Only an active setup session can submit validated selections. `Workbench::install_setup_tools` uses the existing extension publisher checks and one signed package review at a time. The setup path never invokes the installed module or grants project trust. The ordinary module catalog retains its Install and Open action.

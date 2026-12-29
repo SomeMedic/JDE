@@ -498,6 +498,10 @@ impl Workbench {
 
     /// webviewElement.ts `on(...)` handlers, with mainThreadWebviews.ts forwarding to the extension host.
     fn handle_webview_event(&mut self, event: WebviewEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        if self.owns_onboarding(&event.id) {
+            return self.onboarding_event(event, window, cx);
+        }
         // Never let an offline panel reach the file service, opener, command
         // dispatcher, extension menus, state store or extension message fallback.
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
