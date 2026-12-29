@@ -136,7 +136,7 @@ impl Workbench {
         }
     }
 
-    fn toggle_module_pin(&mut self, index: usize) -> bool {
+    pub(super) fn toggle_module_pin(&mut self, index: usize) -> bool {
         let pins = &mut self.modules.pinned;
         let pinned = if let Some(position) = pins.iter().position(|&i| i == index) {
             pins.remove(position);
@@ -161,6 +161,7 @@ impl Workbench {
             let value = serde_json::json!(identities).to_string();
             self.profile_storage.lock().unwrap().set(&key, value);
         }
+        self.modules.panorama.invalidate();
         pinned
     }
 
@@ -205,7 +206,9 @@ impl Workbench {
                     Some(module) => format!("jde-module-{}", module.manifest.id).into(),
                 };
                 let open = index.is_none() && self.module_menu_open();
-                let selected = open || (active.is_some() && index == active_pin);
+                let selected = open
+                    || index.is_none() && self.panorama_active()
+                    || (active.is_some() && index.is_some() && index == active_pin);
                 let color = if selected {
                     self.color("modernActivityBarItem.activeForeground")
                 } else {
@@ -220,7 +223,7 @@ impl Workbench {
                             w.launch_rail_module(index, window, cx);
                         }
                     } else {
-                        w.show_module_menu(window, cx);
+                        w.open_panorama(window, cx);
                     }
                 };
                 let entity = cx.entity().downgrade();
@@ -230,7 +233,15 @@ impl Workbench {
                     .debug_selector(move || selector.to_string())
                     .role(Role::Button)
                     .aria_label(name.to_owned())
-                    .when(index.is_none(), |item| item.aria_expanded(open))
+                    .when(index.is_none(), |item| {
+                        item.aria_expanded(open).on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(|w, _, window, cx| {
+                                cx.stop_propagation();
+                                w.show_module_menu(window, cx);
+                            }),
+                        )
+                    })
                     .size(px(36.))
                     .flex_none()
                     .flex()
@@ -280,6 +291,15 @@ impl Workbench {
         let panel = self.webview_panel(path)?;
         if !crate::webview::is_module_panel(&panel.handle) {
             return None;
+        }
+        if self.modules.panorama.owns(&panel.handle) {
+            return Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(height))
+                    .child(self.icon("layers", 18., 16., color)),
+            );
         }
         let view = self.modules.view_for_panel(&panel.handle)?;
         let identity = self
@@ -356,7 +376,12 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn launch_rail_module(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn launch_rail_module(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(module) = self.modules.installed.get(index).filter(|m| m.enabled) else {
             return;
         };
@@ -877,6 +902,78 @@ mod tests {
         cx.run_until_parked();
     }
 
+    fn quick_menu(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        let point = cx.debug_bounds(BUTTON).unwrap().center();
+        cx.simulate_mouse_down(point, gpui::MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(point, gpui::MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn panorama_is_a_single_private_editor_separate_from_module_sessions(app: &mut TestAppContext) {
+        let (w, cx) = open(None, &stores(), app);
+        w.update(cx, |w, _| set_profile(w, "panorama"));
+        click(BUTTON, cx);
+        let handle = w.read_with(cx, |w, _| {
+            assert!(w.panorama_active());
+            assert!(!w.module_menu_open());
+            let handle = w.modules.panorama.handle.clone().unwrap();
+            let panel = w
+                .webview_panels
+                .panels
+                .iter()
+                .find(|p| p.handle == handle)
+                .unwrap();
+            assert!(panel.html.contains("Content-Security-Policy"));
+            assert!(panel.html.contains("connect-src 'none'"));
+            assert!(!panel.html.contains("JDE_NONCE"));
+            assert!(!panel.html.contains("fakePointer"));
+            handle
+        });
+        w.update_in(cx, |w, window, cx| {
+            assert!(w.post_module_panel(serde_json::json!({})).is_err());
+            window.focus(&w.action_bar_focus("activity", BUTTON, cx), cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        w.update_in(cx, |w, window, cx| {
+            assert_eq!(w.modules.panorama.handle.as_ref(), Some(&handle));
+            let panels = &w.webview_panels.panels;
+            assert_eq!(
+                panels
+                    .iter()
+                    .filter(|p| p.view_type == "jde.panorama")
+                    .count(),
+                1
+            );
+            let message =
+                |v: serde_json::Value| serde_json::json!({"message": v.to_string(), "buffers": []});
+            let ready = message(serde_json::json!({"action": "ready"}));
+            w.receive_module_panel_message(&handle, &ready, window, cx);
+            let settings = |revision: u64| {
+                message(
+                    serde_json::json!({"action": "settings", "inventory": revision.to_string()}),
+                )
+            };
+            let stale = settings(w.modules.inventory);
+            w.replace_modules(vec![sample()], window, cx);
+            w.receive_module_panel_message(&handle, &stale, window, cx);
+            assert!(w.modules.running.is_none());
+            assert!(w.quick_inputs.current().is_none());
+            let current = settings(w.modules.inventory);
+            w.receive_module_panel_message(&handle, &current, window, cx);
+        });
+        cx.run_until_parked();
+        w.update_in(cx, |w, window, cx| {
+            let picker = w.quick_inputs.current().unwrap();
+            w.hide_quick_input_by_id(picker.id, window, cx);
+            w.clear_module_profile(window, cx);
+            assert!(w.modules.panorama.handle.is_none());
+            assert!(!w.webview_panels.panels.iter().any(|p| p.handle == handle));
+        });
+    }
+
     fn set_profile(w: &mut Workbench, id: &str) {
         let home = std::env::temp_dir().join(format!("jde-rail-{id}-{}", std::process::id()));
         w.user_data_profiles.state = Some(crate::user_data_profile::ProfileState {
@@ -1056,7 +1153,7 @@ mod tests {
             set_profile(w, "drop");
             w.replace_modules(vec![sample()], window, cx);
         });
-        click(BUTTON, cx);
+        quick_menu(cx);
         let end = w.read_with(cx, |w, _| {
             w.drawn_action_bar_end("activity", false).unwrap()
         });
@@ -1084,7 +1181,7 @@ mod tests {
             set_profile(w, "desk");
             w.replace_modules(vec![sample()], window, cx);
         });
-        click(BUTTON, cx);
+        quick_menu(cx);
         let menu = cx.debug_bounds("jde-module-menu").unwrap();
         assert!(menu.left() >= cx.debug_bounds(BUTTON).unwrap().right());
         assert_eq!(menu.size.width, px(WIDTH));
@@ -1120,7 +1217,7 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("jde-module-sample.test").is_none());
-        click(BUTTON, cx);
+        quick_menu(cx);
         assert!(cx.debug_bounds("module-pin-0").is_none());
         w.read_with(cx, |w, _| {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
@@ -1133,7 +1230,7 @@ mod tests {
         w.update_in(cx, |w, window, cx| {
             w.replace_modules(vec![sample()], window, cx)
         });
-        click(BUTTON, cx);
+        quick_menu(cx);
         cx.simulate_keystrokes("home alt-enter escape");
         assert!(cx.debug_bounds("jde-module-sample.test").is_none());
         assert!(
@@ -1160,11 +1257,7 @@ mod tests {
             window.focus(&w.action_bar_focus("activity", BUTTON, cx), cx);
         });
         cx.run_until_parked();
-        cx.simulate_keystrokes("enter");
-        cx.simulate_event(gpui::KeyUpEvent {
-            keystroke: gpui::Keystroke::parse("enter").unwrap(),
-        });
-        cx.run_until_parked();
+        quick_menu(cx);
         w.read_with(cx, |w, _| {
             let actions = &w.context_menu.as_ref().unwrap().levels[0].actions;
             assert!(matches!(&actions[0], MenuAction::Command {title, ..} if title == "Пример"));
@@ -1185,7 +1278,7 @@ mod tests {
             assert!(w.modules.running.is_none());
             w.hide_quick_input_by_id(picker.id, window, cx);
         });
-        click(BUTTON, cx);
+        quick_menu(cx);
         click("module-action-0", cx);
         w.read_with(cx, |w, _| {
             assert!(w.quick_inputs.current().is_some());
@@ -1200,7 +1293,7 @@ mod tests {
     ) {
         let (w, cx) = open(None, &stores(), app);
         w.update(cx, |w, _| set_profile(w, "rail-empty"));
-        click(BUTTON, cx);
+        quick_menu(cx);
         cx.simulate_keystrokes("end enter");
         w.update_in(cx, |w, window, cx| {
             let picker = w.quick_inputs.current().unwrap();
@@ -1215,7 +1308,7 @@ mod tests {
                 .collect();
             w.replace_modules(packages, window, cx);
         });
-        click(BUTTON, cx);
+        quick_menu(cx);
         cx.simulate_keystrokes("end up");
         let panel = cx.debug_bounds("jde-module-menu").unwrap();
         let row = cx.debug_bounds("module-action-29").unwrap();

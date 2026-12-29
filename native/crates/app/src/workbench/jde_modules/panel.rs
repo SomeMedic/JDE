@@ -19,7 +19,7 @@ const MAX_PENDING: usize = 16;
 
 /// Require the template to start with a literal head and policy marker. A marker
 /// anywhere else could be inert text or come after page-controlled resources.
-fn offline_html(template: &str) -> Result<String, String> {
+pub(super) fn offline_html(template: &str) -> Result<String, String> {
     let invalid = || {
         tr(
             "Invalid module editor template.",
@@ -71,11 +71,9 @@ impl Workbench {
     ) -> Result<String, String> {
         if self.modules.view.is_some()
             || (self.modules.running.is_none()
-                && self
-                    .webview_panels
-                    .panels
-                    .iter()
-                    .any(|panel| is_module_panel(&panel.handle)))
+                && self.webview_panels.panels.iter().any(|panel| {
+                    is_module_panel(&panel.handle) && !self.modules.panorama.owns(&panel.handle)
+                }))
         {
             return Err(tr(
                 "A module editor is already open.",
@@ -83,7 +81,17 @@ impl Workbench {
             )
             .into());
         }
-        let html = offline_html(html)?;
+        Ok(self.open_offline_panel(VIEW_TYPE, title, offline_html(html)?, window, cx))
+    }
+
+    pub(super) fn open_offline_panel(
+        &mut self,
+        view_type: &str,
+        title: &str,
+        html: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let handle = format!("{MODULE_PANEL_PREFIX}{}", generate_uuid());
         // The tab URI is public to extensions. Never derive it from the private handle.
         let path = PathBuf::from(format!("webview-panel/jde-{}", generate_uuid()));
@@ -100,7 +108,7 @@ impl Workbench {
             handle.clone(),
             WEBVIEW_PANEL_SCHEME.into(),
             path,
-            VIEW_TYPE,
+            view_type,
             title.into(),
             &Value::Null,
             json!({"enableScripts":true,"enableForms":false,"enableCommandUris":false,"localResourceRoots":[]}),
@@ -114,7 +122,7 @@ impl Workbench {
         self.editors.open(document, false);
         self.editors_changed(cx);
         self.focus_webview_panel(&handle, window, cx);
-        Ok(handle)
+        handle
     }
 
     fn current_module_panel_handle(&self) -> Option<String> {
@@ -126,11 +134,9 @@ impl Workbench {
         if self.modules.running.is_some() || !self.modules.sessions.is_empty() {
             return None;
         }
-        let mut panels = self
-            .webview_panels
-            .panels
-            .iter()
-            .filter(|panel| is_module_panel(&panel.handle));
+        let mut panels = self.webview_panels.panels.iter().filter(|panel| {
+            is_module_panel(&panel.handle) && !self.modules.panorama.owns(&panel.handle)
+        });
         let handle = panels.next()?.handle.clone();
         panels.next().is_none().then_some(handle)
     }
@@ -185,9 +191,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(message) = decode_message(data)
-            && let Some(cancel) = self.modules.panel_invocation(handle)
-        {
+        let Some(message) = decode_message(data) else {
+            return;
+        };
+        if self.modules.panorama.owns(handle) {
+            self.panorama_event(&message, window, cx);
+        } else if let Some(cancel) = self.modules.panel_invocation(handle) {
             self.with_module_session(&cancel, |w| w.module_panel_event(message, window, cx));
         }
     }
@@ -213,7 +222,7 @@ impl Workbench {
         }
     }
 
-    fn close_module_panel_handle(
+    pub(super) fn close_module_panel_handle(
         &mut self,
         handle: &str,
         window: &mut Window,

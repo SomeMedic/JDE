@@ -357,6 +357,8 @@ impl Workbench {
                 _ => {}
             }
         }
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        self.sync_panorama();
         for handle in created {
             self.create_webview(&handle, window, cx);
         }

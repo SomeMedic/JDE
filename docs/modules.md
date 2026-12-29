@@ -77,9 +77,17 @@ The Rust module stores a revisioned library through the workspace broker. WebKit
 
 Only a built-in module matching the pinned publisher can use the native browser integration. See [WebKit guest views](webviews.md#horizon-guest-views) and the [package and install checks](../modules/horizon/VERIFICATION.md).
 
+## Browse modules in Panorama
+
+Click **Modules** in the activity bar or focus its icon and press Enter. The catalog opens in a single editor tab. Click the icon again to return to the same tab. Right-click the icon for the compact menu, including other modules installed in the current profile.
+
+Hover over a card to bring its scene into the banner. Use the arrows to browse, or search for a name or technology in English or Russian. **Installed** and **Available** use the active profile. Select a card or **Details** to see a short demonstration. **Replay** repeats it and Escape closes it. The demos use illustrations and example data, so exploring a module requires no installation, project trust or network connection.
+
+**Install** starts the usual package review. **Open** starts an enabled module. In its details, use **Pin** to keep it on the activity bar. Use the gear beside the search field for sources, permissions, updates and other management actions.
+
 ## Use the manager
 
-1. Open **Manage JDE Modules** from the Command Palette, the shared **Modules** button on the activity bar or the modules action in the Extensions header. The Russian command is **Управление модулями JDE**. This works independently of the extension marketplace.
+1. Open **Manage JDE Modules** from the Command Palette, the gear in Panorama or the modules action in the Extensions header. The Russian command is **Управление модулями JDE**. This works independently of the extension marketplace.
 2. Select **Add a Module Source**. Supply an absolute local path to a catalog JSON file or an HTTPS URL and the publisher's 64-character hexadecimal Ed25519 public key. Verify the key through a separate trusted channel. Adding a source records a pin for this profile.
 3. Select **Browse Catalog and Updates** to fetch metadata. Open an entry to review identity, version, package size, dependencies and access. Cancel to leave the existing installation alone. Install only software from publishers you trust.
 4. Open an installed entry to run a command or change its settings. Commands also appear under their localized titles in the palette. Suggested shortcuts have lower priority than existing JDE shortcuts and user overrides. Use **Cancel Module Operation** to stop a job.

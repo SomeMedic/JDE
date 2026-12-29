@@ -8,6 +8,12 @@ When you open a page, the heading appears just before the content. The transitio
 
 To check the transitions, open Welcome, go to Guides, select a lesson, move to another step, and return to the list. In Settings, switch sections, open Advanced Settings, and close the dialog mid-transition. Repeat with `workbench.reduceMotion` set to `on`. Both reduced motion and high contrast disable these transitions.
 
+## Panorama
+
+The approved catalog uses a wide animated banner and one card for each of the nine built-in modules. The default scene is Cassini. The banner and cards share a clock for the entrance, orbital motion and pointer response. Selecting a card opens a replayable demo. The grid adapts to the editor width and leaves room for three complete rows in a 1,440 × 864 window with the default sidebar. Smaller panes can scroll.
+
+To verify the [catalog](../../docs/modules.md#browse-modules-in-panorama), open **Modules** twice and check that one tab remains. Hover over a card, wait for its scene, open **Details**, replay and dismiss with Escape. Filter by installation status, try an unmatched query and reset. Repeat in Russian and English, with the sidebar expanded and collapsed. Set `workbench.reduceMotion` to `on` to check the still scenes. Switch tabs and return to verify that the filter and scroll position survive. Right-click **Modules** to check the compact menu.
+
 ## Build
 
 Set up the [JDE build environment](../../docs/JDE.md) and point `VSCODE_SRC` at the Code-OSS 1.150.0 source tree. Run the commands from the repository root. Choose an unused output path each time you package the app.

@@ -27,6 +27,7 @@ mod manager;
 mod navigator;
 mod nexus;
 mod panel;
+mod panorama;
 mod prompt;
 mod rail;
 mod relay;
@@ -43,6 +44,7 @@ fn tr(en: &'static str, ru: &'static str) -> &'static str {
 
 #[derive(Default)]
 pub(super) struct State {
+    panorama: panorama::Panorama,
     installed: Vec<Installed>,
     // Indices into this inventory, rebuilt only on profile, package or pin changes.
     pinned: Vec<usize>,
@@ -292,6 +294,10 @@ impl Workbench {
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.modules.profile += 1;
+        if let Some(handle) = self.modules.panorama.handle.take() {
+            self.close_module_panel_handle(&handle, window, cx);
+        }
+        self.modules.panorama = Default::default();
         self.modules.pending_trust = None;
         self.modules.pending_document = None;
         let sessions: Vec<_> = self
@@ -335,6 +341,7 @@ impl Workbench {
                     && let Ok(installed) = installed
                     && !installed.is_empty()
                 {
+                    workbench.modules.inventory += 1;
                     workbench.bind_modules(installed);
                     cx.notify();
                 }

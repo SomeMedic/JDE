@@ -59,7 +59,7 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
                 && manifest.permissions.contains(&Permission::Git)))
 }
 
-fn builtin_name(id: &str) -> Option<&'static str> {
+pub(super) fn builtin_name(id: &str) -> Option<&'static str> {
     match id {
         ORBIT => Some("Voyager"),
         RELAY => Some("Apollo"),
@@ -212,7 +212,7 @@ impl Workbench {
         self.offers_builtin_install(CASSINI)
     }
 
-    fn offers_builtin_install(&self, id: &str) -> bool {
+    pub(super) fn offers_builtin_install(&self, id: &str) -> bool {
         orbit_key().is_some() && !self.modules.installed.iter().any(|m| m.manifest.id == id)
     }
 
@@ -254,7 +254,12 @@ impl Workbench {
         self.install_builtin(CASSINI, window, cx);
     }
 
-    fn install_builtin(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn install_builtin(
+        &mut self,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(key) = orbit_key().filter(|_| self.offers_builtin_install(id)) else {
             return;
         };

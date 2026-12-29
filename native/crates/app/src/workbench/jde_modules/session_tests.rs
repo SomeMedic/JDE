@@ -431,6 +431,8 @@ fn buran_context_and_resource_commands_stay_in_their_tab(app: &mut gpui::TestApp
     use gpui::{Modifiers, VisualTestContext};
     let (w, cx) = open(None, &stores(), app);
     let (pioneer, buran) = w.update_in(cx, |w, window, cx| {
+        // Hit-test the final sidebar layout, independent of the frame clock.
+        w.part_grid.motion.seek_ms(Some(215));
         w.replace_modules(vec![tests::pioneer(), tests::buran()], window, cx);
         let (_, pioneer) = attach(w, manager::PIONEER, window, cx);
         w.module_panel_event(buran_rows(1), window, cx);
@@ -530,6 +532,7 @@ fn mission_routes_only_valid_current_rows_and_tools_to_its_own_tab(app: &mut gpu
     use gpui::{Modifiers, VisualTestContext};
     let (w, cx) = open(None, &stores(), app);
     let (buran, mission) = w.update_in(cx, |w, window, cx| {
+        w.part_grid.motion.seek_ms(Some(215));
         w.replace_modules(vec![tests::buran(), tests::mission()], window, cx);
         let (_, buran) = attach(w, manager::BURAN, window, cx);
         w.module_panel_event(mission_rows(1), window, cx);
@@ -835,6 +838,7 @@ fn nexus_toolbar_and_tree_dispatch_only_live_rows_to_their_own_editor(
     use gpui::{Modifiers, VisualTestContext};
     let (w, cx) = open(None, &stores(), app);
     let handle = w.update_in(cx, |w, window, cx| {
+        w.part_grid.motion.seek_ms(Some(215));
         w.set_part_hidden(Part::SideBar, false, cx);
         w.replace_modules(vec![tests::nexus()], window, cx);
         let (_, handle) = attach(w, manager::NEXUS, window, cx);

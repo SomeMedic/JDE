@@ -92,6 +92,10 @@ impl Workbench {
         handle: &str,
         cx: &mut Context<Self>,
     ) {
+        if self.modules.panorama.owns(handle) {
+            self.modules.panorama = Default::default();
+            return;
+        }
         if let Some(cancel) = self.modules.panel_invocation(handle) {
             self.with_module_session(&cancel, |w| {
                 if let Some(view) = &mut w.modules.view {
