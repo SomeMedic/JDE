@@ -57,6 +57,11 @@ fn module_references_are_optional_bounded_and_unique_on_import_and_edit() {
     for (source, kind, key) in [
         ("cassini", "document", "0:docs/report.pdf"),
         ("cassini", "document", "1:../report.pdf"),
+        ("cassini", "document", "4@0000000000000000:../report.pdf"),
+        ("cassini", "document", "5@123:docs/report.pdf"),
+        ("cassini", "document", "5@0123456789ABCDEF:docs/report.pdf"),
+        ("cassini", "document", "01@0123456789abcdef:docs/report.pdf"),
+        ("cassini", "document", "4294967296:docs/report.pdf"),
         ("apollo", "branch", "invalid..branch"),
         ("apollo", "commit", "not-a-commit"),
     ] {
@@ -79,6 +84,11 @@ fn module_references_are_optional_bounded_and_unique_on_import_and_edit() {
         "limit_exceeded"
     );
     assert_eq!(state, original);
+    for key in ["1:report.pdf", "5@0123456789abcdef:docs/report.pdf"] {
+        let link = json!({"source":"cassini","type":"document","id":key,"label":"Report"});
+        edit(&mut state, "update", json!({"id":1,"resources":[link]}));
+        assert_eq!(task(&state, 1)["resources"], json!([link]));
+    }
     edit(
         &mut state,
         "create",

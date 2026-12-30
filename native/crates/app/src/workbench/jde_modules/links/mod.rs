@@ -1,11 +1,11 @@
-//! Interactive, first-party handoffs in Preview. Module invocations remain
+//! Interactive, first-party handoffs. Module invocations remain
 //! independent. No caller-supplied command, panel handle or source identity.
 mod protocol;
 
 use super::{ModuleContext, Workbench, manager, tr};
 use gpui::{Context, Window};
 use manager::{BURAN, PIONEER};
-use protocol::{Link, NAMES};
+use protocol::Link;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -21,6 +21,7 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(super) struct Links {
     ready: HashSet<String>,
+    unsupported: HashSet<String>,
     pending: Vec<Pending>,
     docker: Option<Grant>,
 }
@@ -62,6 +63,7 @@ impl Links {
         invocation: Option<&Arc<AtomicBool>>,
     ) -> Option<(String, Value)> {
         self.ready.remove(handle);
+        self.unsupported.remove(handle);
         self.pending.retain(|p| p.sender != handle);
         if let Some(owner) = invocation {
             self.finish_launch(owner);
@@ -105,13 +107,20 @@ impl Workbench {
             && self.modules.installed.iter().any(|m| {
                 m.enabled
                     && m.manifest.id == id
+                    && manager::builtin(id).is_some_and(|entry| {
+                        semver::Version::parse(&m.manifest.version).is_ok_and(|version| {
+                            version
+                                >= semver::Version::parse(entry.links_since)
+                                    .expect("built-in version")
+                        })
+                    })
                     && manager::can_open_builtin(&m.manifest, &m.public_key, key)
             })
     }
 
     pub(super) fn module_link_template(&mut self, template: &str) -> Option<String> {
         let job = self.modules.running.as_ref()?;
-        if !template.contains("window.jdeLinks") || !self.link_package(job.module.as_deref()?) {
+        if !self.link_package(job.module.as_deref()?) {
             if self.modules.links.finish_launch(&job.cancel) {
                 self.notify_warning(unavailable());
             }
@@ -171,7 +180,19 @@ impl Workbench {
             return;
         }
         let result = if msg["action"] == "jde_links_ready" {
-            self.link_ready(handle, window, cx)
+            if self.modules.links.unsupported.contains(handle) {
+                return;
+            }
+            if msg["version"].as_u64() == Some(1) {
+                self.link_ready(handle, window, cx)
+            } else {
+                self.modules.links.ready.remove(handle);
+                self.modules.links.unsupported.insert(handle.to_owned());
+                if let Some(owner) = self.modules.panel_invocation(handle) {
+                    self.modules.links.finish_launch(&owner);
+                }
+                Err(unavailable())
+            }
         } else if self.modules.links.ready.contains(handle) {
             serde_json::from_value::<Link>(msg)
                 .map_err(|_| stale())
@@ -254,13 +275,7 @@ impl Workbench {
             if self.modules.links.ready.contains(&destination) {
                 return self.deliver_link(handle, &destination, link, window, cx);
             }
-            // Older signed builds do not bind the bridge. Do not send them data.
-            if !self
-                .webview_panels
-                .panels
-                .iter()
-                .any(|p| p.handle == destination && p.html.contains("jde_links_ready"))
-            {
+            if self.modules.links.unsupported.contains(&destination) {
                 return Err(unavailable());
             }
         }
@@ -320,11 +335,7 @@ impl Workbench {
         if link.destination(source) != Some(target) {
             return Err(stale());
         }
-        let alias = NAMES
-            .iter()
-            .find(|(_, id)| *id == source)
-            .ok_or_else(stale)?
-            .0;
+        let alias = manager::builtin(source).ok_or_else(stale)?.alias;
         let kind = link.kind.as_str();
         let data = &link.data;
         let background = matches!(kind, "dockerRequest" | "dockerResult" | "dockerClosed");

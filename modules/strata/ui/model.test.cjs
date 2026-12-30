@@ -18,8 +18,47 @@ test('container links open only a new read-only SQL connection on a published lo
 test('Mission receives a reference and no SQL, path, host or credential', () => {
     const c = {id:'db-1',engine:'postgres',name:'Orders',password:'secret',host:'private',draft:'SELECT 1'};
     assert.deepEqual(M.connectionLink(c),{type:'connection',id:'db-1',label:'PostgreSQL · Orders'});
-    assert.equal(M.connectionLink({...c,name:'postgres://user:secret@host'}).label,'PostgreSQL');
+    assert.match(M.connectionLink({...c,name:'postgres://user:secret@host'}).label,/^PostgreSQL · [A-Z0-9]{7}$/);
     assert.equal(M.connectionLink({...c,id:''}),null);
+});
+
+test('connection aliases stay distinct and fit the Mission UTF-8 envelope', () => {
+    const names=['Прод-1 / Отчёты','База 2026 (копия)','𐐒'.repeat(55),'mysql://user:secret@host','/private/secret','private.example','SELECT secret FROM x'];
+    const links=names.map((name,i)=>M.connectionLink({id:'db-'+i,engine:'postgres',name}));
+    assert.equal(new Set(links.map(l=>l.label)).size,names.length);
+    assert.match(links[0].label,/Отчёты/);
+    assert.match(links[1].label,/копия/);
+    for (const [i,link] of links.entries()) {
+        assert.equal(link.id,'db-'+i);
+        assert.ok(Buffer.byteLength(link.label)<=256);
+        assert.doesNotMatch(link.label,/secret|private|user|[\p{Cc}]/u);
+    }
+});
+
+test('wizard and saved descriptors use the same UTF-8 limits as ConnectionConfig', () => {
+    for(const name of ['я'.repeat(80),'a'.repeat(160),'🪐'.repeat(40),'a'+'e\u0301'.repeat(53)]) {
+        assert.equal(Buffer.byteLength(name),160);
+        assert.equal(M.fieldLimit('name',name),null);
+        assert.equal(M.config({name}).name,name);
+        const longer=name+'я';
+        assert.deepEqual(M.fieldLimit('name',longer),{max:160,bytes:162});
+        assert.equal(M.config({name:longer}).name,name);
+    }
+    assert.equal(M.config({name:'a'.repeat(159)+'🪐'}).name,'a'.repeat(159));
+    for(const [path,max] of Object.entries({host:255,username:255,database:4096,oracleClientPath:4096,password:8192,
+        'ssh.host':255,'ssh.username':255,'ssh.hostKey':128,'ssh.privateKey':131072,'tls.caPem':131072})){
+        assert.equal(M.fieldLimit(path,'a'.repeat(max)),null);
+        assert.deepEqual(M.fieldLimit(path,'a'.repeat(max)+'!'),{max,bytes:max+1});
+    }
+});
+
+test('connection prompts distinguish first setup, picker, disconnect and failed connection',()=>{
+    const a={id:'a'},b={id:'b'};
+    assert.equal(M.connectionPrompt([]).kind,'new');
+    assert.equal(M.connectionPrompt([a,b]).kind,'choose');
+    assert.deepEqual(M.connectionPrompt([a,b],a),{kind:'disconnected',connection:a});
+    assert.deepEqual(M.connectionPrompt([a,b],a,'b'),{kind:'failed',connection:b});
+    assert.equal(M.connectionPrompt([a],b,'b').kind,'choose');
 });
 
 test('public connection persistence excludes every credential and arbitrary UI field', () => {

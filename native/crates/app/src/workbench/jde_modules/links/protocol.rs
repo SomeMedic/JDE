@@ -4,18 +4,6 @@ use super::manager::{BURAN, CASSINI, HORIZON, MISSION, NEXUS, ORBIT, PIONEER, RE
 use serde::Deserialize;
 use serde_json::Value;
 
-pub(super) const NAMES: [(&str, &str); 9] = [
-    ("mission", MISSION),
-    ("apollo", RELAY),
-    ("buran", BURAN),
-    ("pioneer", PIONEER),
-    ("horizon", HORIZON),
-    ("voyager", ORBIT),
-    ("kepler", STRATA),
-    ("hubble", NEXUS),
-    ("cassini", CASSINI),
-];
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
@@ -58,7 +46,18 @@ fn reference(module: &str, data: &Value) -> bool {
             (7..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
         }
         (CASSINI, "document") => id.split_once(':').is_some_and(|(page, path)| {
-            page.parse::<u32>().is_ok_and(|n| n > 0) && ::jde_modules::is_document_path(path)
+            let (page, revision) = page
+                .split_once('@')
+                .map_or((page, None), |(p, rev)| (p, Some(rev)));
+            page.bytes().all(|b| b.is_ascii_digit())
+                && page.parse::<u32>().is_ok_and(|n| n > 0)
+                && revision.is_none_or(|rev| {
+                    rev.len() == 16
+                        && rev
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                })
+                && ::jde_modules::is_document_path(path)
         }),
         _ => false,
     }
@@ -164,7 +163,10 @@ impl Link {
         if self.action != "jde_link" {
             return None;
         }
-        let target = NAMES.iter().find(|(name, _)| *name == self.target)?.1;
+        let target = super::manager::BUILTINS
+            .iter()
+            .find(|entry| entry.alias == self.target)?
+            .id;
         let d = &self.data;
         let valid = match (source, target, self.kind.as_str()) {
             (MISSION, RELAY, "branch") | (RELAY, MISSION, "branchCreated") => branch(d),

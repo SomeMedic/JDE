@@ -151,6 +151,8 @@ impl Session {
                 let (position, changed) = shelf.restore(path, book.fingerprint);
                 info["position"] = position;
                 info["changed"] = json!(changed);
+                // Preserve all 64 bits across the JavaScript boundary.
+                info["fingerprint"] = json!(format!("{:016x}", book.fingerprint));
                 self.book = Some(book);
                 Ok(info)
             }

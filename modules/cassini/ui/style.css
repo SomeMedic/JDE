@@ -55,9 +55,18 @@ header{gap:16px;margin-bottom:26px}h1{margin:0;font:600 2rem/1.2 "JDE Halo Sans"
 #of{font-size:.91rem;color:var(--sub);margin:0 6px}
 #zoom{font-variant-numeric:tabular-nums;min-width:66px!important}
 .modes{padding:2px;border-radius:9px;background:color-mix(in srgb,var(--desk) 72%,transparent)}
-#find{justify-content:flex-end;gap:4px;padding:6px 14px;background:var(--base);border-top:1px solid var(--line)}
-#find input{flex:1;max-width:340px;height:32px;padding:0 10px}
+#find{justify-content:flex-end;flex-wrap:wrap;flex-shrink:0;gap:4px;padding:6px 14px;background:var(--base);border-top:1px solid var(--line)}
+#find input{flex:1 0 7em;max-width:min(100%,340px);height:32px;padding:0 10px}
 #matches{font-size:.85rem;color:var(--sub);padding:0 6px}
+#find [data-action=focusHit]{color:var(--mint)}
+#linkReview{max-width:min(94%,420px);border:1px solid var(--line);border-radius:16px;background:var(--base);color:var(--fg);box-shadow:var(--shadow);padding:20px;overflow-wrap:anywhere}
+#linkReview::backdrop{background:#080c1960}
+#linkReview h2{margin:0 0 6px;font-size:1.12rem}
+#reviewPath{color:var(--sub)}
+#linkReview :is(label,form>div){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#linkReview form>div{justify-content:flex-end;margin-top:18px}
+#reviewPage{width:7em;padding:5px 8px;border-radius:6px;background:var(--desk)}
+#reviewOpen{background:var(--mint);color:var(--base)}
 #popup,#notice,.spread #tools{box-shadow:var(--shadow);border:1px solid var(--line);border-radius:14px;background:var(--base)}
 #popup{position:absolute;display:flex;flex-direction:column;z-index:8;padding:6px;min-width:min(208px,94%);max-width:96%;max-height:75%;overflow:auto}
 #popup button{min-height:34px;justify-content:flex-start;flex-shrink:0;text-align:left}

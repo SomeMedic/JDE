@@ -1287,6 +1287,27 @@ impl Workbench {
     /// `setEnablement` and the extension service's delta: enabled extensions start, disabled ones stop unless they
     /// already activated.
     pub(crate) fn set_extension_enablement(&mut self, ids: &[String], state: EnablementState, cx: &mut Context<Self>) -> Outcome {
+        self.change_extension_enablement(ids, state, true, cx)
+    }
+
+    /// Studio reviews one extension at a time. Never opt a disabled dependency or pack member back in as a side effect.
+    #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+    pub(super) fn enable_setup_extension(
+        &mut self,
+        id: String,
+        state: EnablementState,
+        cx: &mut Context<Self>,
+    ) -> Outcome {
+        self.change_extension_enablement(&[id], state, false, cx)
+    }
+
+    fn change_extension_enablement(
+        &mut self,
+        ids: &[String],
+        state: EnablementState,
+        recursive: bool,
+        cx: &mut Context<Self>,
+    ) -> Outcome {
         let viewlet = &self.extensions_viewlet;
         let virtual_workspace = self.virtual_workspace_configuration();
         let inputs = enablement_inputs(&viewlet.installed, &self.cli_profile, &viewlet.development, viewlet.bisect.as_ref(), virtual_workspace.as_ref());
@@ -1301,6 +1322,16 @@ impl Workbench {
                     result = Err(crate::nls::tr("Extension '{0}' is not installed.").replace("{0}", id));
                     break;
                 };
+                if !recursive {
+                    if let Some(error) = enablement.cannot_change(&inputs, index) {
+                        result = Err(error);
+                        break;
+                    }
+                    if enablement.set_user_state(&inputs[index].identifier, state) {
+                        changed.push(index);
+                    }
+                    continue;
+                }
                 match enablement.set_enablement(&inputs, index, state) {
                     Ok(indexes) => changed.extend(indexes),
                     Err(error) => {

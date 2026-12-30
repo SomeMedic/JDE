@@ -175,7 +175,9 @@ jobs:
           rust-cache-job: ${{ inputs.macos_fallback && 'safety-smoke-macos15' || 'safety-smoke' }}
           save-rust-cache: true
       - working-directory: native
-        run: cargo clippy --workspace --all-targets --locked --features gpui_platform/runtime_shaders -- -D warnings
+        run: |
+          source ../port/tools/macos-rust-env
+          cargo clippy --workspace --all-targets --locked --features gpui_platform/runtime_shaders -- -D warnings
       - name: Test the extension host protocol against patched sources
         if: github.event_name != 'pull_request'
         run: bun test --tsconfig-override out-exthost/build/src/tsconfig.base.json ./port/patches/ipc.net.test.ts
@@ -445,6 +447,16 @@ jobs:
           cp "$JDE_CASSINI_BIN" "$RUNNER_TEMP/dist/jde-cassini"
           cd "$RUNNER_TEMP/dist"
           shasum -a 256 jde-cassini > jde-cassini.sha256
+      - name: Smoke-test the nine staged modules together with a disposable signing key
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        working-directory: native
+        env:
+          JDE_MODULE_DIST: ${{ runner.temp }}/dist
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo test --locked -p jde-modules --test links_smoke -- --ignored --exact macos::signed_panel_handoffs --nocapture --test-threads=1 --format pretty --color never | tee "$RUNNER_TEMP/links-smoke.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/links-smoke.log"
       - name: Retain the verified binaries for manual release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -510,6 +522,40 @@ jobs:
           upstream-mode: full
           rust-cache-job: ${{ inputs.macos_fallback && 'test-macos15' || 'test' }}
           build-exthost: false
+      - name: Test module routing in the shipping UI and the isolated Preview
+        working-directory: native
+        run: |
+          set -euo pipefail
+          for profile in jde-ui jde-preview; do
+            log="$RUNNER_TEMP/links-$profile.log"
+            # jde-preview adds profile isolation to the same jde-ui feature.
+            cargo test --locked -p app --bin rscode --features "gpui_platform/runtime_shaders,$profile" \
+              workbench::jde_modules::links::tests:: -- --format pretty --color never --test-threads=1 | tee "$log"
+            count=$(grep -Ec '^test workbench::jde_modules::links::tests::[^ ]+ \.\.\. ok$' "$log" || true)
+            test "$count" -gt 0 || { echo "::error::No passing link tests in $profile"; exit 1; }
+            echo "$profile · $count module routing tests passed" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Check shortcut ownership in the native Horizon browser
+        run: |
+          xcrun clang -fobjc-arc -fblocks -framework AppKit -framework WebKit -framework QuartzCore \
+            port/tools/jde-modules/horizon-shortcuts.m -o "$RUNNER_TEMP/horizon-shortcuts"
+          "$RUNNER_TEMP/horizon-shortcuts"
+      - name: Exercise cross-module JavaScript handoffs in both languages
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$PWD/upstream/node_modules"
+          export CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          test -x "$CHROMIUM"
+          node --check port/tools/jde-modules/handoff.cjs
+          node modules/horizon/tests/links.cjs
+          NEXUS_CHROME="$CHROMIUM" node modules/nexus/tests/links.cjs
+          STRATA_CHROMIUM="$CHROMIUM" node modules/strata/ui/browser.smoke.cjs
+          BURAN_CHROMIUM="$CHROMIUM" node modules/buran/ui/links.smoke.cjs
+          BROWSER_BIN="$CHROMIUM" node modules/pioneer/tests/view.cjs
+          RELAY_CHROMIUM="$CHROMIUM" node modules/relay/ui/browser.smoke.cjs
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/mission-panel"
+          cargo build --locked --manifest-path modules/mission/Cargo.toml --bin jde-mission
+          CHROME_BIN="$CHROMIUM" JDE_MISSION_BIN="$CARGO_TARGET_DIR/debug/jde-mission" node modules/mission/tests/browser.cjs
       - name: cargo test
         working-directory: native
         run: cargo test --workspace --locked --no-fail-fast --features gpui_platform/runtime_shaders -- --test-threads=1

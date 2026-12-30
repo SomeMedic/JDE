@@ -9,15 +9,39 @@ use serde_json::Value;
 
 type Pick = Box<dyn FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
 
-pub(super) const ORBIT: &str = "jde.orbit";
-pub(super) const RELAY: &str = "jde.relay";
-pub(super) const STRATA: &str = "jde.strata";
-pub(super) const NEXUS: &str = "jde.nexus";
-pub(super) const PIONEER: &str = "jde.pioneer";
-pub(super) const BURAN: &str = "jde.buran";
-pub(super) const MISSION: &str = "jde.mission";
-pub(super) const HORIZON: &str = "jde.horizon";
-pub(super) const CASSINI: &str = "jde.cassini";
+// IDs are persistent storage keys. Names and wire aliases can differ from them.
+// The first signed releases supporting the v1 handshake are listed here.
+pub(super) struct Builtin {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub alias: &'static str,
+    pub links_since: &'static str,
+}
+
+macro_rules! builtins {
+    ($(($key:ident, $id:literal, $name:literal, $alias:literal, $links:literal)),+ $(,)?) => {
+        $(pub(super) const $key: &str = $id;)+
+        pub(super) const BUILTINS: &[Builtin] = &[
+            $(Builtin {id: $key, name: $name, alias: $alias, links_since: $links},)+
+        ];
+    };
+}
+
+builtins! {
+    (ORBIT, "jde.orbit", "Voyager", "voyager", "0.5.0"),
+    (RELAY, "jde.relay", "Apollo", "apollo", "0.2.0"),
+    (STRATA, "jde.strata", "Kepler", "kepler", "0.2.0"),
+    (NEXUS, "jde.nexus", "Hubble", "hubble", "0.2.0"),
+    (PIONEER, "jde.pioneer", "Pioneer", "pioneer", "0.2.0"),
+    (BURAN, "jde.buran", "Buran", "buran", "0.2.0"),
+    (MISSION, "jde.mission", "Mission", "mission", "0.2.0"),
+    (HORIZON, "jde.horizon", "Horizon", "horizon", "0.2.0"),
+    (CASSINI, "jde.cassini", "Cassini", "cassini", "0.2.0"),
+}
+
+pub(super) fn builtin(id: &str) -> Option<&'static Builtin> {
+    BUILTINS.iter().find(|entry| entry.id == id)
+}
 
 pub(super) fn orbit_key() -> Option<&'static str> {
     option_env!("JDE_MODULE_PUBLIC_KEY")
@@ -38,10 +62,8 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
     if matches!(manifest.id.as_str(), HORIZON | CASSINI) && key.is_none() && !cfg!(test) {
         return false;
     }
-    matches!(
-        manifest.id.as_str(),
-        ORBIT | RELAY | STRATA | NEXUS | PIONEER | BURAN | MISSION | HORIZON | CASSINI
-    ) && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
+    builtin(&manifest.id).is_some()
+        && key.is_none_or(|key| key.eq_ignore_ascii_case(publisher))
         && manifest
             .commands
             .iter()
@@ -60,18 +82,11 @@ pub(super) fn can_open_builtin(manifest: &Manifest, publisher: &str, key: Option
 }
 
 pub(super) fn builtin_name(id: &str) -> Option<&'static str> {
-    match id {
-        ORBIT => Some("Voyager"),
-        RELAY => Some("Apollo"),
-        STRATA => Some("Kepler"),
-        NEXUS => Some("Hubble"),
-        PIONEER => Some("Pioneer"),
-        BURAN => Some("Buran"),
-        MISSION => Some("Mission"),
-        HORIZON => Some("Horizon"),
-        CASSINI => Some("Cassini"),
-        _ => None,
-    }
+    builtin(id).map(|entry| entry.name)
+}
+
+pub(super) fn supported(manifest: &Manifest) -> bool {
+    ::jde_modules::package::compatible(manifest, env!("CARGO_PKG_VERSION")).is_ok()
 }
 
 // A signed package can predate the rename. Never rewrite its manifest on disk.
@@ -714,7 +729,17 @@ impl Workbench {
         let manifest = &module.manifest;
         let ru = crate::nls::is_russian();
         let mut rows = Vec::new();
-        if module.enabled {
+        let compatible = supported(manifest);
+        if !compatible {
+            rows.push(
+                Row::new(
+                    "cloud-download",
+                    tr("Find a Compatible Update…", "Найти совместимое обновление…"),
+                    |w, window, cx| w.browse_modules(window, cx),
+                )
+                .description(format!("{} · JDE {}", manifest.version, manifest.jde)),
+            );
+        } else if module.enabled {
             for command in &manifest.commands {
                 let id = id.to_owned();
                 let action = command.id.clone();
@@ -746,23 +771,27 @@ impl Workbench {
             move |w, window, cx| w.module_info(info, window, cx),
         ));
         let enabled = module.enabled;
-        let toggle = id.to_owned();
-        rows.push(Row::new(
-            if enabled { "circle-slash" } else { "check" },
-            if enabled {
-                tr("Disable", "Отключить")
-            } else {
-                tr("Enable", "Включить")
-            },
-            move |w, window, cx| {
-                w.change_modules(
-                    move |manager| manager.set_enabled(&toggle, !enabled),
-                    window,
-                    cx,
-                )
-            },
-        ));
-        if let Some(previous) = &module.previous {
+        if compatible || enabled {
+            let toggle = id.to_owned();
+            rows.push(Row::new(
+                if enabled { "circle-slash" } else { "check" },
+                if enabled {
+                    tr("Disable", "Отключить")
+                } else {
+                    tr("Enable", "Включить")
+                },
+                move |w, window, cx| {
+                    w.change_modules(
+                        move |manager| manager.set_enabled(&toggle, !enabled),
+                        window,
+                        cx,
+                    )
+                },
+            ));
+        }
+        if let Some(previous) = &module.previous
+            && supported(previous)
+        {
             let rollback = module.clone();
             rows.push(
                 Row::new(

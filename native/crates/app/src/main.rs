@@ -749,12 +749,14 @@ pub(crate) fn open_window(request: WindowRequest, cx: &mut App) -> anyhow::Resul
                 #[cfg(feature = "jde-ui")]
                 if landing && !skip_welcome && workbench.editors.active().is_none() {
                     workbench.prepare_station(entrance, window, cx);
-                    #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+                    #[cfg(target_os = "macos")]
                     if entrance == preview::Entrance::First {
                         workbench.begin_onboarding(window, cx);
                     }
                 }
                 workbench.run_startup_page(skip_welcome, window, cx);
+                #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+                workbench.offer_setup_resume(window, cx);
                 #[cfg(feature = "jde-ui")]
                 {
                     if !workbench.on_station() {

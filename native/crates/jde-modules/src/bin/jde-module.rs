@@ -32,6 +32,11 @@ const USAGE: &str = r#"JDE module developer tools
   enable ID | disable ID | remove ID [--purge]   Keep data unless --purge is specified
   settings ID | set ID KEY JSON                 Read or update non-secret settings
   invoke ID COMMAND [--project DIR] [--trusted] [--ru] [--args JSON] [--answers JSON_ARRAY]
+  workspace-list ID --project DIR --trusted      List other saved workspaces in this profile
+  workspace-export ID SOURCE --project DIR --trusted
+                                                 Export a private copy for review
+  workspace-import ID --project DIR --trusted --confirm SHA256
+                                                 Copy the reviewed revision into an empty workspace
   allow-mcp ID SERVER EXE [ARG...]               Approve a local JSON-RPC server and arguments
   revoke-mcp ID SERVER                           Remove a local server approval
   allow-tool ID PROGRAM EXE [ARG...]             Approve this exact program and arguments
@@ -49,6 +54,13 @@ CSV lists the permissions you grant, e.g. read_project,network. No implicit gran
 Use --trusted only for a project you trust. Never pass secrets as command-line arguments.
 Close the module before approving a socket. Use its canonical path without symlinks.
 Only approve trusted services. A socket may provide access to your account or machine.
+
+Workspace recovery is available for jde.mission, jde.horizon and jde.cassini on Unix.
+Close the module tab first. DIR is the destination project, even after a move.
+Choose a source from workspace-list and inspect the private file from workspace-export.
+Only pass its confirmation digest to workspace-import if you trust the destination
+publisher with this data. The source stays in place. Existing data cannot be overwritten.
+Link counts reflect enabled recipient modules. Remote resources are never contacted.
 "#;
 
 const MAIN_RS: &str = r#"use jde_module_sdk::{json, serve};
@@ -355,6 +367,33 @@ fn profile(root: &Path, command: &str, args: &[String]) -> Result<(), String> {
                 json!({"manifest":m.manifest,"enabled":m.enabled,"public_key":m.public_key,"previous":m.previous})
             }).collect::<Vec<_>>();
             println!("{}", json!(items));
+        }
+        #[cfg(unix)]
+        ("workspace-list", [id, flag, path, trust])
+            if flag == "--project" && trust == "--trusted" =>
+        {
+            println!(
+                "{}",
+                json!(manager.workspace_list(id, Path::new(path), true)?)
+            );
+        }
+        #[cfg(unix)]
+        ("workspace-export", [id, source, flag, path, trust])
+            if flag == "--project" && trust == "--trusted" =>
+        {
+            println!(
+                "{}",
+                json!(manager.workspace_export(id, Path::new(path), true, source)?)
+            );
+        }
+        #[cfg(unix)]
+        ("workspace-import", [id, flag, path, trust, confirm, hash])
+            if flag == "--project" && trust == "--trusted" && confirm == "--confirm" =>
+        {
+            println!(
+                "{}",
+                json!(manager.workspace_import(id, Path::new(path), true, hash)?)
+            );
         }
         ("install" | "update", [id, version, opts @ ..]) => {
             let approved = grants(opts)?;

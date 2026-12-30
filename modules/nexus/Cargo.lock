@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "jde-nexus"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "base64",
  "futures-util",

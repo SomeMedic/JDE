@@ -245,13 +245,27 @@ fn events(engine: &Engine) -> Reply<Value> {
     Ok(json!(items))
 }
 
+// Older Buran clients only send a port. The address and path are always fixed
+// here, regardless of which web protocol the user chose in the module.
+fn browser_target(args: &Value) -> Reply<(u64, String)> {
+    let port = args["port"]
+        .as_u64()
+        .filter(|n| (1..=65535).contains(n))
+        .ok_or(INVALID)?;
+    let scheme = match args.get("scheme") {
+        None => "http",
+        Some(value) => value
+            .as_str()
+            .filter(|s| matches!(*s, "http" | "https"))
+            .ok_or(INVALID)?,
+    };
+    Ok((port, format!("{scheme}://127.0.0.1:{port}/")))
+}
+
 pub(super) fn read(engine: &Engine, op: &str, args: &Value) -> Reply<Value> {
     match op {
         "open_port" => {
-            let port = args["port"]
-                .as_u64()
-                .filter(|n| (1..=65535).contains(n))
-                .ok_or(INVALID)?;
+            let (port, url) = browser_target(args)?;
             let bindings = decode(&engine.read(&[
                 "container",
                 "inspect",
@@ -277,7 +291,7 @@ pub(super) fn read(engine: &Engine, op: &str, args: &Value) -> Reply<Value> {
                 return Err(INVALID.into());
             }
             let mut cmd = Command::new("/usr/bin/open");
-            cmd.env_clear().arg(format!("http://127.0.0.1:{port}/"));
+            cmd.env_clear().arg(url);
             execute(cmd, engine.cancel, 10, false)?;
             Ok(Value::Null)
         }
@@ -363,6 +377,25 @@ pub(super) fn read(engine: &Engine, op: &str, args: &Value) -> Reply<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_target_only_allows_web_schemes_on_loopback() {
+        let legacy = json!({"port":8080});
+        assert_eq!(browser_target(&legacy).unwrap().1, "http://127.0.0.1:8080/");
+        for scheme in ["http", "https"] {
+            let args = json!({"port":41238,"scheme":scheme,"host":"ignored"});
+            assert_eq!(
+                browser_target(&args).unwrap(),
+                (41238, format!("{scheme}://127.0.0.1:41238/"))
+            );
+        }
+        for scheme in [json!("file"), json!("https://example.test"), Value::Null] {
+            assert!(browser_target(&json!({"port":443,"scheme":scheme})).is_err());
+        }
+        for port in [json!(0), json!(65536), json!("80/")] {
+            assert!(browser_target(&json!({"port":port})).is_err());
+        }
+    }
+
     #[test]
     fn disappearing_service_only_retries_the_read_once() {
         let mut reads = [

@@ -863,7 +863,7 @@
     function bindLinks() {
         if (linksBound || !window.jdeLinks) return;
         linksBound = true;
-        window.jdeLinks.bind(bridge, fromMission);
+        window.jdeLinks.bind(bridge, fromMission, 1);
     }
     function fromMission({ source, type, data }) {
         if (source !== 'mission') return;

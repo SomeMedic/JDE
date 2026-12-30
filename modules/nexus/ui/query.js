@@ -367,7 +367,10 @@
         const title = name.value.trim();
         if (!title) { name.focus(); return; }
         const idx = matches();
-        const all = [entryFor(code, title), ...api.state.saved.filter((_, n) => n !== idx)];
+        const saved = api.state.saved.map(entry => ({...entry}));
+        window.NexusNavigation.prepareQueries(saved);
+        const entry = window.NexusNavigation.savedEntry(entryFor(code, title), saved[idx]);
+        const all = [entry, ...saved.filter((_, n) => n !== idx)];
         if (cappedEntries(all, 32, 272 * 1024).length !== all.length) throw new Error('limit_exceeded');
         view.title = title;
         view.modified = false;
@@ -414,6 +417,7 @@
         open.title = short(entry.code, 512);
         const remove = symbol(t('Remove', 'Удалить'), 'trash', () => {
           popup(t('Remove Query?', 'Удалить запрос?'), box('nq-dialog', entry.name), t('Remove', 'Удалить'), () => {
+            if (!history) window.NexusNavigation.prepareQueries(api.state.saved);
             api.state[key] = api.state[key].filter(x => x !== entry);
             api.persist();
             api.close();

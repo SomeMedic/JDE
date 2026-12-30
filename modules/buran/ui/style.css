@@ -115,6 +115,7 @@ button.active,button.active:enabled:hover {color:var(--mint);background:var(--ti
 .remote-list .service.active {border-radius:9px;background:var(--tint)}
 .remote .empty {flex:1}
 .remote .copy.red {color:var(--red)}
+.remote .remote-warning {margin:12px 20px 0}
 .name {justify-content:flex-start;max-width:100%;text-align:left;min-width:0;justify-self:start}
 .port,.ports code {color:var(--blue);font:.91rem/1.4 var(--mono);padding:3px 0;min-height:22px}
 .port:after {content:"↗";font-size:.86rem;margin-left:-5px}

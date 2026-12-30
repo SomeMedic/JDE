@@ -92,7 +92,6 @@ impl Workbench {
         handle: &str,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(feature = "jde-preview")]
         self.module_link_closed(handle);
         if self.modules.panorama.owns(handle) {
             self.modules.panorama = Default::default();

@@ -681,8 +681,8 @@ fn pioneer_native_tree_isolated_from_hubble_and_rejects_stale_rows(app: &mut gpu
     use gpui::{Modifiers, VisualTestContext};
     let (w, cx) = open(None, &stores(), app);
     let (hubble, pioneer) = w.update_in(cx, |w, window, cx| {
-        // As in the Buran and Hubble tests, click the settled Files / module
-        // switcher rather than the transient bounds of a moving sidebar.
+        // GPUI dispatches down and up separately. Sample the finished layout
+        // on both events even if the frame clock advances between them.
         w.part_grid.motion.seek_ms(Some(215));
         w.replace_modules(vec![tests::nexus(), tests::pioneer()], window, cx);
         let (_, hubble) = attach(w, manager::NEXUS, window, cx);
@@ -749,9 +749,17 @@ fn pioneer_native_tree_isolated_from_hubble_and_rejects_stale_rows(app: &mut gpu
         assert_eq!(sent[4]["menu"], true);
         assert_eq!(sent[5]["tool"], "keys");
     });
+    // Both views share one header. Switching to Files must leave the Pioneer
+    // hit target in place and keep the module session alive.
+    let tree = cx.debug_bounds("pioneer-tree").unwrap().center();
+    assert!(cx.debug_bounds("pioneer-sidebar").unwrap().contains(&tree));
+    w.read_with(cx, |w, _| assert!(w.nexus_tree_selected()));
     click("pioneer-files", cx);
+    w.read_with(cx, |w, _| assert!(!w.nexus_tree_selected()));
     assert!(cx.debug_bounds("pioneer-search").is_none());
+    assert!(cx.debug_bounds("pioneer-tree").unwrap().contains(&tree));
     click("pioneer-tree", cx);
+    w.read_with(cx, |w, _| assert!(w.nexus_tree_selected()));
     assert!(cx.debug_bounds("pioneer-add").is_some());
     w.read_with(cx, |w, _| assert_eq!(w.editors.editors.len(), 2));
 }

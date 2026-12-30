@@ -78,22 +78,33 @@ function editorForm(){
  <div class="setting size"><div>${ic('text-size',23)}${t('Размер шрифта','Font size')}</div><div class="sizePick">${btn('minus',ic('remove',18),'','aria-label="'+t('Уменьшить шрифт','Decrease font size')+'" '+(zoom===11?'disabled':''))}<output>${zoom}</output>${btn('plus',ic('add',18),'','aria-label="'+t('Увеличить шрифт','Increase font size')+'" '+(zoom===20?'disabled':''))}</div></div>
  <div class="setting map"><div>${ic('layout-sidebar-right',22)}${t('Мини-карта кода','Code minimap')}</div>${btn('map','<s></s>','toggle','role="switch" aria-label="'+t('Мини-карта кода','Code minimap')+'" aria-checked="'+minimap+'"')}</div>`;
 }
+function toolSubtitle(group,index,fallback){
+ switch(initial.tools?.[group]?.[index]){
+  case 'disabled':return t('Выключено','Disabled');
+  case 'ready':return t('Включено','Enabled');
+  case 'restart':return t('После перезапуска','Restart required');
+  default:return fallback;
+ }
+}
 function extensionRows(){
  const q=query.toLocaleLowerCase().trim();
- const rows=list.map(([key,n,pub],j)=>[key,n,pub,...sets.map((arr,i)=>arr.includes(j)?setNames()[i]:'')].join(' ').toLowerCase().includes(q)?btn('ex'+j,im(key,32)+`<span><strong>${n}</strong><small>${pub}</small></span>`+checked(ex.has(j)),'ext',pill(ex.has(j))):'').join('');
+ const rows=list.map(([key,n,pub],j)=>[key,n,pub,...sets.map((arr,i)=>arr.includes(j)?setNames()[i]:'')].join(' ').toLowerCase().includes(q)?btn('ex'+j,im(key,32)+`<span><strong>${n}</strong><small>${toolSubtitle('extensions',j,pub)}</small></span>`+checked(ex.has(j)),'ext',pill(ex.has(j))+' title="'+pub+'"'):'').join('');
  return rows||`<div class="empty">${ic("search",24)}${t('Расширений по этому запросу нет','No matching extensions')}${btn('unfilter',t('Показать все','Show all'))}</div>`
 }
 function extensions(){
  return `<div class="bundle">${setNames().map((s,j)=>btn('pack'+j,(sets[j].every(k=>ex.has(k))?ic('check',14):ic('add',14))+s,'bundleBtn',pill(sets[j].every(k=>ex.has(k))))).join('')}<label class="find">${ic('search',16)}<input type="search" id="query" spellcheck="false" autocomplete="off" placeholder="${t('Поиск','Search')}" aria-label="${t('Поиск расширений','Find extensions')}"></label></div><div class="grid extgrid">${extensionRows()}</div>`
 }
 function modules(){
- return `<div class="grid modulegrid">${items.map((m,j)=>btn('mod'+j,`<span class="orbit"><s></s><s></s></span>${mark(j,40)}<strong>${m.name}</strong><small>${moduleTypes()[j]}</small>${checked(mods.has(j))}`,'mod',pill(mods.has(j))+' style="--h:'+m.hue+'"')).join('')}</div>`
+ return `<div class="grid modulegrid">${items.map((m,j)=>btn('mod'+j,`<span class="orbit"><s></s><s></s></span>${mark(j,40)}<strong>${m.name}</strong><small>${toolSubtitle('modules',j,moduleTypes()[j])}</small>${checked(mods.has(j))}`,'mod',pill(mods.has(j))+' title="'+moduleTypes()[j]+'" style="--h:'+m.hue+'"')).join('')}</div>`
+}
+function selectedDisabled(){
+ return [...ex].some(i=>initial.tools?.extensions?.[i]==='disabled')||[...mods].some(i=>initial.tools?.modules?.[i]==='disabled');
 }
 function summary(){
  const chosen=(group,lookup)=>[...group].map(lookup).join(', ')||t('Не выбраны','None selected');
  const rows=[[0,'globe',t('Язык','Language'),lang?'English':'Русский'],[1,'symbol-color',t('Редактор','Editor'),name(theme)+' · '+zoom+(minimap?' · '+t('Мини-карта','Minimap'):'')],[2,'extensions',labels()[2],chosen(ex,i=>list[i][1])],[3,'layers',labels()[3],chosen(mods,i=>items[i].name)]];
  return `<div class="summary">${rows.map(([id,k,s,val],j)=>btn('edit'+j,ic(k)+`<span>${s}</span><strong>${val}</strong>`+ic('edit',16),'edit','data-step="'+id+'"')).join('')}</div>
- <div class="info">${ic(mods.size?'lock':'settings-gear',18)}${mods.size?t('Перед установкой модулей JDE запросит разрешения.','JDE will ask for permissions before installing modules.'):t('Все параметры можно изменить в настройках JDE.','You can change these options in JDE settings.')}</div>`
+ <div class="info">${ic(mods.size||selectedDisabled()?'lock':'settings-gear',18)}${selectedDisabled()?t('JDE спросит разрешение на установку модулей и включение инструментов.','JDE will ask before installing modules or enabling disabled tools.'):mods.size?t('Перед установкой модулей JDE запросит разрешения.','JDE will ask for permissions before installing modules.'):t('Все параметры можно изменить в настройках JDE.','You can change these options in JDE settings.')}</div>`
 }
 function panel(){
  if(step===0)return welcome();
@@ -101,7 +112,7 @@ function panel(){
  let note=t(['','Изменения сразу видны в окне справа.','Выберите набор или отдельные расширения.','Добавьте нужные инструменты в редактор.',''],['','See your changes in the preview on the right.','Pick a bundle or individual extensions.','Choose the tools you want in your editor.','']);
  const selection=step===2?ex:mods;
  const status=(step===2||step===3)?`<div class="count">${t('Выбрано','Selected')}<b>${selection.size}</b>${selection.size?btn('clear',t('Сбросить','Clear'),'clear'):''}</div>`:'';
- let next=step===4?((ex.size+mods.size)?t('Установить и начать','Install and start'):t('Открыть JDE','Open JDE')):review?t('К итогу','Review'):t('Далее','Continue');
+ let next=step===4?((ex.size+mods.size)?t('Применить и начать','Apply and start'):t('Открыть JDE','Open JDE')):review?t('К итогу','Review'):t('Далее','Continue');
  return `<div class="form step${step}"><h1>${titles[step]}</h1>${note[step]?'<p>'+note[step]+'</p>':''}<div class="options">${[welcome,editorForm,extensions,modules,summary][step]()}</div>
  <footer>${step>0?btn('back',ic('arrow-left',18)+t('Назад','Back'),'back'):''}${status}${btn('next',next+ic(step===4?'check':'arrow-right',19),'primary')}</footer></div>`
 }
@@ -243,6 +254,12 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target.tagName!=='BUTTON')run('next');
 });
 window.addEventListener('message',({data})=>{
+ if(Array.isArray(data?.moduleStates)&&data.moduleStates.length===items.length){
+  initial.tools??={};
+  initial.tools.modules=data.moduleStates;
+  if((step===3||step===4)&&!submitting)draw();
+  return;
+ }
  if(typeof data?.active!=='boolean')return;
  running=data.active;
  if(!running && submitting)restore();

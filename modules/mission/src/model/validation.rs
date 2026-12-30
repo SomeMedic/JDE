@@ -130,6 +130,30 @@ fn relative_path(s: &str) -> bool {
             .all(|p| !matches!(p, "" | "." | "..") && !p.eq_ignore_ascii_case(".git"))
 }
 
+// Older boards stored just the page number. Cassini now also checks the
+// document fingerprint before navigating to the requested page.
+fn document_link(key: &str) -> bool {
+    let Some((location, file)) = key.split_once(':') else {
+        return false;
+    };
+    let page = if let Some((page, fingerprint)) = location.split_once('@') {
+        if fingerprint.len() != 16
+            || !fingerprint
+                .bytes()
+                .all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return false;
+        }
+        page
+    } else {
+        location
+    };
+    !page.starts_with('0')
+        && page.bytes().all(|c| c.is_ascii_digit())
+        && page.parse::<u32>().is_ok()
+        && relative_path(file)
+}
+
 fn branch(s: &str) -> bool {
     s.is_empty()
         || (s.len() <= 255
@@ -181,9 +205,7 @@ fn links(task: &Value) -> Result<(), String> {
                     ("apollo", "commit") => {
                         (7..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_hexdigit())
                     }
-                    ("cassini", "document") => key.split_once(':').is_some_and(|(page, file)| {
-                        page.parse::<u32>().is_ok_and(|n| n > 0) && relative_path(file)
-                    }),
+                    ("cassini", "document") => document_link(key),
                     _ => false,
                 },
                 "invalid_reference",

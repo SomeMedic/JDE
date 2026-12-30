@@ -238,7 +238,7 @@
   const labeled=(text,input)=>node('label',input.type==='checkbox'?'row opt':'field',...(input.type==='checkbox'?[input,text]:[text,input]));
   function wizard(config){
     const editing=!!config?.id,wasActive=editing&&config.id===state.config?.id;
-    const id=config?.id||'nx-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+    const id=config?.id||window.NexusNavigation.newId('nx-');
     let engine=config?.engine||'mongo';
     const name=field('name',config?.name||'MongoDB · Local');
     const hostField=field('host',config?.host||'127.0.0.1');
@@ -371,8 +371,12 @@
     window.jdeLinks.send('mission','attach',reference);
   }
   function linkQuery(entry){
-    const matches=state.saved.filter(e=>e.at===entry.at);
-    attach(matches.length===1&&matches[0]===entry?window.NexusNavigation.queryLink(entry):null);
+    if(!state.saved.includes(entry))return attach(null);
+    if(window.NexusNavigation.prepareQueries(state.saved))persist();
+    attach(window.NexusNavigation.queryLink(entry));
+  }
+  function queryRevision(entry){
+    return new Date(entry.at).toLocaleString(document.documentElement.lang||'en');
   }
   function receiveLink({source,type,data}){
     if(dialog.open||inflight.size)return notice(t('Finish the current operation and open the link again.',
@@ -386,10 +390,10 @@
         const cfg=state.connections.find(x=>x.id===data.id);
         if(cfg)return manage(cfg);
       }else if(data?.type==='query'){
-        const entries=state.saved.filter(q=>window.NexusNavigation.queryLink(q)?.id===data.id);
-        if(entries.length===1){
-          const entry=entries[0];
-          const preview=node('div','nx-diff',node('div','',node('p','',entry.database+' / '+entry.collection),node('pre','',entry.code)));
+        const entry=window.NexusNavigation.resolveQuery(state.saved,data.id);
+        if(entry){
+          const preview=node('div','nx-diff',node('div','',node('p','',entry.database+' / '+entry.collection),
+            node('p','muted',t('Last saved','Последнее сохранение')+' · '+queryRevision(entry)),node('pre','',entry.code)));
           const actions=[button(t('Close','Закрыть'),'',close)];
           if(state.config?.engine==='mongo'&&state.database===entry.database&&state.collection===entry.collection&&
             !window.NexusQuery.hasDraft()){
@@ -397,6 +401,12 @@
           }
           return modal(entry.name,preview,actions);
         }
+        const actions=[button(t('Close','Закрыть'),'',close)];
+        if(state.saved.length)actions.push(button(t('Choose a Saved Query','Выбрать сохранённый запрос'),'bookmark',
+          ()=>queryList('saved',true),'primary'));
+        return modal(t('Query Unavailable','Запрос недоступен'),
+          node('p','',t('This query was removed or its old link is ambiguous. To attach another query, choose it and select a task in Mission.',
+            'Запрос удалён или старая ссылка неоднозначна. Чтобы привязать другой запрос, выберите его и укажите задачу в Mission.')),actions);
       }
       notice(t('This item is no longer saved in Hubble.','Этот ресурс больше не сохранён в Hubble.'),true);
     }
@@ -456,21 +466,28 @@
       switchMode('console');
     };
   }
-  function queryList(key){
+  function queryList(key,relink=false){
     const history=key==='history', all=state[key];
     const items=node('div','nx-menu');
     const paint=()=>{
       items.replaceChildren();
       all.forEach((v,i)=>{
         const title=v.name||v.code.slice(0,55);
+        if(relink){
+          items.append(button(title+' · '+v.database+' / '+v.collection+' · '+queryRevision(v),'pin',()=>linkQuery(v)));
+          return;
+        }
         const load=button(title,history?'history':'bookmark',()=>{close();return savedQuery(v)()});
         load.title=v.database+' · '+v.collection+'\n'+v.code.slice(0,340);
         const link=window.jdeLinks&&!history?tool(linkLabel(),'pin',()=>linkQuery(v)):null;
-        items.append(node('div','row',load,grow(),link,tool(t('Remove','Удалить'),'trash',()=>{all.splice(i,1);persist();paint()})));
+        items.append(node('div','row',load,grow(),link,tool(t('Remove','Удалить'),'trash',()=>{
+          if(!history)window.NexusNavigation.prepareQueries(all);
+          all.splice(i,1);persist();paint();
+        })));
       });
       if(!all.length)items.append(node('p','',t('No queries here yet.','Здесь пока нет запросов.')));
     };
-    paint();modal(history?t('Query History','История запросов'):t('Saved Queries','Мои запросы'),items,[cancelButton()]);
+    paint();modal(relink?linkLabel():history?t('Query History','История запросов'):t('Saved Queries','Мои запросы'),items,[cancelButton()]);
   }
 
   const collapsed=new Set();
@@ -590,7 +607,7 @@
       render();
       if(window.jdeLinks&&!linksReady){
         linksReady=true;
-        window.jdeLinks.bind(host,receiveLink);
+        window.jdeLinks.bind(host,receiveLink, 1);
       }
     }else if(data?.kind==='nexus_navigation')navigate(data);
     else if(data?.kind==='progress')progress(data.active);

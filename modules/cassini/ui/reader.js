@@ -39,6 +39,24 @@ const Reader = (() => {
     p.bookmarks=p.bookmarks.filter(n=>n<=pages);
     return p;
   }
+  // Mission also holds older links without a revision. The broker separately
+  // enforces project access and validates the path before reading a document.
+  function documentLink(id) {
+    if(typeof id!=='string'||id.length>2048||/[\\\p{Cc}]/u.test(id))return;
+    const bytes=s=>new TextEncoder().encode(s).length;
+    const ref=/^([1-9][0-9]{0,9})(?:@([0-9a-f]{16}))?:(.+)$/u.exec(id);
+    if(!ref||Number(ref[1])>0xffffffff||bytes(id)>2048)return;
+    const path=ref[3];
+    if(!/[^/]\.(?:pdf|docx?|odt)$/iu.test(path)||
+      path.split('/').some(s=>!s||s==='.'||s==='..'||bytes(s)>255))return;
+    return {path,page:Number(ref[1]),fingerprint:ref[2]};
+  }
+  function linkReview(link,file) {
+    const unversioned=!link.fingerprint;
+    const changed=!unversioned&&link.fingerprint!==file.fingerprint;
+    const missingPage=link.page>file.pages;
+    return unversioned||changed||missingPage?{unversioned,changed,missingPage}:null;
+  }
   // The labels cross into GPUI. Strip direction overrides and control bytes
   // without changing the case-sensitive path used to read the original file.
   const label=s=>Array.from(String(s).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ')).slice(0,240).join('');
@@ -65,6 +83,6 @@ const Reader = (() => {
       i=end;
     }
   }
-  return {visible,step,layout,matches,position,clamp,label,thumbnailPng};
+  return {visible,step,layout,matches,position,clamp,label,thumbnailPng,documentLink,linkReview};
 })();
 if (typeof module!=='undefined') module.exports=Reader;

@@ -6,6 +6,8 @@ const MissionModel = (() => {
   const open=x=>x.status!=='done' && x.status!=='canceled' && !x.archived;
   const day=date=>Math.floor(Date.parse(date+'T00:00:00Z')/86400000);
   const iso=n=>new Date(n*86400000).toISOString().slice(0,10);
+  const encoder=new TextEncoder();
+  const bytes=text=>encoder.encode(text).length;
   // Keep the existing primary branch and commit fields useful. Extra branches
   // are references, never replacements for the task's current branch.
   function withLink(task,link){
@@ -50,30 +52,48 @@ const MissionModel = (() => {
       for(const l of x.labels) add('l'+l,x);
     }
     const get=k=>buckets.get(k)||[];
+    // The host sends a fresh snapshot after each mutation, undo, reload and
+    // import. Keep the lazy cache on that snapshot's index, never on a task or
+    // in the board that gets serialized. Filter-only changes reuse it.
+    const searchText=new Map();
+    const prefix=state.prefix.toLowerCase()+'-';
+    function searchable(x){
+      let text=searchText.get(x);
+      if(text!==undefined)return text;
+      text=prefix+x.id+' '+x.title+' '+x.description+' '+x.branch;
+      for(const path of x.files)text+=' '+path;
+      for(const hash of x.commits)text+=' '+hash;
+      if(x.resources)for(const r of x.resources)text+=' '+r.source+' '+r.label;
+      for(const id of x.labels)text+=' '+(labels.get(id)?.name||'');
+      for(const step of x.steps)text+=' '+step.text;
+      for(const comment of x.comments)text+=' '+comment.text;
+      text=text.toLowerCase();
+      searchText.set(x,text);
+      return text;
+    }
     const rank=x=>(blocked(x)?100:0)+(x.status==='doing'?0:x.status==='review'?10:20)-x.priority;
     const queue=live.filter(open).sort((a,b)=>rank(a)-rank(b)||(a.due||'z').localeCompare(b.due||'z'));
-    return {tasks,labels,sprints,active,now,live,blocked,get,queue,views:state.views||[]};
+    return {tasks,labels,sprints,active,now,live,blocked,get,queue,searchable,views:state.views||[]};
   }
   function filter(idx,state,scope,f){
     const terms=f.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const results=idx.get(scope).filter(x=>{
+    const results=[],exact=[];
+    const query=!f.sort&&terms.length?terms.join(' '):'';
+    const prefix=state.prefix.toLowerCase()+'-';
+    rows: for(const x of idx.get(scope)){
       if(f.status && f.status!==x.status || f.priority!=='' && Number(f.priority)!==x.priority ||
-        f.label && !x.labels.includes(Number(f.label)) || f.blocked && !idx.blocked(x)) return false;
-      if(!terms.length) return true;
-      const text=[state.prefix+'-'+x.id,x.title,x.description,x.branch,...x.files,...x.commits,
-        ...(x.resources||[]).map(r=>r.source+' '+r.label),
-        ...x.labels.map(id=>idx.labels.get(id)?.name),...x.steps.map(s=>s.text),...x.comments.map(c=>c.text)].join(' ').toLowerCase();
-      return terms.every(q=>text.includes(q));
-    });
+        f.label && !x.labels.includes(Number(f.label)) || f.blocked && !idx.blocked(x)) continue;
+      if(terms.length){
+        const text=idx.searchable(x);
+        for(const term of terms)if(!text.includes(term))continue rows;
+        if(query&&(x.title.toLowerCase()===query||prefix+x.id===query)){exact.push(x);continue;}
+      }
+      results.push(x);
+    }
     if(f.sort==='priority') results.sort((a,b)=>b.priority-a.priority);
     if(f.sort==='due') results.sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
     if(f.sort==='updated') results.sort((a,b)=>b.updated-a.updated);
-    if(terms.length&&!f.sort){
-      const query=terms.join(' ');
-      const exact=x=>x.title.toLowerCase()===query||(state.prefix+'-'+x.id).toLowerCase()===query;
-      results.sort((a,b)=>Number(exact(b))-Number(exact(a)));
-    }
-    return results;
+    return exact.length?exact.concat(results):results;
   }
   function progress(tasks){
     const counts={todo:0,doing:0,review:0,done:0,canceled:0};
@@ -157,6 +177,6 @@ const MissionModel = (() => {
     }
     return {rows,routes};
   }
-  return {index,filter,navigation,progress,remaining,withLink,open,day,today,iso,phases};
+  return {index,filter,navigation,progress,remaining,withLink,open,day,today,iso,phases,bytes};
 })();
 if(typeof module==='object') module.exports=MissionModel;

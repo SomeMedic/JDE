@@ -1,0 +1,14 @@
+diff --git a/extensions/git/out/git.js b/extensions/git/out/git.js
+--- a/extensions/git/out/git.js
++++ b/extensions/git/out/git.js
+@@ -1177,6 +1177,10 @@
+             return result.stdout.trim();
+         }
+         catch (err) {
++            // git config --get exits 1 with no output for an unset optional key.
++            if (command === 'get' && err.exitCode === 1 && err.stdout === '' && err.stderr === '' && !err.gitErrorCode && !err.error) {
++                return '';
++            }
+             this.logger.warn(`[Git][config] git config failed: ${err.message}`);
+             return '';
+         }

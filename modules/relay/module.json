@@ -1,8 +1,8 @@
 {
   "id": "jde.relay",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "protocol": 1,
-  "jde": ">=0.1.1, <0.2.0",
+  "jde": ">=0.1.10, <0.3.0",
   "os": "macos",
   "arch": "aarch64",
   "name": { "en": "Apollo", "ru": "Apollo" },

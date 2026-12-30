@@ -283,6 +283,25 @@ fn ready_and_persist_only_round_trip_explicit_query_state() {
 }
 
 #[test]
+fn saved_query_identity_round_trips_independently_of_the_last_edit() {
+    let mut h = Host::open("en", Profile::default());
+    h.ready("en");
+    let query = |id: &str| json!({"id":id,"name":"Orders","database":DATABASE,"collection":"docs","code":"db.docs.find({})","at":88});
+    let state = json!({"saved":[query("42"),query("q-123456abcdef123456abcdef")],"history":[],"connections":[]});
+    h.input(json!({"action":"persist","state":state}));
+    assert_eq!(h.ready("en"), state);
+    let profile = std::mem::take(&mut h.profile);
+    drop(h);
+    let mut h = Host::open("en", profile);
+    assert_eq!(h.ready("en"), state);
+    for bad in ["0", "042", "9007199254740992", "q-1234", "db.docs.find({})"] {
+        h.input(json!({"action":"persist","state":{"saved":[query(bad)],"history":[]}}));
+        assert_eq!(h.message(), json!({"kind":"error","error":"invalid_state"}));
+        assert_eq!(h.ready("en"), state);
+    }
+}
+
+#[test]
 fn credentials_stay_in_broker_and_follow_the_original_destination() {
     let mut h = Host::open("en", Profile::default());
     h.ready("en");

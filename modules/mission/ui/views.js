@@ -28,13 +28,19 @@ const MissionViews = (() => {
     state.labels.forEach(x=>names['l'+x.id]=x.name);
     const pick=()=>'<select id="scope" aria-label="'+t('View','Представление')+'">'+join(Object.entries(names),([key,name])=>option(key,name,u.scope))+'</select>';
     const glyph=(a,g,title,cls='')=>btn(a,g,title,cls,title);
+    const overview=u.mode==='overview';
+    const nextTask=overview&&idx.queue.find(x=>!idx.blocked(x)&&(!idx.active||x.sprint===idx.active.id));
     function toolbar(){
       const tabs=[['overview','grid',t('Overview','Обзор')],['board','board',t('Board','Доска')],['list','list',t('List','Список')],['focus','focus',t('Focus','Фокус')]];
-      const nav=join(tabs,([key,g,label])=>btn(key,g,label,'mode '+(u.mode===key?'active':''),label,u.mode===key?'aria-current="page"':''));
+      const nav=join(tabs,([key,g,label])=>{
+        if(key==='overview'&&overview&&api.hasTree)return '';
+        if(key==='focus'&&!idx.live.length&&u.mode!=='focus')return '';
+        return btn(key,g,label,'mode '+(u.mode===key?'active':''),label,u.mode===key?'aria-current="page"':'');
+      });
       const undo=btn('undo','undo',t('Undo','Отменить'),'undo','',u.undo?'':'disabled')+btn('redo','redo',t('Redo','Повторить'),'undo','',u.redo?'':'disabled');
       return nav+'<i class="grow"></i>'+undo+btn('search','search',t('Search tasks (/)','Найти задачу (/)'))+btn('settings','settings',t('Mission settings','Настройки Mission'))+
         (state.templates?.length?btn('templates','copy',t('New from template','Создать по шаблону')):'')+
-        glyph('new','plus',t('New task','Новая задача'),'primary new');
+        (overview&&!nextTask?'':glyph('new','plus',t('New task','Новая задача'),overview?'new':'primary new'));
     }
     function badge(l){
       return l?'<span class="chip" style="--label:'+l.color+'">'+esc(l.name)+'</span>':'';
@@ -94,7 +100,7 @@ const MissionViews = (() => {
     }
     function home(){
       const s=idx.active,scope=s?'s'+s.id:'all',tasks=idx.get(scope);
-      const next=idx.queue.find(x=>!idx.blocked(x)&&(!s||x.sprint===s.id));
+      const next=nextTask;
       const lead=s?s.name+'   ·   '+date(s.start)+' – '+date(s.end):state.name;
       const title=s?s.goal.split('\n')[0]||s.name:t('Mission control','Центр полёта');
       const subtitle=s?s.goal.split('\n').slice(1).join(' '):t('Keep your tasks, branches and files together in this project.','Задачи, ветки и файлы проекта в одном месте.');
@@ -103,7 +109,7 @@ const MissionViews = (() => {
         (s?glyph('show:'+scope,'board',t('View board','К доске'),'outline'):glyph('newSprint','flag',t('Create sprint','Создать спринт'),'outline'))+
         (s?btn('sprint:'+s.id,'more',t('Manage sprint','Управление спринтом')):'')+'</div></div></section>';
       const agenda=key=>idx.get(key).length?join(idx.get(key).slice(0,6),x=>line(x))+(idx.get(key).length>6?glyph('show:'+key,'chevron-right',t('Show all','Показать все')):''):
-        '<div class="empty-row">'+icon('calendar')+t('No tasks scheduled','На этот день задач нет')+btn('plan:'+key,'plus',t('Schedule task','Запланировать задачу'))+'</div>';
+        '<div class="empty-row">'+icon('calendar')+t('No tasks scheduled','На этот день задач нет')+btn('plan:'+key,'plus',key==='today'?t('Schedule for today','Запланировать на сегодня'):t('Schedule for tomorrow','Запланировать на завтра'))+'</div>';
       const right=s?'<h2>'+t('Remaining tasks','Осталось задач')+'</h2>'+chart(s):'<h2>'+t('Sprints','Спринты')+'</h2><p class="hint">'+t('Set a goal and dates to start tracking progress.','Выберите цель и даты, чтобы следить за прогрессом.')+'</p>'+glyph('sprints','flag',t('Plan sprint','Планирование спринта'),'outline');
       return '<div class="dashboard">'+hero+'<div class="dashboard-body">'+summary(s,tasks)+'<div class="overview-grid"><section class="agenda"><div class="section-head"><h2>'+t('Today','Сегодня')+'</h2>'+count(idx.get('today').length)+'<i class="grow"></i>'+date(idx.now,{weekday:'long',month:'long',day:'numeric'})+'</div>'+
         agenda('today')+'<div class="section-head next"><h3>'+t('Tomorrow','Завтра')+'</h3><i class="grow"></i>'+glyph('all','chevron-right',t('All tasks','Все задачи'),'accent')+'</div>'+agenda('tomorrow')+'</section><aside>'+right+
@@ -150,14 +156,14 @@ const MissionViews = (() => {
           (u.checked.size?glyph('bulk','edit',t('Edit selected','Изменить выбранные')+' ('+u.checked.size+')','active')+btn('clear','close',t('Deselect','Снять выделение')):'');
         return '<div class="list-area"><header class="bulk">'+bulk+'</header>'+join(data.slice(0,u.limit),x=>line(x,true))+
          (data.length>u.limit?glyph('more','chevron-down',t('Show more','Показать ещё'),'accent'):'')+
-         (!data.length?'<p class="hint">'+t('No tasks in this view','Здесь пока нет задач')+'</p>':'')+(allow?glyph('new','plus',add,'add'):'')+'</div>';
+         (!data.length?'<p class="hint">'+t('No tasks in this view','Здесь пока нет задач')+'</p>':'')+'</div>';
       }
       const visible=M.phases.filter(s=>s!=='canceled'||data.some(x=>x.status===s));
       return '<div class="board" style="--columns:'+visible.length+'">'+join(visible,s=>{
         const items=data.filter(x=>x.status===s);
         return '<section class="lane" data-stage="'+s+'"><header>'+circle(s)+'<strong>'+stage[s]+'</strong>'+count(items.length)+'<i class="grow"></i>'+
           (allow?btn('add:'+s,'plus',add+' · '+stage[s]):'')+'</header><div class="pile">'+join(items.slice(0,u.limit),card)+
-          (items.length>u.limit?glyph('more','chevron-down',t('Show more','Показать ещё'),'accent'):'')+(allow?glyph('add:'+s,'plus',add,'add'):'')+'</div></section>';
+          (items.length>u.limit?glyph('more','chevron-down',t('Show more','Показать ещё'),'accent'):'')+'</div></section>';
       })+'</div>';
     }
     return {toolbar,home,tools,results,activity,stage,priority,scopeNames};

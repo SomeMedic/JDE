@@ -22,6 +22,16 @@ pub(in crate::workbench) const CONNECTED_TAB_RADIUS: f32 = if cfg!(feature = "jd
 const MOUSE_WHEEL_EVENT_THRESHOLD: f32 = 150.;
 const MOUSE_WHEEL_DISTANCE_THRESHOLD: f32 = 1.5;
 
+// The tab can move without the total width changing, e.g. after reordering.
+#[derive(Clone, Copy, PartialEq)]
+struct Reveal {
+    active: u32,
+    width: f32,
+    max_offset: f32,
+    left: f32,
+    right: f32,
+}
+
 /// One tab bar's scroll state, kept per group and bar.
 #[derive(Clone, Default)]
 pub(in crate::workbench) struct TabScroll {
@@ -33,7 +43,8 @@ pub(in crate::workbench) struct TabScroll {
     /// The model ids of the scrolled tabs as last laid out: `handle`'s child bounds are theirs.
     laid_out: Rc<RefCell<Vec<u32>>>,
     /// The active tab and the bar's widths the last reveal ran for.
-    revealed: Rc<Cell<Option<(u32, f32, f32)>>>,
+    revealed: Rc<Cell<Option<Reveal>>>,
+    overflow: Rc<Cell<bool>>,
 }
 
 /// connectedTabClipping.ts `updateConnectedTabClipping` for the active connected tab, in its own coordinates.
@@ -114,6 +125,8 @@ impl Workbench {
         let (measured, laid_out) = (scroll.clone(), scroll.clone());
         let place = if upper { AddTabPlace::UpperBar } else { AddTabPlace::AfterLastTab { gap: 0. } };
         let add_tab = self.add_tab_button(group, place, show_add_tab, cx);
+        let overflow = cfg!(feature = "jde-ui") && scroll.overflow.get() && tabs.len() > 1;
+        let count = self.editors.editors.len();
         div()
             .relative()
             .flex_1()
@@ -142,20 +155,73 @@ impl Workbench {
                     .children(scrolled.map(|index| self.measured_tab(index, index == active, row(index), super::TabLabel { cut: None, description: descriptions.remove(&index) }, window, cx))),
             )
             .children(add_tab)
+            .when(overflow, |bar| {
+                use super::super::hover::{HoverContent, HoverOptions};
+                let id = group as usize * 2 + usize::from(upper);
+                let label = if crate::nls::is_russian() {
+                    "Показать все вкладки"
+                } else {
+                    "Show All Tabs"
+                };
+                bar.child(
+                    div()
+                        .id(("tab-picker", id))
+                        .debug_selector(|| "tab-picker".into())
+                        .flex_none()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(52.))
+                        .h(px(26.))
+                        .mt(px(((height - 26.) * 0.5).max(0.)))
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .text_size(px(12.))
+                        .text_color(self.foreground_or("tab.activeForeground"))
+                        .hover(|button| button.bg(self.color("toolbar.hoverBackground")))
+                        .child(count.to_string())
+                        .child(self.icon(
+                            "chevron-down",
+                            19.,
+                            14.,
+                            self.foreground_or("tab.activeForeground"),
+                        ))
+                        .child(self.hover_target(
+                            ("tab-picker-help", id),
+                            HoverContent::Text(label.into()),
+                            HoverOptions::mouse(),
+                        ))
+                        .on_click(cx.listener(move |w, _: &gpui::ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            w.focus_group(group, window, cx);
+                            w.show_quick_access(
+                                super::super::editor_quick_access::ACTIVE_GROUP_PREFIX,
+                                false,
+                                false,
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            })
             .child(self.list_scroll_layer(ListId::EditorTabs { group, upper }, cx))
             // After the tabs' prepaint: their bounds are this frame's.
             .child(
                 canvas(
                     move |_, window, cx| {
                         *laid_out.laid_out.borrow_mut() = ids;
-                        let Some(child) = reveal else { return };
                         let handle = &laid_out.handle;
+                        // Account for the button's own width before deciding to
+                        // hide it. This keeps the layout stable at the threshold.
+                        let needs_picker = cfg!(feature = "jde-ui")
+                            && f32::from(handle.max_offset().x) > if overflow { 52.5 } else { 0.5 };
+                        if laid_out.overflow.replace(needs_picker) != needs_picker {
+                            crate::workbench::part_view::redraw_after_frame(window, cx);
+                        }
+                        let Some(child) = reveal else { return };
                         let (bounds, Some(tab)) = (handle.bounds(), handle.bounds_for_item(child)) else { return };
                         let width = f32::from(bounds.size.width);
-                        let key = (active_id, width, width + f32::from(handle.max_offset().x));
-                        if laid_out.revealed.replace(Some(key)) == Some(key) {
-                            return;
-                        }
                         // The connected fill's shoulders count, and the last tab's 1px border.
                         let left_shoulder = if has_left_neighbor && connected { CONNECTED_TAB_RADIUS } else { 0. };
                         let left = (f32::from(tab.left() - bounds.left()) - left_shoulder).floor();
@@ -164,6 +230,16 @@ impl Workbench {
                             false => f32::from(tab.right() - bounds.left()),
                         };
                         let scroll_left = -f32::from(handle.offset().x);
+                        let key = Reveal {
+                            active: active_id,
+                            width,
+                            max_offset: f32::from(handle.max_offset().x),
+                            left,
+                            right,
+                        };
+                        if laid_out.revealed.replace(Some(key)) == Some(key) {
+                            return;
+                        }
                         let target = revealed_scroll_left(scroll_left, width, left, right).clamp(0., f32::from(handle.max_offset().x).max(0.));
                         if target != scroll_left {
                             handle.set_offset(point(px(-target), px(0.)));
@@ -238,6 +314,15 @@ mod tests {
 
     /// 30 files open as tabs, the last one active, with `settings`.
     fn thirty_tabs<'a>(name: &str, settings: serde_json::Value, cx: &'a mut TestAppContext) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext) {
+        open_tabs(name, settings, 30, cx)
+    }
+
+    fn open_tabs<'a>(
+        name: &str,
+        settings: serde_json::Value,
+        count: usize,
+        cx: &'a mut TestAppContext,
+    ) -> (gpui::Entity<Workbench>, &'a mut VisualTestContext) {
         let app_root = Path::new(env!("VSCODE_SRC")).to_path_buf();
         let themes = scan_extension(&app_root.join("extensions/theme-defaults"), true).unwrap();
         let theme = load_theme(&[themes], "Dark Modern").unwrap();
@@ -251,7 +336,7 @@ mod tests {
             for (key, value) in settings.as_object().unwrap() {
                 workbench.update_setting(key, value.clone());
             }
-            for index in 0..30 {
+            for index in 0..count {
                 let path = dir.join(format!("file-{index:02}.txt"));
                 std::fs::write(&path, "text").unwrap();
                 workbench.open_file(path, true, window, cx);
@@ -283,8 +368,47 @@ mod tests {
     }
 
     #[gpui::test]
+    #[cfg(feature = "jde-ui")]
+    fn eleven_tabs_keep_the_picker_reachable_and_the_active_item_visible(cx: &mut TestAppContext) {
+        let (w, cx) = open_tabs("picker", json!({}), 11, cx);
+        for width in [1024., 1280., 1440.] {
+            for scale in [1., 1.25] {
+                // The tab strip lays out in logical points after window zoom.
+                cx.simulate_resize(gpui::size(px(width / scale), px(850. / scale)));
+                cx.run_until_parked();
+                for index in [10, 0, 9, 10] {
+                    activate(&w, index, cx);
+                    let (left, right, bar) = active_tab_in_view(&w, cx);
+                    assert!(
+                        left >= -1. && right <= bar + 1.,
+                        "{width}/{scale}: {index} at {left}..{right} within {bar}"
+                    );
+                }
+            }
+        }
+        cx.simulate_resize(gpui::size(px(890.), px(680.)));
+        cx.run_until_parked();
+        let picker = cx.debug_bounds("tab-picker").unwrap();
+        cx.simulate_click(picker.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(w.read_with(cx, |w, _| w.quick_inputs.current().is_some()));
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        w.update_in(cx, |w, window, cx| {
+            let group = w.editors.id;
+            let model = w.editors.editors[10].model_id;
+            assert!(w.trigger_editor_pick_close(group, model, window, cx));
+        });
+        cx.run_until_parked();
+        let (left, right, bar) = active_tab_in_view(&w, cx);
+        assert!(left >= -1. && right <= bar + 1.);
+    }
+
+    #[gpui::test]
     fn the_active_tab_is_scrolled_into_view(cx: &mut TestAppContext) {
         let (workbench, cx) = thirty_tabs("reveal", json!({}), cx);
+        #[cfg(feature = "jde-ui")]
+        assert!(cx.debug_bounds("tab-picker").is_some());
         let (left, right, width) = active_tab_in_view(&workbench, cx);
         // The last tab ends at the bar's end, less its shoulder and its 1px stroke.
         assert!(left > 0. && (width - right - (CONNECTED_TAB_RADIUS + 1.)).abs() < 0.5, "{left} {right} {width}");

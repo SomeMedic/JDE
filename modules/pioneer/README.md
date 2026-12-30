@@ -1,6 +1,6 @@
 # Pioneer
 
-Pioneer 0.1.0 brings SSH, SFTP and local port forwarding to a single JDE tab on Apple silicon. It is an optional package for JDE 0.1.6 and later in the 0.1 series. Building the editor does not install Pioneer.
+Pioneer 0.2.0 brings SSH, SFTP and local port forwarding to a single JDE tab on Apple silicon. It is an optional package for JDE 0.1.10 or later in the 0.1 or 0.2 series. Building the editor does not install Pioneer.
 
 ## Connect
 
@@ -10,6 +10,8 @@ Pioneer 0.1.0 brings SSH, SFTP and local port forwarding to a single JDE tab on 
 4. Select the server. Enter a password or a private SSH key and optional passphrase. **Save in macOS Keychain** is optional. The saved credential belongs to the current JDE profile, publisher, connection ID, host, port, user and pinned key. To remove it, open the connection menu and choose **Forget credentials**.
 
 ## Work on the server
+
+Use **Tab** to focus the navigation bar. **Left** and **Right** move between available views. **Home** and **End** jump to the first and last view. **Enter** or **Space** opens the selected view. On narrow screens the focused icon shows its name. **Escape** hides the hint.
 
 **Overview.** The JDE sidebar lists groups, servers and bookmarks. The current connection appears in the tab. The dashboard samples the host over SSH while the overview is visible. CPU and network rates need two samples. Linux and macOS supply different counters. Unavailable values stay blank. **Open project** opens a remote directory in the Files view and remembers the path. It does not mount the server or run the local extension host there.
 

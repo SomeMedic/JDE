@@ -101,6 +101,47 @@ fn russian_is_built_in_for_regional_variants_and_extension_bundles() {
 }
 
 #[test]
+fn russian_manifest_only_builtins_have_a_runtime_bundle_without_masking_unknown_ids() {
+    // extHostLocalizationService.ts requests a code bundle for every activated built-in,
+    // even if its only translatable strings are in the manifest.
+    for id in [
+        "christian-kohler.path-intellisense",
+        "rscode.apache",
+        "rscode.dotenv-intellisense",
+        "tombi-toml.tombi",
+        "vscode.markdown-math",
+        "vscode.search-result",
+        "vscode.terminal-suggest",
+    ] {
+        let uri = serve_localization("$fetchBuiltInBundleUri", &[json!(id), json!("ru")]).unwrap();
+        assert_eq!(uri, json!({"scheme": "jde-l10n", "path": format!("/{id}")}));
+        let bundle = serve_localization("$fetchBundleContents", &[uri]).unwrap();
+        let translated: Value = serde_json::from_str(bundle.as_str().unwrap()).unwrap();
+        assert!(translated["contents"]["bundle"].is_object(), "{id}");
+        if id == "christian-kohler.path-intellisense" {
+            assert_eq!(
+                translated["contents"]["literals"]["Show hidden files"],
+                "Показывать скрытые файлы."
+            );
+        }
+    }
+    assert_eq!(
+        serve_localization(
+            "$fetchBuiltInBundleUri",
+            &[json!("missing.builtin"), json!("ru")]
+        ),
+        Ok(Value::Null)
+    );
+    assert!(
+        serve_localization(
+            "$fetchBundleContents",
+            &[json!({"scheme": "jde-l10n", "path": "/missing.builtin"})]
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn russian_builtin_command_categories_leave_identifiers_and_defaults_untouched() {
     let mut sample = json!({"contributes":{"commands":[{"command":"Calls","category":"Calls"}],"configuration":{"default":{"title":"Types"}}}});
     localize_builtin_labels("vscode.references-view", &mut sample);

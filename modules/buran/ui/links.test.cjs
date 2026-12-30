@@ -15,7 +15,7 @@ test('a project connection uses the published host port and never includes secre
   for(const [target,repo,engine,module] of examples){
     const c={...container,image:repo+':latest',password:'secret',env:['POSTGRES_PASSWORD=test']};
     const p={...port,target:target+'/tcp',ip:'0.0.0.0'};
-    assert.equal(L.endpoint(c,p).engine,engine);
+    assert.deepEqual(L.endpoint(c,p),{engine,url:null});
     assert.deepEqual(L.connection(c,p.host,engine),
       [module,'connection',{engine,port:15432,host:'127.0.0.1',name:'atlas'}]);
   }
@@ -30,7 +30,22 @@ test('only running locally published TCP services produce a link',()=>{
   assert.equal(L.endpoint({...container,state:'exited'},port),null);
   const c={...container,image:'nginx'};
   assert.deepEqual(L.endpoint(c,{...port,target:'443/tcp'}),{engine:null,url:'https://127.0.0.1:15432/'});
-  assert.equal(L.endpoint(c,{...port,target:'3000/tcp'}).url,'http://127.0.0.1:15432/');
+  assert.equal(L.endpoint(c,{...port,target:'8080/tcp'}).url,'http://127.0.0.1:15432/');
+});
+
+test('only known web targets preselect a scheme, independent of the host port',()=>{
+  const c={...container,image:'custom'};
+  const service=(target,host=443)=>L.endpoint(c,{...port,target:target+'/tcp',host});
+  assert.equal(service(8443,8080).url,'https://127.0.0.1:8080/');
+  assert.equal(service(80).url,'http://127.0.0.1:443/');
+  assert.deepEqual(service(5432),{engine:'postgres',url:null});
+  assert.deepEqual(service(6379),{engine:'redis',url:null});
+  assert.deepEqual(service(41238),{engine:null,url:null});
+  assert.equal(L.webUrl(41238,'https'),'https://127.0.0.1:41238/');
+  assert.equal(L.webUrl(41238,'http'),'http://127.0.0.1:41238/');
+  for(const scheme of ['ftp','HTTPS','file','http://example.test'])assert.throws(()=>L.webUrl(80,scheme));
+  assert.throws(()=>L.webUrl('80/','http'));
+  assert.throws(()=>L.webUrl(0,'http'));
 });
 
 test('Mission links pin both local context and immutable container ID',()=>{
@@ -115,5 +130,45 @@ test('a later grant atomically replaces a remote engine without opening the loca
   remote.receive('dockerResult',{session,id:1,ok:true,containers:[container]});
   assert.equal(remote.state.session,next);
   assert.equal(remote.busy,true);
+  remote.close(null);
+});
+
+test('revocation while writing preserves uncertainty and discards late results after a local return',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const reason of ['closed','timeout']){
+    const {sent,remote,session}=mock();
+    remote.receive('dockerResult',{session,id:1,ok:true,containers:[container]});
+    remote.request('pause',container);
+    assert.equal(remote.mutating,true);
+    if(reason==='closed')remote.receive('dockerClosed',{session});
+    else t.mock.timers.tick(30001);
+    assert.equal(remote.state.closed,reason);
+    assert.equal(remote.state.unconfirmed,true);
+    assert.equal(remote.state.session,undefined);
+    assert.deepEqual(remote.state.containers,[]);
+    remote.receive('dockerResult',{session,id:2,ok:true});
+    assert.equal(remote.state.closed,reason);
+    remote.close(null);
+    remote.receive('dockerResult',{session,id:2,ok:false,error:'late'});
+    t.mock.timers.tick(60000);
+    assert.equal(remote.state,null);
+    assert.deepEqual(sent.map(r=>r.op||r.type),reason==='closed'?['list','pause']:['list','pause','dockerClosed']);
+  }
+});
+
+test('a failed mutation cannot be repeated before a fresh list from the active host',()=>{
+  const {sent,remote,session}=mock();
+  remote.receive('dockerResult',{session,id:1,ok:true,containers:[container]});
+  remote.request('stop',container);
+  remote.receive('dockerResult',{session,id:2,ok:false,error:'timeout'});
+  assert.equal(remote.state.unconfirmed,true);
+  remote.request('stop',container);
+  assert.equal(sent.length,2);
+  remote.request('list');
+  remote.receive('dockerResult',{session,id:2,ok:true});
+  assert.equal(remote.busy,true);
+  remote.receive('dockerResult',{session,id:3,ok:true,containers:[{...container,state:'exited'}]});
+  assert.equal(remote.state.unconfirmed,false);
+  assert.deepEqual(sent.map(r=>r.op),['list','stop','list']);
   remote.close(null);
 });

@@ -2,19 +2,12 @@
 // server data are fixtures. tests/isolated.py exercises the actual transports.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const root=path.resolve(__dirname,'../../..'), out=process.env.PIONEER_SNAPSHOTS;
-const read=p=>fs.readFileSync(path.resolve(__dirname,'../ui',p),'utf8');
-const bundle=(files,sep='\n')=>files.map(read).join(sep);
-const script=bundle(['vendor/xterm.js','model.js','app.js','terminal.js','files.js'],'\n;\n');
-const css=bundle(['../../strata/ui/fonts.css','vendor/xterm.css','style.css','terminal.css','files.css']);
-let html=read('index.html');
-for(const [name,replacement] of Object.entries({
-  STYLE:css,ICONS:read('icons.svg'),SPACE:read('space.svg'),BEACON:read('../../../port/preview/icons/pebble/pioneer.svg'),
-  BURAN:read('../../../port/preview/icons/pebble/buran.svg'),SCRIPT:script
-}))html=html.replace('<!--'+name+'-->',()=>replacement);
+const {html:template,fontCss}=require('./template.cjs');
+let html=template;
 console.log('Template bytes',Buffer.byteLength(html));
-assert(Buffer.byteLength(html)<800*1024);
+assert(Buffer.byteLength(html)<=640*1024);
 html=html.replace('<!--CSP-->',fs.readFileSync(path.join(root,'native/crates/app/src/workbench/jde_modules/panel_csp.html'),'utf8'));
-function bridge({locale,native,links}){
+function bridge({locale,native,links,fontCss}){
   const emit=data=>window.dispatchEvent(new MessageEvent('message',{data}));
   const servers=['atlas-dev','atlas-stage','cache-dev','atlas-web','atlas-db'].map((name,i)=>({
     id:name,name,group:i<3?'Development':'Production',protected:i>2,platform:'server',host:name,user:'dev',port:22,
@@ -32,13 +25,17 @@ function bridge({locale,native,links}){
   }
   const entries=['config','migrations','public','src','tests','Cargo.lock','Cargo.toml','Dockerfile','README.md'].map((name,i)=>({name,dir:i<5,mtime:1688502000,size:400+i}));
   window.acquireVsCodeApi=()=>({postMessage:({id,action,operation,args,rows,revision})=>{
-    if(action==='ready')return emit({kind:'state',servers,locale,pioneerNavigator:native?1:0});
+    if(action==='ready')return emit({kind:'state',servers,locale,fontCss,pioneerNavigator:native?1:0});
     if(action==='pioneer_navigator'){window.rows=rows;window.revision=revision;return}
     let result=null;
     switch(operation){
       case 'login': session=id;result={session};break;
       case 'docker_share':case 'docker_revoke':case 'docker':
         window.commands.push({operation,args});
+        if(operation==='docker'&&window.delayDocker&&args.id===2){
+          window.releaseDocker=()=>emit({kind:'response',id,ok:true,result:{}});
+          return;
+        }
         if(operation==='docker')result={containers:[]};
         break;
       case 'remote_stats': {
@@ -104,7 +101,7 @@ function checkWebKit() {
   if(process.argv.includes('--webkit')){
     const {execFileSync}=require('node:child_process');
     for(const locale of ['ru','en']){
-      const init='('+bridge.toString()+')({locale:'+JSON.stringify(locale)+',native:true});('+checkWebKit.toString()+')();';
+      const init='('+bridge.toString()+')('+JSON.stringify({locale,native:true,fontCss})+');('+checkWebKit.toString()+')();';
       const input=html.replace('<script nonce="JDE_NONCE">',tag=>tag+init);
       const report=execFileSync('/usr/bin/osascript', ['-l','JavaScript',path.join(__dirname,'webkit.jxa')],{
         input,encoding:'utf8',timeout:25000
@@ -130,11 +127,23 @@ function checkWebKit() {
         if(out)await page.screenshot({path:path.join(out,locale+'-'+name+'.png')});
         assert.deepEqual(clip,[],name);
       };
-      await page.evaluate(bridge,{locale,native:true,links:true});
+      await page.evaluate(bridge,{locale,native:true,links:true,fontCss});
       await page.setContent(html);
       await page.waitForSelector('.hero');
+      assert.equal(await page.evaluate(()=>document.fonts.size),3);
       await page.locator('nav button[title="'+(ru?'Новое подключение':'New connection')+'"]').click();
       await capture('new');
+      await page.setViewportSize({width:480,height:410});
+      await page.evaluate(()=>document.documentElement.style.setProperty('--vscode-font-size','20px'));
+      const last=page.locator('#dialog input').last();
+      await page.locator('#dialog input').nth(-2).focus();
+      await page.keyboard.press('Tab');
+      assert(await last.evaluate(field=>{
+        const dialog=field.closest('dialog'),frame=dialog.getBoundingClientRect();
+        const label=field.closest('label').getBoundingClientRect();
+        return document.activeElement===field&&label.top>=frame.top&&label.bottom<=frame.bottom
+          &&dialog.scrollWidth<=dialog.clientWidth;
+      }),'last field, including its label, fits the scrolled dialog');
       await page.keyboard.press('Escape');
       await page.locator('.hero button[title*="Mission"]').click();
       assert.deepEqual(await page.evaluate(()=>window.sent.pop()),{
@@ -146,6 +155,27 @@ function checkWebKit() {
       await page.evaluate(()=>window.deliver({source:'mission',type:'resource',data:{type:'server',id:'atlas-dev'}}));
       await page.locator('.hero .primary').click();
       await page.waitForSelector('.metrics');
+      await page.locator('.nav-tabs button').first().focus();
+      for(const [key,index] of [['ArrowRight',1],['End',3],['Home',0],['ArrowLeft',3]]){
+        await page.keyboard.press(key);
+        const focused=page.locator('.nav-tabs button').nth(index);
+        const title=await focused.getAttribute('title');
+        assert(title);
+        assert.equal(await focused.getAttribute('aria-label'),title);
+        assert(await focused.evaluate(b=>b===document.activeElement));
+        assert.equal(await page.locator('.key-hint:visible').textContent(),title);
+      }
+      assert.equal(await page.locator('.metrics').count(),1,'focus alone cannot open a terminal');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.pt-ports');
+      assert(await page.locator('.nav-tabs .picked').evaluate(b=>b===document.activeElement));
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.metrics');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.key-hint:visible').count(),0);
+      await page.evaluate(()=>document.documentElement.style.removeProperty('--vscode-font-size'));
+      await page.setViewportSize({width:1248,height:840});
       const share=page.locator('.hero button',{hasText:'Buran'});
       assert.equal(await share.locator('svg title').textContent(),'Buran · Shuttle');
       await share.click();
@@ -161,7 +191,16 @@ function checkWebKit() {
         await dispatch('buran','stale');
         await dispatch('buran',session);
         await dispatch('buran',session);
+        window.delayDocker=true;
+        const change=id=>window.deliver({source:'buran',type:'dockerRequest',data:{
+          session,id,op:'pause',container:'a'.repeat(64)
+        }});
+        const pending=change(2);
+        await change(3);
         await window.deliver({source:'buran',type:'dockerClosed',data:{session}});
+        window.releaseDocker();
+        await pending;
+        window.delayDocker=false;
         await dispatch('buran',session);
       });
       const {sent,commands}=await page.evaluate(()=>({sent:window.sent,commands:window.commands}));
@@ -169,7 +208,8 @@ function checkWebKit() {
       assert.deepEqual(sent[0],{target:'buran',type:'docker',data:{name:'atlas-dev',session:grant}});
       assert.match(grant,/^[a-f0-9]{32}$/);
       assert.notEqual(grant,commands[0].args.session);
-      assert.deepEqual(commands.map(call=>call.operation),['docker_share','docker','docker_revoke']);
+      assert.deepEqual(commands.map(call=>call.operation),['docker_share','docker','docker','docker_revoke']);
+      assert.deepEqual(commands.filter(call=>call.operation==='docker').map(call=>call.args.op),['list','pause']);
       assert.deepEqual(sent[1],{target:'buran',type:'dockerResult',data:{session:grant,id:1,ok:true,containers:[]}});
       assert.equal(sent.length,2);
       await share.click();

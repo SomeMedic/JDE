@@ -81,9 +81,7 @@ impl Workbench {
             )
             .into());
         }
-        #[cfg(feature = "jde-preview")]
         let linked = self.module_link_template(html);
-        #[cfg(feature = "jde-preview")]
         let html = linked.as_deref().unwrap_or(html);
         Ok(self.open_offline_panel(VIEW_TYPE, title, offline_html(html)?, window, cx))
     }
@@ -198,7 +196,6 @@ impl Workbench {
         let Some(message) = decode_message(data) else {
             return;
         };
-        #[cfg(feature = "jde-preview")]
         if matches!(
             message["action"].as_str(),
             Some("jde_links_ready" | "jde_link")
@@ -249,7 +246,6 @@ impl Workbench {
             return;
         };
         // Detach first. A shutdown initiated by the broker must not echo the user-close event.
-        #[cfg(feature = "jde-preview")]
         self.module_link_closed(handle);
         let panel = self.webview_panels.panels.remove(index);
         let active = self

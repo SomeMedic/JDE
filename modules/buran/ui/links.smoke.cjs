@@ -11,9 +11,9 @@ const template=read('index.html').replace('<!--STYLE-->',()=>css)
   .replace('<!--RESOURCES-->',()=>read('icons.svg'))
   .replace('<!--SHUTTLE-->',()=>read('../../../port/preview/icons/pebble/buran.svg'));
 function bridge(locale){
-  const containers=['postgres','nginx','redis'].map((name,i)=>({
-    name,id:'abc'[i].repeat(64),state:'running',image:name+':latest',project:'atlas',volumes:[],
-    ports:[{host:[15432,8443,16379][i],target:[5432,443,6379][i]+'/tcp',ip:'127.0.0.1'}]
+  const containers=['postgres','nginx','redis','custom'].map((name,i)=>({
+    name,id:'abcd'[i].repeat(64),state:'running',image:name+':latest',project:'atlas',volumes:[],
+    ports:[{host:[15432,8443,16379,32145][i],target:[5432,8443,6379,4137][i]+'/tcp',ip:'127.0.0.1'}]
   }));
   window.sent=[];
   window.jdeLinks={
@@ -50,13 +50,21 @@ async function check(browser,locale,width){
   assert.deepEqual(await last(),{target:'horizon',type:'open',data:{url:'https://127.0.0.1:8443/'}});
   await service(0).locator('.port').click();
   await snap('port');
+  assert.doesNotMatch(await page.locator('dialog[open]').textContent(),/Horizon|browser|браузер/i);
   await page.locator('dialog[open] .choices button').first().click();
   await page.waitForFunction(()=>sent.length===2);
   assert.deepEqual(await last(),{target:'kepler',type:'connection',data:{host:'127.0.0.1',name:'postgres',port:15432,engine:'postgres'}});
   await service(2).locator('.port').click();
+  assert.doesNotMatch(await page.locator('dialog[open]').textContent(),/Horizon|browser|браузер/i);
   await page.locator('dialog[open] .choices button').first().click();
   await page.waitForFunction(()=>sent.length===3);
   assert.equal((await last()).target,'hubble');
+  await service(3).locator('.port').click();
+  const protocols=page.locator('dialog[open] .choices button').filter({hasText:'Horizon'});
+  assert.equal(await protocols.count(),2);
+  await protocols.filter({hasText:'HTTPS'}).click();
+  await page.waitForFunction(()=>sent.length===4);
+  assert.deepEqual(await last(),{target:'horizon',type:'open',data:{url:'https://127.0.0.1:32145/'}});
   await service(1).locator('.tools button').last().click();
   await page.locator('dialog[open] button').filter({hasText:'Mission'}).click();
   const link=await last();
@@ -85,11 +93,18 @@ async function check(browser,locale,width){
   await stop.click();
   await page.locator('dialog[open] .foot .danger').click();
   await page.waitForFunction(()=>sent.at(-1).data.op==='stop');
-  assert.equal((await last()).data.op,'stop');
+  const request=await last();
+  assert.equal(request.data.op,'stop');
+  const snapshots=await page.evaluate(()=>local.filter(op=>op==='snapshot').length);
   await remote('dockerClosed',{session});
+  assert.match(await page.locator('#remote [role=alert]').textContent(),ru?/могла выполниться/:/may have run/);
+  await remote('dockerResult',{session,id:request.data.id,ok:true});
   assert.equal(await page.locator('#remote .service').count(),0);
   assert.ok(await page.locator('#view').isHidden());
   await page.locator('#remote .outline').click();
+  await page.waitForFunction(n=>!document.querySelector('#view').inert&&local.filter(op=>op==='snapshot').length>n,snapshots);
+  await remote('dockerResult',{session,id:request.data.id,ok:true});
+  assert.deepEqual(await last(),request);
   assert.ok(await page.locator('#view').isVisible());
   assert.equal(await page.evaluate(()=>window.navigationSnapshot.remoteDocker),undefined);
   assert.ok(await page.locator('#notice').isHidden());

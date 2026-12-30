@@ -8,12 +8,13 @@
   let state,idx,views,ru=false,revision=0,serial=0,busy=false,hasTree=false,navRevision=0,lastTree='',routes=[];
   let toast,error='',filtered=[],drag=0,requestFrame;
   const pending=new Map(),chunks=new Map();
+  const unlinked=new Map();
   let bound=false,proposal;
   const t=(en,rus)=>ru?rus:en;
   function explain(code){
     const messages={
       conflict:t('Another tab saved changes. Reload before editing.','В другой вкладке есть изменения. Перечитайте проект перед правкой.'),
-      branch_unlinked:t('Branch created. Reload and link it manually.','Ветка создана. Перечитайте проект и привяжите её вручную.'),
+      branch_unlinked:t('Branch created. Reload before linking it.','Ветка создана. Перед привязкой перечитайте проект.'),
       invalid_data:t('Could not read the saved data. Nothing was overwritten.','Не удалось прочитать данные. Они остались без изменений.'),
       invalid_state:t('Invalid project data. Nothing was overwritten.','Некорректные данные проекта. Изменения не записаны.'),
       invalid_prefix:t('Use 1–12 Latin letters and digits, starting with a letter.','Укажите 1–12 латинских букв или цифр, начиная с буквы.'),
@@ -73,7 +74,15 @@
   function mutate(operation,args={}){
     return write(async()=>{
       const created=state?.nextId;
-      await request(operation,args);
+      try{await request(operation,args);}
+      catch(code){
+        if(operation!=='branch'||code!=='branch_unlinked')throw code;
+        // Git succeeded. Close the creation form so a retry only writes the
+        // board, even if the original local operation lost its save race.
+        recoverBranch(args.id,args.branch);
+        notify(explain(code),true);
+        return;
+      }
       if(operation==='create') u.last=created;
       if(operation==='bulk')u.checked.clear();
       if(operation==='reload'||operation==='import'){
@@ -102,6 +111,43 @@
     view.setAttribute('aria-busy','false');
     view.innerHTML='<div class="no-match"><h2>Mission</h2><p>'+V.esc(explain(code))+'</p>'+V.btn('retry','refresh',t('Retry','Повторить'),'primary',t('Retry','Повторить'))+'</div>';
   }
+  function refreshRecovery(){
+    const root=$('branch-recovery');
+    root.replaceChildren();
+    for(const [name,id] of unlinked){
+      const task=idx.tasks.get(id);
+      const link={source:'apollo',type:'branch',id:name,label:name};
+      if(task&&!M.withLink(task,link)){unlinked.delete(name);continue;}
+      const row=document.createElement('div');
+      const text=document.createElement('span'),code=document.createElement('code');
+      code.textContent=name;
+      text.append(t('Branch created but not linked · ','Ветка создана без привязки · '),code);
+      row.append(text);
+      const add=(label,run)=>{
+        const button=document.createElement('button');
+        button.type='button';button.textContent=label;button.onclick=run;
+        row.append(button);
+      };
+      if(window.jdeLinks)add(t('Open in Apollo','Открыть в Apollo'),()=>
+        window.jdeLinks.send('apollo','resource',{type:'branch',id:name,label:name}));
+      add(t('Link existing branch','Привязать готовую ветку'),()=>{
+        if(busy)return notify(explain('busy'));
+        D.attach(api(),link,id);
+      });
+      add(t('Dismiss','Скрыть'),()=>{unlinked.delete(name);refreshRecovery();});
+      root.append(row);
+    }
+    root.hidden=!unlinked.size;
+    for(const button of view.querySelectorAll('[data-create-branch]'))
+      button.hidden=Array.from(unlinked.values()).includes(Number(button.dataset.createBranch));
+  }
+  function recoverBranch(id,name){
+    unlinked.set(name,id);
+    refreshRecovery();
+  }
+  function linked(link){
+    if(link.source==='apollo'&&link.type==='branch'&&unlinked.delete(link.id))refreshRecovery();
+  }
   function propose(task){
     const key=api().id(task);
     proposal={key,id:task.id,revision};
@@ -113,12 +159,12 @@
       if(current?.key!==data.task)return;
       proposal=null;
       const task=idx.tasks.get(current.id);
+      const recover=()=>recoverBranch(current.id,data.branch);
       if(busy||document.querySelector('dialog[open]')||revision!==current.revision||!task||task.branch||task.archived)
-        return notify(explain('branch_unlinked')+' · '+data.branch,true);
+        return recover();
       const label=t('Link the new branch to ','Связать новую ветку с задачей ');
-      if(!await D.confirm(api(),label+current.key+' · '+task.title+'? '+data.branch))return;
-      if(revision!==current.revision||!await mutate('update',{id:task.id,branch:data.branch}))
-        return notify(explain('branch_unlinked')+' · '+data.branch,true);
+      if(!await D.confirm(api(),label+current.key+' · '+task.title+'? '+data.branch))return recover();
+      if(revision!==current.revision||!await mutate('update',{id:task.id,branch:data.branch}))return recover();
       open(task.id);
     }else if(type==='attach'){
       if(busy||document.querySelector('dialog[open]'))return notify(t('Finish your edit and send the link again.','Завершите редактирование и отправьте ссылку снова.'));
@@ -169,7 +215,7 @@
       view.setAttribute('aria-busy','false');
       if(!p){
         u.scope=idx.active?'s'+state.activeSprint:'all';render();
-        if(!bound&&window.jdeLinks){bound=true;window.jdeLinks.bind(host,incoming);}
+        if(!bound&&window.jdeLinks){bound=true;window.jdeLinks.bind(host,incoming, 1);}
       }
     }
     p?.resolve(m.result);
@@ -185,13 +231,13 @@
     host.postMessage({action:'mission_navigator',revision:++navRevision,rows:nav.rows});
   }
   function api(){
-    return {get state(){return state;},t,id:x=>state.prefix+'-'+x.id,icon:MissionIcons,notify,mutate,error:()=>error,restore,action,open,show,create,
+    return {get state(){return state;},hasTree,t,id:x=>state.prefix+'-'+x.id,icon:MissionIcons,notify,mutate,error:()=>error,restore,action,open,show,create,
       back:()=>action(u.origin),next:()=>{
         let list=filtered.filter(x=>idx.tasks.has(x.id)&&!idx.tasks.get(x.id).archived);
         if(list.length<2||!list.some(x=>x.id===u.last))list=idx.live;
         if(list.length)open(list[(list.findIndex(x=>x.id===u.last)+1)%list.length].id);
       },
-      branch:x=>D.branch(api(),x),propose,confirm:message=>D.confirm(api(),message),
+      branch:x=>D.branch(api(),x),propose,linked,confirm:message=>D.confirm(api(),message),
       gitInfo:()=>request('gitInfo'),readFile:path=>request('read',{path}),
       openFile:path=>host.postMessage({action:'mission_open_file',path})};
   }
@@ -214,6 +260,7 @@
     if(u.mode==='focus')MissionDetail.focus(api(),view,idx.tasks.get(u.last));
     else if(u.mode==='overview'){view.innerHTML=views.home();filtered=idx.queue;}
     else{view.innerHTML=views.tools();results();}
+    if(unlinked.size)refreshRecovery();
     if(scroll.length)view.querySelectorAll('.pile,.board,.dashboard,.list-area,.md-scroll').forEach((x,i)=>{if(scroll[i])x.scrollTo(...scroll[i]);});
     publish();
   }

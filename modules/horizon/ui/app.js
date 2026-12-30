@@ -69,8 +69,17 @@
     if (fit < 12) return [];
     return screens.map(([w,h])=>({w:w*fit/h,h:fit,scale:fit/h}));
   }
+  function shortcut(e) {
+    if(!e.metaKey&&!e.ctrlKey)return;
+    const key=e.key.toLowerCase();
+    if(e.altKey)return e.metaKey&&key==='i'?'inspector':undefined;
+    if(key==='tab')return e.ctrlKey?(e.shiftKey?'previous':'next'):undefined;
+    if(e.shiftKey)return ({t:'restoreClosed','{':'previous','}':'next','+':'in'})[key];
+    return ({l:'location',t:'new',w:'close',f:'find',r:'reload',d:'bookmark',
+      '+':'in','=':'in','-':'out','0':'resetZoom','[':'back',']':'forward'})[key];
+  }
   if (typeof document === 'undefined') {
-    module.exports = {caption, webURL, local, destination, trimHistory, geometry};
+    module.exports = {caption, webURL, local, destination, trimHistory, geometry, shortcut};
     return;
   }
   const api = acquireVsCodeApi();
@@ -291,7 +300,7 @@
     post({action:'horizon_navigator',revision:++navRevision,rows});
   }
   const names=()=>({
-    new:t('New tab','Новая вкладка'),close:t('Close tab','Закрыть вкладку'),
+    new:t('New tab','Новая вкладка'),close:t('Close Horizon tab','Закрыть вкладку Horizon'),
     tabs:t('Tabs','Вкладки'),options:t('Horizon menu','Меню Horizon'),
     servers:t('Local servers','Локальные серверы'),
     bookmarks:t('Bookmarks','Закладки'),history:t('History','История'),
@@ -307,7 +316,8 @@
     const tab=active(), model=live(tab.id), n=names(), disabled=!tab.url;
     if(document.activeElement!==$('location'))$('location').value=tab.url;
     $('location').placeholder=n.location;
-    $('location').setAttribute('aria-label',n.location);
+    $('location').setAttribute('aria-label',t('Tab address','Адрес вкладки'));
+    $('location').setAttribute('aria-keyshortcuts','Meta+L');
     setHTML($('protocol'),icon(tab.url.startsWith('https:')?'lock':tab.url?'globe':'search',17));
     const canDismiss=page&&page!=='error'&&(page!=='start'||!!tab.url);
     setHTML($('historyButtons'),tool('back','back',n.back,!model.back&&!canDismiss)+
@@ -359,9 +369,11 @@
   }
   function activate(id) {
     if(!state.tabs.some(tab=>tab.id===id))return;
+    // Closing a tab has already removed it. The synchronous blur handler
+    // restores the active URL, so it must see the replacement tab.
+    state.active=id;
     $('location').blur();
     $('findBar').hidden=true;
-    state.active=id;
     const tab=active();
     if(tab.url&&!live(id).loaded)return navigate(tab.url);
     show('');
@@ -382,9 +394,14 @@
     native('close',{},tab.id);
     runtime.delete(tab.id);
     state.tabs.splice(index,1);
-    if(!state.tabs.length)state.tabs.push(empty());
-    if(tab.id===state.active)activate(state.tabs[Math.min(index,state.tabs.length-1)].id);
-    else {show(page);save();}
+    const last=!state.tabs.length;
+    if(last)state.tabs.push(empty());
+    if(tab.id===state.active){
+      activate(state.tabs[Math.min(index,state.tabs.length-1)].id);
+      focusAddress();
+      if(last)notify(t('Last browser tab closed. Use × on the JDE tab to close Horizon.',
+        'Вкладки браузера закрыты. Чтобы закрыть Horizon, нажмите × на вкладке JDE.'));
+    }else {show(page);save();}
   }
   function focusAddress() {
     $('location').focus();
@@ -407,7 +424,7 @@
     const quick=[['tabs','tabs'],['bookmarks','star'],['history','clock']];
     const links=servers().slice(0,3);
     return '<div class="brand">'+$('transit').innerHTML+'<h1>Horizon</h1></div>'+
-      '<div class="field wide">'+icon('search',20)+input('search',n.location)+tool('go','forward',t('Go','Перейти'))+'</div>'+
+      '<div class="field wide">'+icon('search',20)+input('search',t('Search on the start page','Поиск на стартовой странице'))+tool('go','forward',t('Go','Перейти'))+'</div>'+
       '<div class="grid">'+quick.map(([cmd,key])=>button(cmd,key,n[cmd],'card')).join('')+'</div>'+
       (links.length?heading(n.servers,tool('servers','add',t('Add server','Добавить сервер')))+links.map((s,i)=>item('server',s.name,s.url,'server',i)).join(''):'')+
       (saved.length?heading(n.bookmarks,button('bookmarks','',t('See all','Все')))+saved.map((s,i)=>item('star',title(s),s.url,'bookmarkOpen',i)).join(''):'')+
@@ -703,7 +720,7 @@
     const url=active().url;
     if(url)navigate(url);
     else show('start');
-    if(first)window.jdeLinks?.bind(api,receiveLink);
+    if(first)window.jdeLinks?.bind(api,receiveLink, 1);
   }
   document.addEventListener('click',e=>{
     const target=e.target.closest('button[data-cmd]');
@@ -720,11 +737,15 @@
     const key=e.key.toLowerCase();
     let cmd='';
     if(e.metaKey||e.ctrlKey){
-      cmd=({l:'location',t:e.shiftKey?'restoreClosed':'new',w:'close',f:'find',
-        r:'reload',d:'bookmark','+':'in','=':'in','-':'out','0':'resetZoom',
-        '[':'back',']':'forward',tab:e.shiftKey?'previous':'next'})[key];
+      cmd=shortcut(e);
     } else if(key==='escape'){
-      if(e.target.id==='location')return $('location').blur();
+      if(e.target.id==='location'){
+        e.preventDefault();
+        $('location').blur();
+        if(page==='start')$('search')?.focus();
+        else if(!page)native('focus');
+        return;
+      }
       if(!$('findBar').hidden)cmd='findClose';
       else if(page&&page!=='start')cmd='return';
       else if(inspector)cmd='inspector';

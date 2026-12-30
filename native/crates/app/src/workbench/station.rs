@@ -213,7 +213,7 @@ impl Workbench {
     }
 
     pub(super) fn station_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if self.has_onboarding() {
             // A keystroke can finish Liftoff, but cannot trigger a hidden Station action.
             if let Some(scene) = self.station.as_mut() && scene.offset < READY {
@@ -267,7 +267,7 @@ impl Workbench {
     }
 
     pub(super) fn station_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if !self.on_station() {
             self.discard_onboarding();
         }
@@ -285,7 +285,7 @@ impl Workbench {
             }
             return None;
         }
-        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         let studio = self.has_onboarding();
         let count = projects(&self.recently_opened).count();
         let blank = count == 0;
@@ -299,7 +299,7 @@ impl Workbench {
         }
         let pause = !window.is_window_active() || !window.is_visible() || self.quick_inputs.current().is_some();
         let t = scene.time(Instant::now(), pause, reduced);
-        #[cfg(all(feature = "jde-preview", target_os = "macos"))]
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if t >= INTRO && studio {
             scene.finish();
             return Some(self.onboarding_layer(window, cx));

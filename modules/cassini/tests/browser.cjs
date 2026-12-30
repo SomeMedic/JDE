@@ -70,6 +70,7 @@ async function test(browser,locale){
     case 'project_io':{
        const name=req.args.path,b=files.get(name);
        if(req.op==='list')reply((name?[]:[{name:'docs',dir:true,size:0}]).concat([...files].filter(([n])=>name?n.startsWith('docs/'):!n.includes('/')).map(([n,v])=>({name:path.basename(n),dir:false,size:v.length}))));
+       else if(name==='missing.pdf')send({type:'reply',id:m.id,result:{Err:'not_found'}});
        else {assert.equal(req.op,'read');assert.ok(b);const lo=req.args.offset,hi=Math.min(lo+65536,b.length);reply({data:b.subarray(lo,hi).toString('base64'),size:b.length,eof:hi===b.length});}
        break;
     }
@@ -92,10 +93,35 @@ async function test(browser,locale){
      const inp=page.locator('#page');
      await inp.fill('4');await inp.press('Enter');await waitPage(4);
      await click('more');await page.locator('#popup button').filter({hasText:'Mission'}).click();
+     assert.match(link.data.id,/^4@[a-f0-9]{16}:Атлас Сатурна\.pdf$/u);
      assert.deepEqual(link,{action:'jde_link',target:'mission',type:'attach',
-       data:{type:'document',id:'4:'+atlas,label:atlas+' · стр. 4'}});
+       data:{type:'document',id:link.data.id,label:atlas+' · стр. 4'}});
+     const follow=id=>deliver({kind:'jde_link',source:'mission',type:'resource',data:{...link.data,id}});
      await click('prev');await waitPage(3);
-     await deliver({kind:'jde_link',source:'mission',type:'resource',data:link.data});
+     await follow('2:missing.pdf');
+     await page.locator('#notice').filter({hasText:'Связанный файл не найден'}).waitFor();
+     await follow('4:'+atlas);
+     await page.locator('#linkReview[open]').waitFor();
+     assert.match(await page.locator('#reviewReason').innerText(),/старой ссылке/);
+     await page.locator('#reviewCancel').click();
+     await page.locator('#home').waitFor();
+     const original=files.get(atlas);
+     files.set(atlas,Buffer.concat([original,Buffer.from('\n% revision two\n')]));
+     await follow(link.data.id);
+     await page.locator('#linkReview[open]').waitFor();
+     assert.match(await page.locator('#reviewReason').innerText(),/изменилось/);
+     assert.equal(await page.locator('#stage .paper').count(),0);
+     await page.locator('#reviewPage').fill('3');
+     await page.locator('#reviewOpen').click();await waitPage(3);
+     files.set(atlas,original);
+     await follow(link.data.id.replace(/^4@/,'50000@'));
+     await page.locator('#linkReview[open]').waitFor();
+     assert.match(await page.locator('#reviewReason').innerText(),/50000/);
+     assert.equal(await page.locator('#reviewPage').inputValue(),'');
+     await page.locator('#reviewOpen').click();
+     assert.ok(await page.locator('#linkReview').isVisible());
+     await page.locator('#reviewPage').press('Escape');await page.locator('#home').waitFor();
+     await follow(link.data.id);
      await waitPage(4);
      await click('zoom');await page.locator('#popup button').filter({hasText:'По ширине'}).click();
      await shot('atlas');
@@ -114,6 +140,20 @@ async function test(browser,locale){
      assert.match(highlight[2],/^rgb\(/,'PDF search hits must be opaque before the layer is blended');
      assert.equal(mode,'split');console.log('hits',nav.rows.length,'page',nav.page,'matched',await page.locator('mark.current').allTextContents());
      await click('nextHit');await page.waitForSelector('#stage mark.current');
+     await page.setViewportSize({width:380,height:610});
+     const count=await page.locator('#matches').textContent();
+     await click('focusHit');
+     await page.waitForFunction(()=>parseInt(document.querySelector('#zoom').innerText,10)>=100);
+     await page.locator('#query').press('Control+=');
+     await page.waitForFunction(()=>parseInt(document.querySelector('#zoom').innerText,10)>=110);
+     assert.equal(await page.locator('#matches').textContent(),count);
+     assert.ok(await page.evaluate(()=>{
+       const mark=document.querySelector('#stage mark.current').getBoundingClientRect();
+       const view=document.querySelector('#viewport').getBoundingClientRect();
+       return document.activeElement.id==='query'&&mark.left<view.right&&mark.right>view.left&&
+         mark.top<view.bottom&&mark.bottom>view.top&&document.querySelector('#find').scrollWidth<=innerWidth;
+     }));
+     await page.locator('#query').press('Control+0');
      await click('closeFind');await click('atlas');await page.setViewportSize({width:1010,height:748});
      await tool('pages');
      for(let i=0;i<100&&!(nav.rows.length&&nav.rows.every(r=>r.thumbnail));i++)await page.waitForTimeout(100);

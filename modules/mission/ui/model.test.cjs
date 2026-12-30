@@ -50,6 +50,36 @@ test('search matches labels, IDs and paths together without changing the manual 
   assert.equal(M.filter(idx,state,'all',{...f,query:'',blocked:true})[0].id,3);
   assert.equal(idx.get('all')[0].id,1);
 });
+test('dialog limits use UTF-8 bytes for ASCII, Cyrillic, combining marks and emoji',()=>{
+  for(const limit of [96,128,160,255,512,4096]){
+    for(const text of ['a','я','и\u0306','🚀']){
+      const bytes=Buffer.byteLength(text);
+      const valid=text.repeat(Math.floor(limit/bytes));
+      assert.equal(M.bytes(valid),Buffer.byteLength(valid));
+      assert.ok(M.bytes(valid)<=limit);
+      assert.ok(M.bytes(valid+text)>limit);
+    }
+  }
+});
+test('10k search reuses row text within a snapshot and drops it on edits and label or prefix changes',()=>{
+  let reads=0;
+  const rows=Array.from({length:10000},(_,i)=>Object.defineProperty(task(i+1,{labels:[2]}),'description',{
+    enumerable:true,get(){reads++;return i===0?'Быстрый поиск':'Другая задача';}
+  }));
+  const board={...state,tasks:rows};
+  const first=M.index(board,now);
+  const query=(idx,source,query)=>M.filter(idx,source,'all',{query,priority:''}).map(t=>t.id);
+  assert.equal(query(first,board,'').length,10000);
+  assert.equal(reads,0);
+  for(const word of ['Быстрый п','Быстрый по','Быстрый поиск сеть'])
+    assert.deepEqual(query(first,board,word),[1]);
+  assert.equal(reads,10000);
+  const next={...board,prefix:'OPS',labels:[{id:2,name:'Код'}],tasks:[{...rows[0],description:'Новый текст'}]};
+  const second=M.index(next,now);
+  for(const word of ['JDE-1','сеть','быстрый'])assert.deepEqual(query(second,next,word),[]);
+  assert.deepEqual(query(second,next,'OPS-1 код новый'),[1]);
+  assert.deepEqual(query(first,board,'Быстрый поиск сеть'),[1]);
+});
 test('burndown accounts for scope additions, exits and dates in the future',()=>{
   const s={tasks:[task(1,{status:'done'}),task(2)],activity:[
     {task:1,at:timestamp(0),sprint:1,previousSprint:1,status:'done',previousStatus:'doing'},

@@ -1,16 +1,23 @@
 //! Invocation-local streaming of one private, revisioned workspace document.
 //! The host chooses every path component. No storage files live in the project.
-use super::{
-    CONFLICT, DENIED, FAILED, INVALID_PATH, LIMIT, Reply, check_cancel, contents, module_dir,
-    regular, replace_locked, sha256,
-};
-use crate::broker::{INVALID, id};
-use jde_module_sdk::{MAX_WORKSPACE_STATE, Permission, WORKSPACE_CHUNK};
+#[cfg(any(test, target_os = "macos"))]
+use super::{CONFLICT, FAILED, LIMIT, check_cancel, replace_locked};
+use super::{DENIED, INVALID_PATH, Reply, contents, module_dir, regular, sha256};
+#[cfg(any(test, target_os = "macos"))]
+use crate::broker::INVALID;
+use crate::broker::id;
+#[cfg(any(test, target_os = "macos"))]
+use jde_module_sdk::WORKSPACE_CHUNK;
+use jde_module_sdk::{MAX_WORKSPACE_STATE, Permission};
 use serde::{Deserialize, Serialize};
+#[cfg(any(test, target_os = "macos"))]
 use serde_json::{Value, json};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+#[cfg(any(test, target_os = "macos"))]
 use std::sync::atomic::AtomicBool;
+
+pub(crate) mod recovery;
 
 const INVALID_DATA: &str = "invalid_data";
 const MAX_ENVELOPE: usize = MAX_WORKSPACE_STATE * 2 + 256;
@@ -81,8 +88,13 @@ impl Document {
         crate::package::hex(&hash)
     }
 
+    #[cfg(any(test, target_os = "macos"))]
     fn read(binding: &Binding) -> Reply<Self> {
-        let Some(file) = regular(&binding.dir, &binding.key)? else {
+        Self::read_at(&binding.dir, &binding.key)
+    }
+
+    fn read_at(dir: &File, key: &str) -> Reply<Self> {
+        let Some(file) = regular(dir, key)? else {
             return Ok(Self {
                 revision: 0,
                 checksum: String::new(),
@@ -104,10 +116,17 @@ impl Document {
 struct Binding {
     dir: File,
     key: String,
-    name: String,
+    project: PathBuf,
 }
 
 impl Binding {
+    fn key(publisher: &str, project: &Path) -> String {
+        let mut identity = publisher.as_bytes().to_vec();
+        identity.push(0);
+        identity.extend_from_slice(project.as_os_str().as_encoded_bytes());
+        format!("workspace-{}.json", sha256(&identity))
+    }
+
     fn open(
         root: &Path,
         module: &str,
@@ -136,30 +155,33 @@ impl Binding {
         {
             return Err(INVALID_PATH.into());
         }
-        let mut identity = publisher.as_bytes().to_vec();
-        identity.push(0);
-        identity.extend_from_slice(project.as_os_str().as_encoded_bytes());
-        let key = format!("workspace-{}.json", sha256(&identity));
-        let name = project
+        let key = Self::key(publisher, &project);
+        Ok(Self { dir, key, project })
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    fn name(&self) -> &str {
+        self.project
             .file_name()
             .and_then(|s| s.to_str())
             .filter(|s| !s.chars().any(char::is_control))
             .unwrap_or("Project")
-            .to_owned();
-        Ok(Self { dir, key, name })
     }
 }
 
+#[cfg(any(test, target_os = "macos"))]
 enum Transfer {
     Read { document: Document, cursor: usize },
     Write { revision: u64, text: String },
 }
 
+#[cfg(any(test, target_os = "macos"))]
 pub(crate) struct WorkspaceStore {
     binding: Reply<Binding>,
     transfer: Option<Transfer>,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl WorkspaceStore {
     pub(crate) fn new(
         root: &Path,
@@ -169,8 +191,12 @@ impl WorkspaceStore {
         trusted: bool,
         permissions: &[Permission],
     ) -> Self {
+        let binding = Binding::open(root, module, publisher, project, trusted, permissions);
+        if let Ok(binding) = &binding {
+            recovery::remember_publisher(&binding.dir, module, publisher);
+        }
         Self {
-            binding: Binding::open(root, module, publisher, project, trusted, permissions),
+            binding,
             transfer: None,
         }
     }
@@ -186,7 +212,7 @@ impl WorkspaceStore {
         };
         let end = document.text.floor_char_boundary(offset + WORKSPACE_CHUNK);
         let last = end == document.text.len();
-        let reply = json!({"name":binding.name, "revision":document.revision,
+        let reply = json!({"name":binding.name(), "revision":document.revision,
             "chunk": &document.text[offset..end], "last":last});
         if !last {
             self.transfer = Some(Transfer::Read {

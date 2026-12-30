@@ -23,17 +23,16 @@ mod cassini_explorer;
 mod errors;
 mod horizon;
 mod interactive;
-#[cfg(feature = "jde-preview")]
 mod links;
 mod manager;
 mod navigator;
 mod nexus;
-#[cfg(feature = "jde-preview")]
 mod onboarding;
 mod panel;
 mod panorama;
 mod prompt;
 mod rail;
+mod recovery;
 mod relay;
 mod review;
 #[cfg(test)]
@@ -48,9 +47,7 @@ fn tr(en: &'static str, ru: &'static str) -> &'static str {
 
 #[derive(Default)]
 pub(super) struct State {
-    #[cfg(feature = "jde-preview")]
     links: links::Links,
-    #[cfg(feature = "jde-preview")]
     onboarding: Option<onboarding::Session>,
     panorama: panorama::Panorama,
     installed: Vec<Installed>,
@@ -301,11 +298,7 @@ impl Workbench {
     }
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(feature = "jde-preview")]
-        {
-            self.modules.links = Default::default();
-        }
-        #[cfg(feature = "jde-preview")]
+        self.modules.links = Default::default();
         self.discard_onboarding();
         self.modules.profile += 1;
         if let Some(handle) = self.modules.panorama.handle.take() {
@@ -534,11 +527,30 @@ impl Workbench {
             prompt: None,
         });
         let profile = self.modules.profile;
+        let recovery = self.modules.running.as_ref().and_then(|job| {
+            let module = job.module.as_deref()?;
+            (job.invocation
+                && self.workspace_trust.is_trusted()
+                && matches!(
+                    module,
+                    manager::MISSION | manager::HORIZON | manager::CASSINI
+                ))
+            .then(|| (module.to_owned(), job.project.clone()))
+        });
         cx.notify();
         cx.spawn_in(window, async move |workbench, cx| {
+            if let Some((module, Some(project))) = recovery
+                && !recovery::before_launch(&workbench, cx, &manager, module, project, &cancel)
+                    .await
+            {
+                cancel.store(true, Ordering::Release);
+            }
             let (mut sender, mut events) = mpsc::channel(8);
             let worker = cancel.clone();
             let task = cx.background_executor().spawn(async move {
+                if worker.load(Ordering::Acquire) {
+                    return Err("cancelled".into());
+                }
                 work(manager, &worker, &mut |event| {
                     // A fresh sender reserves one slot for a prompt even when
                     // progress events have saturated their bounded queue.
@@ -583,7 +595,6 @@ impl Workbench {
                 }
                 workbench.with_module_session(&cancel, |workbench| {
                     let cancelled = cancel.load(Ordering::Acquire);
-                    #[cfg(feature = "jde-preview")]
                     workbench.modules.links.finish_launch(&cancel);
                     workbench.dismiss_module_prompt(window, cx);
                     if workbench.modules.view.is_some() {
@@ -662,6 +673,10 @@ impl Workbench {
         else {
             return;
         };
+        if !manager::supported(&installed.manifest) {
+            self.module_actions(module, window, cx);
+            return;
+        }
         let Some(command) = installed
             .manifest
             .commands

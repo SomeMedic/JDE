@@ -51,6 +51,7 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
                 if(op==='query'&&f.queryDelay){f.held=message;return;}
                 setTimeout(()=>{
                     let result={};
+                    if(op==='connect'&&f.rejectConnection){reply(message,null,'invalid_connection');return;}
                     if(op==='connect'){f.connection=args.config;f.transaction='idle';result={connected:true};}
                     else if(op==='disconnect'){f.connection=null;f.transaction='idle';}
                     else if(op==='schema')result={tables:[{schema:'public',name:'users',kind:'table'},{schema:'public',name:'orders',kind:'table'}]};
@@ -81,7 +82,11 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         const click=async name=>page.getByRole('button',{name,exact:true}).click();
         const count=async op=>page.evaluate(operation=>fixture.messages.filter(m=>m.operation===operation).length,op);
         await page.goto(pathToFileURL(path.join(temporary,'index.html')).href);
-        await page.getByRole('heading',{name:'Connect to Your Database'}).waitFor();
+        await page.getByRole('heading',{name:'Saved Connections'}).waitFor();
+        await click('Choose a Connection');
+        assert.equal(await page.locator('dialog .connection').count(),2);
+        await page.keyboard.press('Escape');
+        assert.equal(await count('connect'),0);
         await page.evaluate(()=>document.fonts.ready);
         assert.ok(await page.evaluate(()=>document.fonts.size>=3),'bundled Halo fonts missing');
         assert.equal(await page.locator('.statusbar,.app-titlebar').count(),0,'module repeats native chrome');
@@ -116,6 +121,11 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await checkConnectionRow('mission-resource');
         await page.keyboard.press('Escape');
         for(const op of ['get_secret','save_connection','test_connection','connect','query'])assert.equal(await count(op),0);
+        await page.evaluate(()=>fixture.pushLocale('ru'));
+        await page.getByRole('heading',{name:'Сохранённые подключения'}).waitFor();
+        await click('Выберите подключение');
+        assert.equal(await page.locator('dialog .connection').count(),2);
+        await page.keyboard.press('Escape');
         // The native webview supplies its own body padding and default font size.
         await page.evaluate(()=>{
             const style=document.createElement('style');
@@ -190,9 +200,17 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await shot('01-engines');
         await click('SQL Server');
         assert.ok((await page.locator('dialog').innerText()).includes('minimal privileges'));
-        await page.getByLabel('Name',{exact:true}).fill('Test SQL Server');
         await page.getByLabel('Host',{exact:true}).fill('localhost');
         await page.getByLabel('Database',{exact:true}).fill('test_only');
+        const nameField=page.getByLabel('Name',{exact:true});
+        await nameField.fill('я'.repeat(81));
+        await click('Next');
+        assert.equal(await nameField.inputValue(),'я'.repeat(81));
+        assert.equal(await nameField.getAttribute('aria-invalid'),'true');
+        assert.match(await page.locator('#field-name').innerText(),/162 \/ 160/);
+        assert.equal(await count('save_connection'),0);
+        await nameField.fill('я'.repeat(80));
+        assert.equal(await page.locator('#field-name').isVisible(),false);
         await click('Next');
         assert.ok((await page.locator('dialog').innerText()).includes('not client PEM'));
         assert.equal(await page.getByLabel('Client Certificate PEM',{exact:true}).count(),0);
@@ -218,7 +236,16 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await page.locator('dialog').waitFor({state:'hidden'});
         const leakedPaths=await page.evaluate(()=>{const found=[];const walk=(value,path)=>{if(typeof value==='string'&&value.includes('TEST_ONLY_SECRET'))found.push(path);else if(value&&typeof value==='object')for(const[k,v]of Object.entries(value))walk(v,path+'.'+k);};walk(fixture.saved,'state');return found;});
         assert.deepEqual(leakedPaths,[],'secret reached persisted UI state');
-        await click('Development');
+        await page.evaluate(()=>fixture.rejectConnection=true);
+        await click('Choose a Connection');
+        await page.locator('dialog').getByRole('button',{name:'Development',exact:true}).click();
+        await page.getByRole('heading',{name:'Could Not Connect'}).waitFor();
+        await page.evaluate(()=>fixture.rejectConnection=false);
+        await click('Retry');
+        await page.locator('.editor-stack textarea').waitFor();
+        await click('Disconnect');
+        await page.getByRole('heading',{name:'Disconnected'}).waitFor();
+        await click('Reconnect');
         await page.locator('.editor-stack textarea').waitFor();
         await page.keyboard.press('Meta+s');
         await page.waitForFunction(()=>fixture.messages.some(m=>m.operation==='save_state'));
@@ -330,7 +357,7 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await click('Run');
         await page.getByRole('button',{name:'Stop',exact:true}).waitFor({state:'visible'});
         await click('Stop');
-        await page.getByRole('heading',{name:'Connect to Your Database'}).waitFor();
+        await page.getByRole('heading',{name:'Disconnected'}).waitFor();
         assert.ok((await page.locator('.transaction-bar').innerText()).includes('Unknown'),'cancellation hid ambiguous transaction outcome');
         await page.evaluate(()=>{fixture.queryDelay=0;fixture.transaction='idle';fixture.pushLocale('ru');});
         await page.locator('.navigator-heading button').click();
@@ -346,6 +373,10 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await page.waitForFunction(()=>document.querySelector('.draft-bar')?.textContent.includes('не поддерживает откат'));
         await page.evaluate(()=>{fixture.structure={...fixture.structure,editable:true,writeSafety:'transactional'};window.dispatchEvent(new MessageEvent('message',{data:{kind:'credential_warning',error:'stored_credentials_unavailable'}}));});
         assert.ok((await page.locator('#notice').innerText()).includes('Связка ключей недоступна'));
+        assert.equal(await page.locator('#notice').evaluate(note=>{
+            const footer=document.querySelector('.grid-footer').getBoundingClientRect();
+            return footer.bottom<=note.getBoundingClientRect().top+1;
+        }),true,'Keychain warning overlapped result pagination');
         await page.getByRole('button',{name:'users',exact:true}).click();
         assert.ok(await page.locator('.connection-name').evaluateAll(nodes=>nodes.length>0&&nodes.every(n=>n.parentElement.title===n.innerText&&n.clientHeight<=24)));
         for(const theme of themes){
@@ -375,6 +406,17 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         assert.ok(await page.locator('dialog').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'dialog escaped compact viewport');
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'view has horizontal overflow');
         assert.ok(await page.getByLabel('Каталог Oracle Instant Client').isVisible());
+        await page.evaluate(()=>document.documentElement.style.setProperty('--vscode-font-size','18px'));
+        const lastField=page.getByLabel('Каталог Oracle Instant Client');
+        await page.locator('[data-path="timeoutSeconds"]').focus();
+        await page.keyboard.press('Tab');
+        assert.ok(await lastField.evaluate(input=>{
+            const box=input.getBoundingClientRect();
+            const body=document.querySelector('dialog .modal-body').getBoundingClientRect();
+            return document.activeElement===input&&box.top>=body.top-1&&box.bottom<=body.bottom+1&&
+              box.bottom<=document.querySelector('.modal-footer').getBoundingClientRect().top+1;
+        }),'Tab must reveal the last connection field above the footer');
+        await page.evaluate(()=>document.documentElement.style.removeProperty('--vscode-font-size'));
         assert.ok((await page.locator('dialog').innerText()).includes('минимальными правами'));
         await page.getByLabel('Название',{exact:true}).fill('Test Oracle');
         await page.getByLabel('Адрес',{exact:true}).fill('localhost');

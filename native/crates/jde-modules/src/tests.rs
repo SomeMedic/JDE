@@ -42,6 +42,73 @@ fn leases_exclude_the_same_module_across_windows_and_deliver_stop() {
 }
 
 #[test]
+fn offline_host_and_package_upgrades_in_either_order_preserve_the_active_slot() {
+    let tmp = tempdir().unwrap();
+    let key = package::generate_key().unwrap();
+    let public = package::public_key(&key).unwrap();
+    let cancel = AtomicBool::new(false);
+    for (n, slug) in [
+        "orbit", "relay", "strata", "nexus", "pioneer", "buran", "mission", "horizon", "cassini",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../../modules/{slug}/module.json"));
+        let mut current: Manifest = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        current.arch = std::env::consts::ARCH.into();
+        current.os = std::env::consts::OS.into();
+        let mut old = current.clone();
+        old.jde = ">=0.1.0, <0.2.0".into();
+        old.version = if slug == "orbit" { "0.4.1" } else { "0.1.0" }.into();
+        let previous = package::pack(&old, b"old", &key).unwrap();
+        let update = package::pack(&current, b"new", &key).unwrap();
+        for host_first in [false, true] {
+            let root = tmp
+                .path()
+                .join(if host_first { "host" } else { "packages" });
+            let stable = Manager::new(root.clone(), "0.1.10".into());
+            let next = Manager::new(root.clone(), "0.2.0".into());
+            stable
+                .store
+                .install(&previous, &public, &old.permissions, &cancel)
+                .unwrap();
+            let id = &current.id;
+            if host_first {
+                assert!(next.store.executable(id).is_err());
+                assert_eq!(next.installed().unwrap().len(), n + 1);
+                assert!(next.catalog(&cancel).unwrap().is_empty());
+                assert!(stable.store.executable(id).is_ok());
+            }
+            let updater = if host_first { &next } else { &stable };
+            updater
+                .store
+                .install(&update, &public, &current.permissions, &cancel)
+                .unwrap();
+            assert!(next.store.executable(id).is_ok());
+            assert!(next.rollback(id, &old.permissions).is_err());
+            assert_eq!(next.store.executable(id).unwrap().0.manifest, current);
+            assert!(stable.rollback(id, &old.permissions).is_ok());
+            assert_eq!(stable.store.executable(id).unwrap().0.manifest, old);
+            stable
+                .store
+                .install(&update, &public, &current.permissions, &cancel)
+                .unwrap();
+            // Restart with a mixture of old and new packages during transition.
+            assert_eq!(
+                Manager::new(root, "0.2.0".into())
+                    .store
+                    .executable(id)
+                    .unwrap()
+                    .0
+                    .manifest,
+                current
+            );
+        }
+    }
+}
+
+#[test]
 fn settings_are_typed_isolated_resettable_and_survive_compatible_rollback() {
     let tmp = tempdir().unwrap();
     let manager = manager(tmp.path());

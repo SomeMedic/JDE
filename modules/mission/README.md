@@ -1,6 +1,6 @@
 # Mission
 
-Mission 0.1.0 is an optional personal task tracker for JDE 0.1.8 on Apple silicon. JDE downloads Mission separately from the signed catalog for your release. No account or remote tracker is needed to use a board.
+Mission 0.2.0 is an optional personal task tracker for JDE 0.1.10 and compatible 0.2 releases on Apple silicon. JDE downloads Mission separately from the signed catalog for your release. No account or remote tracker is needed to use a board.
 
 ## Start a project
 

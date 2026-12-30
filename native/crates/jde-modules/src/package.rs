@@ -118,7 +118,9 @@ fn verify_header(header: &[u8], trusted_key: &str) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-fn compatible(manifest: &Manifest, jde: &str) -> Result<(), String> {
+/// Check host requirements for display. Installation and execution always
+/// repeat the check against the verified manifest.
+pub fn compatible(manifest: &Manifest, jde: &str) -> Result<(), String> {
     if manifest.os != std::env::consts::OS || manifest.arch != std::env::consts::ARCH {
         return Err("Module does not support this platform".into());
     }

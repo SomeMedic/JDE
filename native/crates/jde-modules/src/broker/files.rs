@@ -13,7 +13,6 @@ use std::sync::atomic::AtomicBool;
 
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod project_io;
-#[cfg(any(test, target_os = "macos"))]
 pub(crate) mod workspace;
 
 const INVALID_PATH: &str = "invalid_path";

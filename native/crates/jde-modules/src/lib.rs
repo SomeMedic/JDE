@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 pub mod broker;
+#[cfg(unix)]
+pub use broker::{
+    WorkspaceCandidate, WorkspaceExport, WorkspaceRecovery, WorkspaceRestored, WorkspaceSource,
+};
 pub mod catalog;
 pub mod package;
 mod runtime;

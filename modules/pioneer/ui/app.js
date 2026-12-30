@@ -334,15 +334,17 @@ const P = (() => {
     const share=sharing;
     if(!share||data.session!==share.grant||session!==share.owner)return;
     if(type==='dockerClosed'){stopSharing(false);return}
-    if(type!=='dockerRequest'||!Number.isSafeInteger(data.id)||data.id<=share.last)return;
+    if(type!=='dockerRequest'||share.pending||!Number.isSafeInteger(data.id)||data.id<=share.last)return;
     const {id,op,container}=data;
     share.last=id;
+    share.pending=true;
     clearTimeout(share.timer);
     let response;
     try {
       const result=await call('docker',{grant:share.grant,id,op,container});
       response={ok:true,...result};
     }catch(err){response={ok:false,error:explain(err)}}
+    share.pending=false;
     if(sharing===share&&session===share.owner)
       links.send('buran','dockerResult',{...response,session:share.grant,id});
   }
@@ -435,7 +437,32 @@ const P = (() => {
   async function shell(path){
     view('terminal');await remoteTerm.open(path||'');
   }
+  // Focus moves independently of activation: an arrow key must never open a shell.
+  const keyHint=el('span','key-hint');
+  keyHint.setAttribute('aria-hidden','true');
+  nav.addEventListener('keydown',e=>{
+    if(e.key==='Escape')keyHint.hidden=true;
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.matches('.nav-tabs button'))return;
+    const buttons=[...nav.querySelectorAll('.nav-tabs button:enabled')];
+    const index=PioneerModel.tabTarget(e.key,buttons.indexOf(e.target),buttons.length);
+    if(index===undefined)return;
+    e.preventDefault();
+    buttons[index].focus();
+  });
+  nav.addEventListener('focusin',e=>{
+    if(!e.target.matches('button[title]:focus-visible'))return;
+    keyHint.textContent=e.target.title;
+    keyHint.classList.toggle('right',e.target.classList.contains('tool'));
+    keyHint.hidden=false;
+  });
+  nav.addEventListener('focusout',()=>keyHint.hidden=true);
+  document.addEventListener('focusin',e=>{
+    const label=e.target.closest('dialog label');
+    if(label)label.scrollIntoView({block:'nearest',inline:'nearest'});
+  });
   function header(){
+    const restore=nav.querySelector('.nav-tabs button:focus-visible');
+    keyHint.hidden=true;
     const modes=[
       ['overview','grid',t('Overview','Обзор')],['terminal','terminal',t('Terminal','Терминал')],
       ['files','folder',t('Files','Файлы')],['ports','ports',t('Ports','Порты')]
@@ -457,7 +484,8 @@ const P = (() => {
     const options=button('settings','',t('Connection settings','Настройки подключения'),()=>host()?manage(host()):configure(),'tool');
     nav.replaceChildren(el('div','row nav-tabs',...tabs),el('div','grow'),badge,options,
       session?button('power','',t('Disconnect','Отключиться'),disconnect,'tool danger'):
-        button('plus','',t('New connection','Новое подключение'),()=>configure(),'tool'));
+        button('plus','',t('New connection','Новое подключение'),()=>configure(),'tool'),keyHint);
+    if(restore)nav.querySelector('.nav-tabs .picked').focus();
     updateMetrics();
   }
   function metric(id,glyph,title){
@@ -585,9 +613,10 @@ const P = (() => {
     if(!data||typeof data!=='object')return;
     switch(data.kind){
       case 'state':
+        $('halo').textContent=data.fontCss||'';
         russian=data.locale==='ru';document.documentElement.lang=russian?'ru':'en';
         native=data.pioneerNavigator===1;servers=data.servers;selected=servers[0]?.id||'';view('overview');
-        links?.bind(api,event=>linked(event).catch(error));
+        links?.bind(api,event=>linked(event).catch(error), 1);
         break;
       case 'pioneer_navigation':return navigation(data);
       case 'response':{

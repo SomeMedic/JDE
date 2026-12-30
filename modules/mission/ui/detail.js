@@ -10,7 +10,7 @@
     t('No priority', 'Без приоритета'), t('Low', 'Низкий'), t('Medium', 'Средний'),
     t('High', 'Высокий'), t('Urgent', 'Срочный'),
   ];
-  const bytes = text => new TextEncoder().encode(text).length;
+  const {bytes} = MissionModel;
   const lines = text => text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const unique = items => [...new Set(items)];
   const el = (type, cls, ...children) => {
@@ -523,6 +523,7 @@
     const action = (name,label,fn) => {
       const b = button(label, fn, icon(api,name),label);
       b.classList.add('md-insert');
+      if(name==='branch')b.dataset.createBranch=task.id;
       actions.append(b);
     };
     if (!task.files.length) action('file', t('Link file','Связать файл'), attach);

@@ -1,6 +1,6 @@
 # Horizon
 
-Horizon is an optional browser for JDE on Apple silicon. Version 0.1.0 requires JDE 0.1.9 or a later 0.1 release with a matching signed catalog. WebKit renders pages inside the editor.
+Horizon is an optional browser for JDE on Apple silicon. Version 0.2.0 requires JDE 0.1.10 or a compatible 0.2 release with a matching signed catalog. WebKit renders pages inside the editor.
 
 ## Start browsing
 
@@ -28,6 +28,8 @@ Horizon suggests loopback addresses from recognized development commands in the 
 | Zoom in, zoom out or reset the scale | ⌘=, ⌘− or ⌘0 |
 | Toggle the inspector | ⌥⌘I |
 
+With focus inside Horizon, **⌘W** closes a browser tab and returns focus to the address field. Closing the last one leaves the start page open. Use the × on the JDE editor tab to close Horizon. **Escape** from the address field returns to the website or the start page search box.
+
 ## Local data
 
 The module keeps its browser library outside the repository. The JDE broker separates snapshots by profile, signed publisher, module and canonical project directory. A different path, including another folder with the same name, has a separate library. An older window cannot silently replace a newer snapshot.
@@ -44,7 +46,7 @@ On macOS 14 and later, tabs share a persistent WebKit store for the project, pro
 
 Open a published service from Buran to view its loopback address in a new Horizon tab or return to an existing tab. In **Bookmarks**, select **Link bookmark to Mission** to attach a bookmark by reference. Following the link in Mission highlights the saved bookmark for review.
 
-In the inspector, select a network entry and choose **Open in Voyager** to prepare a draft. Resource Timing does not report the HTTP method, so check the suggested GET or select another method. The draft includes only the selected method, origin and path. Horizon skips addresses that may have been truncated. Review the request in Voyager before sending.
+In the inspector, select a network entry and choose **Open in Voyager** to prepare a draft. Resource Timing does not report the HTTP method, so check the suggested GET or select another method. The draft includes only the selected method, origin and path. Both modules explain that query parameters, the URL fragment, headers, cookies and body are omitted. Horizon skips addresses that may have been truncated. Review the request in Voyager before sending.
 
 ## Inspector limits
 

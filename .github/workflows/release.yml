@@ -38,7 +38,7 @@ jobs:
           test "$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq .object.sha)" = "$GITHUB_SHA"
           if [[ "$DIRECT" == true ]]; then
             [[ -z "$RUN_ID" ]] || { echo "::error::Leave run_id empty for direct builds"; exit 1; }
-            echo "Direct release from $GITHUB_SHA. Full CI skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "Direct release from $GITHUB_SHA. The signed module smoke is required. Full CI skipped." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Enter a successful CI run ID"; exit 1; }
@@ -117,6 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           export CARGO_TARGET_DIR="$RUNNER_TEMP/module-target"
+          source ../port/tools/macos-rust-env
           dest="$RUNNER_TEMP/dist"
           mkdir "$dest"
           stage_binary() {
@@ -146,12 +147,55 @@ jobs:
           retention-days: 2
           overwrite: true
 
-  publish:
+  module-smoke:
+    name: Verify the direct build with a disposable signing key
     needs: [source, package]
+    if: inputs.direct
+    runs-on: macos-15
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.smoke.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jde-direct-${{ github.sha }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - id: smoke
+        name: Install, update, open, hand off and close all nine modules in English and Russian
+        working-directory: native
+        env:
+          JDE_MODULE_DIST: ${{ runner.temp }}/dist
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          source ../port/tools/macos-rust-env
+          test "$(uname -m)" = arm64
+          (
+            cd "$JDE_MODULE_DIST"
+            for module in orbit relay strata nexus pioneer buran mission horizon cassini; do
+              file="jde-$module"
+              test -s "$file" && test ! -L "$file" && test ! -L "$file.sha256"
+              shasum -a 256 "$file" | cmp - "$file.sha256"
+              cat "$file.sha256"
+            done
+          ) > "$RUNNER_TEMP/smoke-checksums"
+          cargo test --locked -p jde-modules --test links_smoke -- --ignored --exact macos::signed_panel_handoffs --nocapture --test-threads=1 --format pretty --color never | tee "$RUNNER_TEMP/links-smoke.log"
+          grep -Eq '^test result: ok\. 1 passed;' "$RUNNER_TEMP/links-smoke.log"
+          echo "digest=$(shasum -a 256 "$RUNNER_TEMP/smoke-checksums" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [source, package, module-smoke]
     if: >-
       !cancelled() && needs.source.result == 'success' &&
-      ((inputs.direct && needs.package.result == 'success') ||
-       (!inputs.direct && needs.package.result == 'skipped'))
+      ((inputs.direct && needs.package.result == 'success' && needs.module-smoke.result == 'success') ||
+       (!inputs.direct && needs.package.result == 'skipped' && needs.module-smoke.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -194,6 +238,9 @@ jobs:
           name: jde-macos-arm64-${{ github.sha }}
           path: ${{ runner.temp }}/dist
       - name: Verify the image and prepare the release notes
+        env:
+          DIRECT: ${{ inputs.direct }}
+          SMOKE_DIGEST: ${{ needs.module-smoke.outputs.digest }}
         run: |
           set -euo pipefail
           version=$(jq -er '.jdeVersion' port/product.json)
@@ -214,7 +261,11 @@ jobs:
           for module in orbit relay strata nexus pioneer buran mission horizon cassini; do
             test -s "jde-$module" && test ! -L "jde-$module" && test ! -L "jde-$module.sha256"
             sha256sum "jde-$module" | cmp - "jde-$module.sha256"
-          done
+            cat "jde-$module.sha256"
+          done > "$RUNNER_TEMP/publish-checksums"
+          if [[ "$DIRECT" == true ]]; then
+            test "$(sha256sum "$RUNNER_TEMP/publish-checksums" | cut -d' ' -f1)" = "$SMOKE_DIGEST"
+          fi
           printf 'TAG=v%s\nIMAGE=%s\nBUILD=%s\nPRERELEASE=%s\n' "$version" "$image" "$build" "$prerelease" >> "$GITHUB_ENV"
       - name: Build the signing tool without access to the release key
         working-directory: native
@@ -239,6 +290,14 @@ jobs:
             native/target/debug/jde-module pack "modules/$module/module.json" "$dest/jde-$module" "$key" "$dest/JDE-$name.jdemod" |
               jq -e --arg key "$public" '.public_key == $key'
           done
+      - name: Verify the nine publisher-signed catalogs against their source manifests and release assets
+        working-directory: native
+        env:
+          JDE_MODULE_DIST: ${{ runner.temp }}/dist
+        run: |
+          set -euo pipefail
+          cargo test --locked -p jde-modules --test links_smoke -- --ignored --exact published_catalog --format pretty --color never | tee "$RUNNER_TEMP/published-catalog.log"
+          grep -Fqx 'test published_catalog ... ok' "$RUNNER_TEMP/published-catalog.log"
       - name: Publish the selected channel only after checking every uploaded asset
         env:
           GH_TOKEN: ${{ github.token }}

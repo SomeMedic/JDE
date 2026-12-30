@@ -1,8 +1,8 @@
 {
   "id": "jde.buran",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocol": 1,
-  "jde": ">=0.1.7, <0.2.0",
+  "jde": ">=0.1.10, <0.3.0",
   "os": "macos",
   "arch": "aarch64",
   "name": {"en": "Buran", "ru": "Buran"},

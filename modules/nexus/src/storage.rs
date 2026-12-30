@@ -92,14 +92,38 @@ pub struct Workspace {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Query {
+    // Legacy entries only have an "at" timestamp. Keep them readable without
+    // changing the stored profile until the user actually saves an edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     name: String,
     code: String,
     database: String,
     collection: String,
     at: u64,
 }
+fn valid_query_id(id: &str) -> bool {
+    if let Some(key) = id.strip_prefix("q-") {
+        return key.len() == 24
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    }
+    // Numeric IDs preserve links to queries created before stable IDs.
+    !id.starts_with('0')
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && id
+            .parse::<u64>()
+            .is_ok_and(|n| (1..=9_007_199_254_740_991).contains(&n))
+}
 fn queries(v: &Value, max: usize) -> Result<Vec<Query>, String> {
     let entries: Vec<Query> = serde_json::from_value(v.clone()).map_err(|_| "invalid_state")?;
+    if entries
+        .iter()
+        .any(|q| q.id.as_deref().is_some_and(|id| !valid_query_id(id)))
+    {
+        return Err("invalid_state".into());
+    }
     if entries.len() > max
         || entries.iter().any(|q| {
             q.code.len() > 32768

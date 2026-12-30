@@ -6,14 +6,16 @@ A JDE module is a separately distributed executable. A VS Code extension continu
 
 ## Updating existing modules
 
-After upgrading the editor to 0.1.5 or later, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
+The packages in this source tree target `>=0.1.10, <0.3.0` on Apple silicon. Voyager 0.5.0 and the other eight modules at 0.2.0 add the first version of the link protocol. Published releases may offer older packages. Update each endpoint before using links. An older host can still open compatible packages without providing links. If a host update leaves a package incompatible, use **Find Update** to review a compatible signed version. Keep the existing profile and its data when the catalog is offline.
+
+After upgrading the editor to a compatible version, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
 
 | Through 0.1.4 | Current name | Package version | Persistent module ID |
 | --- | --- | --- | --- |
-| Orbit | Voyager | 0.4.1 | `jde.orbit` |
-| Relay | Apollo | 0.1.1 | `jde.relay` |
-| Strata | Kepler | 0.1.1 | `jde.strata` |
-| Nexus | Hubble | 0.1.2 | `jde.nexus` |
+| Orbit | Voyager | 0.5.0 | `jde.orbit` |
+| Relay | Apollo | 0.2.0 | `jde.relay` |
+| Strata | Kepler | 0.2.0 | `jde.strata` |
+| Nexus | Hubble | 0.2.0 | `jde.nexus` |
 
 Profile storage, workspace permissions, pins and Keychain references use the persistent IDs. The editor follows a subscribed release catalog under its new filename only with the same publisher key. Removing a source still stops updates. Custom sources retain their own URLs. A package update can require fresh consent for access tied to the exact installed binary.
 
@@ -25,13 +27,13 @@ On Apple silicon, a release with a configured publisher key offers **Modules →
 
 ## Apollo Git Client
 
-[Apollo](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.1, <0.2.0`; installing it into JDE 0.1.0 is rejected before execution. **Modules → Install Apollo** follows the same signed-catalog, permission and project-trust review as Voyager. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Apollo does not replace Voyager's editor or message channel.
+[Apollo](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.10, <0.3.0`. **Modules → Install Apollo** follows the same signed-catalog, permission and project-trust review as Voyager. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Apollo does not replace Voyager's editor or message channel.
 
 Apollo uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.10 to add [Hubble 0.1.2](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Install Hubble** in JDE 0.1.10 to add [Hubble 0.2.0](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
 JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
@@ -39,25 +41,25 @@ Within the Hubble tab, a single session owns the driver, a cancellable operation
 
 ## Kepler SQL Workspace
 
-[Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Kepler** to review permissions and install Kepler 0.1.0 in the current profile.
+[Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Kepler** to review permissions and install Kepler 0.2.0 in the current profile.
 
 Kepler requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
 
 ## Pioneer Remote Workspace
 
-[Pioneer](../modules/pioneer/README.md) requires JDE 0.1.6 or later in the 0.1 series and its own signed catalog. Open **Modules → Install Pioneer** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
+[Pioneer](../modules/pioneer/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series and its own signed catalog. Open **Modules → Install Pioneer** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
 
 The SSH transport, SFTP client and vendored terminal run in Pioneer. The host brokers local files and optional Keychain storage. The host never restores a shell or tunnel by replaying commands at startup. See [Pioneer verification](../modules/pioneer/VERIFICATION.md) for local and loopback checks.
 
 ## Buran Container Workspace
 
-[Buran](../modules/buran/README.md) requires a signed catalog and JDE 0.1.7 or later in the 0.1 series on Apple silicon. Open a trusted project, choose **Modules → Install Buran** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
+[Buran](../modules/buran/README.md) requires a signed catalog and JDE 0.1.10 or later in the 0.1 or 0.2 series on Apple silicon. Open a trusted project, choose **Modules → Install Buran** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
 
 The native navigator and interactive tab share the selected engine, project and service. Use **Overview**, **Containers** and **Dependencies** for status, logs, interactive shells, inspection and statistics. Opening a port launches the requested local URL only after a user action. Changing engines disconnects the shell. VM management is restricted to `jde-buran`. Share the current project explicitly at startup for Compose bind mounts. See [Buran verification](../modules/buran/VERIFICATION.md).
 
 ## Mission task tracker
 
-[Mission 0.1.0](../modules/mission/README.md) requires JDE 0.1.8 or later in the 0.1 series on Apple silicon. Choose **Modules → Install Mission** to download the signed package from the matching JDE release. Review the interactive tab, project read and Git permissions. Grant trust only for a project whose code you trust. The workbench continues to the task tab after approval.
+[Mission 0.2.0](../modules/mission/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series on Apple silicon. Choose **Modules → Install Mission** to download the signed package from the matching JDE release. Review the interactive tab, project read and Git permissions. Grant trust only for a project whose code you trust. The workbench continues to the task tab after approval.
 
 Mission uses the native navigator for project tasks and a single tab for Overview, Board, List and Focus. It works offline. The local Git broker can create a branch at HEAD without switching branches or requiring Apollo. Opening a file uses the editor’s project path checks.
 
@@ -65,13 +67,13 @@ The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `na
 
 ## Cassini document viewer
 
-[Cassini](../modules/cassini/README.md) requires JDE 0.1.10 or later in the 0.1 series. Open a trusted folder and choose **Modules → Install Cassini**. Cassini requests `interactive` and `read_documents`. It receives document bytes from the first trusted local project folder. The native panel supplies the Files switch, navigation, page previews and editor groups.
+[Cassini](../modules/cassini/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series. Open a trusted folder and choose **Modules → Install Cassini**. Cassini requests `interactive` and `read_documents`. It receives document bytes from the first trusted local project folder. The native panel supplies the Files switch, navigation, page previews and editor groups.
 
 JDE routes an explicit Explorer open through `native/crates/app/src/workbench/jde_modules/cassini_explorer.rs` (`Workbench::try_open_cassini_document`) when the signed built-in module is enabled. Existing text editors and explicit file associations retain priority. Files outside the project and remote providers keep the normal resolver. The module command also opens a project library. See [verification](../modules/cassini/VERIFICATION.md) for packaging, offline tests and the release checklist.
 
 ## Horizon browser
 
-[Horizon](../modules/horizon/README.md) requires JDE 0.1.9 or later in the 0.1 series on macOS. In a trusted local project, open **Modules → Install Horizon**. Review the signed publisher, interactive view, outbound network and project read permissions. The browser uses the shared sidebar for tabs, the library, local servers and the element tree. The editor can split to show code and a web page together.
+[Horizon](../modules/horizon/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series on macOS. In a trusted local project, open **Modules → Install Horizon**. Review the signed publisher, interactive view, outbound network and project read permissions. The browser uses the shared sidebar for tabs, the library, local servers and the element tree. The editor can split to show code and a web page together.
 
 The Rust module stores a revisioned library through the workspace broker. WebKit keeps site data separately. Clear website data in Horizon to sign out of sites in this project. A local development server must already be running. Choosing a suggestion opens the address without executing a package script.
 
@@ -255,6 +257,22 @@ Ok(jde_module_sdk::json!("unavailable"))
 
 A missing peer stays uninstalled. Treat availability as a hint and handle errors from the invocation itself. Use a fallback that is safe after a partial failure. Never repeat a request that may already have changed external state. Version your own JSON arguments and results when publishing an integration.
 
+## Linked tabs and workspace recovery
+
+The native host checks the installed module ID, publisher, version and active job. A page binds its receiver and advertises protocol version 1. The host waits up to 30 seconds for a pending handoff. Closing the tab or changing projects invalidates pending requests. Opening a database or HTTP draft does not execute it. Check the target and complete missing fields before sending a request.
+
+A project move or publisher change may leave a previous workspace in the same profile. Mission, Horizon and Cassini can recover saved workspace data. Review the source and destination first. The host never grants new permissions or copies credentials as part of this operation. Import into an empty destination only. The original workspace remains intact.
+
+For explicit recovery, set `ROOT` to this profile's modules directory and `PROJECT` to the trusted destination folder. Inspect the sources, export the one you recognize and review its metadata. Use its confirmation value only if you intend to import that version into this destination. Keep the export private.
+
+```sh
+jde-module --root "$ROOT" workspace-list jde.mission --project "$PROJECT" --trusted
+jde-module --root "$ROOT" workspace-export jde.mission "$SOURCE" --project "$PROJECT" --trusted
+jde-module --root "$ROOT" workspace-import jde.mission --project "$PROJECT" --trusted --confirm "$CONFIRMATION"
+```
+
+Check the returned revision and link counts. An unavailable link may need its target module, a new document revision or a new connection. Confirm the new target in the relevant module before using it.
+
 ## Packages and isolation
 
 `jde-modules/src/catalog.rs::sign_entry` signs the original metadata payload. A catalog contains an `entries` array of signed payloads under a single pinned publisher key. To serve several versions, combine their entries and keep each referenced package beside the JSON under its original filename. Use a new filename for each version. The host accepts up to 16 sources, 256 entries per catalog and 1 MiB per index. Both the CLI and the workbench filter out incompatible targets, JDE versions and protocol revisions before download. A broken source cannot supply partially verified entries.
@@ -265,7 +283,7 @@ A missing peer stays uninstalled. Treat availability as a hint and handle errors
 
 The SDK and host exchange newline-delimited JSON over private pipes. `jde-module-sdk/src/protocol.rs::HostFrame` sends `hello` with the protocol and capabilities. `ModuleFrame` answers `ready`. The host sends `invoke` with command, arguments, settings and locale. A child can emit progress or make numbered calls starting at one. Each call receives a reply. A final `done` and clean exit finish the command. The manager rejects malformed or oversized frames, cycles and privilege escalation. No command is automatically replayed.
 
-Each frame is limited to 1 MiB. File and HTTP text have a 128 KiB budget, as does combined tool output. A chain can use up to eight processes at a time and 512 broker calls. Interactive message delivery and tab-local load and store operations do not consume that budget. The initial handshake has five seconds. The command deadline is five minutes, extended to 24 hours for a successfully opened interactive tab. After cancellation the host allows 250 ms for exit before killing a stuck process. One foreground job runs per window and a module has one invocation lease per profile across windows and the CLI. Changes to workspace trust or profile cancel active invocations.
+Each frame is limited to 1 MiB. File and HTTP text have a 128 KiB budget, as does combined tool output. A chain can use up to eight processes at a time and 512 broker calls. Interactive message delivery and tab-local load and store operations do not consume that budget. The initial handshake has five seconds. A command has five minutes to finish or open its interactive tab. Once open, a tab remains available until it closes or its invocation is canceled. The handshake and command deadlines still apply to new invocations. After cancellation the host allows 250 ms for exit before killing a stuck process. One foreground job runs per window and a module has one invocation lease per profile across windows and the CLI. Changes to workspace trust or profile cancel active invocations.
 
 ## Check a change
 

@@ -185,7 +185,9 @@ impl Workbench {
             && manager::can_open_builtin(&m.manifest, &m.public_key, manager::orbit_key());
         (
             Some(index),
-            if approved && m.enabled {
+            if approved && !manager::supported(&m.manifest) {
+                "update"
+            } else if approved && m.enabled {
                 "open"
             } else {
                 "manage"
@@ -259,7 +261,9 @@ impl Workbench {
                 self.toggle_module_pin(index);
                 cx.notify();
             }
-            ("manage", (Some(_), "manage" | "open")) => self.module_actions(id, window, cx),
+            ("manage", (Some(_), "manage" | "open")) | ("update", (Some(_), "update")) => {
+                self.module_actions(id, window, cx)
+            }
             _ => return,
         }
         self.sync_panorama();

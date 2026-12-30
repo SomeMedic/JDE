@@ -190,6 +190,13 @@ impl<'a> Session<'a> {
     }
 }
 
+// A live tab owns the invocation until the owner closes it or its lease is
+// revoked. Operations retain their individual timeouts and cancellation.
+#[cfg(any(test, target_os = "macos"))]
+fn expired(elapsed: std::time::Duration, ready: bool, interactive: bool) -> bool {
+    !interactive && elapsed.as_secs() >= if ready { 300 } else { 5 }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
@@ -389,14 +396,11 @@ mod mac {
                 if self.parent.load(Ordering::Acquire) || self.stop.exists() {
                     break Some("cancelled");
                 }
-                let limit = if self.interactive.load(Ordering::Acquire) {
-                    24 * 3600
-                } else if self.ready.load(Ordering::Acquire) {
-                    300
-                } else {
-                    5
-                };
-                if start.elapsed() >= Duration::from_secs(limit) {
+                if super::expired(
+                    start.elapsed(),
+                    self.ready.load(Ordering::Acquire),
+                    self.interactive.load(Ordering::Acquire),
+                ) {
                     break Some("module_timeout");
                 }
             };
@@ -973,6 +977,17 @@ mod limits_tests {
     use serde_json::json;
     use std::io::Cursor;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn opening_the_view_replaces_the_command_deadline_with_tab_ownership() {
+        assert!(!expired(Duration::from_millis(4999), false, false));
+        assert!(expired(Duration::from_secs(5), false, false));
+        assert!(!expired(Duration::from_secs(299), true, false));
+        assert!(expired(Duration::from_secs(300), true, false));
+        for seconds in [300, 86399, 86400, 86401, 7 * 86400] {
+            assert!(!expired(Duration::from_secs(seconds), true, true));
+        }
+    }
 
     fn action() -> Request {
         Request::StartJob {

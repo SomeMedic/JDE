@@ -2,8 +2,62 @@ import { expect, test } from 'bun:test';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { copyHoisted, displayVersion, macBundleVersion, writeFeedEntries } from './app-files.ts';
 import { documentTypes } from './jde-mac-documents.ts';
+
+test('Git ignores only a missing config key and still warns on other failures', async () => {
+	const root = mkdtempSync(join(tmpdir(), 'jde-git-config-'));
+	try {
+		const dir = join(root, 'extensions/git/out');
+		mkdirSync(dir, { recursive: true });
+		const target = join(dir, 'git.js');
+		// Isolate the compiled config method from the vscode runtime. The package step applies
+		// the same patch to the compiled built-in, never to the upstream checkout.
+		const source = `export async function config(command, key) {
+        const args = ['config', '--' + command, key], options = {};
+        try {
+            const result = await this.exec(args, options);
+            return result.stdout.trim();
+        }
+        catch (err) {
+            this.logger.warn(\`[Git][config] git config failed: \${err.message}\`);
+            return '';
+        }
+    }
+`;
+		const patch = join(import.meta.dir, '../patches/extensions-git-config.patch');
+		// Match the compiled file's hunk position. macOS patch can write a missing-line
+		// diagnostic into the output when the fixture ends before the hunk starts.
+		const start = Number(readFileSync(patch, 'utf8').match(/^@@ -(\d+)/m)?.[1]);
+		const header = source.slice(0, source.indexOf('return result.stdout.trim();'));
+		writeFileSync(target, '\n'.repeat(start - header.split('\n').length) + source);
+		await Bun.$`patch -s -p1 -d ${root} -i ${patch}`.quiet();
+		const { config } = await import(pathToFileURL(target).href);
+		const warnings: string[] = [];
+		const logger = { warn(message: string) { warnings.push(message); } };
+		const missing = { exitCode: 1, stdout: '', stderr: '', message: 'Failed to execute git' };
+		const run = (command: string, error: object) => config.call({ logger, async exec() { throw error; } }, command, 'core.virtualfilesystem');
+		expect(await run('get', missing)).toBe('');
+		expect(warnings).toHaveLength(0);
+		const failures = [
+			{ ...missing, stderr: 'bad config' },
+			{ ...missing, exitCode: 128 },
+			{ ...missing, stdout: 'partial' },
+			{ ...missing, gitErrorCode: 'NotAGitRepository' },
+			{ ...missing, error: new Error('spawn failed') },
+			new Error('spawn failed'),
+		];
+		for (const error of failures) {
+			await run('get', error);
+		}
+		await run('unset', missing);
+		expect(warnings).toHaveLength(failures.length + 1);
+		expect(await config.call({ logger, async exec() { return { stdout: 'main\n' }; } }, 'get', 'branch.current')).toBe('main');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 test('JDE betas keep their label outside the numeric Finder version and stay off the stable feed', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'jde-beta-feed-'));

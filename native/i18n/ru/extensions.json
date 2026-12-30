@@ -1,5 +1,6 @@
 {
 	"christian-kohler.path-intellisense": {
+		"bundle": {},
 		"literals": {
 			"Visual Studio Code plugin that autocompletes filenames": "Автодополнение имён файлов и путей.",
 			"Adds the file extension to a import statements": "Добавлять расширение файла в выражения импорта.",
@@ -14,17 +15,20 @@
 		}
 	},
 	"rscode.apache": {
+		"bundle": {},
 		"literals": {
 			"Apache Configuration": "Конфигурация Apache",
 			"Syntax highlighting, directive completions and hovers for Apache HTTP Server configuration files.": "Подсветка синтаксиса, дополнение директив и подсказки для файлов конфигурации Apache HTTP Server."
 		}
 	},
 	"rscode.dotenv-intellisense": {
+		"bundle": {},
 		"literals": {
 			"Completes the names of the variables defined in .env files where code reads the environment.": "Дополняет имена переменных из файлов .env в коде, который читает переменные окружения."
 		}
 	},
 	"tombi-toml.tombi": {
+		"bundle": {},
 		"literals": {
 			"Show Language Server Version": "Показать версию языкового сервера",
 			"Restart Language Server": "Перезапустить языковой сервер",
@@ -585,7 +589,11 @@
 	},
 	"vscode.emmet": {
 		"bundle": {
-			"Enter Abbreviation": "Введите сокращение"
+			"Enter Abbreviation": "Введите сокращение",
+			"Emmet Abbreviation": "Сокращение Emmet",
+			"Invalid emmet.variables field. See https://code.visualstudio.com/docs/editor/emmet#_emmet-configuration for a valid example.": "Поле emmet.variables заполнено неверно. Пример настройки см. на странице https://code.visualstudio.com/docs/editor/emmet#_emmet-configuration.",
+			"Invalid syntax profile. See https://code.visualstudio.com/docs/editor/emmet#_emmet-configuration for a valid example.": "Неверный профиль синтаксиса. Пример настройки см. на странице https://code.visualstudio.com/docs/editor/emmet#_emmet-configuration.",
+			"Invalid snippets file. See https://code.visualstudio.com/docs/editor/emmet#_using-custom-emmet-snippets for a valid example.": "Некорректный файл сниппетов. Пример см. на странице https://code.visualstudio.com/docs/editor/emmet#_using-custom-emmet-snippets."
 		},
 		"package": {
 			"command.balanceIn": "Баланс (входящий)",
@@ -2540,6 +2548,7 @@
 		}
 	},
 	"vscode.markdown-math": {
+		"bundle": {},
 		"package": {
 			"config.markdown.math.enabled": "Включить или отключить отрисовку математических символов во встроенном предварительном просмотре Markdown.",
 			"config.markdown.math.macros": "Коллекция пользовательских макросов. Каждый макрос — это пара \"ключ-значение\", где ключ — новое имя команды, а значение — расширение макроса.",
@@ -2750,6 +2759,30 @@
 		}
 	},
 	"vscode.pdf-preview": {
+		"bundle": {
+			"PDF Page": "Страница PDF",
+			"Go to Page": "Перейти к странице",
+			"PDF Zoom": "Масштаб PDF",
+			"Select Zoom Level": "Выбрать масштаб",
+			"Page {0} of {1}": "Страница {0} из {1}",
+			"{0} of {1}": "{0} из {1}",
+			"No results": "Ничего не найдено",
+			"Fit Width": "По ширине",
+			"Fit Page": "Страница целиком",
+			"Select zoom level": "Выберите масштаб",
+			"Type a page number between 1 and {0}": "Введите номер страницы от 1 до {0}",
+			"This document has no page {0}.": "В этом документе нет страницы {0}.",
+			"Page {0}": "Страница {0}",
+			"Go to a section of the document": "Перейти к разделу документа",
+			"Previous Match": "Предыдущее совпадение",
+			"Next Match": "Следующее совпадение",
+			"Find in PDF": "Поиск в PDF",
+			"Find": "Найти",
+			"The password is incorrect. Enter the password of {0}.": "Неверный пароль. Введите пароль для файла «{0}».",
+			"Enter the password of {0}.": "Введите пароль для файла «{0}».",
+			"The PDF is protected with a password.": "PDF-документ защищён паролем.",
+			"The file is not a valid PDF document.": "Не удалось распознать PDF-документ."
+		},
 		"package": {
 			"displayName": "Предпросмотр PDF",
 			"description": "Просмотр файлов PDF в редакторе.",
@@ -2910,6 +2943,7 @@
 		}
 	},
 	"vscode.search-result": {
+		"bundle": {},
 		"package": {
 			"description": "Обеспечивает подсветку синтаксиса и функции языка для результатов поиска с вкладками.",
 			"displayName": "Результат поиска"
@@ -2962,6 +2996,7 @@
 		}
 	},
 	"vscode.terminal-suggest": {
+		"bundle": {},
 		"package": {
 			"description": "Расширение для добавления завершений терминалов для терминалов zsh, bash и fish.",
 			"displayName": "Предложение терминала для VS Code",

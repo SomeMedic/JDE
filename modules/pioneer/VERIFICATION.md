@@ -45,8 +45,12 @@ The third command checks Buran requests over the pinned SSH transport. The dispo
 
 ## View and native integration
 
+The Rust test `offline_view_fits_wire_budget` measures the assembled document with the bundled terminal. The Node test `modules/pioneer/ui/template.test.cjs` also reports its byte count. Both reserve at least 20% of the host's 800 KiB limit and check that all three offline fonts fit in the initial state alongside a full server list.
+
 On macOS, run `node modules/pioneer/tests/view.cjs --webkit` for a smoke test in a nonpersistent, offscreen WKWebView. It checks both languages, the connection dashboard, xterm, both file panes and the port dock using the host content policy and fixture responses.
 
 For keyboard interaction, editor conflicts, reconnect and resizing, run `node modules/pioneer/tests/view.cjs` with an existing Playwright installation and Chromium. Set `BROWSER_BIN` for another local Chrome binary and `PIONEER_SNAPSHOTS` to an existing output directory for screenshots. Both scripts use a simulated host bridge. Native sidebar geometry and focus still need a visible window.
+
+The browser fixture checks the final connection field and icon hints at 480 × 410 with a 20 px interface font. It also delays a remote pause, sends a second request, revokes the first grant and releases the late response. Only one pause should reach SSH and no result should cross the revoked grant.
 
 For a full Preview review, use an isolated project and profile with a locally signed catalog. Compile the host with `jde-preview`, the disposable public key in `JDE_MODULE_PUBLIC_KEY` and the absolute catalog path in `JDE_PREVIEW_PIONEER_INDEX`. Open the shared module menu. Verify review, refusal, explicit trust, automatic opening, a single shared sidebar, window resizing, restoration of the Files explorer and both languages. Test key persistence only with disposable credentials.

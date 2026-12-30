@@ -145,15 +145,30 @@ impl Workbench {
             cancel: Some(2),
         };
         let answer = self.show_custom_dialog(dialog, cx);
+        let profile = self.user_data_profiles.generation;
         let (sender, receiver) = oneshot::channel();
         cx.spawn(async move |workbench, cx| {
             let button = answer.await.map_or(2, |result| result.button);
-            let trusted = button == 0;
-            let _ = workbench.update(cx, |workbench, cx| match button {
-                0 => workbench.trust_publishers(&publishers.iter().map(|publisher| (publisher.key.clone(), publisher.display_name.clone())).collect::<Vec<_>>()),
-                1 => cx.open_url(LEARN_MORE),
-                _ => {}
-            });
+            let trusted = workbench
+                .update(cx, |workbench, cx| {
+                    if profile != workbench.user_data_profiles.generation {
+                        return false;
+                    }
+                    match button {
+                        0 => workbench.trust_publishers(
+                            &publishers
+                                .iter()
+                                .map(|publisher| {
+                                    (publisher.key.clone(), publisher.display_name.clone())
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                        1 => cx.open_url(LEARN_MORE),
+                        _ => {}
+                    }
+                    button == 0
+                })
+                .unwrap_or(false);
             let _ = sender.send(trusted);
         })
         .detach();
@@ -363,6 +378,26 @@ mod tests {
             publisher_domain: verified.map(|verified| ("https://example.com".to_owned(), verified)),
             ..GalleryExtension::default()
         }
+    }
+
+    #[gpui::test]
+    fn a_publisher_decision_cannot_cross_profiles(app: &mut gpui::TestAppContext) {
+        use crate::workbench::part_grid::tests::{open, stores};
+
+        let (w, cx) = open(None, &stores(), app);
+        let mut answer = w.update(cx, |w, cx| {
+            let package = extension("fixture-publisher", "Fixture Publisher", Some(false));
+            let answer = w
+                .check_trusted_publishers(&[package], Vec::new(), cx)
+                .unwrap()
+                .unwrap();
+            w.user_data_profiles.generation += 1;
+            w.close_custom_dialog(0, cx);
+            answer
+        });
+        cx.run_until_parked();
+        assert_eq!(answer.try_recv().unwrap(), Some(false));
+        w.read_with(cx, |w, _| assert!(w.user_trusted_publishers().is_empty()));
     }
 
     #[test]

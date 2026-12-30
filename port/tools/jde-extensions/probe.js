@@ -5,6 +5,12 @@ const assert = require('node:assert/strict');
 const vscode = require('vscode');
 
 exports.run = async () => {
+	// The API interceptor assigns vscode.l10n by the real path of the requiring file.
+	const emmet = vscode.extensions.getExtension('vscode.emmet');
+	assert.ok(emmet, 'Missing built-in Emmet extension');
+	const owner = fs.realpathSync(emmet.extensionPath);
+	const helper = fs.realpathSync(path.join(owner, 'node_modules', '@vscode', 'emmet-helper'));
+	assert.ok(helper.startsWith(owner + path.sep), 'Emmet helper would load the fallback extension API');
 	const expected = JSON.parse(fs.readFileSync(path.join(__dirname, 'expected.json'), 'utf8'));
 	const observed = {};
 	const failures = [];

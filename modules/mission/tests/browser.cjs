@@ -136,7 +136,7 @@ async function panel(browser,locale,db,test,enableLinks=false){
       };
     },enableLinks);
     await page.setContent(open.request.html.replace('<!--CSP-->',csp+hostStyle));
-    await page.waitForSelector('#toolbar .new');
+    await page.waitForSelector('#toolbar [data-do=board]');
     const navigate=async label=>{
       const row=nav.rows.findIndex(x=>x.label===label);
       assert.ok(row>=0,label);
@@ -162,10 +162,35 @@ async function run(){
     const db={revision:0,value:null};
     await panel(browser,'en',db,async(p,capture)=>{
       assert.equal(await p.locator('h1').innerText(),'Mission control');
+      assert.equal(await p.locator('[data-do=new]').count(),1);
+      assert.equal(await p.locator('#toolbar [data-do=overview]').count(),0);
+      const create=p.locator('.cta [data-do=new]');
+      await p.setViewportSize({width:460,height:680});
+      await create.focus();
+      await p.keyboard.press('Tab');
+      await p.keyboard.press('Shift+Tab');
+      assert.ok(await create.evaluate(el=>document.activeElement===el));
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.mission-edit[open]');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.mission-edit',{state:'hidden'});
+      assert.ok(await create.evaluate(el=>document.activeElement===el));
+      await p.setViewportSize({width:1268,height:850});
       await capture('empty');
-      await p.click('[data-do=newSprint]');await p.fill('dialog [name=name]','First sprint');
+      await p.click('[data-do=newSprint]');
+      for(const value of ['я'.repeat(65),'a'.repeat(129),'и\u0306'.repeat(33),'🚀'.repeat(33)]){
+        await p.fill('dialog [name=name]',value);
+        await p.click('dialog .primary');
+        assert.equal(await p.inputValue('dialog [name=name]'),value);
+        assert.match(await p.locator('dialog .field-error:visible').innerText(),/UTF-8.+128/);
+        assert.equal(await p.locator('dialog [name=name]').getAttribute('aria-invalid'),'true');
+        assert.equal(db.revision,0);
+      }
+      await p.fill('dialog [name=name]','я'.repeat(64));
+      assert.equal(await p.locator('dialog .field-error:visible').count(),0);
       await p.fill('dialog [name=goal]','Build without a network');await p.click('dialog .primary');
       await p.waitForSelector('dialog',{state:'hidden'});
+      assert.equal(db.value.sprints[0].name,'я'.repeat(64));
       await p.keyboard.press('n');
       await p.fill('[name=title]','Offline <img src=x> & sync');
       await p.fill('[name=description]','Draft <b>document</b>');
@@ -193,8 +218,12 @@ async function run(){
       await p.click('[data-do=list]');await p.check('.rowcheck');await p.click('[data-do=bulk]');
       await p.selectOption('dialog select[name=priority]','4');await p.click('dialog .primary');
       await p.waitForSelector('dialog',{state:'hidden'});assert.equal(db.value.tasks[0].priority,4);
-      await p.click('[data-do=labels]');await p.fill('dialog [name=name]','Сеть');await p.click('dialog .primary');
-      await p.waitForSelector('dialog',{state:'hidden'});assert.equal(db.value.labels[0].name,'Сеть');
+      await p.click('[data-do=labels]');
+      await p.fill('dialog [name=name]','я'.repeat(49));await p.click('dialog .primary');
+      assert.equal(await p.inputValue('dialog [name=name]'),'я'.repeat(49));
+      assert.match(await p.locator('dialog .field-error:visible').innerText(),/Превышен.+98 \/ 96/);
+      await p.fill('dialog [name=name]','я'.repeat(48));await p.click('dialog .primary');
+      await p.waitForSelector('dialog',{state:'hidden'});assert.equal(db.value.labels[0].name,'я'.repeat(48));
       await p.click('[data-do=overview]');await p.click('[data-do="sprint:1"]');
       await p.click('dialog [data-do=finish]');await p.click('dialog .primary');
       await p.waitForSelector('dialog',{state:'hidden'});
@@ -325,10 +354,56 @@ async function run(){
       }
       assert.equal(linked.value.tasks.find(x=>x.id===156).resources.length,7);
       await receive('apollo','branchCreated',{task:'ATL-156',branch:'late/atl-156'});
-      await p.locator('#notice button').waitFor();
+      const recovery=p.locator('#branch-recovery');
+      await recovery.getByText('late/atl-156',{exact:true}).waitFor();
       assert.equal(linked.value.tasks.find(x=>x.id===156).branch,'','stale proposal overwrote a newer edit');
       assert.equal(await p.locator('dialog[open]').count(),0);
+      assert.equal(await p.getByRole('button',{name:'Create in Apollo',exact:true}).count(),0);
+      await recovery.getByRole('button',{name:'Open in Apollo'}).click();
+      const open={target:'apollo',type:'resource',data:{type:'branch',id:'late/atl-156',label:'late/atl-156'}};
+      assert.deepEqual(await p.evaluate(()=>window.sentLink),open);
+      const retry=recovery.getByRole('button',{name:'Link existing branch'});
+      await retry.click();
+      await p.keyboard.press('Escape');
+      await retry.click();
+      assert.equal(await p.inputValue('dialog [name=task]'),'156');
+      const revision=linked.revision;
+      await submit();
+      assert.equal(linked.value.tasks.find(x=>x.id===156).branch,'late/atl-156');
+      assert.equal(linked.revision,revision+1);
+      assert.equal(await recovery.isVisible(),false);
+      await receive('apollo','branchCreated',{task:'ATL-156',branch:'late/atl-156'});
+      assert.equal(await p.locator('dialog[open]').count(),0);
+      assert.deepEqual(await p.evaluate(()=>window.sentLink),open,'retry sent another create request');
+      assert.equal(linked.revision,revision+1);
     },true);
+    // Re-open the signed module's storage shape in a fresh process. Visiting
+    // the same ten links again must not write a task or create another branch.
+    const restored={revision:9,value:fixture()};
+    const atlas=restored.value.tasks.find(t=>t.id===142);
+    atlas.resources=[
+      ['voyager','request','set/get'], ['kepler','connection','db'],
+      ['hubble','connection','cache'], ['hubble','query','query1'],
+      ['pioneer','server','station'], ['horizon','page','b0'],
+      ['buran','container','local:container'], ['cassini','document','1@0123456789abcdef:docs/guide.pdf'],
+    ].map(([source,type,id])=>({source,type,id,label:source+' '+type}));
+    for (const locale of ['ru','en']) {
+      await panel(browser,locale,restored,async p=>{
+        await p.click('[data-do="open:142"]');
+        const targets=atlas.resources.map(({source,type,id,label})=>[
+          source[0].toUpperCase()+source.slice(1)+' · '+label,source,type,id,
+        ]);
+        targets.push([atlas.branch,'apollo','branch',atlas.branch],[atlas.commits[0],'apollo','commit',atlas.commits[0]]);
+        for(const [name,target,type,id] of targets) {
+          await p.evaluate(()=>{window.sentLink=null;});
+          await p.getByRole('button',{name,exact:true}).click();
+          const sent=await p.evaluate(()=>window.sentLink);
+          assert.deepEqual([sent.target,sent.type,sent.data.type,sent.data.id],[target,'resource',type,id]);
+        }
+        assert.equal(restored.revision,9);
+        console.log('Atlas',locale,'10 links reopened, no writes');
+      },true);
+    }
     const stale={revision:1,value:fixture()};
     await panel(browser,'en',stale,async p=>{
       await p.click('#toolbar [data-do=new]');

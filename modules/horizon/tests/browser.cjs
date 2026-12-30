@@ -1,10 +1,10 @@
 'use strict';
-// Optional smoke test with a locally installed Chrome and puppeteer-core.
+// Optional smoke test with the same local Chrome and playwright-core as links.cjs.
 // The host sends navigation fixtures; this page has no access to the network.
 const assert = require('node:assert/strict');
 const {readFileSync, mkdirSync} = require('node:fs');
 const {join} = require('node:path');
-const puppeteer = require('puppeteer-core');
+const {chromium} = require('playwright-core');
 const read = p => readFileSync(join(__dirname, p), 'utf8');
 
 function host() {
@@ -40,15 +40,13 @@ async function smoke(page) {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
-  await page.setOfflineMode(true);
-  await page.setViewport({width:1190,height:730});
   await page.setContent(documentText());
   const click = cmd => page.click('button[data-cmd="'+cmd+'"]');
   const send = m => page.evaluate(m=>emit(m),m);
   const native = (event,extra={}) => send({kind:'browser',tab:'t1',event,...extra});
   const frame = key => page.evaluate(k=>frame(k),key);
   async function rects(count) {
-    await page.waitForFunction(n=>frame('layout')?.rects?.length===n,{timeout:1800},count);
+    await page.waitForFunction(n=>frame('layout')?.rects?.length===n,count,{timeout:1800});
     const {rects,width,height}=await frame('layout');
     const [x,y]=await page.evaluate(()=>[
       document.querySelector('#controls').getBoundingClientRect().bottom,
@@ -102,7 +100,7 @@ async function smoke(page) {
   const [wide,rotated]=await rects(2);
   assert.equal(Math.round(rotated.w/rotated.scale),844);
   assert.ok(wide.x+wide.w<rotated.x);
-  await page.setViewport({width:420,height:540});
+  await page.setViewportSize({width:420,height:540});
   await page.waitForFunction(()=>frame('layout').width===420);
   await rects(2);
   await click('inspector');
@@ -118,7 +116,7 @@ async function smoke(page) {
   await click('settings');
   await rects(0);
   await capture('horizon-settings');
-  await page.select('#engine','duckduckgo');
+  await page.selectOption('#engine','duckduckgo');
   await page.click('#record');
   await click('saveSettings');
   await rects(1);
@@ -154,10 +152,10 @@ async function smoke(page) {
 }
 
 (async()=>{
-  const browser=await puppeteer.launch({
-    headless:true,executablePath:process.env.CHROME_BIN,
+  const browser=await chromium.launch({
+    headless:true,executablePath:process.env.CHROME_BIN||process.env.CHROMIUM,
     args:['--disable-background-networking','--disable-extensions','--disable-sync','--no-first-run']
   });
-  try {await smoke(await browser.newPage());}
+  try {await smoke(await browser.newPage({offline:true,viewport:{width:1190,height:730}}));}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

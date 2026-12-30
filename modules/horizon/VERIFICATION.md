@@ -54,7 +54,7 @@ For a manual Preview, keep the local package and its index together at an absolu
 
 Run `bash modules/horizon/tests/native.sh` on macOS in a graphical session for the WebKit test. It uses the native adapter and a temporary loopback server.
 
-For an optional offline layout check, point `CHROME_BIN` at a local Chrome executable and run `node modules/horizon/tests/browser.cjs` with `puppeteer-core` available to Node. Set `HORIZON_CAPTURE` to a scratch directory to save panel screenshots. This check supplies navigation events from a fixture. Use the WebKit test above to verify the remote views, their position and the isolation of website data.
+For an offline layout check, point `CHROMIUM` at a local Chrome executable and run `node modules/horizon/tests/browser.cjs` with `playwright-core` available to Node. The layout check also accepts `CHROME_BIN`. Set `HORIZON_CAPTURE` to a scratch directory to save panel screenshots. Run `node modules/horizon/tests/links.cjs` in the same environment to exercise Horizon and Voyager together. These checks supply navigation events from a fixture. Use the WebKit test above to verify the remote views, their position and the isolation of website data.
 
 For manual acceptance, use one Preview, a disposable JDE profile and two separate trusted sample directories. Avoid signing into real accounts.
 

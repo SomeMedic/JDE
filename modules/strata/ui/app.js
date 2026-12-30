@@ -15,6 +15,7 @@
     history: [],
     connection: null,
     connected: false,
+    failedConnectionId: null,
     schema: [],
     table: null,
     structure: null,
@@ -88,6 +89,12 @@
     noConnection: ['Connect to Your Database', 'Подключитесь к базе данных'],
     emptyHint: ['Create a connection to explore tables, write SQL and inspect your data.', 'Создайте подключение, чтобы изучать таблицы, писать SQL и работать с данными.'],
     selectConnection: ['Choose a Connection', 'Выберите подключение'],
+    savedConnections: ['Saved Connections', 'Сохранённые подключения'],
+    savedHint: ['Choose a saved connection to browse tables and run SQL.', 'Выберите подключение из списка, чтобы открыть таблицы и выполнять запросы.'],
+    disconnected: ['Disconnected', 'Соединение закрыто'],
+    reconnect: ['Reconnect', 'Подключиться снова'],
+    requiredField: ['Fill in this field.', 'Заполните это поле.'],
+    byteLimit: ['UTF-8 bytes. Shorten this value.', 'байт UTF-8. Сократите значение.'],
     selectTable: ['Select a Table', 'Выберите таблицу'],
     noRows: ['No Rows', 'Нет строк'],
     noRowsHint: ['The query completed without any result rows.', 'Запрос выполнен без строк результата.'],
@@ -565,9 +572,17 @@
     }
     if (dirty() && !(await confirmDialog(t('discardDrafts'), t('unsavedHint')))) return;
     persistNow();
-    const r = await run('connect', {
-      config
-    });
+    let r;
+    try {
+      r = await run('connect', {config});
+    } catch (error) {
+      if (!S.connected && error !== 'busy') {
+        S.failedConnectionId = config.id;
+        render();
+      }
+      throw error;
+    }
+    S.failedConnectionId = null;
     S.connection = M.config(config);
     S.connected = true;
     S.transaction = r.transaction || {
@@ -731,6 +746,8 @@
       class: 'context line',
       hidden: !S.connections.length
     });
+    const selected = S.connected ? S.connection :
+      M.connectionPrompt(S.connections, S.connection, S.failedConnectionId).connection;
     const select = el('select', {
       class: 'connection-select',
       'aria-label': t('selectConnection'),
@@ -744,7 +761,7 @@
     }, t('selectConnection')));
     for (const c of S.connections) select.append(el('option', {
       value: c.id,
-      selected: c.id === S.connection?.id
+      selected: c.id === selected?.id
     }, c.name || M.engine(c.engine).name));
     toolbar.append(select, button('newConnection', () => openWizard(), {
       glyph: 'add',
@@ -771,8 +788,9 @@
     }), el('span', {
       class: 'spacer'
     }), el('span', {
-      class: 'badge' + (S.connection?.readOnly === false ? ' write' : '')
-    }, icon(S.connection?.readOnly === false ? 'edit' : 'lock'), t(S.connection?.readOnly === false ? 'readWrite' : 'readOnly')), button(S.connected ? 'disconnect' : 'connect', () => S.connected ? disconnect().catch(() => {}) : S.connection ? connect(S.connection).catch(() => {}) : openWizard(), {
+      class: 'badge' + (selected?.readOnly === false ? ' write' : ''),
+      hidden: !selected
+    }, icon(selected?.readOnly === false ? 'edit' : 'lock'), t(selected?.readOnly === false ? 'readWrite' : 'readOnly')), button(S.connected ? 'disconnect' : 'connect', () => S.connected ? disconnect().catch(() => {}) : selected ? connect(selected).catch(() => {}) : chooseConnection(), {
       glyph: S.connected ? 'close' : 'database',
       'data-needs-idle': true
     }));
@@ -866,10 +884,26 @@
     gridObserver = null;
     view.replaceChildren();
     if (!S.connected && S.view !== 'history') {
-      view.append(empty('noConnection', 'emptyHint', button('newConnection', () => openWizard(), {
-        className: 'primary',
-        glyph: 'add'
-      })));
+      const {kind, connection} = M.connectionPrompt(S.connections, S.connection, S.failedConnectionId);
+      if (kind === 'new') {
+        view.append(empty('noConnection', 'emptyHint', button('newConnection', () => openWizard(), {
+          className:'primary', glyph:'add'
+        })));
+      } else if (kind === 'choose') {
+        view.append(empty('savedConnections', 'savedHint', button('selectConnection', chooseConnection, {
+          className:'primary', glyph:'database', 'data-needs-idle':true
+        })));
+      } else {
+        const failed = kind === 'failed';
+        const actions = el('div', {class:'line connection-actions'},
+          button(failed ? 'retry' : 'reconnect', () => connect(connection).catch(() => {}), {
+            className:'primary', glyph:'refresh', 'data-needs-idle':true
+          }),
+          button('selectConnection', chooseConnection, {'data-needs-idle':true}));
+        view.append(empty(failed ? 'testFailed' : 'disconnected', null, [
+          el('p', {}, M.engine(connection.engine).name, ' · ', connection.name), actions
+        ]));
+      }
       return;
     }
     if (S.view === 'query') renderQuery(view);else if (S.view === 'data') renderData(view);else if (S.view === 'structure') renderStructure(view);else if (S.view === 'relations') renderRelations(view);else if (S.view === 'monitoring') renderMonitoring(view);else renderHistory(view);
@@ -1970,20 +2004,26 @@
     }
     openModal(t('manageFiles'), body, [button('close', closeModal)]);
   }
+  function chooseConnection() {
+    connectionPicker('selectConnection', 'database', config => connect(config).catch(() => {}));
+  }
   function linkConnection() {
+    connectionPicker('linkMission', 'link', (_, link) => window.jdeLinks.send('mission', 'attach', link));
+  }
+  function connectionPicker(title, glyph, select) {
     const list = el('div');
     for (const config of S.connections) {
       const link = M.connectionLink(config);
       if (!link) continue;
-      const item = button('linkMission', () => {
+      const item = button(title, () => {
         closeModal();
-        window.jdeLinks.send('mission', 'attach', link);
-      }, {label:link.label, className:'tree-row connection'});
+        select(config, link);
+      }, {label:title === 'linkMission' ? link.label : config.name, className:'tree-row connection'});
       item.prepend(engineLogo(config.engine));
-      item.append(el('span', {class:'spacer'}), icon('link'));
+      item.append(el('span', {class:'spacer'}), icon(glyph));
       list.append(item);
     }
-    openModal(t('linkMission'), list, [button('cancel', closeModal)]);
+    openModal(t(title), list, [button('cancel', closeModal)]);
   }
   function receiveLink({source, type, data}) {
     if (modal.open) {
@@ -2070,7 +2110,36 @@
       autocomplete: type === 'password' ? 'new-password' : 'off'
     });
     if (full) f.node.classList.add('full');
+    const help = el('small', {
+      id:'field-'+path.replace('.', '-'), class:'field-error', hidden:true, 'aria-live':'polite'
+    });
+    f.node.append(help);
+    f.input.setAttribute('aria-describedby', help.id);
+    f.input.addEventListener('input', () => validateWizardField(f.input));
+    if (f.input.value) validateWizardField(f.input);
     return f.node;
+  }
+  function validateWizardField(input) {
+    const path = input.dataset.path;
+    const required = ['name','database','host'].includes(path);
+    const excess = M.fieldLimit(path, input.value);
+    const message = excess ? excess.bytes+' / '+excess.max+' '+t('byteLimit') :
+      required && !input.value.trim() ? t('requiredField') : '';
+    const help = input.nextElementSibling;
+    help.textContent = message;
+    help.hidden = !message;
+    input.setAttribute('aria-invalid', String(!!message));
+    return !message;
+  }
+  function checkWizardFields() {
+    let first;
+    for (const input of modal.querySelectorAll('[data-path][aria-describedby]')) {
+      if (!validateWizardField(input)) first ??= input;
+    }
+    if (!first) return true;
+    first.focus({preventScroll:true});
+    first.closest('.field-label').scrollIntoView({block:'nearest'});
+    return false;
   }
   function renderWizard() {
     if (!wizard) return;
@@ -2307,10 +2376,7 @@
     }));
     if (w.step < 3) actions.push(button('next', () => {
       captureWizard();
-      if (w.step === 1 && (!c.name.trim() || !c.database.trim() || c.engine !== 'sqlite' && !c.host.trim())) {
-        notify(t('invalid_request'), true);
-        return;
-      }
+      if (!checkWizardFields()) return;
       w.step++;
       renderWizard();
     }, {
@@ -2425,7 +2491,7 @@
       publishNavigator();
       if (window.jdeLinks && !linksReady) {
         linksReady = true;
-        window.jdeLinks.bind(host, receiveLink);
+        window.jdeLinks.bind(host, receiveLink, 1);
       }
     } else if (data.kind === 'session') {
       const status = M.object(data.status), changed = S.connected !== !!status.connected;
@@ -2435,7 +2501,7 @@
       if (!S.connected) { S.schema = []; if (S.transaction.state !== 'unknown') clearResult(); }
       renderTransaction();
       renderNavigator();
-      if (changed) renderView();
+      if (changed) render();
       updateButtons();
     } else if (data.kind === 'credential_warning') {
       notify(errorText(data.error));

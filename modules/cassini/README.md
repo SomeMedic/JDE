@@ -2,7 +2,7 @@
 
 Cassini is JDE's optional, read-only document viewer for macOS on Apple silicon. It runs in a separate process. The document libraries are compiled into the module, so installing the editor alone adds no PDF or Office parser.
 
-In JDE 0.1.10 or later in the 0.1 series, choose **Modules → Install Cassini** in a trusted local project. Review the permissions for the interactive tab and document access. For local builds, see [Verification](VERIFICATION.md).
+In JDE 0.1.10 or later in the 0.1 or 0.2 series, choose **Modules → Install Cassini** in a trusted local project. Review the permissions for the interactive tab and document access. For local builds, see [Verification](VERIFICATION.md).
 
 ## Read a project document
 
@@ -16,7 +16,15 @@ Open a local folder you trust. Choose **Modules → Cassini** to browse the fold
 
 Enter a page number or use the arrow keys, Page Up, Page Down, Home and End. Select text and use the normal Copy command. Focus the document and press **⌘F** to search. Use Enter and Shift+Enter to cycle through results. Escape closes search or returns to Atlas. Use the zoom menu for fit width, fit page or a fixed scale. **⌘+**, **⌘−** and **⌘0** change or reset zoom while the reader has focus.
 
+Select **+** beside the search result count to center the current match at 100% or keep a higher zoom. The zoom shortcuts also work while typing in the search field.
+
 The module remembers up to 48 documents per project, including the page, scroll position, layout, zoom, last query, result and up to 512 bookmarks per document. Choose **Reload Document** after changing a file on disk. If the content has changed, Cassini clears stale search and scroll positions and asks you to check your bookmarks. Removing a document from the recent list removes its reading state and leaves the original file intact.
+
+## Links to Mission
+
+Choose **More Actions → Link Page to Mission Task** to share a project-relative path, page number, file fingerprint and short label. Document contents stay in Cassini. The fingerprint helps detect changes and can also change when the reader is updated.
+
+If a document has changed, the page is missing or the link predates version checks, Cassini asks which page to open. For a missing file, choose another document from the project library. Opening a replacement leaves the task unchanged. Attach the new page from **More Actions** to update the task.
 
 ## Formats and limits
 

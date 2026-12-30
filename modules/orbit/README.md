@@ -21,7 +21,7 @@ Open **Collections** to search requests and folders without resizing the editor.
 
 To link a saved request, open **Actions** and choose **Link to Mission task**. Mission stores a reference to the saved request and a display label. Following the link opens the request without sending it.
 
-Requests from Horizon open in a separate HTTP draft with only the method, origin and path. Query parameters, headers, cookies, credentials and bodies stay out of the draft. Check the method and supply any missing details before sending.
+Requests from Horizon open in a separate HTTP draft with only the method, origin and path. Query parameters, fragments, headers, cookies, credentials and bodies stay out of the draft. The draft shows which method was selected in Horizon and what was omitted. Check the method and supply any missing details before sending.
 
 ## Try a request
 
@@ -31,7 +31,9 @@ Start a disposable service with no credentials. For example, run the following c
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-Open an HTTP request, enter `http://127.0.0.1:8080/` and send a GET. Inspect the response and timing, add a status check for 200, then save the request to a collection. Define `base_url` in an environment and change the address to `{{base_url}}/`. Run the collection with the environment selected. Stop the service and send again to check the error state. The built-in example uses a reserved test domain. Replace it with a service you control before sending.
+Open an HTTP request, enter `http://127.0.0.1:8080/` and send a GET. Inspect the response and timing, add a status check for 200, then save the request to a collection. Define `base_url` in an environment and change the address to `{{base_url}}/`. Run the collection with the environment selected. Stop the service and send again to check the error state.
+
+Choose **Explore the Aurora API sample** for a demo collection. The example uses a reserved test domain when the current environment has no `base_url`. Check the active environment and choose a service you control before sending. Previously saved collections keep their names and values.
 
 ## Protocols and boundaries
 

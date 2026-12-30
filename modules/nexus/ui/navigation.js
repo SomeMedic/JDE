@@ -9,17 +9,54 @@
     const title=typeof name==='string'&&/^[\w.-]{1,192}$/.test(name)?name:'Buran · '+port;
     return {engine:engine==='redis'?'redis':'mongo',host,port,name:title,database:engine==='redis'?'0':'',readOnly:true};
   }
-  function displayLabel(product,name){
-    return typeof name==='string'&&/^[\p{L}\p{N} ._·-]{1,54}$/u.test(name)?product+' · '+name:product;
+  function displayLabel(product,id,entry){
+    // Use a short local ID for URLs, paths, query snippets and oversized names.
+    // The full ID, never this display-only checksum, resolves the resource.
+    let tag=0;
+    for(const c of id)tag=(Math.imul(tag,31)+c.charCodeAt(0))>>>0;
+    const suffix=tag.toString(36).padStart(7,'0').toUpperCase();
+    const name=typeof entry.name==='string'?entry.name:'';
+    const alias=name.replaceAll(' / ',' · ').replace(/ \(([\p{L}\p{N} _-]+)\)$/u,' · $1').trim();
+    if(!/^[\p{L}\p{N} _·-]+$/u.test(alias)||/\p{Cc}/u.test(name)||
+      /\b(?:select|update|delete|insert|password|token|secret)\b/i.test(alias)||
+      [entry.host,entry.username,entry.password,entry.code].some(value=>value&&name.includes(value)))
+      return product+' · '+suffix;
+    const chars=Array.from(alias);
+    return product+' · '+(chars.length<=54?alias:chars.slice(0,44).join('')+'… · '+suffix);
   }
   function connectionLink(cfg){
     if(typeof cfg?.id!=='string'||!/^[\w.-]{1,56}$/.test(cfg.id))return null;
-    return {type:'connection',id:cfg.id,label:displayLabel(cfg.engine==='mongo'?'MongoDB':'Redis',cfg.name)};
+    return {type:'connection',id:cfg.id,label:displayLabel(cfg.engine==='mongo'?'MongoDB':'Redis',cfg.id,cfg)};
   }
-  // Only saved queries have links. History names may contain the query text.
+  function newId(prefix){
+    return prefix+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  function queryId(entry){
+    // Existing Mission links use the original save timestamp. Pin that value
+    // on overwrite so that "at" can keep reporting the actual revision date.
+    if(entry?.id==null)return Number.isSafeInteger(entry?.at)&&entry.at>0?String(entry.at):null;
+    const id=entry.id;
+    return typeof id==='string'&&(/^q-[a-f0-9]{24}$/.test(id)||
+      (/^[1-9]\d{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))))?id:null;
+  }
+  function savedEntry(entry,previous){
+    return {...entry,id:queryId(previous)||newId('q-')};
+  }
+  function resolveQuery(saved,id){
+    if(!id)return null;
+    const matches=saved.filter(q=>queryId(q)===id);
+    return matches.length===1?matches[0]:null;
+  }
+  // Before an explicit edit, delete or re-link, retire ambiguous timestamps
+  // on every affected entry. A subsequent deletion cannot redirect an old link.
+  function prepareQueries(saved){
+    const ambiguous=saved.filter(entry=>!resolveQuery(saved,queryId(entry)));
+    for(const entry of ambiguous)entry.id=newId('q-');
+    return ambiguous.length>0;
+  }
   function queryLink(entry){
-    if(!Number.isSafeInteger(entry?.at)||entry.at<=0)return null;
-    return {type:'query',id:String(entry.at),label:displayLabel('MongoDB',entry.name)};
+    const id=queryId(entry);
+    return id?{type:'query',id,label:displayLabel('MongoDB',id,entry)}:null;
   }
   // Resolve selection changes on navigation, never on ordinary redraws. A
   // user paging through another branch must be free to leave the selection.
@@ -94,7 +131,7 @@
       rows:rows.map(({run,menu,label,...display})=>({...display,label:line(label)})),
       engine:active?.engine||null,version:active?line(String(state.version)):'',readOnly:!!active?.readOnly};
   }
-  const api={build,snapshot,reveal,containerDraft,connectionLink,queryLink};
+  const api={build,snapshot,reveal,containerDraft,connectionLink,queryLink,newId,resolveQuery,prepareQueries,savedEntry};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else window.NexusNavigation=api;
 })();

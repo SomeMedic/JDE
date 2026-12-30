@@ -23,19 +23,57 @@
         const title = /^[\w.-]{1,160}$/.test(string(name)) ? name : 'Buran · ' + port;
         return {engine, host, port, name:title, database:databases[engine], readOnly:true};
     }
+    function displayLabel(product,id,entry) {
+        // Only a bounded alias or a display-only checksum of the local ID.
+        // Resolution always uses the full ID, never the label.
+        let tag=0;
+        for(const c of id) tag=(Math.imul(tag,31)+c.charCodeAt(0))>>>0;
+        const suffix=tag.toString(36).padStart(7,'0').toUpperCase();
+        const name=string(entry.name);
+        const alias=name.replaceAll(' / ',' · ').replace(/ \(([\p{L}\p{N} _-]+)\)$/u,' · $1').trim();
+        if(!/^[\p{L}\p{N} _·-]+$/u.test(alias)||/\p{Cc}/u.test(name)||
+            /\b(?:select|update|delete|insert|password|token|secret)\b/i.test(alias)||
+            [entry.host,entry.username,entry.password,entry.code].some(value=>value&&name.includes(value)))
+            return product+' · '+suffix;
+        const chars=Array.from(alias);
+        return product+' · '+(chars.length<=54?alias:chars.slice(0,44).join('')+'… · '+suffix);
+    }
     function connectionLink(c) {
         if (!/^[\w.-]{1,64}$/.test(string(c?.id))) return null;
-        const product = engine(c.engine).name;
-        const label = /^[\p{L}\p{N} ._·-]{1,54}$/u.test(string(c.name)) ? product + ' · ' + c.name : product;
-        return {type:'connection', id:c.id, label};
+        return {type:'connection', id:c.id, label:displayLabel(engine(c.engine).name,c.id,c)};
+    }
+    function connectionPrompt(connections, previous, failedId) {
+        if (!connections.length) return {kind:'new'};
+        const failed = connections.find(c => c.id === failedId);
+        if (failed) return {kind:'failed', connection:failed};
+        const connection = connections.find(c => c.id === previous?.id);
+        return connection ? {kind:'disconnected', connection} : {kind:'choose'};
+    }
+    // Keep the wizard and public snapshots aligned with ConnectionConfig::validate.
+    const limits = {id:64, name:160, host:255, username:255, database:4096, oracleClientPath:4096,
+        password:8192, 'ssh.password':8192, 'ssh.host':255, 'ssh.username':255, 'ssh.hostKey':128,
+        'ssh.privateKey':131072, 'tls.caPem':131072, 'tls.certificatePem':131072, 'tls.privateKeyPem':131072};
+    const utf8 = new TextEncoder();
+    function fieldLimit(path, value) {
+        const max = limits[path];
+        if (!max || typeof value !== 'string' || value.length * 3 <= max) return null;
+        const bytes = utf8.encode(value).length;
+        return bytes > max ? {max,bytes} : null;
+    }
+    function bounded(path, value) {
+        const text = string(value);
+        const max = limits[path];
+        if (text.length * 3 <= max) return text;
+        // encodeInto reports complete characters consumed in UTF-16 units.
+        return text.slice(0, utf8.encodeInto(text,new Uint8Array(max)).read);
     }
     function config(source = {}) {
         source = object(source); const e = engine(source.engine), tls = object(source.tls), ssh = object(source.ssh);
-        return { id: string(source.id).slice(0, 64), name: string(source.name).slice(0, 160), engine: e.id,
-            host: string(source.host).slice(0, 253), port: clamp(source.port || e.port, 0, 65535), database: string(source.database).slice(0, 4096), username: string(source.username).slice(0, 256),
-            readOnly: source.readOnly !== false, timeoutSeconds: clamp(source.timeoutSeconds || 30, 1, 300), oracleClientPath: string(source.oracleClientPath).slice(0, 4096),
-            tls: { mode: source.engine === 'sqlite' ? 'disable' : tls.mode === 'disable' ? 'disable' : 'verify-full', caPem: string(tls.caPem).slice(0, 65536), certificatePem: string(tls.certificatePem).slice(0, 65536) },
-            ssh: source.ssh ? { host: string(ssh.host).slice(0, 253), port: clamp(ssh.port || 22, 1, 65535), username: string(ssh.username).slice(0, 256), hostKey: string(ssh.hostKey).slice(0, 256) } : null };
+        return { id: bounded('id',source.id), name: bounded('name',source.name), engine: e.id,
+            host: bounded('host',source.host), port: clamp(source.port || e.port, 0, 65535), database: bounded('database',source.database), username: bounded('username',source.username),
+            readOnly: source.readOnly !== false, timeoutSeconds: clamp(source.timeoutSeconds || 30, 1, 300), oracleClientPath: bounded('oracleClientPath',source.oracleClientPath),
+            tls: { mode: source.engine === 'sqlite' ? 'disable' : tls.mode === 'disable' ? 'disable' : 'verify-full', caPem: bounded('tls.caPem',tls.caPem), certificatePem: bounded('tls.certificatePem',tls.certificatePem) },
+            ssh: source.ssh ? { host: bounded('ssh.host',ssh.host), port: clamp(ssh.port || 22, 1, 65535), username: bounded('ssh.username',ssh.username), hostKey: bounded('ssh.hostKey',ssh.hostKey) } : null };
     }
     function persistent(source) {
         source = object(source); const drafts = {};
@@ -130,7 +168,7 @@
             for (const child of array(node.Plans || node.children)) walk(child, id, depth + 1);
         }; walk(base); return nodes;
     }
-    const api = { engines, engine, array, object, string, clamp, config, persistent, containerDraft, connectionLink, windowRange, cell, parseCell, csv, changes, planNodes };
+    const api = { engines, engine, array, object, string, clamp, config, persistent, containerDraft, connectionLink, connectionPrompt, fieldLimit, windowRange, cell, parseCell, csv, changes, planNodes };
     if (typeof module !== 'undefined') module.exports = api;
     root.StrataModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

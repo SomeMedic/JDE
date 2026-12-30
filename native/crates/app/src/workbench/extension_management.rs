@@ -279,6 +279,7 @@ impl Workbench {
         let trusted = self.user_trusted_publishers();
         let stores = self.stores.clone();
         let download_stores = self.stores.clone();
+        let profile = self.user_data_profiles.generation;
         let installed_extensions = self.extensions.clone();
         let lookup = cx.background_executor().spawn(async move {
             if builtin {
@@ -293,7 +294,12 @@ impl Workbench {
             // `installFromGallery`: `checkForTrustedPublishers` runs before the download.
             let download = async {
                 let (extension, others) = lookup.await?;
-                let trust = workbench.update(cx, |workbench, cx| workbench.check_trusted_publishers(std::slice::from_ref(&extension), others, cx))??;
+                let trust = workbench.update(cx, |workbench, cx| {
+                    if profile != workbench.user_data_profiles.generation {
+                        anyhow::bail!(super::trusted_publishers::CANCELED);
+                    }
+                    workbench.check_trusted_publishers(std::slice::from_ref(&extension), others, cx)
+                })??;
                 if let Some(trust) = trust
                     && !trust.await.unwrap_or(false)
                 {
@@ -315,13 +321,18 @@ impl Workbench {
             };
             let installed = match download.await {
                 Ok((jobs, publisher)) => workbench.update(cx, |workbench, cx| {
+                    if profile != workbench.user_data_profiles.generation {
+                        return Outcome::error(super::trusted_publishers::CANCELED);
+                    }
                     // `onProfileAwareDidInstallExtensions`: a gallery install trusts its publisher.
                     workbench.trust_publishers(&[publisher]);
                     workbench.run_extension_jobs(jobs, None, cx, |error| error)
                 }),
                 Err(error) => workbench.update(cx, |workbench, cx| {
                     let detail = format!("{error:#}");
-                    if detail != super::trusted_publishers::CANCELED {
+                    if profile == workbench.user_data_profiles.generation
+                        && detail != super::trusted_publishers::CANCELED
+                    {
                         workbench.notify_error(install_notice(&error));
                     }
                     cx.notify();
@@ -502,6 +513,7 @@ impl Workbench {
     /// `requestPublisherTrust` dialog for all their publishers, then `installFromGallery` one at a time with the
     /// progress in a notification. Answers the ids that did not install, each with why.
     pub(crate) fn install_gallery_extensions(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Task<Vec<(String, String)>> {
+        let profile = self.user_data_profiles.generation;
         let stores = self.stores.clone();
         let infos: Vec<ExtensionInfo> = ids.iter().map(|id| ExtensionInfo { id: id.clone(), ..ExtensionInfo::default() }).collect();
         let lookup = cx.background_executor().spawn(async move { stores.get_extensions(&infos, false) });
@@ -520,7 +532,12 @@ impl Workbench {
             for id in ids.iter().filter(|id| !found.iter().any(|extension| extension.id == **id)) {
                 failed.push((id.clone(), crate::nls::tr("The extension '{0}' cannot be installed because it was not found.").replace("{0}", id)));
             }
-            let trust = workbench.update(cx, |workbench, cx| workbench.check_trusted_publishers(&found, Vec::new(), cx));
+            let trust = workbench.update(cx, |workbench, cx| {
+                if profile != workbench.user_data_profiles.generation {
+                    anyhow::bail!(super::trusted_publishers::CANCELED);
+                }
+                workbench.check_trusted_publishers(&found, Vec::new(), cx)
+            });
             let trusted = match trust {
                 Ok(Ok(None)) => Ok(()),
                 Ok(Ok(Some(answer))) => match answer.await.unwrap_or(false) {
@@ -535,6 +552,9 @@ impl Workbench {
             } else {
                 for (index, extension) in found.iter().enumerate() {
                     let installed = workbench.update(cx, |workbench, cx| {
+                        if profile != workbench.user_data_profiles.generation {
+                            return Outcome::error(super::trusted_publishers::CANCELED);
+                        }
                         if let Some(item) = progress.and_then(|key| workbench.notifications.model.item_mut(key)) {
                             item.update_message(&crate::nls::tr("Installing extension {0}...").replace("{0}", extension.display_name_or_id()));
                             item.progress = Some(Progress { total: Some(found.len() as f64), worked: Some(index as f64), ..Progress::default() });
@@ -593,14 +613,28 @@ impl Workbench {
 
     /// Runs the jobs one after another on the host thread, then reads the contributions of the running extensions.
     /// The first failure is shown and rejects the command, as `onUnexpectedError` and the rethrow upstream do.
-    pub(super) fn run_extension_jobs(&mut self, jobs: Vec<Job>, done: Option<&'static str>, cx: &mut Context<Self>, error_text: impl Fn(String) -> String + 'static) -> Outcome {
-        let replies: Vec<_> = jobs.into_iter().map(|job| self.host.run_extensions(job)).collect();
+    pub(super) fn run_extension_jobs(
+        &mut self,
+        jobs: Vec<Job>,
+        done: Option<&'static str>,
+        cx: &mut Context<Self>,
+        error_text: impl Fn(String) -> String + 'static,
+    ) -> Outcome {
+        let profile = self.user_data_profiles.generation;
+        let replies: Vec<_> = jobs
+            .into_iter()
+            .map(|job| self.host.run_extensions(job))
+            .collect();
         let (sender, receiver) = oneshot::channel();
         cx.spawn(async move |workbench, cx| {
             let mut result = Ok(Value::Null);
             for reply in replies {
                 let reply = reply.await.unwrap_or_else(|_| Err(crate::nls::tr("The extension host is not running.").into()));
                 let updated = workbench.update(cx, |workbench, cx| {
+                    if profile != workbench.user_data_profiles.generation {
+                        result = Err(serialized_error(super::trusted_publishers::CANCELED));
+                        return;
+                    }
                     match reply {
                         Ok(running) => workbench.set_running_extensions(running, cx),
                         Err(error) if result.is_ok() => {

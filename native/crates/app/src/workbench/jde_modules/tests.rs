@@ -685,7 +685,6 @@ fn signed_builtin_install(app: &mut gpui::TestAppContext, module: Installed) {
     check_signed_install(app, module, false);
 }
 
-#[cfg(feature = "jde-preview")]
 #[gpui::test]
 fn onboarding_install_requires_consent_and_never_launches_the_module(app: &mut gpui::TestAppContext) {
     check_signed_install(app, orbit(), true);

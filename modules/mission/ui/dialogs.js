@@ -13,6 +13,28 @@ const MissionDialogs = (() => {
       '<p role="alert" hidden></p>'+(save?'<footer>'+button('dismiss','',t('Cancel','Отмена'))+'<button class="primary" type="submit">'+esc(save)+'</button></footer>':'')+'</form>';
     const form=box.querySelector('form'),error=box.querySelector('[role=alert]');
     const fail=message=>{error.textContent=message;error.hidden=false;};
+    // Rust bounds fields by UTF-8 bytes. Native maxlength would truncate
+    // pasted text by UTF-16 code units before the user could correct it.
+    const bounded=Array.from(form.querySelectorAll('[data-bytes]'));
+    function checkLength(node){
+      const limit=Number(node.dataset.bytes);
+      const size=node.disabled?0:M.bytes(node.value);
+      const warning=node.nextElementSibling;
+      warning.hidden=size<=limit;
+      warning.textContent=warning.hidden?'':t('UTF-8 byte limit exceeded','Превышен лимит байтов UTF-8')+' · '+size+' / '+limit;
+      node.setAttribute('aria-invalid',String(!warning.hidden));
+      return warning.hidden;
+    }
+    for(const node of bounded){
+      const warning=document.createElement('small');
+      warning.id='mission-limit-'+node.name;
+      warning.className='field-error';
+      warning.setAttribute('role','alert');
+      node.setAttribute('aria-describedby',warning.id);
+      node.after(warning);
+      node.addEventListener('input',()=>checkLength(node));
+      checkLength(node);
+    }
     form.onclick=ev=>{
       const target=ev.target.closest('[data-do]');
       if(!target||form.inert) return;
@@ -24,6 +46,8 @@ const MissionDialogs = (() => {
     form.onsubmit=async e=>{
       e.preventDefault();
       if(!submit||form.inert)return;
+      const invalid=bounded.find(node=>!checkLength(node));
+      if(invalid){invalid.focus();return;}
       const data=Object.fromEntries(new FormData(form));
       form.inert=true;
       try{
@@ -63,8 +87,8 @@ const MissionDialogs = (() => {
     if(s?.closed) return dialog(api,s.name,'<p>'+esc(s.start+' — '+s.end)+'</p><p>'+esc(s.goal)+'</p>'+button('board','board',t('View tasks','Посмотреть задачи')),'',null,{board:b=>{b.close();api.show('s'+s.id);}});
     const start=t('Make active','Сделать активным'),end=t('Close sprint','Завершить спринт');
     return dialog(api,s?t('Sprint settings','Параметры спринта'):t('New sprint','Новый спринт'),
-      field(t('Name','Название'),input('name',s?.name||'','required maxlength="128" autofocus'))+
-      field(t('Goal','Цель'),'<textarea name="goal" rows="3" maxlength="4096">'+esc(s?.goal)+'</textarea>')+dates+
+      field(t('Name','Название'),input('name',s?.name||'','required data-bytes="128" autofocus'))+
+      field(t('Goal','Цель'),'<textarea name="goal" rows="3" data-bytes="4096">'+esc(s?.goal)+'</textarea>')+dates+
       (s?'<div class="sheet-actions">'+(state.activeSprint===s.id?'':button('activate','play',start))+button('finish','check',end)+'</div>':''),
       t('Save','Сохранить'),data=>data.start>data.end?t('Check sprint dates.','Проверьте даты спринта.'):api.mutate('sprint',s?{...data,id:s.id}:data),{
         activate:async b=>{if(await api.mutate('activate',{id:s.id}))b.close();},
@@ -87,7 +111,7 @@ const MissionDialogs = (() => {
     const color=selected?.color||palette[state.labels.length%palette.length];
     const list=state.labels.map(l=>'<div class="record"><button type="button" data-do="edit:'+l.id+'"><i style="background:'+l.color+'" class="dot"></i>'+esc(l.name)+'</button>'+
       btn('remove:'+l.id,'trash',t('Remove label','Удалить метку'))+'</div>').join('');
-    return dialog(api,t('Labels','Метки'),'<div class="field-row">'+field(t('Label name','Название метки'),input('name',selected?.name,'required maxlength="96" autofocus'))+
+    return dialog(api,t('Labels','Метки'),'<div class="field-row">'+field(t('Label name','Название метки'),input('name',selected?.name,'required data-bytes="96" autofocus'))+
       field(t('Color','Цвет'),input('color',color,'type="color"'))+'</div><div class="sheet-actions">'+palette.map(c=>'<button type="button" data-do="color:'+c+'" title="'+c+'"><i class="swatch" style="background:'+c+'"></i></button>').join('')+'</div>'+list,
       selected?t('Save','Сохранить'):t('Add label','Добавить метку'),data=>api.mutate('label',selected?{...data,id:selected.id}:data),{
         edit:(b,key)=>{b.close();labels(api,state.labels.find(x=>x.id===Number(key)));},
@@ -121,7 +145,7 @@ const MissionDialogs = (() => {
   function branch(api,task){
     const {t}=api;
     return dialog(api,t('Create Git branch','Создать ветку Git'),
-      field(t('Branch name','Имя ветки'),input('branch','task/'+api.id(task).toLowerCase(),'required autofocus'))+
+      field(t('Branch name','Имя ветки'),input('branch','task/'+api.id(task).toLowerCase(),'required data-bytes="255" autofocus'))+
       '<p>'+t('Create a local branch at HEAD without switching. Undo only removes the link.','Ветка будет создана локально от HEAD без переключения. Отмена снимет только привязку к задаче.')+'</p>',
       t('Create and link','Создать и привязать'),data=>api.mutate('branch',{id:task.id,branch:data.branch.trim()}));
   }
@@ -134,7 +158,7 @@ const MissionDialogs = (() => {
       '<p class="resource-caption"><strong>'+esc(name)+'</strong> · '+esc(link.label)+'</p>'+
       (live.length?field(t('Find a task','Найти задачу'),input('query','','type="search" autofocus autocomplete="off"')):'')+
       field(t('Task','Задача'),'<select name="task" required></select>')+
-      field(t('New task title','Название новой задачи'),input('title',link.label,'maxlength="256"')),
+      field(t('New task title','Название новой задачи'),input('title',link.label,'data-bytes="512"')),
       t('Link','Связать'),async data=>{
         const create=data.task==='new';
         const task=state.tasks.find(x=>x.id===Number(data.task));
@@ -142,6 +166,7 @@ const MissionDialogs = (() => {
         const patch=M.withLink(task,link);
         const id=create?state.nextId:task.id;
         if(patch&&!await api.mutate(create?'create':'update',create?{title:data.title.trim(),...patch}:{id,...patch}))return false;
+        api.linked(link);
         api.open(id);
         if(!patch)api.notify(t('Already linked','Эта связь уже есть'));
         return true;
@@ -198,7 +223,7 @@ const MissionDialogs = (() => {
         t('Save any task as a template in Focus.','Шаблон можно создать из задачи в режиме «Фокус».'));
     const list=items.map(x=>'<div class="record">'+button('use:'+x.id,views?x.mode:'copy',x.name)+
       btn('remove:'+x.id,'trash',t('Remove','Удалить'))+'</div>').join('');
-    const form=canSave?field(t('Name','Название'),input('name','','required maxlength="128" autofocus')):'';
+    const form=canSave?field(t('Name','Название'),input('name','','required data-bytes="128" autofocus')):'';
     return dialog(api,title,'<p>'+hint+'</p>'+form+list,canSave?t('Save','Сохранить'):'',async data=>{
       if(!canSave)return false;
       const name=data.name.trim();
@@ -223,7 +248,7 @@ const MissionDialogs = (() => {
     const links=[['sprints','flag',t('Sprints','Спринты')],['labels','tag',t('Labels','Метки')],['archive','archive',t('Archive','Архив')],['history','clock',t('History','История')],['export','download',t('Export JSON','Экспорт JSON')],['import','upload',t('Restore','Восстановить')],['reload','refresh',t('Reload','Перечитать')]];
     links.splice(2,0,['views','bookmark',t('Saved views','Сохранённые виды')],['templates','copy',t('Task templates','Шаблоны задач')]);
     links.splice(-1,0,['linear','upload',t('Import Linear CSV','Импорт CSV из Linear')]);
-    return dialog(api,t('Mission settings','Настройки Mission'),'<div class="field-row">'+field(t('Project','Проект'),input('name',state.name,'required'))+
+    return dialog(api,t('Mission settings','Настройки Mission'),'<div class="field-row">'+field(t('Project','Проект'),input('name',state.name,'required data-bytes="128"'))+
       field(t('Prefix','Префикс'),input('prefix',state.prefix,'required maxlength="12" pattern="[A-Za-z][A-Za-z0-9]{0,11}"'))+'</div>'+
       '<p>'+t('Stored locally in this JDE profile for the current project. Changing the prefix renames all task IDs.','Данные хранятся локально в профиле JDE для этого проекта. Изменение префикса затронет номера всех задач.')+'</p>'+
       '<div class="sheet-actions">'+links.map(l=>button(...l)).join('')+'</div><p class="keys">'+t('N · new task     / · search     ⌘ Z · undo','N · новая задача     / · поиск     ⌘ Z · отмена')+'</p>',

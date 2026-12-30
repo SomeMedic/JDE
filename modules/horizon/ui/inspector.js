@@ -301,12 +301,13 @@ globalThis.createInspector = function createInspector(options) {
       actions.append(method,button('network',name,()=>{
         window.jdeLinks.send('voyager','request',{url:r.url,method:method.value});
       },name));
-      if (!r.method) actions.append(span(t('Method unknown. Choose one for the draft.',
-        'Уточните метод для черновика.'),'dim'));
+      actions.append(span(r.method?t('Check the method.','Проверьте метод.'):
+        t('Method unknown. Check the selection.', 'Метод неизвестен. Проверьте выбор.'),'dim'));
     }
     if (actions.childElementCount) box.append(actions);
     if (window.jdeLinks) box.append(span(draft
-      ? t('Only the method and URL without query parameters are shared.', 'Передадим только метод и адрес без параметров запроса.')
+      ? t('Draft only. URL parameters, fragment, headers, cookies and body are omitted.',
+          'В черновик не попадут параметры URL, фрагмент, заголовки, cookie и тело запроса.')
       : t('This address may be truncated. Open it manually in Voyager.', 'Адрес мог быть обрезан. Откройте его в Voyager вручную.'),'dim'));
     body.append(box);
   }

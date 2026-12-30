@@ -36,7 +36,7 @@ Publishing requires explicit confirmation, checks that the current branch has co
 
 ## Build And Check
 
-Apollo has an independent Cargo workspace so optional-module dependencies do not enter JDE's core workspace. Its manifest requires host `>=0.1.1, <0.2.0`, which introduces the Git broker capability while preserving compatibility with the current Voyager module; an older JDE rejects Apollo instead of trying an unsupported protocol. The Rust crate uses only `jde-module-sdk` and the already established `serde_json` dependency. The UI is embedded from `ui/index.html`, `ui/style.css`, `ui/model.js` and `ui/app.js`. JDE supplies the Content Security Policy and nonce; no remote script, font or stylesheet is required.
+Apollo has an independent Cargo workspace so optional-module dependencies do not enter JDE's core workspace. Its manifest requires host `>=0.1.10, <0.3.0`. Earlier versions of JDE reject this package before execution. The Rust crate uses only `jde-module-sdk` and the already established `serde_json` dependency. The UI is embedded from `ui/index.html`, `ui/style.css`, `ui/model.js` and `ui/app.js`. JDE supplies the Content Security Policy and nonce; no remote script, font or stylesheet is required.
 
 Use the repository's build and test policy. The direct Cargo commands for a configured build machine are:
 

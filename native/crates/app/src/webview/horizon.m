@@ -413,7 +413,7 @@ static NSArray *observedKeys(void) {
     } else if (flags & NSEventModifierFlagControl && event.keyCode == 48)
         action = flags & NSEventModifierFlagShift ? @"previous":@"next";
     if (!action) return NO;
-    if ([@[@"location",@"find",@"new",@"restoreClosed"] containsObject:action])
+    if ([@[@"location",@"find",@"new",@"close",@"restoreClosed"] containsObject:action])
         [_host.window makeFirstResponder:_host];
     [self emit:@"shortcut" tab:_active ?: @"" info:@{@"key":action}];
     return YES;

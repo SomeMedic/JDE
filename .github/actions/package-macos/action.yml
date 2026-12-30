@@ -10,7 +10,9 @@ runs:
     - name: Build the default JDE binary
       working-directory: native
       shell: bash
-      run: cargo build --release -p app --locked --features gpui_platform/runtime_shaders
+      run: |
+        source ../port/tools/macos-rust-env
+        cargo build --release -p app --locked --features gpui_platform/runtime_shaders
     - name: Package the default JDE build from source
       shell: bash
       run: |

@@ -369,42 +369,54 @@
     return el('span','glyph '+color,icon(symbol));
   }
   function firstEndpoint(items){
-    let database;
+    let database,custom;
     for(const c of items)for(const p of c.ports){
       const endpoint=BuranLinks.endpoint(c,p);
       if(!endpoint)continue;
-      if(!endpoint.engine)return {c,p,endpoint};
-      database??={c,p,endpoint};
+      if(endpoint.url)return {c,p,endpoint};
+      if(endpoint.engine){if(links)database??={c,p,endpoint};}
+      else custom??={c,p,endpoint};
     }
-    return database;
+    return database||custom;
   }
-  function portAction(c,p,endpoint){
+  function portAction(c,p,endpoint,external=false){
+    if(!endpoint.url&&!endpoint.engine)
+      return ['network',t('Choose Protocol','Выбрать протокол')+' · '+p.host,()=>portOptions(c,p,endpoint)];
     const scope=state.engine;
-    async function open(driver){
-      if(remote.state||scope!==state.engine)return;
+    const scheme=endpoint.url?.split(':',1)[0];
+    async function open(){
+      if(remote?.state||scope!==state.engine)return;
       // Re-read port mappings after the click. An old action sheet must not
       // open another service that just claimed the same published port.
       const snapshot=await call('snapshot');
       const match=snapshot.containers.find(item=>item.id===c.id);
       const bound=match?.ports.find(item=>item.host===p.host&&item.target===p.target&&BuranLinks.endpoint(match,item));
-      if(scope!==state.engine||!bound||remote.state){
+      if(scope!==state.engine||!bound||remote?.state){
         toast(t('Port mapping changed. Refresh the service.','Порт изменился. Обновите список сервисов.'));return;
       }
-      if(driver)return links.send(...BuranLinks.connection(match,bound.host,driver));
+      if(external)return call('open_port',{id:c.id,port:bound.host,scheme});
+      if(endpoint.engine)return links.send(...BuranLinks.connection(match,bound.host,endpoint.engine));
       links.send('horizon','open',{url:endpoint.url});
     }
+    if(external)return ['external',t('Open in System Browser','Открыть в системном браузере')+' · '+scheme.toUpperCase(),open];
     const title=endpoint.engine?BuranLinks.drivers[endpoint.engine]+' · '+
       (BuranLinks.destination(endpoint.engine)==='hubble'?'Hubble':'Kepler'):
-      t('Open in Horizon','Открыть в Horizon');
-    return [endpoint.engine?'volume':'network',title+' · '+p.host,()=>open(endpoint.engine)];
+      t('Open in Horizon','Открыть в Horizon')+' · '+scheme.toUpperCase();
+    return [endpoint.engine?'volume':'network',title+' · '+p.host,open];
   }
   function portOptions(c,p,endpoint){
-    const choices=[portAction(c,p,endpoint)];
-    if(endpoint.engine)choices.push(portAction(c,p,{...endpoint,engine:null}));
-    choices.push(['external',t('Open in System Browser','Открыть в системном браузере'),()=>call('open_port',{id:c.id,port:p.host})],
-      ['volume',t('Choose Database Type','Выбрать тип базы данных'),()=>
-        options(c.name+' · '+p.host,Object.keys(BuranLinks.drivers).map(engine=>portAction(c,p,{...endpoint,engine})))]);
-    options(c.name+' · '+p.host,choices);
+    const title=c.name+' · '+p.host,choices=[];
+    function web(e){return links?[portAction(c,p,e),portAction(c,p,e,true)]:[portAction(c,p,e,true)];}
+    function protocols(){
+      return ['https','http'].flatMap(scheme=>web({url:BuranLinks.webUrl(p.host,scheme)}));
+    }
+    if(endpoint.engine)choices.push(portAction(c,p,endpoint));
+    else if(endpoint.url)choices.push(...web(endpoint));
+    else choices.push(...protocols());
+    if(links)choices.push(['volume',t('Choose Database Type','Выбрать тип базы данных'),()=>
+      options(title,Object.keys(BuranLinks.drivers).map(engine=>portAction(c,p,{engine})))]);
+    if(endpoint.engine||endpoint.url)choices.push(['network',t('Other Protocol…','Другой протокол…'),()=>options(title,protocols())]);
+    options(title,choices);
   }
   async function openLinkedContainer(data){
     if(remote.state||busy||document.querySelector('dialog[open],.pty'))throw Error('operation_in_progress');
@@ -428,12 +440,10 @@
     const list=el('div','ports');
     for(const p of c.ports){
       const label=p.host+':'+p.target.replace('/tcp','');
-      const endpoint=links&&BuranLinks.endpoint(c,p);
-      if(endpoint)
-        list.append(button('',label,t('Open with','Открыть в')+' · '+(endpoint.engine?BuranLinks.drivers[endpoint.engine]:endpoint.url),
+      const endpoint=BuranLinks.endpoint(c,p);
+      if(endpoint&&(links||!endpoint.engine))
+        list.append(button('',label,endpoint.engine?BuranLinks.drivers[endpoint.engine]:endpoint.url||t('Choose Protocol','Выбрать протокол'),
           ()=>portOptions(c,p,endpoint),'port'));
-      else if(!links&&p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip))
-        list.append(button('',label,'http://127.0.0.1:'+p.host,()=>call('open_port',{id:c.id,port:p.host}),'port'));
       else list.append(el('code','',label));
     }
     return list;
@@ -555,17 +565,13 @@
       el('h1','',project||state.engine),el('div','bar dim',icon(project?'compose':'server'),file||'Docker Engine',' · ',
       t('Containers','Контейнеры')+' '+items.length,' · ',t('Volumes','Тома')+' '+new Set(items.flatMap(c=>c.volumes)).size));
     const controls=el('div','bar hero-actions');
-    const target=links&&firstEndpoint(live);
-    const first=target?.c||(!links&&live.find(c=>c.ports.some(p=>p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip))));
+    const target=firstEndpoint(live);
     if(target){
-      const [symbol,label,open]=portAction(first,target.p,target.endpoint);
+      const [symbol,label,open]=portAction(target.c,target.p,target.endpoint,!links);
       controls.append(action(symbol,label,open,'primary'));
-    }else if(first){
-      const port=first.ports.find(p=>p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip)).host;
-      controls.append(button('external',t('Open in Browser','Открыть в браузере'),'http://127.0.0.1:'+port,()=>call('open_port',{id:first.id,port}),'primary'));
     }
     if(project)controls.append(projectTools(project,items,true));
-    else controls.append(action('plus',t('Run Container','Запустить контейнер'),()=>resources.run(),first?'outline':'primary'),
+    else controls.append(action('plus',t('Run Container','Запустить контейнер'),()=>resources.run(),target?'outline':'primary'),
       action('compose','Compose',()=>resources.compose(state.files[0]),'outline'));
     hero.append(controls);
     const plots=el('section','metrics');
@@ -875,13 +881,18 @@
         'Завершите действие или закройте терминал и снова откройте Docker из Pioneer.'));
       return;
     }
+    if(type==='docker'&&remote.state&&remote.state.session!==data.session)
+      document.querySelector('dialog[open]')?.close();
     remote.receive(type,data);
   }
+  const unknownResult=()=>t('The remote command may have run. Check the server before repeating it.',
+    'Команда могла выполниться. Перед повтором проверьте состояние контейнера на сервере.');
   async function leaveRemote(){
     const owner=remote.state;
     if(!owner)return;
     if(owner.session&&!await confirm(t('End Remote Access?','Завершить удалённый доступ?'),
-      owner.name+'\n'+t('Containers and SSH stay connected. To manage them again, open Docker from Pioneer.',
+      owner.name+'\n'+(remote.mutating||owner.unconfirmed?unknownResult()+'\n':'')+
+      t('Containers and SSH stay connected. To manage them again, open Docker from Pioneer.',
         'Контейнеры и SSH продолжат работать. Для повторного доступа откройте Docker из Pioneer.'),
       t('End Access','Завершить доступ')))return;
     if(owner===remote.state)remote.close(null);
@@ -898,7 +909,12 @@
     let panel=$('remote');
     tabs.hidden=view.hidden=!!owner;
     if(!owner){
-      panel?.remove();navigator();refresh().catch(fail);return;
+      // The local inventory may be old. Retire remote navigation immediately
+      // and only re-enable actions once a new local snapshot has settled.
+      panel?.remove();publishRows([],[],null);
+      tabs.inert=view.inert=true;
+      refresh(true).catch(fail).finally(()=>{tabs.inert=view.inert=false;navigator();});
+      return;
     }
     if(!panel){
       panel=el('section','remote');panel.id='remote';view.after(panel);
@@ -920,6 +936,10 @@
     const scroll=panel.querySelector('.desk')?.scrollTop||0;
     panel.replaceChildren(top);
     panel.setAttribute('aria-busy',String(remote.busy));
+    if(owner.unconfirmed){
+      const warning=el('p','copy amber remote-warning',unknownResult());
+      warning.setAttribute('role','alert');panel.append(warning);
+    }
     if(owner.closed){
       panel.append(el('div','empty',icon('lock'),el('h2','',owner.closed==='timeout'?
         t('Request Timed Out','Время ожидания истекло'):t('Remote Access Ended','Удалённый доступ завершён')),
@@ -972,7 +992,7 @@
       ru=msg.locale==='ru';native=msg.buranNavigator===1;
       document.documentElement.lang=ru?'ru':'en';
       prefs=msg.settings;state.engine=prefs.engine;ready=true;
-      links?.bind(host,event=>receiveLink(event).catch(fail));
+      links?.bind(host,event=>receiveLink(event).catch(fail), 1);
       run().catch(fail);
     }else if(msg?.kind==='buran_navigation'&&native)Promise.resolve().then(()=>navigate(msg)).catch(fail);
     else if(msg?.kind==='response'){

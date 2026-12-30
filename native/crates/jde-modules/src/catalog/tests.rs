@@ -88,14 +88,14 @@ fn strata_requires_the_new_host_without_excluding_existing_orbit_or_relay() {
     // Test the real version/capability declaration on every CI platform.
     strata.os = std::env::consts::OS.into();
     strata.arch = std::env::consts::ARCH.into();
-    assert_eq!(strata.jde, ">=0.1.2, <0.2.0");
+    assert_eq!(strata.jde, ">=0.1.10, <0.3.0");
     let binary = package::pack(&strata, b"test", &source.secret).unwrap();
     fs::write(
         &source.index,
         sign_entry(&strata, &binary, NAME, &source.secret).unwrap(),
     )
     .unwrap();
-    for version in ["0.1.1", "0.1.1+strata-preview", "0.2.0"] {
+    for version in ["0.1.1", "0.1.1+strata-preview", "0.1.9", "0.3.0"] {
         let manager = crate::Manager::new(source.root.clone(), version.into());
         let (entries, failed) = manager.catalog_with_errors(&RUN).unwrap();
         assert!(
@@ -109,7 +109,7 @@ fn strata_requires_the_new_host_without_excluding_existing_orbit_or_relay() {
         );
         assert!(manager.installed().unwrap().is_empty());
     }
-    let manager = crate::Manager::new(source.root.clone(), "0.1.2".into());
+    let manager = crate::Manager::new(source.root.clone(), "0.1.10".into());
     assert_eq!(manager.catalog(&RUN).unwrap().len(), 1);
     assert_eq!(
         manager.store.inspect(&binary, &source.public).unwrap(),
@@ -752,7 +752,7 @@ fn nexus_release_identity_and_access_match_the_actual_package() {
     }
     let manager = crate::Manager::new(f.root.clone(), env!("CARGO_PKG_VERSION").into());
     assert!(manager.store.supports(&nexus));
-    for version in ["0.1.2", "0.1.2+nexus-preview", "0.2.0"] {
+    for version in ["0.1.2", "0.1.2+nexus-preview", "0.1.9", "0.3.0"] {
         assert!(
             !crate::Manager::new(f.root.clone(), version.into())
                 .store

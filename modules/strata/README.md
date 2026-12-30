@@ -6,7 +6,7 @@ Kepler is JDE's optional SQL workspace. It uses the approved Navigator layout an
 
 ## Workspace
 
-In JDE 0.1.5 or later in the 0.1 series, choose **Modules → Install Kepler**. Review the publisher and permissions, then open Kepler from the shared Modules menu. Its database navigator temporarily occupies the left side beside JDE's activity bar; selecting Files returns to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
+In JDE 0.1.10 or later in the 0.1 or 0.2 series, choose **Modules → Install Kepler**. Review the publisher and permissions, then open Kepler from the shared Modules menu. Its database navigator temporarily occupies the left side beside JDE's activity bar; selecting Files returns to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
 
 - Create, test, save and open connections to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle. Connections start read-only; enable writing explicitly.
 - Inspect schemas, columns, primary keys, indexes, foreign keys and triggers. Fetch bounded pages of data and filter through bound values.

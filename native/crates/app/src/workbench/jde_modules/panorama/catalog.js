@@ -143,6 +143,7 @@ const sty = (d) => 'style="--h:' + d.hue + ';--c:' + d.base + '"';
 const labels = {
   open: tr('Open', 'Открыть'),
   install: tr('Install', 'Установить'),
+  update: tr('Find Update', 'Найти обновление'),
   manage: tr('Manage', 'Управление'),
   unavailable: tr('Unavailable', 'Недоступно'),
 };

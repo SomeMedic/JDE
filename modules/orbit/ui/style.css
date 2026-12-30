@@ -169,6 +169,8 @@ textarea.box { font: 14px/1.5 var(--mono); min-height: 100px; resize: vertical; 
 .req-head .truncate:has(+ .space) { color: var(--ink); font-weight: 600; }
 .save { flex: none; margin-right: 8px; }
 .send-line { gap: 12px; }
+.horizon-draft { margin-top: 8px; padding: 5px 8px 5px 12px; border-radius: 10px; background: var(--dark); color: var(--ink); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.horizon-draft > svg { color: var(--mint); }
 .route { background: var(--dark); height: 46px; gap: 0; flex: 1; border-radius: 13px; box-shadow: inset 0 0 0 1px #9fb3d733; }
 .method-button { padding: 0 17px; border-radius: 12px 0 0 12px; gap: 10px; height: 100%; flex: none; }
 .method-button .method { font-size: 15px; min-width: 36px; }

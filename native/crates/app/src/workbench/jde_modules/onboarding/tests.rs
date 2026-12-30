@@ -1,3 +1,4 @@
+use super::super::manager;
 use super::*;
 use crate::workbench::part_grid::tests::{open, stores};
 use std::fs;
@@ -87,6 +88,7 @@ fn skip_and_inactive_or_stale_messages_never_write_settings(app: &mut gpui::Test
             view: None,
             ready: false,
             active: None,
+            inventory: w.modules.inventory,
         });
         send(w, "private", selection(), window, cx);
         send(w, "private", json!({"action":"ready"}), window, cx);
@@ -123,6 +125,7 @@ fn applying_review_persists_preferences_and_returns_to_station(app: &mut gpui::T
             view: None,
             ready: true,
             active: Some(true),
+            inventory: w.modules.inventory,
         });
         send(w, "private", selection(), window, cx);
         assert!(!w.has_onboarding());

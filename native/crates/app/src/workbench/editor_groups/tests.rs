@@ -740,6 +740,8 @@ fn a_shrink_sticky_tab_drops_its_name_before_its_badge(cx: &mut TestAppContext) 
 fn the_pill_tab_style_draws_floating_pills(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_with("pill", &["a.txt", "b.txt", "c.txt"], cx);
     workbench.update(cx, |workbench, cx| {
+        // Check the final CSS geometry, independently of the active tab's entry glide.
+        workbench.part_grid.motion.seek_ms(Some(215));
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
         std::fs::create_dir_all(dir.join("User")).unwrap();
@@ -794,6 +796,8 @@ fn connected_tabs_take_the_modern_panel_border(cx: &mut TestAppContext) {
 fn pills_on_separate_rows_keep_a_4px_gap(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_with("pill-rows", &["a.txt", "b.txt", "c.txt"], cx);
     workbench.update(cx, |workbench, cx| {
+        // Pinning the active tab can sample its glide between rows on a fast test machine.
+        workbench.part_grid.motion.seek_ms(Some(215));
         let settings = config::service::Settings::load(config::registry::Registry::with_extensions(&[]), dir.join("User"), None);
         workbench.settings = std::sync::Arc::new(std::sync::Mutex::new(settings));
         std::fs::create_dir_all(dir.join("User")).unwrap();

@@ -17,12 +17,22 @@
   <div id="find" hidden>
     <input id="query" type="search" maxlength="128" spellcheck="false" autocomplete="off">
     <span id="matches" role="status"></span>
+    <button data-action="focusHit"></button>
     <button data-action="prevHit"></button><button data-action="nextHit"></button><button data-action="closeFind"></button>
   </div>
   <div id="viewport" tabindex="0"><div id="stage"></div></div>
   <button data-action="prev" class="edge left"></button><button data-action="next" class="edge right"></button>
   <div id="popup" hidden></div>
 </section>
+<dialog id="linkReview" aria-labelledby="reviewTitle" aria-describedby="reviewPath reviewReason">
+  <form>
+    <h2 id="reviewTitle"></h2>
+    <bdi id="reviewPath"></bdi>
+    <p id="reviewReason"></p>
+    <label><span id="reviewLabel"></span><input id="reviewPage" type="number" min="1" step="1" required></label>
+    <div><button id="reviewCancel" type="button"></button><button id="reviewOpen" type="submit"></button></div>
+  </form>
+</dialog>
 <div id="busy" hidden role="status"></div>
 <div id="notice" role="status" hidden><span></span><button data-action="dismiss"></button></div>
 <div id="measure" aria-hidden="true"></div>

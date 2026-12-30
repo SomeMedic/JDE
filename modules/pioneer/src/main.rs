@@ -15,7 +15,6 @@ use workspace::{Credential, Server, Workspace};
 
 fn template() -> String {
     let css = [
-        include_str!("../../strata/ui/fonts.css"),
         include_str!("../ui/vendor/xterm.css"),
         include_str!("../ui/style.css"),
         include_str!("../ui/terminal.css"),
@@ -44,6 +43,16 @@ fn template() -> String {
         .replace("<!--ICONS-->", include_str!("../ui/icons.svg"))
         .replace("<!--SCRIPT-->", &js)
 }
+
+// Keep the full offline xterm distribution in the nonce-protected document.
+// The static Halo fonts travel once with the initial state, before first paint.
+fn initial_state(ru: bool, servers: &[Server]) -> Value {
+    json!({
+        "kind":"state", "locale":if ru {"ru"} else {"en"}, "servers":servers,
+        "fontCss":include_str!("../../strata/ui/fonts.css"),
+    })
+}
+
 type Reply = Result<Value, String>;
 type Sender = mpsc::Sender<Value>;
 struct Request {
@@ -335,9 +344,7 @@ fn run(
             Err(RecvTimeoutError::Disconnected) => break,
         };
         match input["action"].as_str() {
-            Some("ready") => ctx.post_message(
-                json!({"kind":"state","locale":if ru{"ru"}else{"en"},"servers":ws.servers}),
-            )?,
+            Some("ready") => ctx.post_message(initial_state(ru, &ws.servers))?,
             Some("pioneer") => {
                 let request = match Request::parse(&mut input) {
                     Ok(r) => r,
@@ -401,7 +408,16 @@ mod tests {
     #[test]
     fn offline_view_fits_wire_budget() {
         let html = template();
-        assert!(html.len() <= 800 * 1024, "{} bytes", html.len());
+        // Reserve 20% of the 800 KiB limit for future terminal updates.
+        assert!(html.len() <= 640 * 1024, "{} bytes", html.len());
+        assert!(!html.contains("data:font/woff2;base64,"));
+        for ru in [false, true] {
+            let state = initial_state(ru, &[]);
+            let css = state["fontCss"].as_str().unwrap();
+            assert_eq!(css.matches("data:font/woff2;base64,").count(), 3);
+            // Include the maximum serialized server list allowed by Workspace.
+            assert!(state.to_string().len() + 400 * 1024 < 512 * 1024);
+        }
         assert!(json!({"html":html}).to_string().len() < 980 * 1024);
         assert!(html.starts_with("<!DOCTYPE html><html><head><!--CSP-->"));
         assert_eq!(html.matches("</script>").count(), 1);

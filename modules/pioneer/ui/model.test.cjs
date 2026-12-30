@@ -27,3 +27,12 @@ test('metric traces never backfill fictional samples',()=>{
   assert.equal(model.chart([0]),'M300.0 52.0');
   assert.equal(model.chart([10,30],100).split('L').length,2);
 });
+test('tab navigation wraps and never turns typing or activation into a command',()=>{
+  assert.equal(model.tabTarget('ArrowLeft',0,4),3);
+  assert.equal(model.tabTarget('ArrowRight',3,4),0);
+  assert.equal(model.tabTarget('Home',1,4),0);
+  assert.equal(model.tabTarget('End',1,4),3);
+  assert.equal(model.tabTarget('ArrowRight',0,1),0);
+  for(const key of ['Tab','Enter',' ','Escape','x'])assert.equal(model.tabTarget(key,2,4),undefined);
+  assert.equal(model.tabTarget('ArrowRight',-1,0),undefined);
+});

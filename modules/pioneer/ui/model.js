@@ -45,12 +45,21 @@ const PioneerModel = (() => {
   function projectList(projects, path, at) {
     return [{ path, at }, ...projects.filter(p => p.path !== path)].slice(0, 32);
   }
+  function tabTarget(key, current, count) {
+    if (current < 0 || current >= count) return;
+    switch (key) {
+      case 'ArrowLeft': return (current + count - 1) % count;
+      case 'ArrowRight': return (current + 1) % count;
+      case 'Home': return 0;
+      case 'End': return count - 1;
+    }
+  }
   function chart(samples, fixed) {
     const top = fixed || Math.max(1, ...samples);
     const y = v => 52 - 48 * Math.max(0, Math.min(1,v/top));
     if (!samples.length) return '';
     return samples.map((v,i) => (i ? 'L' : 'M') + ((i+30-samples.length)*300/29).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
   }
-  return { tree, resolve, projectList, chart };
+  return { tree, resolve, projectList, tabTarget, chart };
 })();
 if (typeof module === 'object' && module.exports) module.exports = PioneerModel;

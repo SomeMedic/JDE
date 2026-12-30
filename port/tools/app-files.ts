@@ -81,7 +81,9 @@ export async function copyAppFiles(app: string, extensionsDir: string, platform:
 	// The packages `names` resolved from `source` and their dependencies, reachable from `root`'s node_modules;
 	// returns name -> copied path.
 	const install = (source: string, names: string[], root: string) => {
-		if (platform === 'win32') {
+		// The API interceptor looks up the caller's *real* path. Keep Emmet's helper under
+		// its extension so require('vscode').l10n uses vscode.emmet's translations.
+		if (platform === 'win32' || names.includes('@vscode/emmet-helper')) {
 			return copyHoisted(source, names.filter(name => !inertPackages.includes(name)), root, shipped);
 		}
 		const copied = copyDependencies(source, names);

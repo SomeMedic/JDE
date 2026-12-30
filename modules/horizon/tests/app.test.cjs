@@ -1,7 +1,19 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { destination, webURL, geometry, caption, trimHistory, local } = require('../ui/app.js');
+const { destination, webURL, geometry, caption, trimHistory, local, shortcut } = require('../ui/app.js');
+
+test('browser shortcuts respect window and application shortcuts',()=>{
+  assert.equal(shortcut({metaKey:true,key:'w'}),'close');
+  assert.equal(shortcut({metaKey:true,key:'W',shiftKey:true}),undefined);
+  assert.equal(shortcut({metaKey:true,key:'w',altKey:true}),undefined);
+  assert.equal(shortcut({metaKey:true,key:'Tab'}),undefined);
+  assert.equal(shortcut({key:'w'}),undefined);
+  assert.equal(shortcut({metaKey:true,key:'L'}),'location');
+  assert.equal(shortcut({ctrlKey:true,key:'Tab',shiftKey:true}),'previous');
+  assert.equal(shortcut({metaKey:true,key:'i',altKey:true}),'inspector');
+  assert.equal(shortcut({metaKey:true,key:'T',shiftKey:true}),'restoreClosed');
+});
 
 test('the address bar distinguishes URLs from searches and defaults to TLS off loopback', () => {
   assert.equal(destination('example.org:443/blog', 'google'), 'https://example.org/blog');

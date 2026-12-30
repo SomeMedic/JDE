@@ -58,6 +58,7 @@ async function check(browser,locale){
     assert.ok((await page.locator('dialog').innerText()).includes(label));
     if(type==='query'){
       assert.match(await page.locator('dialog pre').textContent(),/private/);
+      assert.match(await page.locator('dialog').innerText(),/Last saved|Последнее сохранение/);
       await page.keyboard.press('Escape');
       await page.locator('.nx-saved .tool').click();
     }
@@ -65,6 +66,13 @@ async function check(browser,locale){
     assert.deepEqual(await page.evaluate(()=>window.sent),{target:'mission',type:'attach',data:ref});
   }
   await deliver({source:'mission',type:'resource',data:{type:'query',id:'gone'}});
+  assert.match(await page.locator('dialog').innerText(),/Query Unavailable|Запрос недоступен/);
+  assert.equal(await page.locator('dialog pre').count(),0);
+  await page.locator('dialog footer .primary').click();
+  await page.locator('dialog .nx-menu button').first().click();
+  assert.deepEqual(await page.evaluate(()=>window.sent),{target:'mission',type:'attach',data:{
+    type:'query',id:'365',label:'MongoDB · Detail'
+  }});
   assert.equal(await page.locator('dialog').isVisible(),false);
   assert.deepEqual(await page.evaluate(()=>window.calls),['ready']);
   assert.deepEqual(errors,[]);

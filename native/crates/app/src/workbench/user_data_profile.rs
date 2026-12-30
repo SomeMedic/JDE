@@ -26,6 +26,8 @@ const PROFILES_HELP_URL: &str = "https://aka.ms/vscode-profiles-help";
 #[derive(Default)]
 pub struct UserDataProfiles {
     pub state: Option<ProfileState>,
+    /// Also invalidates asynchronous decisions when the original profile is selected again.
+    pub(super) generation: u64,
     /// `registerProfilesActions`: the `profileEntry` and `openProfile` command of each profile, by command id.
     registrations: Vec<(String, Registration)>,
     pub editor: super::profiles_editor_view::ProfilesEditor,
@@ -64,6 +66,7 @@ impl Workbench {
     /// Takes the profile main.rs resolved for the window and publishes the app's profiles to the context keys, menus
     /// and commands.
     pub fn set_user_data_profiles(&mut self, state: ProfileState, cx: &mut Context<Self>) {
+        self.user_data_profiles.generation += 1;
         let window = cx.entity_id();
         cx.update_global(|service: &mut UserDataProfilesService, _| service.set_window_profile(window, Some(&state.current)));
         // userDataProfilesHandler.ts `unsetProfileForWorkspace` on close: a transient profile no other window runs goes.
@@ -342,6 +345,12 @@ impl Workbench {
     fn update_current_profile(&mut self, profile: Profile, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.user_data_profiles.state.as_mut() else { return };
         let previous = std::mem::replace(&mut state.current, profile.clone());
+        let changed = previous.id != profile.id
+            || previous.location != profile.location
+            || previous.use_default_flags != profile.use_default_flags;
+        if changed {
+            self.user_data_profiles.generation += 1;
+        }
         #[cfg(all(feature = "jde-ui", target_os = "macos"))]
         if previous.location != profile.location {
             self.clear_module_profile(window, cx);
@@ -381,6 +390,10 @@ impl Workbench {
             self.start_extension_hosts(window, cx);
         }
         self.install_template_extensions(window, cx);
+        #[cfg(all(feature = "jde-ui", target_os = "macos"))]
+        if changed {
+            self.offer_setup_resume(window, cx);
+        }
     }
 
     /// `ExtensionsResource.apply`: the current profile's template extensions it does not have yet, with one trust

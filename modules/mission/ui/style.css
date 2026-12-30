@@ -58,6 +58,10 @@ code,.json{font-family:var(--mono)}
 #toolbar .new{margin-left:6px}
 #notice{position:fixed;z-index:30;left:50%;bottom:17px;transform:translateX(-50%);width:max-content;max-width:min(94%,680px);border:1px solid var(--line);box-shadow:0 9px 32px #0003;padding:10px 18px;background:var(--panel);color:var(--fg);border-radius:13px;overflow-wrap:anywhere}
 #notice button{color:var(--mint)}
+#branch-recovery{max-height:30vh;overflow:auto;background:var(--panel)}
+#branch-recovery>div{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:6px var(--gutter)}
+#branch-recovery span{min-width:0;flex:1 1 190px;overflow-wrap:anywhere}
+#branch-recovery code,#branch-recovery button:not(:last-child){color:var(--mint)}
 .dashboard,.list-area,.board{height:100%;overflow:auto;overscroll-behavior:contain}
 .hero{isolation:isolate;position:relative;display:flex;align-items:center;min-height:clamp(212px,18.5vw,275px);padding:24px calc(var(--gutter) + 7px);overflow:hidden}
 .space-art{position:absolute;z-index:-1;inset:0 0 0 18%;background-repeat:no-repeat;background-size:cover;background-position:right center;mask-image:linear-gradient(90deg,transparent 3%,black 58%),linear-gradient(0deg,transparent,black 17%);mask-composite:intersect}
@@ -168,7 +172,6 @@ code,.json{font-family:var(--mono)}
 .meta:has(.grow:only-child){display:none}
 .links{color:var(--mint);width:100%;border-top:1px solid var(--line);margin-top:13px;padding-top:10px;font-size:.94em}
 .links .ico:last-child{margin-left:auto}
-.lane .add{width:100%;justify-content:start;color:var(--dim);font-size:.93em}
 .dragging{opacity:.45}
 .target .pile{background:var(--active)}
 .target .before{box-shadow:0 -3px 0 var(--mint)}
@@ -192,6 +195,8 @@ code,.json{font-family:var(--mono)}
 .sheet .field select{min-width:0;max-width:100%;text-overflow:ellipsis}
 .sheet .field{gap:6px;flex:1}
 .sheet .field>span{font-size:.94em;color:var(--muted)}
+.sheet .field-error{font-size:.88em;color:var(--red);overflow-wrap:anywhere}
+.sheet .field [aria-invalid=true]{border-color:var(--red)}
 .sheet footer{justify-content:end}
 .sheet-actions,.field-row{flex-wrap:wrap}
 .field-row .field{min-width:min(140px,100%)}

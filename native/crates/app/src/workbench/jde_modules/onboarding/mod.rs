@@ -1,16 +1,16 @@
 //! Studio owns the first-run window until the user skips or confirms the review.
 //! The page is local, has no resource roots, and is never an editor or an extension panel.
-use super::{Workbench, manager, panel, panorama::IDS, tr};
+mod queue;
+
+use super::{Workbench, panel, panorama::IDS, tr};
 use crate::{
     debug::generate_uuid,
-    notifications::{Notification, Severity},
     preview::Entrance,
     theme::JDE_THEMES,
     webview::{self, Webview, WebviewEvent},
     workbench::themes::SettingTarget,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use futures::channel::oneshot;
 use gpui::{AnyElement, Context, MouseButton, Window, div, prelude::*, px, rgb};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,6 +38,7 @@ pub(super) struct Session {
     view: Option<Webview>,
     ready: bool,
     active: Option<bool>,
+    inventory: u64,
 }
 
 #[derive(Deserialize)]
@@ -136,12 +137,14 @@ impl Workbench {
             "zoom":self.setting("editor.fontSize").as_f64().unwrap_or(14.).round().clamp(11.,20.) as u8,
             "minimap":self.setting("editor.minimap.enabled").as_bool().unwrap_or(false),
             "reduced":self.is_motion_reduced(),
+            "tools":queue::tool_states(self),
         });
         self.modules.onboarding = Some(Session {
             id: id.clone(),
             view: None,
             ready: false,
             active: None,
+            inventory: self.modules.inventory,
         });
         cx.spawn_in(window, async move |workbench, cx| {
             let html = cx
@@ -247,9 +250,25 @@ impl Workbench {
     ) -> AnyElement {
         let covered = self.webview_covered();
         let active = window.is_window_active() && window.is_visible() && !covered;
+        // The module profile loads asynchronously during first launch. Refresh
+        // badges when it arrives, without rescanning the extensions every frame.
+        let inventory = self.modules.inventory;
+        let modules = self
+            .modules
+            .onboarding
+            .as_ref()
+            .filter(|s| s.ready && s.inventory != inventory)
+            .map(|_| queue::module_states(self));
         let element = self.modules.onboarding.as_mut().and_then(|session| {
             let view = session.view.as_mut()?;
             view.set_accessibility_blocked(covered);
+            if let Some(modules) = modules {
+                session.inventory = inventory;
+                view.send(
+                    "message",
+                    json!({"message":json!({"moduleStates":modules}).to_string(),"buffers":[]}),
+                );
+            }
             if session.ready && session.active != Some(active) {
                 session.active = Some(active);
                 view.send(
@@ -361,88 +380,7 @@ impl Workbench {
         self.update_user_setting("editor.minimap.enabled", json!(minimap));
         self.update_user_setting("workbench.colorTheme", json!(JDE_THEMES[theme].0));
         self.set_color_theme(JDE_THEMES[theme].0, SettingTarget::Preview, cx);
-        self.install_setup_tools(extensions, modules, window, cx);
-    }
-
-    fn install_setup_tools(
-        &mut self,
-        extensions: Vec<usize>,
-        modules: Vec<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let ids: Vec<_> = extensions
-            .into_iter()
-            .map(|i| EXTENSIONS[i])
-            .filter(|id| {
-                !self
-                    .extensions
-                    .iter()
-                    .any(|e| e.id.eq_ignore_ascii_case(id))
-            })
-            .map(str::to_owned)
-            .collect();
-        let task = (!ids.is_empty()).then(|| self.install_gallery_extensions(ids, window, cx));
-        if task.is_none() && modules.is_empty() {
-            return;
-        }
-        let profile = self.modules.profile;
-        cx.spawn_in(window, async move |w, cx| {
-            let mut missed = Vec::new();
-            if let Some(task) = task {
-                for (id, _) in task.await {
-                    if !missed.contains(&id) {
-                        missed.push(id);
-                    }
-                }
-            }
-            // Only one package review at a time. Declining drops its sender;
-            // this advances the queue without approving or opening anything.
-            for index in modules {
-                let id = IDS[index];
-                let Ok(next) = w.update_in(cx, |w, window, cx| {
-                    if w.modules.profile != profile || !w.on_station() {
-                        return Err(());
-                    }
-                    if w.modules.installed.iter().any(|m| m.manifest.id == id) {
-                        return Ok(None);
-                    }
-                    let (tx, rx) = oneshot::channel();
-                    w.install_builtin_then(id, Some(tx), window, cx);
-                    Ok(Some(rx))
-                }) else {
-                    return;
-                };
-                match next {
-                    Ok(Some(rx)) => {
-                        if rx.await.is_err() {
-                            missed.push(manager::builtin_name(id).unwrap_or(id).to_string());
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(()) => return,
-                }
-            }
-            let _ = w.update(cx, |w, cx| {
-                if w.modules.profile != profile {
-                    return;
-                }
-                if missed.is_empty() {
-                    w.notify(Notification::new(
-                        Severity::Info,
-                        tr("Setup complete.", "Настройка завершена.").to_owned(),
-                    ));
-                } else {
-                    w.notify_warning(format!(
-                        "{} {}",
-                        tr("Skipped or not installed:", "Пропущены или не установлены:"),
-                        missed.join(", ")
-                    ));
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        queue::install_setup_tools(self, extensions, modules, window, cx);
     }
 }
 

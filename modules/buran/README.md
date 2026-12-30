@@ -5,7 +5,7 @@ Buran is an optional container workspace in JDE for Apple silicon Macs. It can r
 ## Start with a project
 
 1. Install the command line tools once. With Homebrew, run `brew install colima docker docker-compose docker-buildx`. An existing Docker Engine only needs its client tools.
-2. Open a trusted project in JDE 0.1.7 or later in the 0.1 series. Choose **Modules → Install Buran** in a build with its signed catalog. Review the publisher, interactive tab and container permissions.
+2. Open a trusted project in JDE 0.1.10 or later in the 0.1 or 0.2 series. Choose **Modules → Install Buran** in a build with its signed catalog. Review the publisher, interactive tab and container permissions.
 3. Choose **Start Engine** for `jde-buran`. The first start downloads a Linux VM. Defaults are 2 CPUs, 2 GiB of memory and a 16 GiB disk. Change these under **Buran Settings** before starting. A disk can grow but cannot shrink in place.
 4. Leave file sharing off for named volumes and normal image builds. For bind mounts, explicitly share the open project at VM start. This grants the VM read and write access to that directory. To change the share, stop the VM and start it again. Stopping affects every container in that VM.
 5. Open **Compose**, select a project-relative YAML file and review the command, project name and optional service. Use **Up** to create and start the services. **Down** removes project containers and networks and preserves named volumes. Select the same file and project name when returning to the stack.
@@ -29,11 +29,13 @@ Buran supports English and Russian. It remembers engine selection, resource limi
 
 ## Work across modules in JDE Preview
 
-Select a published TCP port on a running local container. Open its loopback URL in Horizon or the system browser. For databases, review the suggested driver or choose one manually. Kepler or Hubble receives the local address, published port, driver and container name. Add credentials and connect in the destination module. Buran checks the binding again before sending a link.
+Select a published TCP port on a running local container. For a database, review the suggested driver or choose one manually. Kepler or Hubble receives the local address, published port, driver and container name. Add credentials and connect in the destination module.
+
+For web services, choose Horizon or the system browser. Buran suggests a protocol for common web ports using the port inside the container. Choose HTTP or HTTPS yourself for a custom port. Use **Other Protocol…** to override a suggestion. Buran checks the binding again before sending a link.
 
 Use **More Actions → Link to Mission Task** to attach a local container. A link identifies the original engine and container ID. If you recreate a container, attach the replacement separately.
 
-To manage a remote engine, share Docker from a connected Pioneer session. Check the SSH server name in Buran. You can list containers, read logs and confirm start, stop, restart, pause or resume actions. **Local Docker** ends the share and returns to your local context. If access ends or a request times out, reopen Docker from Pioneer and check the actual state before repeating an action. Buran never redirects a remote operation to the local daemon.
+To manage a remote engine, share Docker from a connected Pioneer session. Check the SSH server name in Buran. You can list containers, read logs and confirm start, stop, restart, pause or resume actions. **Local Docker** ends the share and refreshes the local inventory. If access ends or a request times out, a command may already have reached the server. Reopen Docker from Pioneer and check the actual state before repeating an action. Buran never redirects a remote operation to the local daemon.
 
 ## Use the managed engine from a shell
 

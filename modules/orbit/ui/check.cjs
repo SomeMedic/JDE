@@ -52,12 +52,13 @@ async function check(browser,locale) {
     await collections.click();
     await page.locator('.welcome h1').click();
     assert(await library.isHidden());
+    assert.match(await page.locator('.welcome .bare').textContent(),/Aurora API/);
     await page.locator('.welcome .bare').click();
     assert.equal(await last('run'),undefined);
     assert.equal(await page.locator('.url').inputValue(),'{{base_url}}/v1/missions/aurora-7?include=telemetry');
     await page.locator('.send').click();
     const req = await last('run');
-    assert.equal(req.request.url,'https://api.kepler.test/v1/missions/aurora-7?include=telemetry');
+    assert.equal(req.request.url,'https://api.aurora.test/v1/missions/aurora-7?include=telemetry');
     const result = {kind:'result',id:req.id,status:200,statusText:'OK',body:JSON.stringify({id:'aurora-7',name:'Aurora VII',status:'in_orbit',altitude_km:412.6,crew:3,telemetry:{battery:98,signal:'stable'}}),elapsedMs:128,bytes:284,
         timing:{headersMs:115,downloadMs:13},cookies:['s=private-cookie; Secure; HttpOnly'],headers:{server:'Test','content-type':'application/json','set-cookie':'s=private-cookie'}};
     await post(result);

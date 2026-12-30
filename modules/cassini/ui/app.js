@@ -50,7 +50,7 @@
   }
   let russian=false,ready=false,hasNav=false,queuedPath='',revision=0,project='',recent=[],folder='',entries=[];
   let doc=null,pos=null,epoch=0,draw=0,searchRun=0,batch=0,navRevision=0,navClicks=[],hits=[],scanning=false;
-  let saveTimer,noticeTimer,searchTimer,resizeTimer,scale=1,queryErrors=0;
+  let saveTimer,noticeTimer,searchTimer,resizeTimer,scale=1,queryErrors=0,cancelReview;
   const stride=10;
   // One request in flight. Page turns and saves jump ahead of indexing and thumbnails.
   let serial=0,flight=null;
@@ -136,6 +136,7 @@
     saveTimer=setTimeout(task,200);
   }
   function leave(){
+    cancelReview?.();
     if(doc)save(true);
     doc=null;pos=null;epoch++;draw++;searchRun++;batch=0;hits=[];scanning=false;
     clearTimeout(searchTimer);
@@ -228,7 +229,36 @@
     }
   }
 
-  async function open(path,linkedPage){
+  function reviewLink(file,link,review){
+    const dialog=$('linkReview'),input=$('reviewPage');
+    $('reviewTitle').textContent=t('Check the Mission link','Проверьте ссылку из Mission');
+    $('reviewPath').textContent=label(file.path);
+    const reason=[];
+    if(review.unversioned)reason.push(t('This older link does not identify a file version.', 'В старой ссылке нет версии файла.'));
+    if(review.changed)reason.push(t('This document changed after it was linked.', 'Содержимое документа изменилось после создания ссылки.'));
+    if(review.missingPage)reason.push(t('Page '+link.page+' no longer exists.', 'Страницы '+link.page+' больше нет.'));
+    reason.push(t('Choose a page to open. The task link will stay unchanged.', 'Выберите страницу. Ссылка в задаче останется прежней.'));
+    $('reviewReason').textContent=reason.join(' ');
+    $('reviewLabel').textContent=t('Page','Страница')+' (1–'+file.pages+')';
+    input.max=file.pages;
+    input.value=review.missingPage?'':link.page;
+    $('reviewOpen').textContent=t('Open Page','Открыть страницу');
+    $('reviewCancel').textContent=t('Choose Another Document','Выбрать другой документ');
+    return new Promise(resolve=>{
+      function finish(page){
+        dialog.oncancel=$('reviewCancel').onclick=dialog.querySelector('form').onsubmit=null;
+        cancelReview=null;
+        dialog.close();
+        resolve(page);
+      }
+      cancelReview=()=>finish(null);
+      dialog.oncancel=$('reviewCancel').onclick=cancelReview;
+      dialog.querySelector('form').onsubmit=e=>{e.preventDefault();finish(input.valueAsNumber);};
+      dialog.showModal();
+      input.focus();
+    });
+  }
+  async function open(path,link){
     leave();$('home').hidden=true;
     const token=epoch;
     $('busy').textContent=t('Opening ','Открываем ')+nameOf(path);$('busy').hidden=false;
@@ -244,11 +274,19 @@
         delete file.blocks;
       }
       folder=parent(path);
+      let linkedPage=link?.page;
+      const review=link&&Reader.linkReview(link,file);
+      if(review){
+        $('busy').hidden=true;
+        linkedPage=await reviewLink(file,link,review);
+        if(token!==epoch)return;
+        if(!linkedPage){showFiles();$('filter').focus();return;}
+      }
       doc=Object.assign(file,{cache:new Map(),pending:new Map(),thumbs:new Map(),texts:new Map()});
       pos=Reader.position(file.position,file.pages);
       if(linkedPage){
         // A saved search would otherwise jump back to its last match.
-        Object.assign(pos,{page:clamp(linkedPage,1,file.pages),offset:0,section:'pages',query:'',hit:0});
+        Object.assign(pos,{page:linkedPage,offset:0,section:'pages',query:'',hit:0});
       }
       batch=pos.section==='pages'?Math.floor((pos.page-1)/stride):0;
       $('reader').hidden=false;$('busy').hidden=true;
@@ -262,7 +300,12 @@
       save(true);
     }catch(e){
       if(token!==epoch)return;
-      showFiles();error(e);
+      showFiles();
+      if(link&&e.message==='not_found'){
+        notify(t('The linked file was not found. Choose another document and link its page to Mission.',
+          'Связанный файл не найден. Выберите другой документ и свяжите его страницу с задачей Mission.'),true);
+        $('filter').focus();
+      }else error(e);
     }
   }
   const hostMode=mode=>{if(hasNav)post({action:'cassini_mode',mode});};
@@ -437,7 +480,7 @@
     if(book.cache.size>4)book.cache.delete(book.cache.keys().next().value);
     return page;
   }
-  async function display(focusHit=false){
+  async function display(focusHit=pos?.section==='search'&&hits[pos.hit]?.page===pos.page){
     if(!doc)return;
     const ticket=++draw,book=doc;
     const viewport=$('viewport'),stage=$('stage');
@@ -489,7 +532,7 @@
       if(document.activeElement!==$('page'))toolbar();
       viewport.scrollTop=pos.offset*(viewport.scrollHeight-viewport.clientHeight);
       viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
-      if(focusHit)stage.querySelector('mark.current')?.scrollIntoView({block:'center',inline:'nearest'});
+      if(focusHit)stage.querySelector('mark.current')?.scrollIntoView({block:'center',inline:'center'});
       previews();
     }catch(e){
       if(ticket===draw){stage.replaceChildren();error(e);}
@@ -518,7 +561,7 @@
 
   function updateCount(){
     $('matches').textContent=!pos.query?'':(hits.length?(pos.hit+1)+' / '+hits.length:scanning?'':t('No matches','Нет совпадений'))+(scanning?' …':'');
-    for(const a of ['prevHit','nextHit'])document.querySelector('[data-action="'+a+'"]').disabled=!hits.length;
+    for(const a of ['prevHit','nextHit','focusHit'])document.querySelector('[data-action="'+a+'"]').disabled=!hits.length;
   }
   async function search(restore=false){
     const version=++searchRun,book=doc;
@@ -618,10 +661,16 @@
       case 'closeFind':
         $('query').value='';pos.query='';clearTimeout(searchTimer);choose('pages');search();$('viewport').focus();break;
       case 'nextHit':case 'prevHit':jumpHit(pos.hit+(k==='nextHit'?1:-1));break;
+      case 'focusHit':
+        if(hits.length){
+          pos.fit='custom';pos.zoom=clamp(Math.round(scale*100),100,400);
+          jumpHit(pos.hit);$('query').focus();
+        }
+        break;
       case 'more':menu(target,[
         ...(window.jdeLinks?[[t('Link page to Mission task','Связать страницу с задачей Mission'),()=>{
-          const id=pos.page+':'+doc.path;
-          if(new TextEncoder().encode(id).length>2048){
+          const id=pos.page+'@'+doc.fingerprint+':'+doc.path;
+          if(!Reader.documentLink(id)){
             notify(t('The document path is too long to link.','Путь к документу слишком длинный для ссылки.'));return;
           }
           const name=Array.from(label(nameOf(doc.path))).slice(0,55).join('');
@@ -649,6 +698,7 @@
     for(const [key,path,title] of [
       ['prev','left',t('Previous spread','Предыдущий разворот')],['next','right',t('Next spread','Следующий разворот')],
       ['closeFind','close',t('Close search','Закрыть поиск')],['dismiss','close',t('Dismiss','Скрыть')],
+      ['focusHit','plus',t('Enlarge and center the current match','Увеличить совпадение и показать по центру')],
       ['prevHit','prev',t('Previous match','Предыдущее совпадение')],['nextHit','next',t('Next match','Следующее совпадение')]
     ])decorate(document.querySelector('[data-action="'+key+'"]'),path,title);
     $('filter').placeholder=t('Find a document in this folder','Найти документ в папке');
@@ -658,9 +708,10 @@
     ready=true;
     window.jdeLinks?.bind(api,({source,type,data})=>{
       if(source!=='mission'||type!=='resource'||data?.type!=='document')return;
-      const ref=/^([1-9][0-9]{0,9}):(.+)$/u.exec(data.id);
-      if(ref&&!ref[2].split('/').some(s=>!s||s==='.'||s==='..'))open(ref[2],Number(ref[1]));
-    });
+      const ref=Reader.documentLink(data.id);
+      if(ref)open(ref.path,ref);
+      else notify(t('Invalid document link.', 'Некорректная ссылка на документ.'),true);
+    }, 1);
     const path=queuedPath||message.initial||recent[0]?.path;
     if(path)open(path);else showFiles();
   }
@@ -692,13 +743,18 @@
   });
   document.addEventListener('keydown',e=>{
     const key=e.key,cmd=e.metaKey||e.ctrlKey;
-    if(!ready)return;
+    if(!ready||$('linkReview').open)return;
     if(key==='Escape'&&!$('popup').hidden){$('popup').hidden=true;return;}
     if(!doc){if(cmd&&key.toLowerCase()==='f'){e.preventDefault();$('filter').focus();}return;}
     if(cmd&&key.toLowerCase()==='f'){e.preventDefault();choose('search');return;}
     if(key==='Escape'){
       if(!$('find').hidden)command('closeFind');
       else if(pos.mode!=='atlas')mode('atlas');
+      return;
+    }
+    if(cmd&&['-','+','=','0'].includes(key)){
+      e.preventDefault();
+      if(key==='0')zoom('page');else command(key==='-'?'minus':'plus');
       return;
     }
     if(e.target.tagName==='INPUT'){
@@ -708,13 +764,7 @@
       }
       return;
     }
-    if(cmd){
-      if(['-','+','=','0'].includes(key)){
-        e.preventDefault();
-        if(key==='0')zoom('page');else command(key==='-'?'minus':'plus');
-      }
-      return;
-    }
+    if(cmd)return;
     if(['ArrowLeft','ArrowRight','PageUp','PageDown','Home','End'].includes(key)){
       e.preventDefault();
       if(key==='Home'||key==='End')go(key==='End'?doc.pages:1);

@@ -298,7 +298,7 @@ function initialize(message) {
     page = 'welcome';
     filter = { search: '', environment: '', method: '', days: 0 };
     render();
-    if (revision === 1) window.jdeLinks?.bind(bridge, receiveLink);
+    if (revision === 1) window.jdeLinks?.bind(bridge, receiveLink, 1);
 }
 
 function receiveLink({source, type, data}) {
@@ -313,8 +313,7 @@ function receiveLink({source, type, data}) {
         draft.method = data.method;
         draft.auth = {type:'none'};
         draft.options.useCookies = false;
-        openRequest(draft, null, true);
-        notify(t('Черновик из Horizon. Проверьте запрос перед отправкой.', 'Horizon draft. Review the request before sending.'));
+        openRequest(draft, null, true, data.method);
     } else if (source === 'mission' && type === 'resource' && data?.type === 'request') {
         const c = state.collections.find(c => c.requests.some(r => requestRef(c,r) === data.id));
         if (!c || !data.id) return notify(t('Сохранённый запрос недоступен.', 'Saved request no longer available.'));
@@ -351,12 +350,12 @@ function welcome() {
         el('h1', '', 'JDE ', span('mint', 'Voyager')),
         hint(t('Отправьте первый запрос или импортируйте коллекцию.', 'Send your first request or import a collection.')),
         line(button(nameOf({}), newRequest, 'primary', 'add'), button(t('Импортировать', 'Import'), importDialog, 'soft', 'cloud-download')),
-        button(t('Открыть пример Kepler API','Explore the Kepler API sample'), sample, 'bare', 'layers'));
+        button(t('Открыть пример Aurora API','Explore the Aurora API sample'), sample, 'bare', 'layers'));
 }
 function sample() {
     let c = state.collections.find(c => c.sample);
     if (!c) {
-        c = library('Kepler API', t('Миссии и навигация', 'Missions and navigation'));
+        c = library('Aurora API', t('Миссии и навигация', 'Missions and navigation'));
         c.sample = true;
         const missions = t('Миссии','Missions');
         const routes = t('Навигация','Navigation');
@@ -374,7 +373,7 @@ function sample() {
             const r = request('http', '{{base_url}}/v1/' + path, name);
             r.method = method;
             r.folder = folder;
-            r.headers = [pair('Accept','application/json',t('Формат ответа','Response format')), pair('X-Client','Kepler',t('Приложение','Application'))];
+            r.headers = [pair('Accept','application/json',t('Формат ответа','Response format')), pair('X-Client','Aurora',t('Приложение','Application'))];
             if (method === 'POST') r.body = JSON.stringify(folder === missions ? { name: 'Luna VIII', crew: 4, launch_site: 'Vostochny', reusable: true } : { latitude: 0, longitude: 0 },null,2);
             c.requests.push(r);
         }
@@ -390,11 +389,11 @@ function sample() {
         gql.folder = channels;
         gql.body = 'query Stations($limit: Int!) {\n  stations(first: $limit) {\n    id\n    name\n    orbit { altitudeKm }\n  }\n}';
         gql.options.variables = '{ "limit": 2 }';
-        const ws = request('ws','wss://stream.kepler.test/v1/events',t('События','Events'));
+        const ws = request('ws','wss://stream.aurora.test/v1/events',t('События','Events'));
         ws.folder = channels;
         c.requests.push(gql,ws);
         const env = currentEnv();
-        if (!env.variables.some(v => v.key === 'base_url')) env.variables.push({ key: 'base_url', value: 'https://api.kepler.test', type: 'url' });
+        if (!env.variables.some(v => v.key === 'base_url')) env.variables.push({ key: 'base_url', value: 'https://api.aurora.test', type: 'url' });
         c.environment = env.id;
         state.collections.push(c);
         saveState();
@@ -411,14 +410,14 @@ function newRequest() {
     openRequest(request());
     main.querySelector('.url')?.focus();
 }
-function openRequest(source, c, duplicate = false) {
+function openRequest(source, c, duplicate = false, horizonMethod = '') {
     const existing = !duplicate && documents.find(d => d.r.id === source.id);
     if (existing) active = existing;
     else {
         const r = clone(source);
         if (duplicate) { r.id = uid(); delete r.sourceId; }
         const tab = ['http','sse'].includes(r.protocol) && !r.body ? 'params' : 'body';
-        active = { r, collectionId: c?.id, tab, resultTab: 'body', events: [], dirty: duplicate, split: r.protocol === 'graphql', ratio: 0.34 };
+        active = { r, collectionId: c?.id, tab, resultTab: 'body', events: [], dirty: duplicate, split: r.protocol === 'graphql', ratio: 0.34, horizonMethod };
         documents.push(active);
         if (c?.environment && collectionEnv(c)) state.environment = c.environment;
     }
@@ -614,7 +613,7 @@ function renderTree() {
         };
         if (search) tree.append(box('empty',mascot(2020),heading(t('Ничего не нашёл','No results')),button(t('Сбросить поиск','Clear Search'),clear,'bare mint','close')));
         else tree.append(button(t('Создать запрос','New Request'),newRequest,'row','add'),
-            button(t('Открыть пример Kepler API','Explore the Kepler API sample'),sample,'row','layers'));
+            button(t('Открыть пример Aurora API','Explore the Aurora API sample'),sample,'row','layers'));
     }
 }
 const collectionEnv = c => state.environments.find(e => e.id === c.environment);
@@ -846,6 +845,18 @@ function editor() {
         d[d.split ? 'horizontalRatio' : 'verticalRatio'] = d.ratio;
     };
     const root = box('editor',reqHead,addressLine,panes);
+    if (d.horizonMethod) {
+        const note = box('line horizon-draft',icon('globe'),span('grow',t(
+            'Черновик из Horizon. Проверьте выбранный метод ' + d.horizonMethod + '. Параметры URL, фрагмент, заголовки, cookie и тело запроса не перенесены.',
+            'Horizon draft. Check the selected method ' + d.horizonMethod + '. URL parameters, fragment, headers, cookies and body were omitted.')),
+            tool('close',t('Скрыть подсказку','Dismiss notice'),() => {
+                d.horizonMethod = '';
+                note.remove();
+                url.focus();
+            }));
+        note.setAttribute('role','status');
+        addressLine.after(note);
+    }
     root.addEventListener('input', event => { if (!event.target.closest('.response')) d.dirty = true; });
     requestPane(d, panes.querySelector('.request-panel'));
     return root;

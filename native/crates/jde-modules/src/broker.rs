@@ -27,6 +27,9 @@ pub use connections::{list_connections, purge_connections, remove_connection, se
 pub(crate) use files::project_io::ProjectIo;
 #[cfg(target_os = "macos")]
 pub(crate) use files::workspace::WorkspaceStore;
+pub use files::workspace::recovery::{
+    WorkspaceCandidate, WorkspaceExport, WorkspaceRecovery, WorkspaceRestored, WorkspaceSource,
+};
 #[cfg(target_os = "macos")]
 pub(crate) use local_files::{LocalFileGrant, approved_local_files};
 pub use local_files::{

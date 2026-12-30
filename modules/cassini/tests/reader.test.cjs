@@ -1,7 +1,29 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {visible,step,matches,layout,position,label,thumbnailPng}=require('../ui/reader.js');
+const {visible,step,matches,layout,position,label,thumbnailPng,documentLink,linkReview}=require('../ui/reader.js');
+
+test('only the linked revision and an existing page can open without confirmation',()=>{
+  const file={pages:4,fingerprint:'0123456789abcdef'};
+  const link=documentLink('4@0123456789abcdef:docs/Атлас 2.pdf');
+  assert.deepEqual(link,{path:'docs/Атлас 2.pdf',page:4,fingerprint:file.fingerprint});
+  assert.equal(linkReview(link,file),null);
+  assert.deepEqual(linkReview(link,{...file,pages:3}),{unversioned:false,changed:false,missingPage:true});
+  assert.equal(linkReview(link,{...file,fingerprint:'0123456789abcdef'.replace('f','1')}).changed,true);
+  assert.equal(linkReview(documentLink('4:docs/Атлас 2.pdf'),file).unversioned,true);
+  assert.deepEqual(linkReview(link,{pages:1}),{unversioned:false,changed:true,missingPage:true});
+});
+
+test('document links preserve safe project paths and fit the broker byte limit',()=>{
+  for(const id of ['0:file.pdf','01:file.pdf','4294967296:file.pdf','5@xx:file.pdf',
+    '4@0123456789abcdef0:a.pdf','4@0123456789ABCDEF:a.pdf','1:.pdf','1:dir/.pdf',
+    '4:/a.pdf','4:foo/../a.pdf','3:foo//a.pdf','2:\\x.pdf','2:a.pdf\n','3:a.exe',
+    '2:'+'я'.repeat(126)+'.pdf',null,{},''])assert.equal(documentLink(id),undefined);
+  const prefix='4@0123456789abcdef:'+('я'.repeat(120)+'/').repeat(8);
+  const id=prefix+'s'.repeat(2048-Buffer.byteLength(prefix)-4)+'.odt';
+  assert.equal(documentLink(id).page,4);
+  assert.equal(documentLink(id.replace('.odt','s.odt')),undefined);
+});
 
 test('canvas thumbnails keep the PNG pixels without platform-specific ancillary chunks',()=>{
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');

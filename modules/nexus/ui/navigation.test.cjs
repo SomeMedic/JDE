@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {build,snapshot,reveal,containerDraft,connectionLink,queryLink}=require('./navigation.js');
+const {build,snapshot,reveal,containerDraft,connectionLink,queryLink,resolveQuery,prepareQueries,savedEntry}=require('./navigation.js');
 
 test('container drafts use new MongoDB and Redis descriptors with no inherited grants',()=>{
   const port={name:'atlas-cache',engine:'redis',host:'127.0.0.1',port:43123};
@@ -16,11 +16,53 @@ test('container drafts use new MongoDB and Redis descriptors with no inherited g
 test('Mission links never embed a connection, query text or history',()=>{
   const cfg={name:'Private',id:'nx-test',engine:'mongo',host:'127.0.0.1',username:'secret'};
   assert.deepEqual(connectionLink(cfg),{type:'connection',id:'nx-test',label:'MongoDB · Private'});
-  assert.equal(connectionLink({...cfg,name:'redis://user:secret@host'}).label,'MongoDB');
+  assert.match(connectionLink({...cfg,name:'redis://user:secret@host'}).label,/^MongoDB · [A-Z0-9]{7}$/);
   const query={at:718,name:'Orders',database:'app',collection:'db',code:'db.orders.find({token:"secret"})'};
   assert.deepEqual(queryLink(query),{type:'query',id:'718',label:'MongoDB · Orders'});
-  assert.equal(queryLink({...query,name:query.code}).label,'MongoDB');
+  assert.match(queryLink({...query,name:query.code}).label,/^MongoDB · [A-Z0-9]{7}$/);
   assert.equal(queryLink({...query,at:0}),null);
+});
+
+test('Mission aliases distinguish long and punctuated names without sharing endpoints or query text',()=>{
+  const names=['Прод-1 / Отчёты','База 2026 (копия)','𐐒'.repeat(55),'redis://user:secret@host','/private/secret','private.example','SELECT secret FROM x'];
+  for(const link of [connectionLink,queryLink]){
+    const labels=names.map((name,i)=>link({name,engine:'redis',...(link===queryLink?{at:i+1}:{id:'nx-'+i})}).label);
+    assert.equal(new Set(labels).size,names.length);
+    assert.match(labels[0],/Отчёты/);
+    assert.match(labels[1],/копия/);
+    assert.ok(labels.every(label=>Buffer.byteLength(label)<=256&&!/secret|private|user|[\p{Cc}]/u.test(label)));
+  }
+});
+
+test('Mission links follow saved Hubble queries across edits while revisions and history stay separate',()=>{
+  const original={name:'Orders',database:'app',collection:'db',code:'db.db.find({})',at:389};
+  const previous=queryLink(original);
+  const edited=savedEntry({...original,code:'db.db.countDocuments({})',at:390},original);
+  assert.equal(queryLink(edited).id,previous.id);
+  assert.equal(resolveQuery([edited],previous.id),edited);
+  assert.equal(resolveQuery([edited],'390'),null);
+  const copy=savedEntry(original);
+  assert.match(copy.id,/^q-[a-f0-9]{24}$/);
+  assert.equal(resolveQuery([copy],previous.id),null);
+  const updated=savedEntry({...original,at:391},copy);
+  assert.equal(queryLink(copy).id,queryLink(updated).id);
+  assert.equal(resolveQuery([],copy.id),null);
+  assert.equal(resolveQuery([savedEntry(original)],copy.id),null);
+  assert.equal(queryLink({...copy,id:'invalid/id'}),null);
+});
+
+test('ambiguous legacy query links never resolve to the survivor of a deletion',()=>{
+  const saved=[{at:73,name:'First'},{at:73,name:'Second'},{at:77,name:'Other'}];
+  assert.equal(resolveQuery(saved,'73'),null);
+  assert.equal(prepareQueries(saved),true);
+  assert.equal(prepareQueries(saved),false);
+  assert.notEqual(saved[0].id,saved[1].id);
+  assert.equal(resolveQuery(saved,'77'),saved[2]);
+  const current=queryLink(saved[1]);
+  saved.shift();
+  assert.equal(resolveQuery(saved,'73'),null);
+  assert.equal(resolveQuery(saved,current.id),saved[0]);
+  assert.equal(queryLink(savedEntry({...saved[0],at:99},saved[0])).id,current.id);
 });
 
 function fixture(engine='mongo'){
