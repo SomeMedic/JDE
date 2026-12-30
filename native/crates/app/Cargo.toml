@@ -105,8 +105,8 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Share ashpd and oo7's D-Bus stack with the RUSTSEC-2026-0724 fix.
-zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy", "service"] }
+# Share ashpd and oo7's D-Bus stack with the RUSTSEC-2026-0740 fix.
+zbus = { version = "6.10", default-features = false, features = ["default-rt", "proxy", "service"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "global_shortcuts", "raw_handle", "wayland"] }
 async-openssl = "0.2"
 gdkx11 = "0.19"

@@ -1,9 +1,5 @@
 # Vendored crates
 
-`zbus/` holds the library sources, README and [MIT license](zbus/LICENSE) from [zbus 5.19.0](https://crates.io/crates/zbus/5.19.0) (crate SHA-256 `5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907`). The registry manifest omits upstream development targets and their dependencies. Linux accessibility still uses zbus 5 through AccessKit and AT-SPI. The rest of the Linux app uses zbus 6.9 or later.
-
-The local patch backports [RUSTSEC-2026-0724](https://github.com/RustSec/advisory-db/blob/main/crates/zbus/RUSTSEC-2026-0724.md). Following [the upstream fix](https://github.com/z-galaxy/zbus/pull/2251), `FieldCode` and `FieldsVisitor::visit_seq` consume unknown fields after deserializing their values, keeping code zero invalid. In `PrimaryHeader`, `deserialize_flags` ignores unknown flag bits and preserves known flags. Run `cargo test --manifest-path native/vendor/zbus/Cargo.toml --test header_compatibility` from the repository root. Remove the copy and its Cargo patch when the Linux accessibility stack no longer needs zbus 5.
-
 `gpui-fast/` holds GPUI crates from https://github.com/longbridge/gpui-fast at c606fa619ddeed9fb6b2635a9a3ecba31b70f99e (base zed-industries/gpui b0c463b31c2548c3387f92b499a9b180a73968be), the commit `native/Cargo.toml` depends on. `[patch."https://github.com/longbridge/gpui-fast"]` points every use of them, the port's and the other gpui-fast crates', at these copies (port/notes.md "GPUI on gpui-fast").
 
 - `gpui-fast/crates/gpui`, `gpui_platform_apple`, `gpui_platform_linux`, `gpui_platform_windows`: Apache-2.0 (`gpui-fast/LICENSE`, `gpui-fast/LICENSE-APACHE`, linked from each crate). gpui-fast renamed `gpui_apple`, `gpui_linux` and `gpui_windows` to these after f0a91cf, the commit vendored before.
