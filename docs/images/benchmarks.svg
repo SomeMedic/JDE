@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 196" width="836" height="196" role="img" aria-labelledby="title description">
+  <title id="title">Startup on Apple M3 Pro · JDE 0.1.0-beta.1 and VS Code 1.150.0</title>
+  <desc id="description">Four runs per editor. Medians for peak memory footprint and time to first window, each chart starting at zero.</desc>
+  <defs>
+    <linearGradient id="space" x2="1" y2="0.7"><stop stop-color="#0f182d"/><stop offset="1" stop-color="#20233d"/></linearGradient>
+    <linearGradient id="mint"><stop stop-color="#4fbaa9"/><stop offset="1" stop-color="#9bf4d8"/></linearGradient>
+    <linearGradient id="lavender"><stop stop-color="#8f83db"/><stop offset="1" stop-color="#cfbbff"/></linearGradient>
+  </defs>
+  <rect width="836" height="196" rx="20" fill="url(#space)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" fill="#eff4ff" font-size="17">
+    <g transform="translate(33 22)">
+      <g transform="translate(12 17)" color="#abc2ef" stroke-width="1.7" fill="none"><path d="M-8 -7H8V7H-8Z M-4 -3H4V3H-4Z M-12 -4H-8 M-12 3H-8 M8 -4H12 M8 3H12 M-4 -7V-11 M4 -7V-11 M-4 7V11 M4 7V11" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"/></g>
+      <text x="34" y="24" font-size="21" font-weight="650">Peak memory footprint</text>
+      <g transform="translate(0 48)">
+        <text y="15" font-weight="500" fill="#a0f4dc">JDE</text>
+        <text x="353" y="15" font-weight="600" text-anchor="end">478 <tspan fill="#bcc9e5" font-size="15" font-weight="400">MiB</tspan></text>
+        <rect y="27" width="353" height="10" rx="5" fill="#36415e"/>
+        <rect y="27" width="115.06" height="10" rx="5" fill="url(#mint)"/>
+      </g>
+      <g transform="translate(0 105)">
+        <text y="15" font-weight="500" fill="#ddcdff">VS Code</text>
+        <text x="353" y="15" font-weight="600" text-anchor="end">1,466.5 <tspan fill="#bcc9e5" font-size="15" font-weight="400">MiB</tspan></text>
+        <rect y="27" width="353" height="10" rx="5" fill="#36415e"/>
+        <rect y="27" width="353" height="10" rx="5" fill="url(#lavender)"/>
+      </g>
+    </g><path d="M418 29V167" stroke="#3b4461"/>
+    <g transform="translate(450 22)">
+      <g transform="translate(12 17)" color="#abc2ef" stroke-width="1.7" fill="none"><circle r="9" stroke="currentColor"/><path d="M0 -5V0L4 2" stroke="currentColor" stroke-linecap="round"/></g>
+      <text x="34" y="24" font-size="21" font-weight="650">Time to first window</text>
+      <g transform="translate(0 48)">
+        <text y="15" font-weight="500" fill="#a0f4dc">JDE</text>
+        <text x="353" y="15" font-weight="600" text-anchor="end">570 <tspan fill="#bcc9e5" font-size="15" font-weight="400">ms</tspan></text>
+        <rect y="27" width="353" height="10" rx="5" fill="#36415e"/>
+        <rect y="27" width="353" height="10" rx="5" fill="url(#mint)"/>
+      </g>
+      <g transform="translate(0 105)">
+        <text y="15" font-weight="500" fill="#ddcdff">VS Code</text>
+        <text x="353" y="15" font-weight="600" text-anchor="end">360 <tspan fill="#bcc9e5" font-size="15" font-weight="400">ms</tspan></text>
+        <rect y="27" width="353" height="10" rx="5" fill="#36415e"/>
+        <rect y="27" width="222.95" height="10" rx="5" fill="url(#lavender)"/>
+      </g>
+    </g>
+  </g>
+</svg>

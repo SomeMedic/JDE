@@ -179,7 +179,7 @@ Beta 2 was the first private beta distributed through GitHub Releases for Apple 
 
 Back up your `~/.jde` profile before replacing the app. See [installation and rollback for Beta 2](https://github.com/SomeMedic/JDE/blob/master/docs/JDE-beta.md#installing-beta-2).
 
-This build includes the JDE workbench, five themes, English and Russian interfaces, an integrated terminal, Git, debugging, extensions, and draft recovery. Some language features require separate SDKs. See the [Beta 2 benchmark results](https://github.com/SomeMedic/JDE/blob/master/README.md#whats-new-in-beta-2).
+This build includes the JDE workbench, five themes, English and Russian interfaces, an integrated terminal, Git, debugging, extensions, and draft recovery. Some language features require separate SDKs. See the [Beta 2 benchmark results](port/results/jde-macos/README.md#whats-new-in-beta-2).
 
 ### Changes since the local Beta 1 build
 
