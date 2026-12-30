@@ -1,6 +1,7 @@
 //! The SDK thread is the only caller of the broker. SSH and SFTP run separately
 //! so a transfer does not stop terminal output, resize events or cancellation.
 #![forbid(unsafe_code)]
+mod docker;
 mod files;
 mod transport;
 mod workspace;
@@ -34,6 +35,10 @@ fn template() -> String {
         .replace(
             "<!--BEACON-->",
             include_str!("../../../port/preview/icons/pebble/pioneer.svg"),
+        )
+        .replace(
+            "<!--BURAN-->",
+            include_str!("../../../port/preview/icons/pebble/buran.svg"),
         )
         .replace("<!--SPACE-->", include_str!("../ui/space.svg"))
         .replace("<!--ICONS-->", include_str!("../ui/icons.svg"))
@@ -77,6 +82,7 @@ struct Session {
     terminal: mpsc::Sender<Request>,
     files: mpsc::Sender<Request>,
     metrics: mpsc::Sender<Request>,
+    docker: docker::Share,
     worker: JoinHandle<()>,
     events: mpsc::Receiver<Value>,
 }
@@ -91,6 +97,7 @@ impl Session {
         let (terminal, mut input) = mpsc::channel::<Request>(64);
         let (files, mut ops) = mpsc::channel::<Request>(8);
         let (metrics, mut dashboard) = mpsc::channel::<Request>(1);
+        let (docker, remote) = docker::channel();
         let token = id.clone();
         let server_id = server.id.clone();
         let worker = runtime.spawn(async move {
@@ -155,6 +162,7 @@ impl Session {
                 _ = files_task => {},
                 _ = terminal_task => {},
                 _ = metrics_task => {},
+                _ = remote.run(&client, &output) => {},
             }
             drop(live);
             fs.close().await;
@@ -165,6 +173,7 @@ impl Session {
             terminal,
             files,
             metrics,
+            docker,
             events,
             worker,
         }
@@ -263,6 +272,14 @@ impl Running {
             "local_list" | "local_read" | "local_mkdir" | "local_cancel" | "local_write" => {
                 let op = &req.op[6..];
                 return ctx.project_io(op, req.args).map(Some);
+            }
+            "docker_share" | "docker_revoke" | "docker" => {
+                let session = self
+                    .current
+                    .as_mut()
+                    .filter(|s| args["session"] == s.token)
+                    .ok_or("ssh_disconnected")?;
+                return session.docker.dispatch(req);
             }
             _ => self
                 .current
@@ -389,6 +406,7 @@ mod tests {
         assert!(html.starts_with("<!DOCTYPE html><html><head><!--CSP-->"));
         assert_eq!(html.matches("</script>").count(), 1);
         assert!(html.contains("JDE_NONCE"));
+        assert!(html.contains("Buran · Shuttle"));
     }
     #[test]
     fn bounded_messages() {

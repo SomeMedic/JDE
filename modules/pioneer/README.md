@@ -21,6 +21,14 @@ Double-click a remote UTF-8 file up to 192 KiB to edit it. Save with **⌘S** or
 
 **Ports.** Define up to 16 local forwards. A listener binds to `127.0.0.1` on this Mac and reaches the destination from the remote host. Other local processes can use the listener. Turn off the toggle when finished. Saved definitions do not automatically open listeners on reconnect.
 
+## Module links in JDE Preview
+
+**Mission.** Choose **Link to Mission task** beside the server actions or in the connection menu. Pick the task in Mission. The link stores the server’s display name and opaque profile ID. Opening the link shows the server in Pioneer without connecting or replacing a draft.
+
+**Buran.** Connect to a server, choose **Docker in Buran** and review the endpoint before sharing. The remote account needs the Docker CLI and access to `/var/run/docker.sock`. Pioneer uses the existing SSH connection to list containers and read up to 100 lines of logs. Buran asks before starting, stopping, restarting, pausing or resuming a container. Logs may contain sensitive data. The list is limited to 512 containers and remote output to 160 KiB per command.
+
+Choose **Stop sharing with Buran** to revoke access. Closing either tab or disconnecting also ends sharing. A new SSH session needs fresh approval. Commands that have already reached the remote daemon may still finish. Refresh the list before repeating an interrupted action.
+
 ## Disconnect and recover
 
 Disconnecting ends terminals and forwarding. After an unexpected network failure, reconnect to the same saved host to resume an unsaved editor draft in the open tab. Terminal processes, open tunnels and partial transfers are not resumed. Closing the tab or quitting JDE discards in-memory drafts. An abrupt network loss can leave a hidden temporary file on the server.

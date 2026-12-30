@@ -45,14 +45,22 @@ def fixture(directory, echo_port):
     ).split()[1]
     home = directory / "scratch"
     home.mkdir(mode=0o700)
-    # Only the fixed metrics command, an empty interactive shell or the SFTP
-    # subsystem can be requested. Start them in a fresh, history-free HOME.
+    # Docker replies are fixed strings. Never run Docker or use a real socket.
+    cid = 'a' * 64
+    docker = 'docker --host unix:///var/run/docker.sock'
     (directory / "session").write_text(f"""set -eu
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export HOME={home} SHELL=/bin/sh HISTFILE=/dev/null
 cd "$HOME"
 case "${{SSH_ORIGINAL_COMMAND-}}" in
     '') exec /bin/sh -i ;;
+    '{docker} ps --all --no-trunc --format '*)
+        echo '["{cid}","api","fixture","running","Up 5 minutes"]' ;;
+    '{docker} logs --tail 100 {cid}')
+        echo 'hello'
+        echo 'warning' >&2 ;;
+    '{docker} pause {cid}') echo '{cid}' ;;
+    '{docker} restart {cid}') echo 'private error' >&2; exit 1 ;;
     'sh -s')
         # The signed test opens a terminal while a dashboard sample is blocked.
         n=0

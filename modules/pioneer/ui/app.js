@@ -7,6 +7,8 @@ const P = (() => {
   const t = (en,ru) => russian ? ru : en;
   const uid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), n=>n.toString(16).padStart(8,'0')).join('');
   const pending = new Map(), expanded = new Map();
+  const links = window.jdeLinks;
+  let sharing = null;
   let russian=false, native=false, servers=[], selected='', session='', mode='overview', revision=0, rows=[];
   let opening=false, stats={}, samples={}, noticeTimer, timer, pollPending=false, lost=false;
   const host = () => servers.find(s=>s.id===selected);
@@ -23,7 +25,8 @@ const P = (() => {
   }
   function icon(name) {
     const s=svg('svg',{class:'icon',width:18,height:18,'aria-hidden':'true'});
-    s.append(svg('use',{href:'#pi-'+name}));
+    if(name==='buran')s.append($('shuttle').content.cloneNode(true));
+    else s.append(svg('use',{href:'#pi-'+name}));
     return s;
   }
   function button(name,label,title,fn,kind='') {
@@ -49,6 +52,10 @@ const P = (() => {
       credentials_required:['Enter your credentials again.','Введите данные для входа заново.'],
       secure_store_unavailable:['Keychain is unavailable.','Связка ключей недоступна.'],
       ssh_disconnected:['SSH connection lost. Reconnect to continue.','Связь по SSH прервана. Подключитесь снова.'],
+      docker_expired:['Share the SSH connection again in Pioneer.','Заново откройте доступ к SSH-подключению в Pioneer.'],
+      docker_missing:['Install the Docker CLI on this server.','На сервере нужен Docker CLI.'],
+      docker_failed:['Check Docker on the remote server and access to its socket.','Проверьте Docker на сервере и права на его сокет.'],
+      docker_timeout:['The server did not respond in time. Refresh the list before trying again.','Сервер не ответил вовремя. Обновите список перед повтором.'],
       disconnect_first:['Disconnect before changing the server.','Сначала отключитесь от сервера.'],
       permission_denied:['Access denied. Check permissions.','Доступ запрещён. Проверьте права.'],
       forward_failed:['Could not start forwarding. Check the local port.','Не удалось настроить проброс. Проверьте локальный порт.'],
@@ -237,6 +244,7 @@ const P = (() => {
     const items=[choose('power',s.id===selected&&session?t('Disconnect','Отключиться'):t('Connect','Подключиться'),
       ()=>s.id===selected&&session?disconnect():select(s))];
     items.push(choose('settings',t('Server settings','Параметры сервера'),()=>configure(s)));
+    if(links)items.push(choose('link',t('Link to Mission task','Связать с задачей Mission'),()=>attachServer(s)));
     if(s.saved)items.push(choose('key',t('Forget credentials','Забыть данные для входа'),async()=>{
       if(!await confirm(t('Remove from Keychain?','Удалить из Связки ключей?'),s.user+'@'+s.host,t('Remove','Удалить'),true))return;
       servers=await call('forget',{id:s.id});tree();
@@ -258,13 +266,85 @@ const P = (() => {
     if(!await confirm(t('Disconnect from ','Отключиться от ')+host().name+'?',
       browserFiles.busy()?t('Transfers will stop and unsaved changes will be lost.','Передачи остановятся, несохранённые изменения будут потеряны.'):
       t('Terminals and tunnels for this connection will close.','Терминалы и туннели этого подключения закроются.'),t('Disconnect','Отключиться'),true))return false;
+    stopSharing(true);
     await call('logout');offline(false);return true;
   }
   function offline(unexpected){
+    stopSharing(true,false);
     for(const [id,req] of pending)if(req.token){pending.delete(id);req.reject(Error('ssh_disconnected'))}
     session='';lost=unexpected;stats={};samples={};remoteTerm.reset();
     if(unexpected)browserFiles.lost();else browserFiles.reset();
     tree();view('overview');
+  }
+  function attachServer(s){
+    links.send('mission','attach',{type:'server',id:s.id,label:s.name});
+  }
+  function stopSharing(notify,revoke=true){
+    const share=sharing;
+    if(!share)return;
+    sharing=null;
+    clearTimeout(share.timer);
+    if(revoke&&session===share.owner)call('docker_revoke',{grant:share.grant}).catch(error);
+    if(notify)links.send('buran','dockerClosed',{session:share.grant});
+    if(mode==='overview'&&revoke)view('overview');
+  }
+  async function shareDocker(){
+    if(!session||opening||dlg.open)return;
+    if(sharing){stopSharing(true);return}
+    const owner=session, server=host();
+    const detail=t(
+      'Buran can list containers, read logs and control containers on this server through the current SSH connection. Logs may contain secrets. Disconnect or stop sharing in Pioneer to end access.',
+      'Buran сможет просматривать контейнеры, читать журналы и управлять контейнерами на сервере через текущее SSH-подключение. Журналы могут содержать секреты. Чтобы закрыть доступ, отключитесь или остановите обмен в Pioneer.');
+    if(!await confirm(t('Open Docker in Buran?','Открыть Docker в Buran?'),
+      server.user+'@'+server.host+' · '+server.port+'\n'+detail,t('Allow for this session','Разрешить на этот сеанс')))return;
+    if(owner!==session||sharing)return;
+    // The SSH session ID is local to Pioneer. A separate random capability is
+    // revoked on either tab closing, on disconnect, or on explicit withdrawal.
+    const share={owner,grant:uid(),last:0};
+    sharing=share;
+    try {
+      await call('docker_share',{grant:share.grant});
+      if(sharing!==share||session!==owner)return;
+      share.timer=setTimeout(()=>{
+        if(sharing===share&&share.last===0){
+          stopSharing(true);
+          toast(t('Buran did not connect. Share again when it is ready.','Buran не подключился. Повторите после запуска модуля.'));
+        }
+      },30000);
+      links.send('buran','docker',{session:share.grant,name:server.name});
+      if(mode==='overview')view('overview');
+    }catch(err){
+      if(sharing===share)stopSharing(false);
+      throw err;
+    }
+  }
+  async function linked({source,type,data}){
+    if(source==='mission'&&type==='resource'&&data.type==='server'){
+      const target=servers.find(s=>s.id===data.id);
+      if(!target){toast(t('Server no longer saved in this profile.','В этом профиле нет такого сервера.'));return}
+      if(dlg.open||opening){error('session_busy');return}
+      // Reopening a task never logs in or displaces another server's draft.
+      if(target.id!==selected&&(session||browserFiles.busy()))return manage(target);
+      if(target.id!==selected)lost=false;
+      selected=target.id;
+      view('overview');
+      return;
+    }
+    if(source!=='buran')return;
+    const share=sharing;
+    if(!share||data.session!==share.grant||session!==share.owner)return;
+    if(type==='dockerClosed'){stopSharing(false);return}
+    if(type!=='dockerRequest'||!Number.isSafeInteger(data.id)||data.id<=share.last)return;
+    const {id,op,container}=data;
+    share.last=id;
+    clearTimeout(share.timer);
+    let response;
+    try {
+      const result=await call('docker',{grant:share.grant,id,op,container});
+      response={ok:true,...result};
+    }catch(err){response={ok:false,error:explain(err)}}
+    if(sharing===share&&session===share.owner)
+      links.send('buran','dockerResult',{...response,session:share.grant,id});
   }
   async function select(s){
     if(!s||opening||dlg.open)return;
@@ -457,6 +537,11 @@ const P = (() => {
       primary.disabled=opening;actions.append(primary);
       if(s)actions.append(button('settings',t('Settings','Параметры'),'',()=>manage(s),'outline'));
     }
+    if(links&&s&&!opening){
+      if(live)actions.append(button('buran',sharing?t('Stop sharing with Buran','Отключить Buran'):t('Docker in Buran','Docker в Buran'),
+        '',shareDocker,sharing?'active':'outline'));
+      actions.append(button('link','',t('Link to Mission task','Связать с задачей Mission'),()=>attachServer(s),'tool'));
+    }
     info.append(actions);hero.append(info);
     const content=el('div','dashboard',hero);
     if(live){
@@ -501,7 +586,9 @@ const P = (() => {
     switch(data.kind){
       case 'state':
         russian=data.locale==='ru';document.documentElement.lang=russian?'ru':'en';
-        native=data.pioneerNavigator===1;servers=data.servers;selected=servers[0]?.id||'';view('overview');break;
+        native=data.pioneerNavigator===1;servers=data.servers;selected=servers[0]?.id||'';view('overview');
+        links?.bind(api,event=>linked(event).catch(error));
+        break;
       case 'pioneer_navigation':return navigation(data);
       case 'response':{
         const item=pending.get(data.id);if(!item)return;

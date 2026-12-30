@@ -171,10 +171,17 @@
   const B={el,button,icon,call,act,state,t,toast,explain,confirm};
   const resources=window.BuranResources(B);
   const resourceModes=['images','networks','volumes','compose'];
+  const links=window.jdeLinks;
+  const remote=links&&BuranLinks.remoteSession((...args)=>links.send(...args),paintRemote);
   function navigator(){
+    if(remote?.state)return;
     const {rows,destinations:targets}=M.navigation(state,mode,project,selected,folded,t);
+    publishRows(rows,targets,connected?state.engine:null);
+  }
+  function publishRows(rows,targets,liveHost){
     destinations=targets;
-    const snapshot={rows,liveHost:connected?state.engine:null};
+    const snapshot={rows,liveHost};
+    if(remote?.state)snapshot.remoteDocker=true;
     const key=JSON.stringify([snapshot,targets]);
     if(!native||key===lastNav)return;
     lastNav=key;
@@ -199,6 +206,14 @@
   }
   function navigate(msg){
     if(msg.revision!==revision||document.querySelector('dialog[open]'))return;
+    if(remote?.state){
+      if(msg.tool==='context')return leaveRemote();
+      if(msg.tool)return msg.tool==='refresh'?remote.request('list'):
+        toast(t('Open local Docker to manage Compose projects.','Управление Compose доступно в локальном Docker.'));
+      const target=destinations[msg.row];
+      if(target?.id)return remote.request('logs',remote.state.containers.find(c=>c.id===target.id));
+      return remote.request('list');
+    }
     if(msg.tool==='context')return contexts();
     if(msg.tool==='settings')return settings();
     if(msg.tool==='refresh')return refresh(true);
@@ -278,6 +293,7 @@
     panel.append(controls);return panel;
   }
   async function refresh(force=false){
+    if(remote?.state)return;
     if(refreshing){if(force)await probe;else return;}
     if(!force&&(busy||queued||document.hidden||document.querySelector('dialog[open]')))return;
     const scope=state.engine;
@@ -323,7 +339,7 @@
     await probe;
   }
   async function sample(){
-    if(document.hidden||busy||queued||refreshing||!connected||document.querySelector('dialog[open]'))return;
+    if(remote?.state||document.hidden||busy||queued||refreshing||!connected||document.querySelector('dialog[open]'))return;
     const scope=state.engine;
     try{
       if(mode==='overview'){
@@ -352,12 +368,71 @@
       /nginx|caddy|web/.test(image)?['network','mint']:/api|rust/.test(image)?['settings','amber']:['cube','violet'];
     return el('span','glyph '+color,icon(symbol));
   }
+  function firstEndpoint(items){
+    let database;
+    for(const c of items)for(const p of c.ports){
+      const endpoint=BuranLinks.endpoint(c,p);
+      if(!endpoint)continue;
+      if(!endpoint.engine)return {c,p,endpoint};
+      database??={c,p,endpoint};
+    }
+    return database;
+  }
+  function portAction(c,p,endpoint){
+    const scope=state.engine;
+    async function open(driver){
+      if(remote.state||scope!==state.engine)return;
+      // Re-read port mappings after the click. An old action sheet must not
+      // open another service that just claimed the same published port.
+      const snapshot=await call('snapshot');
+      const match=snapshot.containers.find(item=>item.id===c.id);
+      const bound=match?.ports.find(item=>item.host===p.host&&item.target===p.target&&BuranLinks.endpoint(match,item));
+      if(scope!==state.engine||!bound||remote.state){
+        toast(t('Port mapping changed. Refresh the service.','Порт изменился. Обновите список сервисов.'));return;
+      }
+      if(driver)return links.send(...BuranLinks.connection(match,bound.host,driver));
+      links.send('horizon','open',{url:endpoint.url});
+    }
+    const title=endpoint.engine?BuranLinks.drivers[endpoint.engine]+' · '+
+      (BuranLinks.destination(endpoint.engine)==='hubble'?'Hubble':'Kepler'):
+      t('Open in Horizon','Открыть в Horizon');
+    return [endpoint.engine?'volume':'network',title+' · '+p.host,()=>open(endpoint.engine)];
+  }
+  function portOptions(c,p,endpoint){
+    const choices=[portAction(c,p,endpoint)];
+    if(endpoint.engine)choices.push(portAction(c,p,{...endpoint,engine:null}));
+    choices.push(['external',t('Open in System Browser','Открыть в системном браузере'),()=>call('open_port',{id:c.id,port:p.host})],
+      ['volume',t('Choose Database Type','Выбрать тип базы данных'),()=>
+        options(c.name+' · '+p.host,Object.keys(BuranLinks.drivers).map(engine=>portAction(c,p,{...endpoint,engine})))]);
+    options(c.name+' · '+p.host,choices);
+  }
+  async function openLinkedContainer(data){
+    if(remote.state||busy||document.querySelector('dialog[open],.pty'))throw Error('operation_in_progress');
+    const scope=state.engine;
+    if(data?.type!=='container'||!data.id.startsWith(scope+':')){
+      toast(t('Choose the original Docker engine before opening this link.',
+        'Сначала выберите исходный движок Docker для этой ссылки.'));return;
+    }
+    await refresh(true);
+    if(remote.state||busy||scope!==state.engine||document.querySelector('dialog[open],.pty'))return;
+    const c=state.containers.find(item=>scope+':'+item.id===data.id);
+    if(!c){
+      toast(t('Container unavailable on','Контейнер недоступен в')+' '+scope);return;
+    }
+    collapsed.delete(c.project);folded.delete(c.project);
+    go({id:c.id});
+    view.querySelector('.line.chosen')?.scrollIntoView({block:'nearest'});
+  }
   function ports(c){
     if(!c.ports.length)return muted('—');
     const list=el('div','ports');
     for(const p of c.ports){
       const label=p.host+':'+p.target.replace('/tcp','');
-      if(p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip))
+      const endpoint=links&&BuranLinks.endpoint(c,p);
+      if(endpoint)
+        list.append(button('',label,t('Open with','Открыть в')+' · '+(endpoint.engine?BuranLinks.drivers[endpoint.engine]:endpoint.url),
+          ()=>portOptions(c,p,endpoint),'port'));
+      else if(!links&&p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip))
         list.append(button('',label,'http://127.0.0.1:'+p.host,()=>call('open_port',{id:c.id,port:p.host}),'port'));
       else list.append(el('code','',label));
     }
@@ -402,6 +477,14 @@
     const choices=[['logs',t('Logs','Логи'),()=>selectContainer(c)],
       ['info',t('Inspect','Сведения'),()=>selectContainer(c,'inspect')],
       ['chart',t('Statistics','Статистика'),()=>selectContainer(c,'stats')]];
+    if(links){
+      choices.push(['link',t('Link to Mission Task','Связать с задачей Mission'),
+        ()=>links.send('mission','attach',BuranLinks.containerRef(c,state.engine))]);
+      for(const p of c.ports){
+        const endpoint=BuranLinks.endpoint(c,p);
+        if(endpoint)choices.push(portAction(c,p,endpoint));
+      }
+    }
     if(running(c))choices.push(['pause',commands.pause,()=>containerAction(c,'pause')],['refresh',commands.restart,()=>containerAction(c,'restart')]);
     choices.push(['edit',commands.rename,()=>containerAction(c,'rename')]);
     if(!running(c)&&c.state!=='paused')choices.push(['trash',commands.remove,()=>containerAction(c,'remove'),'red']);
@@ -472,8 +555,12 @@
       el('h1','',project||state.engine),el('div','bar dim',icon(project?'compose':'server'),file||'Docker Engine',' · ',
       t('Containers','Контейнеры')+' '+items.length,' · ',t('Volumes','Тома')+' '+new Set(items.flatMap(c=>c.volumes)).size));
     const controls=el('div','bar hero-actions');
-    const first=live.find(c=>c.ports.some(p=>p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip)));
-    if(first){
+    const target=links&&firstEndpoint(live);
+    const first=target?.c||(!links&&live.find(c=>c.ports.some(p=>p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip))));
+    if(target){
+      const [symbol,label,open]=portAction(first,target.p,target.endpoint);
+      controls.append(action(symbol,label,open,'primary'));
+    }else if(first){
       const port=first.ports.find(p=>p.target.endsWith('/tcp')&&['127.0.0.1','0.0.0.0','::'].includes(p.ip)).host;
       controls.append(button('external',t('Open in Browser','Открыть в браузере'),'http://127.0.0.1:'+port,()=>call('open_port',{id:first.id,port}),'primary'));
     }
@@ -634,7 +721,7 @@
     };
     async function load(initial){
       if(!live||inFlight)return;
-      if(initial||follow&&!document.hidden&&!queued&&!busy){
+      if(initial||follow&&!remote?.state&&!document.hidden&&!queued&&!busy){
         inFlight=true;
         try{
           const result=await call('logs',{id:c.id,tail:500});
@@ -779,6 +866,95 @@
     else if(mode==='builds')builds();
     else dispatcher();
   }
+  async function receiveLink({source,type,data}){
+    if(source==='mission'&&type==='resource')return openLinkedContainer(data);
+    if(source!=='pioneer')return;
+    if(type==='docker'&&!remote.state&&(busy||document.querySelector('dialog[open],.pty'))){
+      links.send('pioneer','dockerClosed',{session:data.session});
+      toast(t('Finish the current operation or close the terminal, then share Docker again in Pioneer.',
+        'Завершите действие или закройте терминал и снова откройте Docker из Pioneer.'));
+      return;
+    }
+    remote.receive(type,data);
+  }
+  async function leaveRemote(){
+    const owner=remote.state;
+    if(!owner)return;
+    if(owner.session&&!await confirm(t('End Remote Access?','Завершить удалённый доступ?'),
+      owner.name+'\n'+t('Containers and SSH stay connected. To manage them again, open Docker from Pioneer.',
+        'Контейнеры и SSH продолжат работать. Для повторного доступа откройте Docker из Pioneer.'),
+      t('End Access','Завершить доступ')))return;
+    if(owner===remote.state)remote.close(null);
+  }
+  async function remoteAction(c,op){
+    const owner=remote.state,label=verbs()[op];
+    if(!owner?.containers.includes(c)||remote.busy)return;
+    const accepted=await confirm(label+' '+c.name+'?',t('Remote Docker','Удалённый Docker')+' · '+owner.name+
+      '\n'+c.image+' · '+c.id.slice(0,12),label,op==='stop'||op==='restart');
+    if(accepted&&owner===remote.state)remote.request(op,c);
+  }
+  function paintRemote(){
+    const owner=remote.state;
+    let panel=$('remote');
+    tabs.hidden=view.hidden=!!owner;
+    if(!owner){
+      panel?.remove();navigator();refresh().catch(fail);return;
+    }
+    if(!panel){
+      panel=el('section','remote');panel.id='remote';view.after(panel);
+    }
+    if(owner.closed)document.querySelector('dialog[open]')?.close();
+    const {name:server,containers}=owner,ssh='SSH · '+server;
+    const rows=[{kind:'container',label:t('Remote Containers','Удалённые контейнеры'),level:0,count:containers.length,selected:!owner.selected}];
+    const targets=[{}];
+    for(const c of containers.slice(0,535)){
+      rows.push({kind:'container',label:c.name.slice(0,160),level:1,live:running(c),selected:c.id===owner.selected});
+      targets.push({id:c.id});
+    }
+    publishRows(rows,targets,ssh.slice(0,60));
+    const exit=action('laptop',t('Local Docker','Локальный Docker'),leaveRemote,'outline');
+    const title=el('span','bar mint',icon('server'),el('strong','truncate',ssh));
+    const reload=tool('refresh',t('Refresh','Обновить'),()=>remote.request('list'));
+    reload.disabled=remote.busy;
+    const top=el('div','bar remote-bar',title,spacer(),owner.closed?null:reload,exit);
+    const scroll=panel.querySelector('.desk')?.scrollTop||0;
+    panel.replaceChildren(top);
+    panel.setAttribute('aria-busy',String(remote.busy));
+    if(owner.closed){
+      panel.append(el('div','empty',icon('lock'),el('h2','',owner.closed==='timeout'?
+        t('Request Timed Out','Время ожидания истекло'):t('Remote Access Ended','Удалённый доступ завершён')),
+        t('Reopen Docker in Pioneer to check the remote state.','Чтобы проверить состояние сервера, снова откройте Docker из Pioneer.')));
+      return;
+    }
+    const list=el('div','desk remote-list');
+    panel.append(heading(t('Remote Containers','Удалённые контейнеры'),badge(containers.length),spacer(),muted('Pioneer')),list);
+    if(owner.error)list.append(el('p','copy red',explain(owner.error)));
+    else if(!containers.length)list.append(el('div','empty',icon('cube'),remote.busy?
+      t('Waiting for Pioneer…','Ожидание Pioneer…'):t('No containers on this server','На сервере нет контейнеров')));
+    const labels=verbs();
+    for(const c of containers){
+      const tools=el('div','bar tools',tool('logs',t('Logs','Логи'),()=>remote.request('logs',c)));
+      for(const op of BuranLinks.commands(c)){
+        const key=({stop:'stop',restart:'refresh',pause:'pause'})[op]||'play';
+        tools.append(tool(key,labels[op],()=>remoteAction(c,op)));
+      }
+      const link=button('',c.name,c.name,()=>remote.request('logs',c),'name');
+      link.prepend(glyph(c));
+      for(const button of [link,...tools.children])button.disabled=remote.busy;
+      const state=status(c);state.title=c.status;
+      const image=el('code','dim truncate',c.image);image.title=c.image;
+      list.append(el('div','service'+(c.id===owner.selected?' active':''),link,state,image,tools));
+    }
+    list.scrollTop=scroll;
+    if(owner.logs!=null){
+      const c=containers.find(c=>c.id===owner.selected);
+      const output=el('pre','logs',owner.logs||t('No output yet','Вывода пока нет'));output.tabIndex=0;
+      panel.append(el('section','bottom',el('div','bar pane-tabs',icon('logs'),el('b','truncate',c.name),
+        muted(t('Logs','Логи')),spacer(),tool('refresh',t('Refresh Logs','Обновить логи'),()=>remote.request('logs',c)),
+        tool('x',t('Close','Закрыть'),()=>{owner.logs=null;owner.selected='';paintRemote();})),output));
+      output.scrollTop=output.scrollHeight;
+    }
+  }
   async function run(){
     render();await refresh(true);
     while(ready){
@@ -795,7 +971,9 @@
     if(msg?.kind==='state'&&!ready){
       ru=msg.locale==='ru';native=msg.buranNavigator===1;
       document.documentElement.lang=ru?'ru':'en';
-      prefs=msg.settings;state.engine=prefs.engine;ready=true;run().catch(fail);
+      prefs=msg.settings;state.engine=prefs.engine;ready=true;
+      links?.bind(host,event=>receiveLink(event).catch(fail));
+      run().catch(fail);
     }else if(msg?.kind==='buran_navigation'&&native)Promise.resolve().then(()=>navigate(msg)).catch(fail);
     else if(msg?.kind==='response'){
       const item=pending.get(msg.id);

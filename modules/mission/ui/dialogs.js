@@ -125,6 +125,52 @@ const MissionDialogs = (() => {
       '<p>'+t('Create a local branch at HEAD without switching. Undo only removes the link.','Ветка будет создана локально от HEAD без переключения. Отмена снимет только привязку к задаче.')+'</p>',
       t('Create and link','Создать и привязать'),data=>api.mutate('branch',{id:task.id,branch:data.branch.trim()}));
   }
+  function attach(api,link,active){
+    const {state,t}=api;
+    const live=state.tasks.filter(x=>!x.archived);
+    const selected=live.find(x=>x.id===active);
+    const name=link.source[0].toUpperCase()+link.source.slice(1);
+    const box=dialog(api,t('Link to a task','Связать с задачей'),
+      '<p class="resource-caption"><strong>'+esc(name)+'</strong> · '+esc(link.label)+'</p>'+
+      (live.length?field(t('Find a task','Найти задачу'),input('query','','type="search" autofocus autocomplete="off"')):'')+
+      field(t('Task','Задача'),'<select name="task" required></select>')+
+      field(t('New task title','Название новой задачи'),input('title',link.label,'maxlength="256"')),
+      t('Link','Связать'),async data=>{
+        const create=data.task==='new';
+        const task=state.tasks.find(x=>x.id===Number(data.task));
+        if(state!==api.state||(!create&&(!task||task.archived)))return t('Reopen the link after reloading the project.','Перечитайте проект и снова откройте ссылку.');
+        const patch=M.withLink(task,link);
+        const id=create?state.nextId:task.id;
+        if(patch&&!await api.mutate(create?'create':'update',create?{title:data.title.trim(),...patch}:{id,...patch}))return false;
+        api.open(id);
+        if(!patch)api.notify(t('Already linked','Эта связь уже есть'));
+        return true;
+      });
+    const {task,query,title}=box.querySelector('form').elements;
+    function select(){
+      title.required=task.value==='new';
+      title.disabled=!title.required;
+      title.parentElement.hidden=title.disabled;
+      if(title.required){title.focus();title.select();}
+    }
+    function search(){
+      const q=query?.value.toLowerCase().trim()||'';
+      const rows=[];
+      if(!q&&selected)rows.push(selected);
+      for(const row of live){
+        if(!q&&selected===row)continue;
+        if(!q||(api.id(row)+' '+row.title).toLowerCase().includes(q))rows.push(row);
+        if(rows.length>=100)break;
+      }
+      task.replaceChildren(...rows.map(x=>new Option(api.id(x)+' · '+x.title,String(x.id))));
+      if(live.length&&!rows.length)task.add(new Option(t('No matches','Совпадений нет'),''));
+      task.add(new Option(t('+ New task','+ Новая задача'),'new'));
+      select();
+    }
+    if(query)query.oninput=search;
+    task.onchange=select;
+    search();
+  }
   function transfer(api,restore){
     const {t,state}=api;
     const json=restore?'':JSON.stringify(state);
@@ -186,5 +232,5 @@ const MissionDialogs = (() => {
   function history(api,views){
     return dialog(api,api.t('Activity','История'),api.state.activity.map(views.activity).join('')||api.t('No activity yet','Изменений пока нет'),'',null,{open:(b,key)=>{b.close();api.open(Number(key));}});
   }
-  return {confirm,sprint,sprints,labels,bulk,branch,settings,transfer,history,library};
+  return {confirm,sprint,sprints,labels,bulk,branch,attach,settings,transfer,history,library};
 })();

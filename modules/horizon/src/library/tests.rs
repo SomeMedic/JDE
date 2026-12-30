@@ -13,6 +13,22 @@ fn initial_state_and_unicode_roundtrip() {
 }
 
 #[test]
+fn bookmark_references_are_optional_unique_and_survive_url_scrubbing() {
+    let mut value = initial();
+    value["bookmarks"] = json!([
+        {"url":"https://example.org/a?token=redacted", "title":"One", "ref":"b12-34-56-78"},
+        {"url":"https://example.org/b", "title":"Two"}
+    ]);
+    let saved = checked(snapshot(&value)).unwrap();
+    assert_eq!(saved["bookmarks"][0]["ref"], "b12-34-56-78");
+    assert_eq!(saved["bookmarks"][0]["url"], "https://example.org/a");
+    for bad in ["b12-34-56-78", "", "a", "bhello", "b1-2-3-4-5"] {
+        value["bookmarks"][1]["ref"] = json!(bad);
+        assert!(checked(value.clone()).is_err());
+    }
+}
+
+#[test]
 fn rejects_unknown_data_and_tabs_without_a_unique_active_id() {
     let mut v = initial();
     v["tabs"][0]["html"] = json!("unsupported");

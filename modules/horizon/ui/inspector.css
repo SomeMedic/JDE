@@ -58,6 +58,7 @@
 #dock .hi-detail .hi-caption{padding:0 8px}
 #dock .hi-edit{flex-wrap:wrap;gap:9px}
 #dock .hi-edit .hi-input{max-width:220px;min-width:110px;font-family:var(--mono)}
+#dock .hi-detail select.hi-input{color:inherit;min-width:96px;height:32px}
 #dock .hi-color{height:27px;width:32px;border-radius:6px;cursor:pointer}
 #dock .hi-apply{background:var(--active);color:var(--mint);padding:6px 12px}
 @container (max-width:865px){

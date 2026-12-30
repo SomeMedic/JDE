@@ -186,6 +186,10 @@ code,.json{font-family:var(--mono)}
 .sheet header,.record{justify-content:space-between}
 .sheet section,.field{display:flex;flex-direction:column;gap:14px}
 .sheet p{color:var(--muted)}
+.sheet .resource-caption{overflow-wrap:anywhere}
+.sheet .resource-caption strong{color:var(--mint)}
+.sheet .field[hidden]{display:none}
+.sheet .field select{min-width:0;max-width:100%;text-overflow:ellipsis}
 .sheet .field{gap:6px;flex:1}
 .sheet .field>span{font-size:.94em;color:var(--muted)}
 .sheet footer{justify-content:end}

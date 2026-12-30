@@ -298,6 +298,45 @@ function initialize(message) {
     page = 'welcome';
     filter = { search: '', environment: '', method: '', days: 0 };
     render();
+    if (revision === 1) window.jdeLinks?.bind(bridge, receiveLink);
+}
+
+function receiveLink({source, type, data}) {
+    if (dialog.open) return notify(t('Закройте диалог и повторите переход.', 'Close the dialog and try the link again.'));
+    if (source === 'horizon' && type === 'request') {
+        let target;
+        try { target = new URL(data?.url); } catch { return; }
+        if (!commands.includes(data.method) || !/^https?:$/.test(target.protocol) ||
+            target.username || target.password || target.href.length > 4096) return;
+        // Never inherit a collection's authentication, scripts or cookie jar.
+        const draft = request('http', target.origin + target.pathname, 'Horizon · ' + target.hostname);
+        draft.method = data.method;
+        draft.auth = {type:'none'};
+        draft.options.useCookies = false;
+        openRequest(draft, null, true);
+        notify(t('Черновик из Horizon. Проверьте запрос перед отправкой.', 'Horizon draft. Review the request before sending.'));
+    } else if (source === 'mission' && type === 'resource' && data?.type === 'request') {
+        const c = state.collections.find(c => c.requests.some(r => requestRef(c,r) === data.id));
+        if (!c || !data.id) return notify(t('Сохранённый запрос недоступен.', 'Saved request no longer available.'));
+        openRequest(c.requests.find(r => requestRef(c,r) === data.id), c);
+    }
+}
+
+function requestRef(c,r) {
+    // Both IDs are generated locally, independently of any imported source IDs.
+    const valid = id => /^\d{1,10}(?:-\d{1,10}){3}$/.test(id);
+    return valid(c.id) && valid(r.id) ? c.id + '/' + r.id : '';
+}
+
+function linkRequest(c,r) {
+    const saved = c?.requests.find(item => item.id === r.id);
+    const id = saved && requestRef(c,saved);
+    if (!id) return notify(t('Сначала сохраните запрос в коллекцию.', 'Save the request to a collection first.'));
+    // A request name can default to a URL, including its parameters.
+    const name = text(saved.name).trim();
+    const label = name && !protectedText.test(name) && !/[?&#=]|:\/\/|[\p{Cc}]/u.test(name) && size(name) <= 180
+        ? name : protocols[saved.protocol] || 'Voyager';
+    window.jdeLinks.send('mission','attach',{type:'request',id,label});
 }
 
 function mascot(time) {
@@ -769,6 +808,7 @@ function editor() {
     const trail = c ? [icon('layers'),button(c.name,() => navigate('collection',c),'bare truncate'),
         r.folder && span('truncate','›  ' + r.folder),span('truncate','›  ' + nameOf(r))] : [labelled(button(icon('orbit',22),() => navigate('welcome'),'brand'),'Voyager'),span('truncate',r.name || nameOf(r))];
     const more = anchor => popup(anchor,
+        ...(window.jdeLinks ? [choice(t('Связать с задачей Mission','Link to Mission task'), () => linkRequest(c,r),false,'layers')] : []),
         choice(t('Дублировать','Duplicate'), () => openRequest(r,c,true),false,'copy'),
         choice(t('Экспорт','Export'), () => exportDialog(c || {...library(nameOf(r)), requests:[r]}),false,'export'),
         choice(t('Изменить разделение','Toggle Split'), () => { d.split = !d.split; render(); },false,'split-horizontal'),

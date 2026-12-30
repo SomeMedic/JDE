@@ -77,6 +77,23 @@ The Rust module stores a revisioned library through the workspace broker. WebKit
 
 Only a built-in module matching the pinned publisher can use the native browser integration. See [WebKit guest views](webviews.md#horizon-guest-views) and the [package and install checks](../modules/horizon/VERIFICATION.md).
 
+## Work across modules in macOS Preview
+
+These shortcuts require the Preview build and matching versions of the optional tools in the same profile. Install and enable each tool in Panorama. Start in a trusted project. Opening a link focuses the destination tab or starts the installed module. It never grants access or installs another tool.
+
+| Start here | What happens next |
+| --- | --- |
+| Mission → task → Create branch | Review or edit the proposed branch in Apollo. Confirm creation in the project repository. Mission then offers to link the branch to the original task. |
+| Buran → running container → published TCP port | Pick Kepler for PostgreSQL, MySQL, MariaDB, SQL Server or Oracle. Pick Hubble for MongoDB or Redis. Review the connection draft with the host port, enter credentials in the destination and connect when ready. |
+| Buran → published web port → Horizon | Open the service on the local loopback address. Only ports bound to IPv4 loopback or all IPv4 interfaces are offered. |
+| Horizon → Inspector → Network → request → Voyager | Check the HTTP method and open an editable draft. The inspector sees resource timings, so the method starts at GET. The draft uses the origin and path. Query strings, fragments, credentials, headers, cookies and bodies stay out of the transfer. Nothing is sent until you choose Send. |
+| Pioneer → connected server → Docker in Buran | Approve sharing for this SSH session. Inspect containers, read recent logs and confirm start, stop, restart, pause or resume operations. The remote host needs the Docker CLI and access to the default Unix socket. Close either module, disconnect or revoke sharing to end access. |
+| Any other tool → Link to Mission task | Choose a task in Mission. Reopen or unlink the resource from its details. Unlinking preserves the original resource. |
+
+Task links cover Apollo branches and commits, Voyager saved requests, Kepler and Hubble connections, Hubble saved queries, Pioneer servers, Buran local containers, Horizon bookmarks and Cassini document pages. They store a resource reference and a display label. Use names appropriate for the task board. Reopening a saved resource does not run queries, submit requests, sign in to a server or change branches. If a resource has been removed or replaced, unlink it and attach the current one.
+
+The workbench checks the publisher and both module sessions, restricts each direction to specific data and expires a pending launch after 30 seconds. The SSH session and keys stay in Pioneer. The bridge in `native/crates/app/src/workbench/jde_modules/links/mod.rs` (`Workbench::route_link`) is limited to these built-in panels. Third-party commands continue to use the SDK permission checks described below.
+
 ## Browse modules in Panorama
 
 Click **Modules** in the activity bar or focus its icon and press Enter. The catalog opens in a single editor tab. Click the icon again to return to the same tab. Right-click the icon for the compact menu, including other modules installed in the current profile.

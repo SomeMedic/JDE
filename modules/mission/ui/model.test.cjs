@@ -13,6 +13,22 @@ const state={prefix:'JDE',sprints:[sprint],activeSprint:1,labels:[{id:2,name:'С
   task(3,{blockedBy:[2],due:date(-1),priority:4}),task(4,{status:'canceled'}),task(5,{archived:true}),
   task(6,{due:date(1),sprint:0,favorite:true})],activity:[]};
 const idx=M.index(state,now);
+test('references use stable identities and preserve existing Git links and task data',()=>{
+  const first={source:'voyager',type:'request',id:'r-2',label:'Get product'};
+  const next={...first,source:'kepler',type:'connection',label:'Read replica'};
+  const original=task(5,{resources:[first],branch:'main',commits:['bbadcafe']});
+  assert.equal(M.withLink(original,{...first,label:'New title'}),null);
+  assert.deepEqual(M.withLink(original,next),{resources:[first,next]});
+  assert.deepEqual(original.resources,[first]);
+  assert.equal(M.withLink(original,{source:'apollo',type:'commit',id:'BBADCAFE'}),null);
+  assert.deepEqual(M.withLink(original,{source:'apollo',type:'commit',id:'ABCDEF1'}),{commits:['bbadcafe','abcdef1']});
+  const branch={source:'apollo',type:'branch',id:'task/my-2',label:'task/my-2'};
+  assert.deepEqual(M.withLink(original,branch),{resources:[first,branch]});
+  assert.deepEqual(M.withLink(null,branch),{branch:branch.id});
+  assert.deepEqual(M.withLink(null,first),{resources:[first]});
+  const s={...state,tasks:[task(8,{resources:[first]})]};
+  assert.equal(M.filter(M.index(s,now),s,'all',{query:'voyager product',priority:''})[0].id,8);
+});
 test('local dates, overdue tasks, favorites, blockers and backlog',()=>{
   assert.equal(date(1),'2028-03-01');
   assert.deepEqual(idx.get('today').map(x=>x.id),[2,3]);

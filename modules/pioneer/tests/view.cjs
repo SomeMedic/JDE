@@ -8,12 +8,13 @@ const script=bundle(['vendor/xterm.js','model.js','app.js','terminal.js','files.
 const css=bundle(['../../strata/ui/fonts.css','vendor/xterm.css','style.css','terminal.css','files.css']);
 let html=read('index.html');
 for(const [name,replacement] of Object.entries({
-  STYLE:css,ICONS:read('icons.svg'),SPACE:read('space.svg'),BEACON:read('../../../port/preview/icons/pebble/pioneer.svg'),SCRIPT:script
+  STYLE:css,ICONS:read('icons.svg'),SPACE:read('space.svg'),BEACON:read('../../../port/preview/icons/pebble/pioneer.svg'),
+  BURAN:read('../../../port/preview/icons/pebble/buran.svg'),SCRIPT:script
 }))html=html.replace('<!--'+name+'-->',()=>replacement);
 console.log('Template bytes',Buffer.byteLength(html));
 assert(Buffer.byteLength(html)<800*1024);
 html=html.replace('<!--CSP-->',fs.readFileSync(path.join(root,'native/crates/app/src/workbench/jde_modules/panel_csp.html'),'utf8'));
-function bridge({locale,native}){
+function bridge({locale,native,links}){
   const emit=data=>window.dispatchEvent(new MessageEvent('message',{data}));
   const servers=['atlas-dev','atlas-stage','cache-dev','atlas-web','atlas-db'].map((name,i)=>({
     id:name,name,group:i<3?'Development':'Production',protected:i>2,platform:'server',host:name,user:'dev',port:22,
@@ -21,6 +22,14 @@ function bridge({locale,native}){
     favorites:[],saved:true,forwards:[{name:'Atlas API',host:'localhost',port:8080,localPort:8080,id:'one'}]
   }));
   let session, sample=0;
+  if(links){
+    window.sent=[];
+    window.commands=[];
+    window.jdeLinks={
+      bind:(_,fn)=>window.deliver=fn,
+      send:(target,type,data)=>window.sent.push({target,type,data})
+    };
+  }
   const entries=['config','migrations','public','src','tests','Cargo.lock','Cargo.toml','Dockerfile','README.md'].map((name,i)=>({name,dir:i<5,mtime:1688502000,size:400+i}));
   window.acquireVsCodeApi=()=>({postMessage:({id,action,operation,args,rows,revision})=>{
     if(action==='ready')return emit({kind:'state',servers,locale,pioneerNavigator:native?1:0});
@@ -28,6 +37,10 @@ function bridge({locale,native}){
     let result=null;
     switch(operation){
       case 'login': session=id;result={session};break;
+      case 'docker_share':case 'docker_revoke':case 'docker':
+        window.commands.push({operation,args});
+        if(operation==='docker')result={containers:[]};
+        break;
       case 'remote_stats': {
         const n=sample++;
         const memoryUsed=3435973836+Math.round(Math.sin(n/2)*360000000);
@@ -117,14 +130,52 @@ function checkWebKit() {
         if(out)await page.screenshot({path:path.join(out,locale+'-'+name+'.png')});
         assert.deepEqual(clip,[],name);
       };
-      await page.evaluate(bridge,{locale,native:true});
+      await page.evaluate(bridge,{locale,native:true,links:true});
       await page.setContent(html);
       await page.waitForSelector('.hero');
       await page.locator('nav button[title="'+(ru?'Новое подключение':'New connection')+'"]').click();
       await capture('new');
       await page.keyboard.press('Escape');
+      await page.locator('.hero button[title*="Mission"]').click();
+      assert.deepEqual(await page.evaluate(()=>window.sent.pop()),{
+        target:'mission',type:'attach',data:{type:'server',id:'atlas-dev',label:'atlas-dev'}
+      });
+      await page.evaluate(()=>window.deliver({source:'mission',type:'resource',data:{type:'server',id:'atlas-stage'}}));
+      assert.equal(await page.locator('.hero h1').textContent(),'atlas-stage');
+      assert.equal(await page.locator('.metrics').count(),0);
+      await page.evaluate(()=>window.deliver({source:'mission',type:'resource',data:{type:'server',id:'atlas-dev'}}));
       await page.locator('.hero .primary').click();
       await page.waitForSelector('.metrics');
+      const share=page.locator('.hero button',{hasText:'Buran'});
+      assert.equal(await share.locator('svg title').textContent(),'Buran · Shuttle');
+      await share.click();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(()=>window.commands.length),0);
+      await share.click();
+      await page.locator('#dialog button.primary').click();
+      await page.waitForFunction(()=>window.sent.length===1);
+      await page.evaluate(async()=>{
+        const {session}=window.sent[0].data;
+        const dispatch=(source,token)=>window.deliver({source,type:'dockerRequest',data:{session:token,id:1,op:'list',container:''}});
+        await dispatch('mission',session);
+        await dispatch('buran','stale');
+        await dispatch('buran',session);
+        await dispatch('buran',session);
+        await window.deliver({source:'buran',type:'dockerClosed',data:{session}});
+        await dispatch('buran',session);
+      });
+      const {sent,commands}=await page.evaluate(()=>({sent:window.sent,commands:window.commands}));
+      const grant=sent[0].data.session;
+      assert.deepEqual(sent[0],{target:'buran',type:'docker',data:{name:'atlas-dev',session:grant}});
+      assert.match(grant,/^[a-f0-9]{32}$/);
+      assert.notEqual(grant,commands[0].args.session);
+      assert.deepEqual(commands.map(call=>call.operation),['docker_share','docker','docker_revoke']);
+      assert.deepEqual(sent[1],{target:'buran',type:'dockerResult',data:{session:grant,id:1,ok:true,containers:[]}});
+      assert.equal(sent.length,2);
+      await share.click();
+      await page.locator('#dialog button.primary').click();
+      await page.waitForFunction(()=>window.sent.length===3);
+      assert.notEqual(await page.evaluate(()=>window.sent[2].data.session),grant);
       for(let i=0;i<29;i++)await page.evaluate(()=>window.refresh());
       await page.waitForFunction(()=>document.querySelector('#metric-cpu svg:not(.icon) path')?.getAttribute('d').split('L').length>=30);
       await capture('overview');
@@ -144,6 +195,8 @@ function checkWebKit() {
       await capture('conflict');
       await page.evaluate(()=>window.interrupt());
       await page.waitForSelector('.hero .primary');
+      await page.waitForFunction(()=>window.sent.at(-1)?.type==='dockerClosed');
+      assert.equal(await page.evaluate(()=>window.sent.at(-1).data.session===window.sent[2].data.session),true);
       await page.locator('.hero .outline').click();
       await page.locator('.options button').nth(1).click();
       await page.waitForSelector('output#notice:not([hidden])');

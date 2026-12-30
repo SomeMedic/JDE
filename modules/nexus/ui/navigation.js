@@ -3,6 +3,24 @@
 (() => {
   'use strict';
   const pageSize=120;
+  function containerDraft(data){
+    const {host,port,engine,name}=data||{};
+    if(!['mongodb','redis'].includes(engine)||host!=='127.0.0.1'||!Number.isInteger(port)||port<1||port>65535)return null;
+    const title=typeof name==='string'&&/^[\w.-]{1,192}$/.test(name)?name:'Buran · '+port;
+    return {engine:engine==='redis'?'redis':'mongo',host,port,name:title,database:engine==='redis'?'0':'',readOnly:true};
+  }
+  function displayLabel(product,name){
+    return typeof name==='string'&&/^[\p{L}\p{N} ._·-]{1,54}$/u.test(name)?product+' · '+name:product;
+  }
+  function connectionLink(cfg){
+    if(typeof cfg?.id!=='string'||!/^[\w.-]{1,56}$/.test(cfg.id))return null;
+    return {type:'connection',id:cfg.id,label:displayLabel(cfg.engine==='mongo'?'MongoDB':'Redis',cfg.name)};
+  }
+  // Only saved queries have links. History names may contain the query text.
+  function queryLink(entry){
+    if(!Number.isSafeInteger(entry?.at)||entry.at<=0)return null;
+    return {type:'query',id:String(entry.at),label:displayLabel('MongoDB',entry.name)};
+  }
   // Resolve selection changes on navigation, never on ordinary redraws. A
   // user paging through another branch must be free to leave the selection.
   function reveal(state,collapsed,pages){
@@ -76,7 +94,7 @@
       rows:rows.map(({run,menu,label,...display})=>({...display,label:line(label)})),
       engine:active?.engine||null,version:active?line(String(state.version)):'',readOnly:!!active?.readOnly};
   }
-  const api={build,snapshot,reveal};
+  const api={build,snapshot,reveal,containerDraft,connectionLink,queryLink};
   if(typeof module==='object'&&module.exports)module.exports=api;
   else window.NexusNavigation=api;
 })();

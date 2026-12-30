@@ -39,6 +39,7 @@ const TASK_FIELDS: &[&str] = &[
     "files",
     "branch",
     "commits",
+    "resources",
     "blockedBy",
     "related",
     "estimate",

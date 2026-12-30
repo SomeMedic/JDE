@@ -228,7 +228,7 @@
     }
   }
 
-  async function open(path){
+  async function open(path,linkedPage){
     leave();$('home').hidden=true;
     const token=epoch;
     $('busy').textContent=t('Opening ','Открываем ')+nameOf(path);$('busy').hidden=false;
@@ -246,6 +246,10 @@
       folder=parent(path);
       doc=Object.assign(file,{cache:new Map(),pending:new Map(),thumbs:new Map(),texts:new Map()});
       pos=Reader.position(file.position,file.pages);
+      if(linkedPage){
+        // A saved search would otherwise jump back to its last match.
+        Object.assign(pos,{page:clamp(linkedPage,1,file.pages),offset:0,section:'pages',query:'',hit:0});
+      }
       batch=pos.section==='pages'?Math.floor((pos.page-1)/stride):0;
       $('reader').hidden=false;$('busy').hidden=true;
       $('query').value=pos.query;
@@ -615,6 +619,14 @@
         $('query').value='';pos.query='';clearTimeout(searchTimer);choose('pages');search();$('viewport').focus();break;
       case 'nextHit':case 'prevHit':jumpHit(pos.hit+(k==='nextHit'?1:-1));break;
       case 'more':menu(target,[
+        ...(window.jdeLinks?[[t('Link page to Mission task','Связать страницу с задачей Mission'),()=>{
+          const id=pos.page+':'+doc.path;
+          if(new TextEncoder().encode(id).length>2048){
+            notify(t('The document path is too long to link.','Путь к документу слишком длинный для ссылки.'));return;
+          }
+          const name=Array.from(label(nameOf(doc.path))).slice(0,55).join('');
+          window.jdeLinks.send('mission','attach',{type:'document',id,label:name+t(' · p. ',' · стр. ')+pos.page});
+        }]]:[]),
         [t('Reload document','Перечитать с диска'),()=>open(doc.path)],
         [t('First page','Первая страница'),()=>go(1)],
         [t('Last page','Последняя страница'),()=>go(doc.pages)],
@@ -644,6 +656,11 @@
     for(const input of [$('filter'),$('query')])input.setAttribute('aria-label',input.placeholder);
     if(message.error){error(new Error(message.error));return;}
     ready=true;
+    window.jdeLinks?.bind(api,({source,type,data})=>{
+      if(source!=='mission'||type!=='resource'||data?.type!=='document')return;
+      const ref=/^([1-9][0-9]{0,9}):(.+)$/u.exec(data.id);
+      if(ref&&!ref[2].split('/').some(s=>!s||s==='.'||s==='..'))open(ref[2],Number(ref[1]));
+    });
     const path=queuedPath||message.initial||recent[0]?.path;
     if(path)open(path);else showFiles();
   }

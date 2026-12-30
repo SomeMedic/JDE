@@ -23,6 +23,13 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.addInitScript(() => {
             // Fixture RPC is test-only. Production does not invent Git state.
             window.fixture = { messages: [], active: 0, concurrent: false, saved: null, staged: true, failCommit: true, globalStaged: 20000, globalConflicts: 0, allUnstaged: false };
+            window.jdeLinks = {
+                bind(host, receive) {
+                    if (!host.postMessage || window.fixture.receive) throw Error('Invalid link binding');
+                    window.fixture.receive = receive;
+                },
+                send(target, type, data) { window.fixture.link = { target, type, data }; }
+            };
             const imageBytes = Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII='), char => char.charCodeAt(0));
             const createUrl = URL.createObjectURL, revokeUrl = URL.revokeObjectURL;
             const imageUrls = new Set(); window.fixture.imageUrls = imageUrls;
@@ -43,10 +50,12 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
                 if (op !== 'cancel') { window.fixture.active++; if (window.fixture.active > 1) window.fixture.concurrent = true; }
                 setTimeout(() => {
                     if (op !== 'cancel') window.fixture.active--;
-                    if (op === 'status') reply(message, state(args));
+                    if (op === 'status' && window.noGit) reply(message, null, 'git_not_repository');
+                    else if (op === 'status') reply(message, state(args));
                     else if (op === 'diff') reply(message, window.fixture.emptyDiff ? { patch: '' } : args.path.endsWith('.png') ? { binary: true } : { patch });
                     else if (op === 'image_blob') { const bytes = imageBytes.slice(args.offset, args.offset + 17); reply(message, { bytes, mime: 'image/png', identity: 'fixture-image-' + args.source, offset: args.offset, total: imageBytes.length, hasMore: args.offset + bytes.length < imageBytes.length }); }
                     else if (op === 'commit' && window.fixture.failCommit) reply(message, null, 'git_test_commit_rejected');
+                    else if (op === 'create_branch' && args.name === 'already-exists') reply(message, null, 'git_branch_exists');
                     else if (op === 'revert') {
                         window.dispatchEvent(new MessageEvent('message', { data: { kind: 'state', state: { ...state({}), files: [{ path: 'notes.md', indexStatus: '?', worktreeStatus: '?' }], total: 1, totalAll: 1, hasMore: false, stagedTotal: 0 } } }));
                         reply(message, null, 'git_worktree_not_clean');
@@ -65,6 +74,29 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.goto(pathToFileURL(path.join(temporary, 'index.html')).href);
         await page.waitForSelector('.code-row.changed');
         await page.evaluate(() => document.fonts.ready);
+        const proposal = { source: 'mission', type: 'branch', data: { task: 'ATL-142', branch: 'task/atl-142' } };
+        const receive = message => page.evaluate(message => window.fixture.receive(message), message);
+        const writes = () => page.evaluate(() => window.fixture.messages.filter(message => ['create_branch', 'switch_branch'].includes(message.operation)));
+        await receive(proposal);
+        assert.equal(await page.locator('#modal input').inputValue(), proposal.data.branch);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await writes(), []);
+        await receive(proposal);
+        const create = page.locator('#modal').getByRole('button', { name: 'Создать ветку', exact: true });
+        await page.fill('#modal input', 'bad..name');
+        await create.click();
+        assert.deepEqual(await writes(), []);
+        await page.fill('#modal input', 'already-exists');
+        await create.click();
+        await page.waitForFunction(() => document.querySelector('#modal .dialog-error')?.textContent);
+        assert.equal(await page.evaluate(() => window.fixture.link), undefined);
+        await page.fill('#modal input', 'fix/atl-142');
+        await create.click();
+        await page.waitForFunction(() => window.fixture.link);
+        assert.deepEqual((await writes()).map(x => x.args), [
+            { repo: '.', name: 'already-exists', start: 'HEAD' }, { repo: '.', name: 'fix/atl-142', start: 'HEAD' }
+        ]);
+        assert.deepEqual(await page.evaluate(() => window.fixture.link), { target: 'mission', type: 'branchCreated', data: { task: 'ATL-142', branch: 'fix/atl-142' } });
         assert.ok(await page.evaluate(() => document.fonts.size >= 3), 'bundled Halo fonts were not registered');
         assert.equal(await page.locator('.toolbar .relay-mark, .toolbar .repository-button, .toolbar .branch-button').count(), 0, 'module toolbar repeats JDE project chrome');
         assert.equal(await page.locator('.statusbar').count(), 0, 'idle module footer repeats native status');
@@ -73,6 +105,8 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         assert.ok(await page.locator('.tab').first().evaluate(node => getComputedStyle(node).fontFamily.includes('JDE Halo Sans') && getComputedStyle(node).fontSize === '14px'), 'tab does not use host UI font settings');
         const alternateRepository = { path: 'registered/another-project', name: 'Registered Project With a Long Distinct Name', branch: 'feature/' + 'long-operation-scope/'.repeat(12) };
         await page.evaluate(value => { window.fixture.repository = value; window.fixture.pushStatus(); }, alternateRepository);
+        await receive(proposal);
+        assert.equal(await page.locator('#modal[open]').count(), 0, 'Mission proposal targets the project root only');
         const scope = page.locator('.repository-context');
         assert.equal(await scope.count(), 1, 'toolbar does not show the active Apollo operation scope');
         assert.ok((await scope.innerText()).includes(alternateRepository.name), 'active repository is hidden behind native workspace chrome');
@@ -167,6 +201,19 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         assert.ok(await page.locator('.list-card').count() < 40);
         await page.getByRole('button', { name: 'Загрузить ещё', exact: true }).click(); await page.waitForTimeout(50);
         assert.equal(await page.getByRole('button', { name: 'Загрузить ещё', exact: true }).count(), 0);
+        await receive({ source: 'mission', type: 'resource', data: { type: 'branch', id: 'feature-123', label: 'feature-123' } });
+        await page.getByText('feature-123', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Действия ветки', exact: true }).click();
+        await page.getByRole('button', { name: 'Связать с задачей Mission', exact: true }).click();
+        assert.deepEqual(await page.evaluate(() => window.fixture.link), { target: 'mission', type: 'attach', data: { type: 'branch', id: 'feature-123', label: 'feature-123' } });
+        const linkedOid = 'b'.repeat(40);
+        await receive({ source: 'mission', type: 'resource', data: { type: 'commit', id: linkedOid, label: linkedOid } });
+        await page.getByText(linkedOid.slice(0,12), { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Действия коммита', exact: true }).click();
+        await page.getByRole('button', { name: 'Связать с задачей Mission', exact: true }).click();
+        assert.deepEqual(await page.evaluate(() => window.fixture.link), { target: 'mission', type: 'attach', data: { type: 'commit', id: linkedOid, label: 'Git · ' + linkedOid.slice(0,12) } });
+        assert.equal((await writes()).length, 2, 'following links must not change the working branch');
+        await page.getByRole('tab', { name: 'Ветки', exact: true }).click();
         await page.getByRole('tab', { name: 'История', exact: true }).click();
         await page.waitForSelector('.history-row');
         assert.deepEqual(await page.locator('.history-content').evaluate(node => [...node.children].map(child => child.dataset.pane)), ['detail', 'review'], 'History reverses the Changes topology');
@@ -279,6 +326,13 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
             await page.locator('#logo-review').evaluate(node => node.remove());
         }
         assert.equal(await page.evaluate(() => window.fixture.concurrent), false, 'parallel single-job bridge requests');
+        await page.addInitScript(() => { window.noGit = true; });
+        await page.reload();
+        await page.waitForFunction(() => !!window.fixture.receive);
+        await receive(proposal);
+        assert.match(await page.locator('#notice').innerText(), /репозиторием Git/);
+        assert.deepEqual(await writes(), []);
+        assert.equal(await page.locator('#modal[open]').count(), 0);
         assert.deepEqual(errors, [], 'browser runtime errors');
         assert.deepEqual(externalRequests, [], 'offline UI made an external network request');
         const unconnected = await browser.newPage(); await unconnected.goto(pathToFileURL(path.join(temporary, 'index.html')).href);

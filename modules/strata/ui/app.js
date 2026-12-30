@@ -48,6 +48,7 @@
   };
   const pending = new Map();
   let sequence = 0,
+    linksReady = false,
     persistTimer,
     noticeTimer,
     wizard = null,
@@ -55,6 +56,9 @@
     sql = '',
     priorFocus;
   const words = {
+    linkMission: ['Link a Connection to Mission', 'Связать подключение с задачей Mission'],
+    missingLink: ['This connection is no longer saved in Kepler.', 'Это подключение больше не сохранено в Kepler.'],
+    finishFirst: ['Close this dialog and open the link again.', 'Закройте это окно и откройте ссылку ещё раз.'],
     files: ['Files', 'Файлы'],
     databases: ['Databases', 'Базы данных'],
     connections: ['Connections', 'Подключения'],
@@ -720,6 +724,9 @@
       className: 'tab' + (S.view === key ? ' active' : ''),
       'data-view': key
     }));
+    if (window.jdeLinks && S.connections.length) {
+      tabs.append(el('span', {class:'spacer'}), iconButton('linkMission', linkConnection, 'link'));
+    }
     const toolbar = el('div', {
       class: 'context line',
       hidden: !S.connections.length
@@ -1963,6 +1970,50 @@
     }
     openModal(t('manageFiles'), body, [button('close', closeModal)]);
   }
+  function linkConnection() {
+    const list = el('div');
+    for (const config of S.connections) {
+      const link = M.connectionLink(config);
+      if (!link) continue;
+      const item = button('linkMission', () => {
+        closeModal();
+        window.jdeLinks.send('mission', 'attach', link);
+      }, {label:link.label, className:'tree-row connection'});
+      item.prepend(engineLogo(config.engine));
+      item.append(el('span', {class:'spacer'}), icon('link'));
+      list.append(item);
+    }
+    openModal(t('linkMission'), list, [button('cancel', closeModal)]);
+  }
+  function receiveLink({source, type, data}) {
+    if (modal.open) {
+      // Keep pending confirmations, including unsaved edits, intact.
+      let note = modal.querySelector('[data-link-notice]');
+      if (!note) {
+        note = el('p', {role:'status', class:'small', 'data-link-notice':true}, t('finishFirst'));
+        modal.querySelector('.modal-body')?.prepend(note);
+      }
+      note.scrollIntoView({block:'nearest'});
+      return;
+    }
+    if (S.busy) return notify(t('busy'), true);
+    if (source === 'buran' && type === 'connection') {
+      const draft = M.containerDraft(data);
+      if (!draft) return notify(t('invalid_connection'), true);
+      openWizard(draft);
+    } else if (source === 'mission' && type === 'resource' && data?.type === 'connection') {
+      const config = currentConnection(data.id);
+      if (!config) return notify(t('missingLink'), true);
+      // Resolving a reference must not even retrieve saved secrets.
+      const body = el('div', {class:'tree-row'}, engineLogo(config.engine),
+        el('span', {class:'grow'}, M.engine(config.engine).name, ' · ', config.name));
+      openModal(t('connection'), body, [
+        button('edit', () => { closeModal(); openWizard(config); }, {glyph:'gear'}),
+        S.connection?.id === config.id && S.connected ? button('close', closeModal) :
+          button('connect', () => { closeModal(); connect(config).catch(() => {}); }, {className:'primary'})
+      ]);
+    }
+  }
   function openWizard(source) {
     wizard = {
       step: source ? 1 : 0,
@@ -2372,6 +2423,10 @@
       sql = S.drafts.scratch || '';
       render();
       publishNavigator();
+      if (window.jdeLinks && !linksReady) {
+        linksReady = true;
+        window.jdeLinks.bind(host, receiveLink);
+      }
     } else if (data.kind === 'session') {
       const status = M.object(data.status), changed = S.connected !== !!status.connected;
       S.connected = !!status.connected;

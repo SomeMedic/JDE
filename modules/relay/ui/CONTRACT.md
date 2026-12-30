@@ -52,6 +52,12 @@ Durable drafts are debounced by 300 ms using `{action:"persist",state:{drafts,pr
 
 Rendered external data uses text nodes. Keyboard navigation includes tab arrows, virtual list arrows/home/end/page keys, space or enter line selection, Escape dialogs, and Cmd/Ctrl+Enter commit. Focus survives input rerenders and selected-line changes. Reduced motion removes transitions and blur. The toolbar wraps, small layouts retain staged/working selection and commit details, and long labels wrap inside their controls.
 
+## Mission links
+
+JDE Preview supplies an optional link bridge. Apollo binds it after loading the repository. Mission branch suggestions open an editable dialog for the root repository only. Confirmation runs the existing `create_branch` operation at HEAD without checkout. A successful response returns the task key and actual branch name to the original Mission session. Canceling the dialog or a failed Git operation sends nothing back.
+
+Branch and commit menus offer **Link to Mission Task** for the project root. Only the reference and a short label are sent. Opening a Mission reference filters the branch list or reads a commit by hash, including commits outside the loaded history page. Nested repositories are excluded because the Mission board tracks the project root.
+
 ## Verification
 
 Run `node --test modules/relay/ui/model.test.cjs` for pure model and real temporary Git-index tests, and `node --check modules/relay/ui/app.js`. `browser.smoke.cjs` is an optional real Chromium harness using a test-only bridge fixture; provide `RELAY_PLAYWRIGHT_PATH` and `RELAY_CHROMIUM`, and optionally `RELAY_SCREENSHOT_DIR`. It tests RU/EN, five themes, bundled fonts, draft retention after failure, serial RPC, untrusted filenames, partial-selection keyboard focus, 20,001 diff rows, chunked raster comparison and Blob cleanup, pagination past 3,000 commits, delayed-response isolation when leaving History, global staged/conflict counts outside the first file page, offline behavior without a host, and four viewport sizes. Its JSON explicitly identifies headless browser fixture measurements and does not claim native JDE frame rates or hosted-account validation.

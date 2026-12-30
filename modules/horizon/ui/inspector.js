@@ -66,6 +66,7 @@ globalThis.createInspector = function createInspector(options) {
     return b;
   }
   const tabs = {network:t('Network','Сеть'),console:t('Console','Консоль'),storage:t('Storage','Хранилище')};
+  const methods = ['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];
   const css = {
     'font-family':t('Font','Шрифт'),'font-size':t('Size','Размер'),
     'font-weight':t('Weight','Насыщенность'),'letter-spacing':t('Spacing','Интервал'),
@@ -205,6 +206,7 @@ globalThis.createInspector = function createInspector(options) {
         if (kind==='network') {
           const href = url(e.url);
           if (href) list.push({url:href,name:file(href),kind:clean(e.kind,24),status:num(e.status,599),
+            method:methods.includes(e.method)?e.method:'',
             bytes:num(e.bytes,1e12),start:num(e.start),duration:num(e.duration),protocol:clean(e.protocol,24)});
         } else {
           const level = ['debug','log','info','warn','error'].includes(e.level)?e.level:'log';
@@ -286,7 +288,26 @@ globalThis.createInspector = function createInspector(options) {
     const r=rowDetails;
     const box=el('div','detail');
     box.append(el('code','uri',r.url),el('div','meta',[r.kind,r.status||'—',r.protocol,size(r.bytes),ms(r.start)+' → '+ms(r.start+r.duration)].filter(Boolean).join('  ·  ')));
-    if (local(r.url)) box.append(button('source',r.url,()=>source({url:r.url,line:1,column:1}),t('Open in Code','Открыть в коде')));
+    const actions=el('div','edit');
+    if (local(r.url)) actions.append(button('source',r.url,()=>source({url:r.url,line:1,column:1}),t('Open in Code','Открыть в коде')));
+    // The WebKit probe caps addresses at 320 characters. Never draft a partial path.
+    const draft=window.jdeLinks && r.url.length < 320;
+    if (draft) {
+      const method=el('select','input');
+      method.setAttribute('aria-label',t('HTTP method','Метод HTTP'));
+      for (const verb of methods) method.append(new Option(verb,verb));
+      method.value=r.method||'GET';
+      const name=t('Open in Voyager','Открыть в Voyager');
+      actions.append(method,button('network',name,()=>{
+        window.jdeLinks.send('voyager','request',{url:r.url,method:method.value});
+      },name));
+      if (!r.method) actions.append(span(t('Method unknown. Choose one for the draft.',
+        'Уточните метод для черновика.'),'dim'));
+    }
+    if (actions.childElementCount) box.append(actions);
+    if (window.jdeLinks) box.append(span(draft
+      ? t('Only the method and URL without query parameters are shared.', 'Передадим только метод и адрес без параметров запроса.')
+      : t('This address may be truncated. Open it manually in Voyager.', 'Адрес мог быть обрезан. Откройте его в Voyager вручную.'),'dim'));
     body.append(box);
   }
   function style() {

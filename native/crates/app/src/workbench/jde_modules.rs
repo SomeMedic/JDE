@@ -23,6 +23,8 @@ mod cassini_explorer;
 mod errors;
 mod horizon;
 mod interactive;
+#[cfg(feature = "jde-preview")]
+mod links;
 mod manager;
 mod navigator;
 mod nexus;
@@ -46,6 +48,8 @@ fn tr(en: &'static str, ru: &'static str) -> &'static str {
 
 #[derive(Default)]
 pub(super) struct State {
+    #[cfg(feature = "jde-preview")]
+    links: links::Links,
     #[cfg(feature = "jde-preview")]
     onboarding: Option<onboarding::Session>,
     panorama: panorama::Panorama,
@@ -297,6 +301,10 @@ impl Workbench {
     }
 
     pub(super) fn clear_module_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "jde-preview")]
+        {
+            self.modules.links = Default::default();
+        }
         #[cfg(feature = "jde-preview")]
         self.discard_onboarding();
         self.modules.profile += 1;
@@ -575,6 +583,8 @@ impl Workbench {
                 }
                 workbench.with_module_session(&cancel, |workbench| {
                     let cancelled = cancel.load(Ordering::Acquire);
+                    #[cfg(feature = "jde-preview")]
+                    workbench.modules.links.finish_launch(&cancel);
                     workbench.dismiss_module_prompt(window, cx);
                     if workbench.modules.view.is_some() {
                         workbench.close_module_panel(window, cx);

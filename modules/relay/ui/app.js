@@ -16,7 +16,7 @@
     let serial = 0, repositoryGeneration = 0, diffGeneration = 0, historyGeneration = 0, operationGeneration = 0;
     let listGeneration = 0, viewList = [], viewListOffset = 0, viewListLoading = false, viewListHasMore = false, viewListNextPage = 1, pageFilter = '', draftDetails = false;
     let dialogReturnFocus, noticeTimer, queryTimer, diffTimer, refreshTimer, persistTimer, pollTimer, closed = false, restored = false;
-    let lastFailure = null;
+    let lastFailure = null, linksBound = false;
     let image = null, imageMode = 'side', imagePosition = 50;
     let preferences = {};
     try { preferences = bridge?.getState?.() || {}; } catch { /* Older hosts have no view state. */ }
@@ -221,7 +221,12 @@
             const value = await request('status', { limit: 500, conflictsOnly });
             if (generation !== repositoryGeneration || conflictsOnly !== (page === 'conflicts')) return;
             applyState(value?.state || value);
-        } catch (value) { fail(value); }
+        } catch (value) {
+            fail(value);
+            // A non-Git project can still receive a link. Notify the user
+            // instead of leaving the host waiting for a ready signal.
+            if (generation === repositoryGeneration) bindLinks();
+        }
         finally { if (showLoading) { loadingDiff = false; render(); } }
     }
     function applyState(value) {
@@ -245,6 +250,9 @@
         render();
         if ((page === 'changes' || page === 'conflicts') && file) { clearTimeout(diffTimer); diffTimer = setTimeout(loadDiff, 0); }
         else if ((firstData || repo() !== previous) && value.initialized !== false) { if (page === 'history') loadHistory(true); else loadPageList(); }
+        // Wait for the repository read. An initial status refresh would otherwise
+        // reset the incoming history selection or the branch filter.
+        if (value.initialized !== false) bindLinks();
     }
     async function loadDiff() {
         if (!repo() || !file) return;
@@ -260,17 +268,18 @@
             if (diff.binary && /\.(png|jpe?g|gif|webp)$/i.test(target)) loadImages(generation, target, side, selectedCommit);
         } catch (value) { if (generation === diffGeneration) { loadingDiff = false; diff = { error: M.displayError(value) }; renderDiffOnly(); } }
     }
-    function changePage(next) {
-        if (page === next) return;
+    function changePage(next, resource) {
+        if (page === next && !resource) return;
         const previousPage = page;
         ++diffGeneration; ++historyGeneration; ++listGeneration; clearTimeout(queryTimer); releaseImages();
         page = next; compactPane = 'review'; pageFilter = ''; viewList = []; viewListHasMore = false; viewListLoading = false; selections.clear(); persist();
+        if (resource?.type === 'branch') { pageFilter = resource.id; scrolls.delete('page-branches'); }
         const reloadFileScope = next === 'conflicts' || (next === 'changes' && previousPage === 'conflicts');
         if (reloadFileScope) { file = ''; diff = null; diffRows = []; loadingDiff = true; }
         if (next !== 'history') commit = null;
         render();
         if (reloadFileScope) refresh(true);
-        else if (next === 'history') loadHistory(true);
+        else if (next === 'history') loadHistory(true, resource?.id);
         else if (['changes', 'conflicts'].includes(next)) { if (!snapshot.files.some(item => item.path === file)) file = snapshot.files[0]?.path || ''; loadDiff(); }
         else loadPageList();
     }
@@ -561,7 +570,7 @@
         if (!patch) return;
         await mutate(staged ? 'unstage_patch' : 'stage_patch', { path: file, patch });
     }
-    async function loadHistory(reset = false) {
+    async function loadHistory(reset = false, linkedCommit = '') {
         if (!repo() || page !== 'history') return;
         const generation = ++historyGeneration, target = repo(), skip = reset ? 0 : historyOffset;
         if (reset) { history = []; historyOffset = 0; hasMore = false; commit = null; commitFiles = []; file = ''; scrolls.delete('history'); } viewListLoading = true; render();
@@ -573,7 +582,11 @@
             history = next.items; historyOffset = next.fetched;
             if (next.dropped) scrolls.set('history', Math.max(0, (scrolls.get('history') || 0) - next.dropped * 65));
             hasMore = records.length > 0 && (result?.hasMore === true || result?.has_more === true || (result?.hasMore == null && records.length === 100));
-            if (!commit && history.length) selectCommit(history[0]);
+            if (linkedCommit) {
+                // Commit files can be looked up by hash even outside this page.
+                const match = history.find(item => item.oid === linkedCommit);
+                selectCommit(match || { oid: linkedCommit, summary: t('Коммит из Mission', 'Commit From Mission') }, true);
+            } else if (!commit && history.length) selectCommit(history[0]);
         } catch (value) { fail(value); }
         finally { if (generation === historyGeneration) { viewListLoading = false; render(); } }
     }
@@ -759,7 +772,7 @@
             }
             submit.disabled = true; message.textContent = '';
             const result = await mutate(operation, args);
-            if (result !== null) { modal.close('success'); options.success?.(result); }
+            if (result !== null) { modal.close('success'); options.success?.(result, args); }
             else {
                 submit.disabled = false; message.textContent = error || t('Операция не выполнена.', 'Operation Failed.');
                 const recovery = lastFailure?.recovery;
@@ -847,8 +860,46 @@
         ], 'switch_branch', values => ({ name: value.name, changes: values.changes, confirmed: values.changes === 'stash' }), t('Git откажет в переключении, если ваши изменения могут быть перезаписаны.', 'Git Refuses to Switch if Your Changes Would Be Overwritten.'));
         else mutate('switch_branch', { name: value.name, changes: 'keep' });
     }
+    function bindLinks() {
+        if (linksBound || !window.jdeLinks) return;
+        linksBound = true;
+        window.jdeLinks.bind(bridge, fromMission);
+    }
+    function fromMission({ source, type, data }) {
+        if (source !== 'mission') return;
+        if (!repo() || snapshot.initialized === false)
+            return notify(t('Откройте проект с репозиторием Git и повторите действие.', 'Open a Git project and try again.'));
+        if (busy || modal.open) return notify(t('Завершите действие в Apollo и откройте ссылку снова.', 'Finish the current action in Apollo and reopen the link.'));
+        // Mission Git references refer to the project root, even if Apollo also
+        // tracks other repositories. Never perform an operation on a nested one.
+        if (repo() !== '.') return notify(t('Выберите корневой репозиторий в Apollo и повторите действие.', 'Select the project root repository in Apollo and try again.'));
+        if (type === 'branch' && /^[A-Z][A-Z0-9]{0,11}-[1-9]\d{0,15}$/.test(data.task) && M.validMissionBranch(data.branch)) {
+            formDialog(t('Новая ветка · ', 'New Branch · ') + data.task, [
+                { key: 'name', label: t('Имя ветки', 'Branch Name'), value: data.branch, required: true, maxLength: 255 }
+            ], 'create_branch', values => {
+                if (repo() !== '.' || !M.validMissionBranch(values.name)) throw new Error(t('Проверьте имя ветки.', 'Check the branch name.'));
+                return { repo: '.', name: values.name, start: 'HEAD' };
+            }, t('Создадим локальную ветку от HEAD без переключения. После создания её можно связать с задачей в Mission.',
+                'Create a local branch from HEAD without switching. You can then link it to the task in Mission.'), {
+                action: t('Создать ветку', 'Create Branch'),
+                success: (_, args) => window.jdeLinks.send('mission', 'branchCreated', { task: data.task, branch: args.name })
+            });
+        } else if (type === 'resource' && data.type === 'branch' && M.validMissionBranch(data.id)) {
+            changePage('branches', data);
+        } else if (type === 'resource' && data.type === 'commit' && /^[a-f0-9]{7,64}$/i.test(data.id)) {
+            historyComparison = null; historyFile = ''; historyQuery = '';
+            changePage('history', { id: data.id.toLowerCase() });
+        } else notify(t('Проверьте ссылку в Mission.', 'Check the reference in Mission.'));
+    }
+    function missionActions(type, id) {
+        if (!window.jdeLinks || repo() !== '.' || !(type === 'branch' ? M.validMissionBranch(id) : /^[a-f0-9]{7,64}$/i.test(id))) return [];
+        const label = type === 'branch' ? id : 'Git · ' + id.slice(0, 12);
+        return [[t('Связать с задачей Mission', 'Link to Mission Task'),
+            () => window.jdeLinks.send('mission', 'attach', { type, id, label }), type]];
+    }
     function branchActions(value) {
         actionMenu(value.name, [
+            ...missionActions('branch', value.name),
             [t('Сравнить с текущей веткой', 'Compare With Current Branch'), () => { historyComparison = { from: branch(), to: value.name }; historyFile = ''; historyQuery = ''; if (page === 'history') loadHistory(true); else changePage('history'); }, 'changes'],
             [t('Слить в текущую ветку…', 'Merge into Current Branch…'), () => confirmMutation(t('Слить ветку?', 'Merge Branch?'), value.name + ' → ' + branch(), 'merge', { branch: value.name }), 'branch', value.current],
             [t('Перебазировать текущую на эту…', 'Rebase Current Branch onto This…'), () => confirmMutation(t('Перебазировать ветку?', 'Rebase Branch?'), t('Хеши переносимых коммитов изменятся.', 'The IDs of Replayed Commits Will Change.'), 'rebase', { branch: value.name }), 'branch', value.current],
@@ -867,6 +918,7 @@
     }
     function commitActions(value) {
         actionMenu((value.oid || '').slice(0, 12), [
+            ...missionActions('commit', value.oid),
             [t('Создать отменяющий коммит…', 'Revert Commit…'), () => confirmMutation(t('Отменить изменения коммита?', 'Revert This Commit?'), value.summary || '', 'revert', { commit: value.oid }), 'undo'],
             [t('Перенести коммит…', 'Cherry-pick Commit…'), () => confirmMutation(t('Перенести коммит?', 'Cherry-pick Commit?'), value.summary || '', 'cherry_pick', { commit: value.oid }), 'branch'],
             [t('Создать ветку отсюда…', 'Create Branch Here…'), () => formDialog(t('Новая ветка', 'New Branch'), [{ key: 'name', label: t('Имя', 'Name'), required: true }], 'create_branch', values => ({ ...values, start: value.oid })), 'plus'],

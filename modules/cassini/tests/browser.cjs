@@ -25,10 +25,12 @@ async function prepare(browser){
  await page.close();
 }
 const csp=fs.readFileSync(path.join(__dirname,'../../../native/crates/app/src/workbench/jde_modules/panel_csp.html'),'utf8');
+const links=fs.readFileSync(path.join(__dirname,'../../../native/crates/app/src/workbench/jde_modules/links/bridge.js'),'utf8');
 const host='<style>body{padding:0 20px}</style>';
 const light=':root{--vscode-editor-background:#eef5ff;--vscode-editor-foreground:#1a283f;--vscode-descriptionForeground:#485a70;--vscode-focusBorder:#08705d}';
 let state='null',revision=0,nav,mode,child,errors=[],begun;
 async function test(browser,locale){
+ let link;
  const page=await browser.newPage({viewport:{width:1140,height:760}});
  page.setDefaultTimeout(22000);
  page.on('pageerror',e=>{errors.push(String(e));console.error(e)});
@@ -37,6 +39,8 @@ async function test(browser,locale){
  const send=msg=>worker.stdin.write(JSON.stringify(msg)+'\n');
  const deliver=m=>page.evaluate(m=>window.dispatchEvent(new MessageEvent('message',{data:m})),m);
  await page.exposeFunction('dispatchToHost',m=>{
+    if(m.action==='jde_links_ready')return;
+    if(m.action==='jde_link'){link=m;return;}
     if(m.action==='cassini_navigator'){nav=m;return;}
     if(m.action==='cassini_mode'){mode=m.mode;return;}
     send({type:'input',message:m});
@@ -56,6 +60,7 @@ async function test(browser,locale){
     case 'open_view':{
       reply(null);
       let html=req.html.replace('<!--CSP-->',csp+host);
+      if(locale==='ru')html=html.replace('</head>','<script nonce="JDE_NONCE">'+links+'</script></head>');
       if(locale==='en')html=html.replace('</head>','<style>'+light+'</style></head>').replace('<body>','<body class="vscode-light">');
       await page.setContent(html);
       break;
@@ -86,6 +91,12 @@ async function test(browser,locale){
      await shot('cover');
      const inp=page.locator('#page');
      await inp.fill('4');await inp.press('Enter');await waitPage(4);
+     await click('more');await page.locator('#popup button').filter({hasText:'Mission'}).click();
+     assert.deepEqual(link,{action:'jde_link',target:'mission',type:'attach',
+       data:{type:'document',id:'4:'+atlas,label:atlas+' · стр. 4'}});
+     await click('prev');await waitPage(3);
+     await deliver({kind:'jde_link',source:'mission',type:'resource',data:link.data});
+     await waitPage(4);
      await click('zoom');await page.locator('#popup button').filter({hasText:'По ширине'}).click();
      await shot('atlas');
      await click('zoom');await page.locator('#popup button').filter({hasText:'Страница целиком'}).click();

@@ -11,6 +11,10 @@ bun port/tools/module-notices.ts modules/buran jde-buran --check
 (cd native && cargo test --locked -p jde-module-sdk -p jde-modules --lib)
 ```
 
+## Preview links
+
+The Node tests cover driver and port matching, safe local container references, stale replies, session closure and timeouts. To test the UI with fixture messages in English and Russian, set `BURAN_PLAYWRIGHT_PATH` to an existing Playwright install and `BURAN_CHROMIUM` to a Chromium executable, then run `node modules/buran/ui/links.smoke.cjs`. Set `BURAN_SCREENSHOT_DIR` to an existing directory to save dialog and remote view captures. This check uses no Docker, SSH or application profiles.
+
 ## Signed module
 
 Use a separate build directory or an existing JDE build cache. This test creates a temporary key and profile, refuses incomplete grants and an untrusted project, opens the signed binary in the macOS sandbox, checks both locales and verifies that persistent preferences omit the project share. It does not need release keys.

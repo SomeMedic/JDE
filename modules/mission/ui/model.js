@@ -6,6 +6,22 @@ const MissionModel = (() => {
   const open=x=>x.status!=='done' && x.status!=='canceled' && !x.archived;
   const day=date=>Math.floor(Date.parse(date+'T00:00:00Z')/86400000);
   const iso=n=>new Date(n*86400000).toISOString().slice(0,10);
+  // Keep the existing primary branch and commit fields useful. Extra branches
+  // are references, never replacements for the task's current branch.
+  function withLink(task,link){
+    const {source,type,id}=link, resources=task?.resources||[];
+    if(resources.some(x=>x.source===source&&x.type===type&&x.id===id))return null;
+    if(source==='apollo'&&type==='branch'){
+      if(task?.branch===id)return null;
+      if(!task?.branch)return {branch:id};
+    }
+    if(source==='apollo'&&type==='commit'){
+      const commits=task?.commits||[];
+      if(commits.some(x=>x.toLowerCase()===id.toLowerCase()))return null;
+      return {commits:[...commits,id.toLowerCase()]};
+    }
+    return {resources:[...resources,link]};
+  }
   function today(d=new Date()){
     return iso(Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000));
   }
@@ -45,6 +61,7 @@ const MissionModel = (() => {
         f.label && !x.labels.includes(Number(f.label)) || f.blocked && !idx.blocked(x)) return false;
       if(!terms.length) return true;
       const text=[state.prefix+'-'+x.id,x.title,x.description,x.branch,...x.files,...x.commits,
+        ...(x.resources||[]).map(r=>r.source+' '+r.label),
         ...x.labels.map(id=>idx.labels.get(id)?.name),...x.steps.map(s=>s.text),...x.comments.map(c=>c.text)].join(' ').toLowerCase();
       return terms.every(q=>text.includes(q));
     });
@@ -140,6 +157,6 @@ const MissionModel = (() => {
     }
     return {rows,routes};
   }
-  return {index,filter,navigation,progress,remaining,open,day,today,iso,phases};
+  return {index,filter,navigation,progress,remaining,withLink,open,day,today,iso,phases};
 })();
 if(typeof module==='object') module.exports=MissionModel;

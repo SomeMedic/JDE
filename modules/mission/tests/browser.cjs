@@ -61,7 +61,7 @@ function fixture(){
   return {schema:1,name:'Atlas',prefix:'ATL',nextId:156,labels,activeSprint:1,
     sprints:[{id:1,name:'Спринт 12',goal:'Работа без сети\nСохранять изменения и отправлять их при восстановлении связи.',start:date(-7),end:date(4),closed:false}],tasks,activity};
 }
-async function panel(browser,locale,db,test){
+async function panel(browser,locale,db,test,enableLinks=false){
   const page=await browser.newPage({viewport:{width:1268,height:850},reducedMotion:'reduce',offline:true});
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
@@ -125,7 +125,16 @@ async function panel(browser,locale,db,test){
     await page.exposeFunction('missionHost',message=>{
       if(message.action==='mission_navigator')nav=message;else input(message);
     });
-    await page.evaluate(()=>{window.acquireVsCodeApi=()=>({postMessage:m=>window.missionHost(m)});});
+    await page.evaluate(links=>{
+      window.acquireVsCodeApi=()=>({postMessage:m=>window.missionHost(m)});
+      if(links)window.jdeLinks={
+        bind(host,receive){
+          if(!host.postMessage||window.receiveLink)throw Error('Invalid link binding');
+          window.receiveLink=receive;
+        },
+        send(target,type,data){window.sentLink={target,type,data};}
+      };
+    },enableLinks);
     await page.setContent(open.request.html.replace('<!--CSP-->',csp+hostStyle));
     await page.waitForSelector('#toolbar .new');
     const navigate=async label=>{
@@ -257,6 +266,69 @@ async function run(){
       await p.waitForFunction(()=>document.querySelector('[data-do=redo]:enabled'));
       assert.equal(library.value.tasks.length,13);
     });
+    const linked={revision:1,value:fixture()};
+    await panel(browser,'en',linked,async p=>{
+      const receive=(source,type,data)=>p.evaluate(msg=>{void window.receiveLink(msg);},{source,type,data});
+      const submit=async()=>{
+        await p.click('dialog[open] button[type=submit]');
+        await p.waitForSelector('dialog[open]',{state:'hidden'});
+      };
+      const resource={type:'document',id:'5:docs/probe.pdf',label:'Probe <example>'};
+      const task=()=>linked.value.tasks.find(x=>x.id===151);
+      await receive('cassini','attach',resource);
+      await p.keyboard.press('Escape');
+      assert.equal(linked.revision,1);
+      await receive('cassini','attach',resource);
+      await p.fill('dialog [name=query]','ATL-151');
+      await submit();
+      assert.deepEqual(task().resources,[{source:'cassini',...resource}]);
+      await p.getByRole('button',{name:'Cassini · '+resource.label,exact:true}).click();
+      assert.deepEqual(await p.evaluate(()=>window.sentLink),{target:'cassini',type:'resource',data:resource});
+      await receive('cassini','attach',resource);
+      await submit();
+      assert.equal(linked.revision,2,'a repeated link did not need a write');
+      await p.getByRole('button',{name:'Unlink · '+resource.label,exact:true}).click();
+      await submit();
+      await p.waitForSelector('.md-link[aria-label^="Cassini"]',{state:'detached'});
+      assert.deepEqual(task().resources,[]);
+      await p.getByRole('button',{name:'Create in Apollo',exact:true}).click();
+      assert.deepEqual(await p.evaluate(()=>window.sentLink),{target:'apollo',type:'branch',data:{task:'ATL-151',branch:'task/atl-151'}});
+      await receive('apollo','branchCreated',{task:'ATL-155',branch:'wrong-task'});
+      assert.equal(await p.locator('dialog[open]').count(),0);
+      await receive('apollo','branchCreated',{task:'ATL-151',branch:'fix/atl-151'});
+      assert.equal(task().branch,'');
+      await submit();
+      await p.getByRole('button',{name:'fix/atl-151',exact:true}).click();
+      assert.equal(task().branch,'fix/atl-151');
+      assert.equal((await p.evaluate(()=>window.sentLink)).data.type,'branch');
+      await receive('apollo','attach',{type:'commit',id:'abcdef0',label:'Git · abcdef0'});
+      await submit();
+      assert.deepEqual(task().commits,['abcdef0']);
+      await receive('buran','attach',{type:'container',id:'abcdef',label:'Database'});
+      await p.selectOption('dialog [name=task]','new');
+      await p.fill('dialog [name=title]','Inspect the database');
+      await submit();
+      const created=linked.value.tasks.find(x=>x.id===156);
+      assert.equal(created.title,'Inspect the database');
+      assert.equal(created.resources[0].source,'buran');
+      await p.getByRole('button',{name:'Create in Apollo',exact:true}).click();
+      for(const [source,type] of [
+        ['voyager','request'],['kepler','connection'],['hubble','connection'],
+        ['hubble','query'],['pioneer','server'],['horizon','page']
+      ]){
+        const data={type,id:'r1',label:source+' '+type};
+        await receive(source,'attach',data);
+        await submit();
+        const name=source[0].toUpperCase()+source.slice(1)+' · '+data.label;
+        await p.getByRole('button',{name,exact:true}).click();
+        assert.deepEqual(await p.evaluate(()=>window.sentLink),{target:source,type:'resource',data});
+      }
+      assert.equal(linked.value.tasks.find(x=>x.id===156).resources.length,7);
+      await receive('apollo','branchCreated',{task:'ATL-156',branch:'late/atl-156'});
+      await p.locator('#notice button').waitFor();
+      assert.equal(linked.value.tasks.find(x=>x.id===156).branch,'','stale proposal overwrote a newer edit');
+      assert.equal(await p.locator('dialog[open]').count(),0);
+    },true);
     const stale={revision:1,value:fixture()};
     await panel(browser,'en',stale,async p=>{
       await p.click('#toolbar [data-do=new]');

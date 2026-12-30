@@ -107,6 +107,14 @@ button.active,button.active:enabled:hover {color:var(--mint);background:var(--ti
 .event small {display:block;margin-top:3px}
 .service {display:grid;grid-template-columns:minmax(100px,1fr) minmax(114px,1fr) minmax(86px,1fr) auto;align-items:center;gap:8px;min-height:53px;
   border-bottom:1px solid var(--hover);padding:5px 6px}
+.remote {display:flex;flex-direction:column;flex:1;min-height:0}
+.remote-bar {padding:10px 20px;gap:6px;border-bottom:1px solid var(--line);background:var(--panel)}
+.remote-bar>.mint {flex:1 1 155px;flex-wrap:nowrap}
+.remote-bar>.outline {flex:none}
+.remote-list {padding:0 20px 10px}
+.remote-list .service.active {border-radius:9px;background:var(--tint)}
+.remote .empty {flex:1}
+.remote .copy.red {color:var(--red)}
 .name {justify-content:flex-start;max-width:100%;text-align:left;min-width:0;justify-self:start}
 .port,.ports code {color:var(--blue);font:.91rem/1.4 var(--mono);padding:3px 0;min-height:22px}
 .port:after {content:"↗";font-size:.86rem;margin-left:-5px}

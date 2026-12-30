@@ -681,6 +681,9 @@ fn pioneer_native_tree_isolated_from_hubble_and_rejects_stale_rows(app: &mut gpu
     use gpui::{Modifiers, VisualTestContext};
     let (w, cx) = open(None, &stores(), app);
     let (hubble, pioneer) = w.update_in(cx, |w, window, cx| {
+        // As in the Buran and Hubble tests, click the settled Files / module
+        // switcher rather than the transient bounds of a moving sidebar.
+        w.part_grid.motion.seek_ms(Some(215));
         w.replace_modules(vec![tests::nexus(), tests::pioneer()], window, cx);
         let (_, hubble) = attach(w, manager::NEXUS, window, cx);
         w.module_panel_event(pioneer_rows(20), window, cx);

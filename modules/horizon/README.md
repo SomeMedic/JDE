@@ -40,6 +40,12 @@ The module keeps its browser library outside the repository. The JDE broker sepa
 
 On macOS 14 and later, tabs share a persistent WebKit store for the project, profile and publisher. Older systems use a temporary store. Clearing site data and clearing history are separate actions. Downloads use a macOS save dialog. The activity list lasts for the session. Closing Horizon leaves saved files on disk.
 
+## Module links in Preview
+
+Open a published service from Buran to view its loopback address in a new Horizon tab or return to an existing tab. In **Bookmarks**, select **Link bookmark to Mission** to attach a bookmark by reference. Following the link in Mission highlights the saved bookmark for review.
+
+In the inspector, select a network entry and choose **Open in Voyager** to prepare a draft. Resource Timing does not report the HTTP method, so check the suggested GET or select another method. The draft includes only the selected method, origin and path. Horizon skips addresses that may have been truncated. Review the request in Voyager before sending.
+
 ## Inspector limits
 
 The phone view has its own page load and viewport. It does not emulate mobile hardware or mirror form input. The element tree shows up to 116 main-frame nodes and can follow an element picked on the page. Edited styles affect the current document until reset or reload. Use the code editor to make lasting changes.

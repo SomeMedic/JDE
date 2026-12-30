@@ -1,7 +1,27 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {build,snapshot,reveal}=require('./navigation.js');
+const {build,snapshot,reveal,containerDraft,connectionLink,queryLink}=require('./navigation.js');
+
+test('container drafts use new MongoDB and Redis descriptors with no inherited grants',()=>{
+  const port={name:'atlas-cache',engine:'redis',host:'127.0.0.1',port:43123};
+  assert.deepEqual(containerDraft({...port,username:'root',password:'private',readOnly:false,id:'old'}),
+    {...port,database:'0',readOnly:true});
+  assert.deepEqual(containerDraft({...port,engine:'mongodb'}),{...port,engine:'mongo',database:'',readOnly:true});
+  for(const bad of [{engine:'mongo'},{engine:'sqlite'},{host:'external'},{port:0},{port:'443'},{port:1.5},{port:65536}])
+    assert.equal(containerDraft({...port,...bad}),null);
+  assert.equal(containerDraft(null),null);
+});
+
+test('Mission links never embed a connection, query text or history',()=>{
+  const cfg={name:'Private',id:'nx-test',engine:'mongo',host:'127.0.0.1',username:'secret'};
+  assert.deepEqual(connectionLink(cfg),{type:'connection',id:'nx-test',label:'MongoDB · Private'});
+  assert.equal(connectionLink({...cfg,name:'redis://user:secret@host'}).label,'MongoDB');
+  const query={at:718,name:'Orders',database:'app',collection:'db',code:'db.orders.find({token:"secret"})'};
+  assert.deepEqual(queryLink(query),{type:'query',id:'718',label:'MongoDB · Orders'});
+  assert.equal(queryLink({...query,name:query.code}).label,'MongoDB');
+  assert.equal(queryLink({...query,at:0}),null);
+});
 
 function fixture(engine='mongo'){
   const config={engine,id:'local',name:'Development',database:'0',host:'private-server',password:'secret-value'};

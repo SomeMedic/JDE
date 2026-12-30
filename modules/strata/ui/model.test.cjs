@@ -2,6 +2,26 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const M = require('./model.js');
 
+test('container links open only a new read-only SQL connection on a published loopback port', () => {
+    const port = {name: 'atlas-db', host: '127.0.0.1', port: 49320, engine: 'postgres'};
+    for (const engine of ['postgres','mysql','mariadb','sqlserver','oracle']) {
+        const c = M.containerDraft({...port, engine, password:'unsafe', readOnly:false, id:'existing', ssh:{host:'other'}});
+        assert.deepEqual([c.engine,c.name,c.host,c.port,c.readOnly],[engine,'atlas-db','127.0.0.1',49320,true]);
+        assert.ok(!c.id && !c.password && !c.ssh);
+    }
+    for (const values of [{engine:'sqlite'},{engine:'mongo'},{host:'example.test'},{port:'80'},{port:0},{port:65536},{port:80.5}]) {
+        assert.equal(M.containerDraft({...port,...values}),null);
+    }
+    assert.equal(M.containerDraft(null),null);
+});
+
+test('Mission receives a reference and no SQL, path, host or credential', () => {
+    const c = {id:'db-1',engine:'postgres',name:'Orders',password:'secret',host:'private',draft:'SELECT 1'};
+    assert.deepEqual(M.connectionLink(c),{type:'connection',id:'db-1',label:'PostgreSQL · Orders'});
+    assert.equal(M.connectionLink({...c,name:'postgres://user:secret@host'}).label,'PostgreSQL');
+    assert.equal(M.connectionLink({...c,id:''}),null);
+});
+
 test('public connection persistence excludes every credential and arbitrary UI field', () => {
     const saved = M.persistent({connections:[{id:'dev',engine:'postgres',name:'Development',database:'app',password:'private',tls:{privateKeyPem:'private',caPem:'public certificate'},ssh:{host:'ssh.example.test',hostKey:'SHA256:pinned',password:'private',privateKey:'private'},oracleClientPath:'/approved/client'}],drafts:{dev:'SELECT 1'},history:[{password:'private'}],html:'unsafe'});
     assert.equal(JSON.stringify(saved).includes('private'), false);

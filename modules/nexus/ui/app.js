@@ -7,7 +7,7 @@
   const nav=byId('navigator'), modes=byId('modes'), canvas=byId('canvas'), dialog=byId('modal');
   const state={saved:[],history:[],connections:[],config:null,database:'',collection:'',mode:'documents',
     collections:[],views:[],databases:[],version:''};
-  let ru=false, seq=0, toastTimer, progressTimer, reviewCancel;
+  let ru=false, linksReady=false, seq=0, toastTimer, progressTimer, reviewCancel;
   const inflight=new Map();
   const t=(en,rus)=>ru?rus:en;
   const errors={
@@ -225,7 +225,7 @@
     try{await rpc('apply',{token:result.token})}catch(err){if(err.message==='write_uncertain')offline();throw err}
     notice(t('Changes applied','Изменения применены'));return true;
   }
-  const api={state,t,icon,rpc,review,modal,close,cancel,persist,switchMode,message,error,notice,
+  const api={state,t,icon,rpc,review,modal,close,cancel,persist,switchMode,message,error,notice,linkQuery,
     copy:body=>host.postMessage({action:'copy',body}),export:(name,body)=>host.postMessage({action:'export',name,body})};
 
 
@@ -237,7 +237,7 @@
   }
   const labeled=(text,input)=>node('label',input.type==='checkbox'?'row opt':'field',...(input.type==='checkbox'?[input,text]:[text,input]));
   function wizard(config){
-    const wasActive=config&&config.id===state.config?.id;
+    const editing=!!config?.id,wasActive=editing&&config.id===state.config?.id;
     const id=config?.id||'nx-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
     let engine=config?.engine||'mongo';
     const name=field('name',config?.name||'MongoDB · Local');
@@ -252,7 +252,7 @@
     const remember=field('remember',config?.hasPassword??false,'checkbox');
     const feedback=node('p','form-message');feedback.setAttribute('role','status');
     let running=false;
-    const title=config?t('Connection Settings','Настройки подключения'):t('New Connection','Новое подключение');
+    const title=editing?t('Connection Settings','Настройки подключения'):t('New Connection','Новое подключение');
     const engines=node('div','engines'),form=node('form','fields');
     const renderEngine=()=>{
       const mongo=engine==='mongo';
@@ -267,7 +267,7 @@
           port.value=isMongo?'27017':'6379';database.value=isMongo?'':'0';
           password.value='';feedback.textContent='';renderEngine();
         },key===engine?'picked':'');
-        el.disabled=!!config&&key!==engine;el.setAttribute('aria-pressed',String(key===engine));return el;
+        el.disabled=editing&&key!==engine;el.setAttribute('aria-pressed',String(key===engine));return el;
       }));
       form.replaceChildren(labeled(t('Connection name','Название подключения'),name),labeled(mongo?t('Database','База данных'):t('Database number','Номер базы'),database),
         labeled(t('Host','Сервер'),hostField),labeled(t('Port','Порт'),port),
@@ -364,6 +364,43 @@
     modal(t('New Collection','Новая коллекция'),node('div','fields',
       labeled(t('Database','База данных'),database),labeled(t('Collection','Коллекция'),collection)),[cancelButton(),submit]);
   }
+  const linkLabel=()=>t('Link to Mission','Связать с задачей Mission');
+  function attach(reference){
+    if(!reference)return notice(t('This link is no longer available.','Ссылка больше недоступна.'),true);
+    close();
+    window.jdeLinks.send('mission','attach',reference);
+  }
+  function linkQuery(entry){
+    const matches=state.saved.filter(e=>e.at===entry.at);
+    attach(matches.length===1&&matches[0]===entry?window.NexusNavigation.queryLink(entry):null);
+  }
+  function receiveLink({source,type,data}){
+    if(dialog.open||inflight.size)return notice(t('Finish the current operation and open the link again.',
+      'Завершите текущую операцию и откройте ссылку ещё раз.'),true);
+    if(source==='buran'&&type==='connection'){
+      const draft=window.NexusNavigation.containerDraft(data);
+      if(!draft)return error('invalid_connection');
+      wizard(draft);
+    }else if(source==='mission'&&type==='resource'){
+      if(data?.type==='connection'){
+        const cfg=state.connections.find(x=>x.id===data.id);
+        if(cfg)return manage(cfg);
+      }else if(data?.type==='query'){
+        const entries=state.saved.filter(q=>window.NexusNavigation.queryLink(q)?.id===data.id);
+        if(entries.length===1){
+          const entry=entries[0];
+          const preview=node('div','nx-diff',node('div','',node('p','',entry.database+' / '+entry.collection),node('pre','',entry.code)));
+          const actions=[button(t('Close','Закрыть'),'',close)];
+          if(state.config?.engine==='mongo'&&state.database===entry.database&&state.collection===entry.collection&&
+            !window.NexusQuery.hasDraft()){
+            actions.push(button(t('Open in Console','Открыть в консоли'),'code',()=>{close();return savedQuery(entry)()},'primary'));
+          }
+          return modal(entry.name,preview,actions);
+        }
+      }
+      notice(t('This item is no longer saved in Hubble.','Этот ресурс больше не сохранён в Hubble.'),true);
+    }
+  }
   function settingsMenu(){
     const items=node('div','nx-menu');
     const add=(name,glyph,act)=>items.append(button(name,glyph,()=>{close();return act()}));
@@ -371,6 +408,7 @@
     if(state.config){
       const cfg=state.config;
       add(t('Edit Connection','Настройки подключения'),'settings',()=>wizard(cfg));
+      if(window.jdeLinks)add(linkLabel(),'pin',()=>attach(window.NexusNavigation.connectionLink(cfg)));
       if(cfg.engine==='mongo'&&!cfg.readOnly){
         add(t('New Collection','Новая коллекция'),'collection',()=>createCollection());
         if(state.collection&&!state.views.includes(state.collection)){
@@ -397,6 +435,7 @@
     },'danger');
     modal(config.name,node('div','nx-menu',
       button(t('Edit Connection','Настройки подключения'),'settings',()=>wizard(config)),
+      window.jdeLinks?button(linkLabel(),'pin',()=>attach(window.NexusNavigation.connectionLink(config))):null,
       button(active?t('Disconnect','Отключиться'):t('Connect','Подключиться'),active?'debug-disconnect':'plug',()=>{close();return active?disconnect():tryConnect(config)}),
       remove));
   }
@@ -426,7 +465,8 @@
         const title=v.name||v.code.slice(0,55);
         const load=button(title,history?'history':'bookmark',()=>{close();return savedQuery(v)()});
         load.title=v.database+' · '+v.collection+'\n'+v.code.slice(0,340);
-        items.append(node('div','row',load,grow(),tool(t('Remove','Удалить'),'trash',()=>{all.splice(i,1);persist();paint()})));
+        const link=window.jdeLinks&&!history?tool(linkLabel(),'pin',()=>linkQuery(v)):null;
+        items.append(node('div','row',load,grow(),link,tool(t('Remove','Удалить'),'trash',()=>{all.splice(i,1);persist();paint()})));
       });
       if(!all.length)items.append(node('p','',t('No queries here yet.','Здесь пока нет запросов.')));
     };
@@ -548,6 +588,10 @@
       ru=String(data.locale).toLowerCase().startsWith('ru');document.documentElement.lang=ru?'ru':'en';
       state.connections=data.state.connections||[];state.saved=data.state.saved||[];state.history=data.state.history||[];
       render();
+      if(window.jdeLinks&&!linksReady){
+        linksReady=true;
+        window.jdeLinks.bind(host,receiveLink);
+      }
     }else if(data?.kind==='nexus_navigation')navigate(data);
     else if(data?.kind==='progress')progress(data.active);
     else if(data?.kind==='notice'&&typeof data.body==='string')notice(data.body);

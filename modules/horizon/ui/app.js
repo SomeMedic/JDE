@@ -80,6 +80,7 @@
   const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
     .replaceAll('>','&gt;').replaceAll('"','&quot;');
   const paths = {
+    mission:'M8 3h8v4H8zM7 5H5v16h14V5h-2M8 14l3 3 5-6',
     back:'M20 12H4l7-7m-7 7 7 7', forward:'M4 12h16l-7-7m7 7-7 7',
     reload:'M20 11a8.25 8.25 0 1 0-1.3 6M20 4v7h-7',
     close:'M5 5l14 14M5 19 19 5', stop:'M6 6h12v12H6z',
@@ -113,6 +114,7 @@
   let page='', inspector=null, phone=false, landscape=false, desktopWidth=1280, lastLayout='', scheduled=false;
   let navRevision=0, routes=[], lastTree='', nativeNavigator=false, detected=[], downloads=[], closed=[], toast;
   const runtime = new Map();
+  let linking = null;
   const active = () => state.tabs.find(tab=>tab.id===state.active);
   const live = id => {
     if(!runtime.has(id))runtime.set(id,{zoom:state.settings.zoom});
@@ -133,12 +135,39 @@
     dirty=true;
     if(blocked || saving)return;
     if (!trimHistory(state)) {
+      linking=null;
       notify(t('Library full. Remove bookmarks or tabs to save.','Библиотека заполнена. Удалите закладки или вкладки, чтобы сохранить изменения.'));
       return;
     }
     dirty=false;
     saving=String(++serial);
     post({action:'horizon',operation:'save',id:saving,revision,args:{value:state}});
+  }
+  // Only an opaque ID and site name leave the browser. Wait for the library
+  // write to succeed before offering a reference to another module.
+  function linkBookmark(bookmark) {
+    if(!window.jdeLinks||!bookmark||blocked||linking)return;
+    bookmark.ref ??= 'b'+crypto.getRandomValues(new Uint32Array(4)).join('-');
+    linking=bookmark;
+    save();
+  }
+  function receiveLink({source,type,data}) {
+    if(source==='buran'&&type==='open') {
+      const url=webURL(data?.url);
+      if(!url||!local(new URL(url).hostname))return;
+      const existing=state.tabs.find(tab=>tab.url===url);
+      if(existing)return activate(existing.id);
+      return newTab(url);
+    }
+    if(source!=='mission'||type!=='resource'||data?.type!=='page'||!data.id)return;
+    const index=state.bookmarks.findIndex(entry=>entry.ref===data.id);
+    if(index<0)return notify(t('Bookmark no longer available.','Закладка больше недоступна.'));
+    // Let the user review the saved address before making a network request.
+    show('bookmarks');
+    const button=$('entries').querySelector('[data-cmd="visit"][data-index="'+index+'"]');
+    button?.classList.add('active');
+    button?.focus();
+    button?.scrollIntoView({block:'nearest'});
   }
   function forgetInspector() {
     inspector?.destroy();
@@ -419,7 +448,9 @@
       if(page==='servers')return item('server',s.name,s.url,'server',i,i<state.servers.length?remove(i):'');
       if(page==='tabs')return item('globe',title(s),s.url,'activate',i,tool('closeAt','close',names().close,false,false,i),s.id===state.active);
       const when=page==='history'?'<time>'+esc(new Date(s.at).toLocaleString(russian?'ru-RU':'en-US',{dateStyle:'short',timeStyle:'short'}))+'</time>':'';
-      return item(page==='history'?'clock':'star',title(s),s.url,'visit',i,when+tool('openInTab','add',names().new,false,false,i)+remove(i));
+      const link=page==='bookmarks'&&window.jdeLinks
+        ? tool('mission','mission',t('Link bookmark to Mission','Связать закладку с задачей Mission'),blocked,false,i) : '';
+      return item(page==='history'?'clock':'star',title(s),s.url,'visit',i,when+link+tool('openInTab','add',names().new,false,false,i)+remove(i));
     }).join('')||'<div class="empty">'+(match?t('No matches','Ничего не найдено'):t('Nothing here yet','Пока пусто'))+'</div>';
   }
 
@@ -542,6 +573,7 @@
       case 'out':return changeZoom(model.zoom-10);
       case 'return':return show('');
       case 'bookmark':return toggleBookmark();
+      case 'mission':if(page==='bookmarks')linkBookmark(state.bookmarks[i]);return;
       case 'bookmarkOpen':return navigate(state.bookmarks[i].url);
       case 'tabs':case 'servers':case 'bookmarks':case 'history':case 'downloads':case 'settings':case 'options':
         return show(page===cmd?'':cmd);
@@ -634,7 +666,7 @@
     }
     if(m.kind==='response'&&m.error){
       if(m.locale)russian=m.locale==='ru';
-      saving='';blocked=true;
+      saving='';blocked=true;linking=null;
       const conflict=m.error==='conflict';
       return notify(conflict?t('Saved data changed in another window. Reload to discard local changes.','Данные изменились в другом окне. Перезагрузка отменит локальные изменения.'):
         t('Project storage unavailable. Changes are not saved.','Хранилище проекта недоступно. Изменения не сохранены.'),'reopen',t('Reload','Перечитать'));
@@ -644,6 +676,13 @@
       revision=m.revision;
       saving='';
       if(dirty)save();
+      else if(linking) {
+        const bookmark=linking;
+        linking=null;
+        if(state.bookmarks.includes(bookmark))window.jdeLinks.send('mission','attach',{
+          type:'page',id:bookmark.ref,label:caption(new URL(bookmark.url).hostname,160)
+        });
+      }
       return;
     }
     if(state&&m.id!=='restore')return;
@@ -652,7 +691,8 @@
       forgetInspector();
       runtime.clear();lastLayout='';lastTree='';
     }
-    revision=m.revision;state=m.value;
+    const first=!state;
+    revision=m.revision;state=m.value;linking=null;
     dirty=blocked=false;saving='';
     project=m.project;
     russian=m.locale==='ru';
@@ -663,6 +703,7 @@
     const url=active().url;
     if(url)navigate(url);
     else show('start');
+    if(first)window.jdeLinks?.bind(api,receiveLink);
   }
   document.addEventListener('click',e=>{
     const target=e.target.closest('button[data-cmd]');

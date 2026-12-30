@@ -27,6 +27,14 @@ Closing a tab ends its interactive shell connection. The engine and its containe
 
 Buran supports English and Russian. It remembers engine selection, resource limits and refresh interval. It does not remember consent to share the project. If a selected engine goes offline, Buran stays on that engine.
 
+## Work across modules in JDE Preview
+
+Select a published TCP port on a running local container. Open its loopback URL in Horizon or the system browser. For databases, review the suggested driver or choose one manually. Kepler or Hubble receives the local address, published port, driver and container name. Add credentials and connect in the destination module. Buran checks the binding again before sending a link.
+
+Use **More Actions → Link to Mission Task** to attach a local container. A link identifies the original engine and container ID. If you recreate a container, attach the replacement separately.
+
+To manage a remote engine, share Docker from a connected Pioneer session. Check the SSH server name in Buran. You can list containers, read logs and confirm start, stop, restart, pause or resume actions. **Local Docker** ends the share and returns to your local context. If access ends or a request times out, reopen Docker from Pioneer and check the actual state before repeating an action. Buran never redirects a remote operation to the local daemon.
+
 ## Use the managed engine from a shell
 
 Run these commands in the terminal session that needs Buran. Do not change your default Docker context.

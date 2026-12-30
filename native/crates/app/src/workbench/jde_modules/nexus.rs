@@ -152,6 +152,8 @@ struct Snapshot {
     rows: Vec<Row>,
     engine: Option<Kind>,
     live_host: Option<String>,
+    #[serde(default)]
+    remote_docker: bool,
     #[serde(skip)]
     compose_group: Option<usize>,
     #[serde(default)]
@@ -176,6 +178,7 @@ impl Snapshot {
         let mut data: Self = serde_json::from_value(value).ok()?;
         data.document = document;
         if data.revision == 0
+            || (data.remote_docker && (module != BURAN || data.live_host.is_none()))
             || !matches!(data.engine, None | Some(Kind::Mongo | Kind::Redis))
             || (module != NEXUS && data.engine.is_some())
             || data.live_host.as_ref().is_some_and(|name| {
@@ -746,7 +749,7 @@ impl Panel<'_> {
                         tr("Connections", "Подключения")
                     }),
             )
-            .when(data.compose_group.is_none(), |row| {
+            .when(data.compose_group.is_none() && !data.remote_docker, |row| {
                 row.child(self.tool(
                     "add",
                     "add",
@@ -1302,6 +1305,26 @@ impl Panel<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_containers_hide_local_creation_without_matching_the_display_name() {
+        let mut message = json!({"revision":1,"rows":[],"liveHost":"SSH · demo"});
+        assert!(
+            !Snapshot::parse(message.clone(), BURAN)
+                .unwrap()
+                .remote_docker
+        );
+        message["remoteDocker"] = json!(true);
+        message["liveHost"] = json!("Atlas");
+        assert!(
+            Snapshot::parse(message.clone(), BURAN)
+                .unwrap()
+                .remote_docker
+        );
+        assert!(Snapshot::parse(message.clone(), PIONEER).is_none());
+        message["liveHost"] = Value::Null;
+        assert!(Snapshot::parse(message, BURAN).is_none());
+    }
 
     #[test]
     fn mission_rows_accept_the_task_vocabulary_without_changing_other_modules() {

@@ -8,6 +8,7 @@
   let state,idx,views,ru=false,revision=0,serial=0,busy=false,hasTree=false,navRevision=0,lastTree='',routes=[];
   let toast,error='',filtered=[],drag=0,requestFrame;
   const pending=new Map(),chunks=new Map();
+  let bound=false,proposal;
   const t=(en,rus)=>ru?rus:en;
   function explain(code){
     const messages={
@@ -19,6 +20,7 @@
       invalid_name:t('Check the name and its length.','Проверьте название и его длину.'),
       invalid_branch:t('Check the Git branch name.','Проверьте имя ветки Git.'),
       invalid_commit:t('Check the commit hash.','Проверьте хеш коммита.'),
+      invalid_reference:t('Check the linked resource.','Проверьте ссылку на ресурс.'),
       invalid_path:t('Use a file path inside this project.','Укажите путь к файлу внутри этого проекта.'),
       invalid_date:t('Check the dates.','Проверьте даты.'),
       dependency_cycle:t('Tasks cannot block one another in a loop.','Задачи не могут блокировать друг друга по кругу.'),
@@ -100,6 +102,29 @@
     view.setAttribute('aria-busy','false');
     view.innerHTML='<div class="no-match"><h2>Mission</h2><p>'+V.esc(explain(code))+'</p>'+V.btn('retry','refresh',t('Retry','Повторить'),'primary',t('Retry','Повторить'))+'</div>';
   }
+  function propose(task){
+    const key=api().id(task);
+    proposal={key,id:task.id,revision};
+    window.jdeLinks.send('apollo','branch',{task:key,branch:'task/'+key.toLowerCase()});
+  }
+  async function incoming({source,type,data}){
+    if(type==='branchCreated'&&source==='apollo'){
+      const current=proposal;
+      if(current?.key!==data.task)return;
+      proposal=null;
+      const task=idx.tasks.get(current.id);
+      if(busy||document.querySelector('dialog[open]')||revision!==current.revision||!task||task.branch||task.archived)
+        return notify(explain('branch_unlinked')+' · '+data.branch,true);
+      const label=t('Link the new branch to ','Связать новую ветку с задачей ');
+      if(!await D.confirm(api(),label+current.key+' · '+task.title+'? '+data.branch))return;
+      if(revision!==current.revision||!await mutate('update',{id:task.id,branch:data.branch}))
+        return notify(explain('branch_unlinked')+' · '+data.branch,true);
+      open(task.id);
+    }else if(type==='attach'){
+      if(busy||document.querySelector('dialog[open]'))return notify(t('Finish your edit and send the link again.','Завершите редактирование и отправьте ссылку снова.'));
+      D.attach(api(),{source,type:data.type,id:data.id,label:data.label},u.mode==='focus'?u.last:0);
+    }
+  }
   window.addEventListener('message',event=>{
     const m=event.data;
     if(!m||typeof m!=='object')return;
@@ -142,7 +167,10 @@
       state=value;revision=m.revision;hasTree=!!m.missionNavigator;
       u.undo=m.undo;u.redo=m.redo;
       view.setAttribute('aria-busy','false');
-      if(!p){u.scope=idx.active?'s'+state.activeSprint:'all';render();}
+      if(!p){
+        u.scope=idx.active?'s'+state.activeSprint:'all';render();
+        if(!bound&&window.jdeLinks){bound=true;window.jdeLinks.bind(host,incoming);}
+      }
     }
     p?.resolve(m.result);
   });
@@ -163,7 +191,7 @@
         if(list.length<2||!list.some(x=>x.id===u.last))list=idx.live;
         if(list.length)open(list[(list.findIndex(x=>x.id===u.last)+1)%list.length].id);
       },
-      branch:x=>D.branch(api(),x),confirm:message=>D.confirm(api(),message),
+      branch:x=>D.branch(api(),x),propose,confirm:message=>D.confirm(api(),message),
       gitInfo:()=>request('gitInfo'),readFile:path=>request('read',{path}),
       openFile:path=>host.postMessage({action:'mission_open_file',path})};
   }

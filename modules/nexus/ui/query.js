@@ -420,7 +420,9 @@
             library(history);
           });
         });
-        list.append(line(open, space(), el('small', 'nq-faint', new Date(entry.at).toLocaleString(document.documentElement.lang || 'en')), remove));
+        const link = window.jdeLinks && !history
+          ? [symbol(t('Link to Mission', 'Связать с задачей Mission'), 'pin', () => api.linkQuery(entry))] : [];
+        list.append(line(open, space(), el('small', 'nq-faint', new Date(entry.at).toLocaleString(document.documentElement.lang || 'en')), ...link, remove));
       }
       api.modal(title, list);
     }
@@ -1034,5 +1036,6 @@
     view.redraw = () => { if (alive()) { renderTools(); renderResults(); } };
     draw();
   }
-  window.NexusQuery = {mount, reset, open(entry) { queued = entry; }};
+  window.NexusQuery = {mount, reset, open(entry) { queued = entry; },
+    hasDraft() { return !!state?.console.modified || (!state && drafts.size > 0); }};
 })();

@@ -7,6 +7,14 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const M = require('./model.js');
 
+test('Mission branches remain valid when the suggested name is edited in Apollo', () => {
+    for (const name of ['task/jde-5', 'task/задача-5', 'a'.repeat(255)]) assert.equal(M.validMissionBranch(name), true);
+    for (const name of ['', '-', undefined, 'HEAD', '@', '-x', 'a@{b', 'a/b.lock', 'a\\b', 'a:b', 'a?b',
+        'a/', 'a//b', 'a/..', 'a/.b', 'a..b', 'a.', 'a*b', 'b\nc', 'a b', 'a[b', 'я'.repeat(128)]) {
+        assert.equal(M.validMissionBranch(name), false, String(name));
+    }
+});
+
 function fixture(run) {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'jde-relay-ui-'));
     const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });

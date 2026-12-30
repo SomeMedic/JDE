@@ -139,8 +139,21 @@ pub(super) fn checked(mut value: Value) -> Result<Value> {
     if !ids.contains(text(&value["active"], 64)?) {
         return Err(INVALID.into());
     }
+    let mut references = HashSet::new();
     for bookmark in array(&value["bookmarks"], 300)? {
-        fields(bookmark, &["url", "title"])?;
+        if let Some(reference) = bookmark.get("ref") {
+            fields(bookmark, &["url", "title", "ref"])?;
+            let id = text(reference, 44)?;
+            let mut parts = id.strip_prefix('b').ok_or(INVALID)?.split('-');
+            if parts.clone().count() != 4
+                || !parts.all(|n| n.bytes().all(|v| v.is_ascii_digit()) && n.parse::<u32>().is_ok())
+                || !references.insert(id)
+            {
+                return Err(INVALID.into());
+            }
+        } else {
+            fields(bookmark, &["url", "title"])?;
+        }
         text(&bookmark["title"], 160)?;
         web_url(&bookmark["url"], false, false)?;
     }

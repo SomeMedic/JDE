@@ -120,7 +120,14 @@
         const source = typeof error === 'object' && error ? string(error.message || error.code) : string(error);
         return source.replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[redacted]@').replace(/\b(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+)\b/g, '[redacted]').slice(0, 12000);
     }
-    const api = { array, string, windowRange, appendPageWindow, parsePatch, selectedPatch, normalizeFile, normalizeState, filterFiles, commitMessage, displayError };
+    // Match Mission's persisted branch rules even when the user edits a proposal.
+    function validMissionBranch(name) {
+        return typeof name === 'string' && name.length > 0 && name.length <= 255 && new TextEncoder().encode(name).length <= 255
+            && name !== 'HEAD' && name !== '@' && !name.startsWith('-') && !name.endsWith('.')
+            && !name.includes('..') && !name.includes('@{') && !/[\p{Cc}\s~^:?*\[\\]/u.test(name)
+            && name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
+    }
+    const api = { array, string, windowRange, appendPageWindow, parsePatch, selectedPatch, normalizeFile, normalizeState, filterFiles, commitMessage, displayError, validMissionBranch };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.RelayModel = api;
 })(typeof globalThis === 'undefined' ? this : globalThis);

@@ -17,6 +17,12 @@ The Russian equivalents are **Модули**, **Установить Voyager** a
 
 Open **Collections** to search requests and folders without resizing the editor. Press Enter to open the first match or Escape to dismiss the list. Use the same toolbar for history, the mock server, imports, new requests, environments and settings. The project file tree stays available alongside the tab. When several requests are open, switch between them in the row below the toolbar.
 
+## Module links in Preview
+
+To link a saved request, open **Actions** and choose **Link to Mission task**. Mission stores a reference to the saved request and a display label. Following the link opens the request without sending it.
+
+Requests from Horizon open in a separate HTTP draft with only the method, origin and path. Query parameters, headers, cookies, credentials and bodies stay out of the draft. Check the method and supply any missing details before sending.
+
 ## Try a request
 
 Start a disposable service with no credentials. For example, run the following command in an empty directory.

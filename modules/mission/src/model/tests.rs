@@ -20,6 +20,75 @@ fn project() -> Value {
     state
 }
 
+#[test]
+fn module_references_are_optional_bounded_and_unique_on_import_and_edit() {
+    let mut state = project();
+    assert!(task(&state, 1).get("resources").is_none());
+    let request = json!({"source":"voyager","type":"request","id":"r1","label":"Get catalog"});
+    let page = json!({"source":"horizon","type":"page","id":"r1","label":"Catalog"});
+    edit(
+        &mut state,
+        "update",
+        json!({"id":1,"resources":[request,page]}),
+    );
+    edit(&mut state, "update", json!({"id":1,"title":"Review"}));
+    assert_eq!(task(&state, 1)["resources"], json!([request, page]));
+    let original = state.clone();
+    for (field, value) in [
+        ("source", json!("third.party")),
+        ("source", json!("mission")),
+        ("source", json!("apollo")),
+        ("type", json!("query")),
+        ("type", json!("../path")),
+        ("type", json!("a".repeat(33))),
+        ("id", json!("a".repeat(2049))),
+        ("id", json!("test\nsecret")),
+        ("label", json!("Я".repeat(129))),
+        ("label", json!(" ")),
+        ("credentials", json!("disallowed")),
+    ] {
+        let mut bad = request.clone();
+        bad[field] = value;
+        assert!(apply(&state, "update", &json!({"id":1,"resources":[bad]})).is_err());
+        let mut imported = state.clone();
+        imported["tasks"][0]["resources"] = json!([bad]);
+        assert!(validate(&imported).is_err());
+    }
+    for (source, kind, key) in [
+        ("cassini", "document", "0:docs/report.pdf"),
+        ("cassini", "document", "1:../report.pdf"),
+        ("apollo", "branch", "invalid..branch"),
+        ("apollo", "commit", "not-a-commit"),
+    ] {
+        let bad = json!({"source":source,"type":kind,"id":key,"label":"Test"});
+        assert_eq!(
+            apply(&state, "update", &json!({"id":1,"resources":[bad]})).unwrap_err(),
+            "invalid_reference"
+        );
+    }
+    let mut renamed = request.clone();
+    renamed["label"] = json!("Renamed");
+    let duplicates = json!({"id":1,"resources":[request,renamed]});
+    assert_eq!(
+        apply(&state, "update", &duplicates).unwrap_err(),
+        "duplicate"
+    );
+    let too_many = json!({"id":1,"resources":vec![request.clone(); 65]});
+    assert_eq!(
+        apply(&state, "update", &too_many).unwrap_err(),
+        "limit_exceeded"
+    );
+    assert_eq!(state, original);
+    edit(
+        &mut state,
+        "create",
+        json!({"title":"Check API","resources":[request]}),
+    );
+    assert_eq!(task(&state, 4)["resources"], json!([request]));
+    edit(&mut state, "update", json!({"id":1,"resources":[]}));
+    assert_eq!(task(&state, 1)["resources"], json!([]));
+}
+
 fn sprint(name: &str) -> Value {
     json!({"name":name, "start":"2028-02-29", "end":"2028-03-12", "goal":"Отправлять повторно"})
 }

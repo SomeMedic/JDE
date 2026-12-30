@@ -36,9 +36,12 @@ The fixture expects a non-root account, Python 3, OpenSSH, a C compiler and Make
 ```sh
 python3 modules/pioneer/tests/isolated.py cargo gc test --locked --manifest-path "$manifest" --test live -- --ignored --test-threads=1
 (cd native && python3 ../modules/pioneer/tests/isolated.py cargo gc test --locked -p jde-modules --test pioneer -- --ignored --test-threads=1)
+python3 modules/pioneer/tests/isolated.py cargo gc test --locked --manifest-path "$manifest" --bin jde-pioneer remote_docker_over_pinned_ssh -- --ignored --test-threads=1
 ```
 
 The first test rejects a changed server key, checks PTY resize, builds a small C object, tests a tunnel and verifies multi-chunk data, cancellation, rename, mode preservation and save conflicts. Dropping a disposable TCP relay interrupts the first connection. A new connection must succeed. The second command verifies that expired session IDs cannot open a terminal or end the current session. It holds a metrics sample until the terminal opens, sends a binary file across the signed module, the project broker and SFTP, then tests the loopback listener from outside the module sandbox.
+
+The third command checks Buran requests over the pinned SSH transport. The disposable server returns fixed Docker inventory, log, success and failure responses. It never runs Docker or touches a daemon socket.
 
 ## View and native integration
 

@@ -26,6 +26,12 @@ Use **N** for a new task, **/** for search, **⌘ Z** to undo, **⇧ ⌘ Z** to 
 - Open a task to link project-relative files, a local branch or commits. The Git permission allows the host broker to inspect the repository and create a local branch at HEAD on request. The working branch stays selected. Undo removes the link and leaves the Git branch intact. Apollo is optional.
 - The interface follows the editor’s English or Russian locale. The data stays in the language you typed.
 
+## Link work across modules
+
+In JDE Preview, choose **Create in Apollo** under **Links** to review and edit a proposed branch name. Apollo creates a local branch only after confirmation, without switching away from your current branch. Return to Mission to confirm the link. If you have another repository selected in Apollo, select the project root first.
+
+Use the Mission action in another module to pick an existing task or create one. Review the label before saving. Mission stores a module name, resource type, reference and display label in the board and its JSON backups. Opening a reference takes you to the source module in the same project. Unlinking a resource leaves it intact. Repeated links to the same resource are ignored. Each task can hold up to 64 module references in addition to its Git commits, primary branch and files.
+
 ## Import from Linear
 
 In Mission settings choose **Import Linear CSV** and paste an [issue export](https://linear.app/docs/exporting-data) with a Title column. Commas, semicolons and tabs are supported. Inspect the preview, counts and warnings, then confirm. Imported issues are added to the local project. The import does not change existing tasks or contact Linear.

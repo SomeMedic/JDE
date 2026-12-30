@@ -119,9 +119,12 @@ fn date(s: &str) -> bool {
 }
 
 fn path(s: &str) -> bool {
-    s.len() <= 1024
-        && !s.trim().is_empty()
-        && !s.contains(['\\', ':'])
+    s.len() <= 1024 && !s.contains(':') && relative_path(s)
+}
+
+fn relative_path(s: &str) -> bool {
+    !s.trim().is_empty()
+        && !s.contains('\\')
         && !s.chars().any(char::is_control)
         && s.split('/')
             .all(|p| !matches!(p, "" | "." | "..") && !p.eq_ignore_ascii_case(".git"))
@@ -157,6 +160,36 @@ fn links(task: &Value) -> Result<(), String> {
             "invalid_commit",
         )?;
         check(refs.insert(s.to_ascii_lowercase()), "duplicate")?;
+    }
+    if let Some(resources) = task.get("resources") {
+        let mut keys = HashSet::new();
+        for resource in bounded(resources, 64)? {
+            shape(resource, &["source", "type", "id", "label"], &[])?;
+            let source = string(&resource["source"])?;
+            let kind = string(&resource["type"])?;
+            let key = name(&resource["id"], 2048)?;
+            name(&resource["label"], 256)?;
+            check(
+                match (source, kind) {
+                    ("voyager", "request")
+                    | ("kepler" | "hubble", "connection")
+                    | ("hubble", "query")
+                    | ("pioneer", "server")
+                    | ("buran", "container")
+                    | ("horizon", "page") => true,
+                    ("apollo", "branch") => branch(key),
+                    ("apollo", "commit") => {
+                        (7..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_hexdigit())
+                    }
+                    ("cassini", "document") => key.split_once(':').is_some_and(|(page, file)| {
+                        page.parse::<u32>().is_ok_and(|n| n > 0) && relative_path(file)
+                    }),
+                    _ => false,
+                },
+                "invalid_reference",
+            )?;
+            check(keys.insert((source, kind, key)), "duplicate")?;
+        }
     }
     Ok(())
 }
@@ -205,7 +238,16 @@ fn validate_task(
     sprints: &HashSet<u64>,
     closed: &HashSet<u64>,
 ) -> Result<(), String> {
-    shape(t, TASK_FIELDS, TASK_METADATA)?;
+    // Schema 1 boards written before module links have no resources field.
+    // Keep every other field required, including on imported backups.
+    check(
+        only(t, TASK_FIELDS, TASK_METADATA).is_ok()
+            && TASK_FIELDS
+                .iter()
+                .chain(TASK_METADATA)
+                .all(|&key| key == "resources" || t.get(key).is_some()),
+        "invalid_state",
+    )?;
     check(
         !text(&t["title"], 512, false)?.trim().is_empty(),
         "invalid_title",

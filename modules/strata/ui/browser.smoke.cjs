@@ -34,6 +34,10 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
             const send=data=>window.dispatchEvent(new MessageEvent('message',{data}));
             window.fixture={messages:[],saved:null,connections:[config,{...config,id:'readonly',name:'Read Only',readOnly:true}],connection:null,transaction:'idle',queryDelay:0,held:null,locale:'en',pushLocale(locale){this.locale=locale;this.boot();},boot(){send({kind:'state',locale:this.locale,state:{version:1,connections:this.connections,drafts:{development:'SELECT id, name FROM users;',readonly:'SELECT id FROM users;'}}});}};
             const f=window.fixture;
+            window.jdeLinks={
+                bind(api,receive){f.receive=receive;f.bound=(f.bound||0)+1;},
+                send(target,type,data){f.sent={target,type,data};}
+            };
             f.structure=structure;
             const reply=(message,result,error)=>send({kind:'response',id:message.id,ok:!error,result:{...result,transaction:{state:f.transaction}},error});
             const session=()=>send({kind:'session',status:{connected:!!f.connection,connection:f.connection,transaction:{state:f.transaction}}});
@@ -81,6 +85,37 @@ fs.writeFileSync(path.join(temporary,'index.html'),html);
         await page.evaluate(()=>document.fonts.ready);
         assert.ok(await page.evaluate(()=>document.fonts.size>=3),'bundled Halo fonts missing');
         assert.equal(await page.locator('.statusbar,.app-titlebar').count(),0,'module repeats native chrome');
+        const inbound = message => page.evaluate(m=>fixture.receive(m),message);
+        const buran = {source:'buran',type:'connection',data:{host:'127.0.0.1',name:'atlas-db',port:43123,engine:'postgres'}};
+        await inbound(buran);
+        assert.equal(await page.locator('[data-path="port"]').inputValue(),'43123');
+        assert.equal(await page.locator('[data-path="host"]').inputValue(),'127.0.0.1');
+        await page.locator('[data-path="name"]').fill('Keep this');
+        await inbound(buran);
+        assert.equal(await page.locator('[data-path="name"]').inputValue(),'Keep this');
+        await page.keyboard.press('Escape');
+        await click('Link a Connection to Mission');
+        const checkConnectionRow = async name => {
+            const logo = page.locator('dialog .engine').first();
+            await logo.waitFor();
+            await shot(name);
+            const {width,height,offset} = await logo.evaluate(el => {
+                const mark = el.getBoundingClientRect();
+                const row = el.parentElement.getBoundingClientRect();
+                return {width:mark.width,height:mark.height,offset:mark.y+mark.height/2-row.y-row.height/2};
+            });
+            assert.ok(width >= 20 && width <= 28 && height === width, `Unexpected engine mark ${width} × ${height}`);
+            assert.ok(Math.abs(offset) <= 1, 'Engine mark is misaligned');
+        };
+        await checkConnectionRow('mission-picker');
+        await page.locator('dialog button:has(.engine)').first().click();
+        const link=await page.evaluate(()=>fixture.sent);
+        assert.deepEqual(link,{target:'mission',type:'attach',data:{type:'connection',id:'development',label:'PostgreSQL · Development'}});
+        await inbound({source:'mission',type:'resource',data:link.data});
+        assert.match(await page.locator('dialog').innerText(),/Development/);
+        await checkConnectionRow('mission-resource');
+        await page.keyboard.press('Escape');
+        for(const op of ['get_secret','save_connection','test_connection','connect','query'])assert.equal(await count(op),0);
         // The native webview supplies its own body padding and default font size.
         await page.evaluate(()=>{
             const style=document.createElement('style');

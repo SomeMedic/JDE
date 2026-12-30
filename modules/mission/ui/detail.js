@@ -478,6 +478,8 @@
   function links(api, task, show, active) {
     const {t} = api;
     const attach = () => edit(api,task,{section:'files'});
+    const visit = (target, type, id, label = id) => window.jdeLinks
+      ? () => window.jdeLinks.send(target, 'resource', {type,id,label}) : attach;
     const list = el('section', 'md-section', section(t('Links', 'Связи'),
       tool(api,'plus',t('Add links', 'Добавить связи'),attach)));
     for (const path of task.files) {
@@ -491,16 +493,31 @@
       list.append(el('div', 'md-file-row',link,external));
     }
     if (task.branch) {
-      const branch = button(task.branch, attach, icon(api,'branch'), el('code', 'md-branch', task.branch),
+      const branch = button(task.branch, visit('apollo','branch',task.branch), icon(api,'branch'), el('code', 'md-branch', task.branch),
         el('span','md-path',t('Git branch','Ветка Git')));
       branch.classList.add('md-link');
       list.append(branch);
     }
     for (const hash of task.commits) {
-      const commit = button(hash, attach, icon(api,'commit'),el('code','',hash.slice(0,12)),
+      const commit = button(hash, visit('apollo','commit',hash), icon(api,'commit'),el('code','',hash.slice(0,12)),
         el('span', 'md-path',t('Git commit', 'Коммит Git')));
       commit.classList.add('md-link');
       list.append(commit);
+    }
+    for (const resource of task.resources || []) {
+      const {source,type,id,label} = resource;
+      const module = source[0].toUpperCase()+source.slice(1);
+      const link = button(module+' · '+label, visit(source,type,id,label), icon(api,'link'),
+        el('span','md-file-name',label),el('span','md-path',module));
+      link.classList.add('md-link','md-file');
+      link.disabled = !window.jdeLinks;
+      const remove = tool(api,'close',t('Unlink','Убрать связь')+' · '+label,async () => {
+        if (!await api.confirm(t('Unlink from this task?','Убрать связь с этой задачей?')+' '+label)) return;
+        if (api.state.tasks.find(x => x.id === task.id) !== task)
+          return api.notify(t('This task has changed. Reopen it and try again.','Задача изменилась. Откройте её снова.'),true);
+        await api.mutate('update',{id:task.id,resources:task.resources.filter(x => x !== resource)});
+      });
+      list.append(el('div','md-file-row',link,remove));
     }
     const actions = el('div','md-link-actions');
     const action = (name,label,fn) => {
@@ -509,7 +526,11 @@
       actions.append(b);
     };
     if (!task.files.length) action('file', t('Link file','Связать файл'), attach);
-    if (!task.branch) action('branch',t('Create branch','Создать ветку'), () => api.branch(task));
+    if (!task.branch) {
+      if (window.jdeLinks && !task.archived)
+        action('branch',t('Create in Apollo','Создать в Apollo'), () => api.propose(task));
+      action('branch',t('Create branch','Создать ветку'), () => api.branch(task));
+    }
     if (!task.blockedBy.length && !task.related.length)
       action('link',t('Link task','Связать задачу'),() => edit(api,task,{section:'relations'}));
     list.append(actions);

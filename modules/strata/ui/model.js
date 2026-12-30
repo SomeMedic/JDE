@@ -14,6 +14,21 @@
     const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const string = value => typeof value === 'string' ? value : '';
     const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value) || min));
+    // A published loopback port is a suggestion, never a saved connection or SSH grant.
+    function containerDraft(data) {
+        const {engine, host, port, name} = object(data);
+        const databases = {postgres:'postgres', mysql:'information_schema', mariadb:'information_schema', sqlserver:'master', oracle:''};
+        if (typeof engine !== 'string' || !Object.hasOwn(databases, engine) || host !== '127.0.0.1' ||
+            !Number.isInteger(port) || port < 1 || port > 65535) return null;
+        const title = /^[\w.-]{1,160}$/.test(string(name)) ? name : 'Buran · ' + port;
+        return {engine, host, port, name:title, database:databases[engine], readOnly:true};
+    }
+    function connectionLink(c) {
+        if (!/^[\w.-]{1,64}$/.test(string(c?.id))) return null;
+        const product = engine(c.engine).name;
+        const label = /^[\p{L}\p{N} ._·-]{1,54}$/u.test(string(c.name)) ? product + ' · ' + c.name : product;
+        return {type:'connection', id:c.id, label};
+    }
     function config(source = {}) {
         source = object(source); const e = engine(source.engine), tls = object(source.tls), ssh = object(source.ssh);
         return { id: string(source.id).slice(0, 64), name: string(source.name).slice(0, 160), engine: e.id,
@@ -115,7 +130,7 @@
             for (const child of array(node.Plans || node.children)) walk(child, id, depth + 1);
         }; walk(base); return nodes;
     }
-    const api = { engines, engine, array, object, string, clamp, config, persistent, windowRange, cell, parseCell, csv, changes, planNodes };
+    const api = { engines, engine, array, object, string, clamp, config, persistent, containerDraft, connectionLink, windowRange, cell, parseCell, csv, changes, planNodes };
     if (typeof module !== 'undefined') module.exports = api;
     root.StrataModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

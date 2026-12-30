@@ -126,10 +126,16 @@ fn summary(v: &Value, root: &Path) -> Value {
                 continue;
             };
             let ip = field(binding, "HostIp");
-            if !ports
-                .iter()
-                .any(|p: &Value| p["host"] == host && p["target"] == target.as_str())
+            // Docker can report IPv6 first for a dual-stack port. Keep one
+            // entry, preferring a binding reachable by our loopback clients.
+            if let Some(port) = ports
+                .iter_mut()
+                .find(|p: &&mut Value| p["host"] == host && p["target"] == target.as_str())
             {
+                if matches!(ip.as_str(), "127.0.0.1" | "0.0.0.0") {
+                    port["ip"] = Value::String(ip);
+                }
+            } else {
                 ports.push(json!({"host":host,"target":target,"ip":ip}));
             }
         }
@@ -380,6 +386,18 @@ mod tests {
             });
             assert_eq!(result.unwrap_err(), message);
             assert_eq!(count, expected);
+        }
+    }
+
+    #[test]
+    fn dual_stack_service_prefers_the_published_local_ipv4_port() {
+        for ips in [["::", "127.0.0.1"], ["127.0.0.1", "::"]] {
+            let ports = ips.map(|ip| json!({"HostIp":ip,"HostPort":"8181"}));
+            let data = summary(&json!({"ports":{"80/tcp":ports}}), Path::new("/project"));
+            assert_eq!(
+                data["ports"],
+                json!([{"host":8181,"ip":"127.0.0.1","target":"80/tcp"}])
+            );
         }
     }
 
