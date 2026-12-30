@@ -48,7 +48,7 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
                 if (message.action !== 'relay') return;
                 const op = message.operation, args = message.args || {};
                 if (op !== 'cancel') { window.fixture.active++; if (window.fixture.active > 1) window.fixture.concurrent = true; }
-                setTimeout(() => {
+                const respond = () => {
                     if (op !== 'cancel') window.fixture.active--;
                     if (op === 'status' && window.noGit) reply(message, null, 'git_not_repository');
                     else if (op === 'status') reply(message, state(args));
@@ -68,7 +68,11 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
                     else if (op === 'publish_repository') reply(message, null, { code: 'publish_partial', recovery: { repo: '.', branch: 'main', originConfigured: true, remoteCreated: true, repository: { cloneUrl: 'https://github.com/example/fixture.git' } } });
                     else if (op === 'pull_requests') reply(message, { pull_requests: [{ number: 123, title: 'Проверка длинного заголовка '.repeat(24), head: 'feature', base: 'main', state: 'open' }], hasMore: false });
                     else reply(message, { ok: true });
-                }, op === 'history' ? window.fixture.historyDelay || 12 : 12);
+                };
+                if (op === 'history' && window.fixture.holdNextHistory) {
+                    window.fixture.holdNextHistory = false;
+                    window.fixture.releaseHistory = respond;
+                } else setTimeout(respond, 12);
             } });
         });
         await page.goto(pathToFileURL(path.join(temporary, 'index.html')).href);
@@ -206,8 +210,9 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.getByRole('tab', { name: 'Ветки', exact: true }).click(); await page.waitForSelector('.list-card');
         assert.ok(await page.locator('.list-card').nth(1).evaluate(node => { const title = node.querySelector('strong'); return getComputedStyle(title).textOverflow === 'ellipsis' && title.getBoundingClientRect().right <= node.getBoundingClientRect().right && node.scrollHeight <= 70; }), 'long branch title escaped its virtual row');
         assert.ok(await page.locator('.list-card').count() < 40);
-        await page.getByRole('button', { name: 'Загрузить ещё', exact: true }).click(); await page.waitForTimeout(50);
-        assert.equal(await page.getByRole('button', { name: 'Загрузить ещё', exact: true }).count(), 0);
+        const moreBranches = page.getByRole('button', { name: 'Загрузить ещё', exact: true });
+        await moreBranches.click();
+        await moreBranches.waitFor({ state: 'detached' });
         await receive({ source: 'mission', type: 'resource', data: { type: 'branch', id: 'feature-123', label: 'feature-123' } });
         await page.getByText('feature-123', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Действия ветки', exact: true }).click();
@@ -246,8 +251,11 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.getByRole('button', { name: 'Закрыть сообщение' }).click();
         await page.locator('.commit-files .repository-item').first().click(); await page.waitForSelector('.code-row.changed');
         const historyDiffRequests = await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'diff').length);
-        await page.evaluate(() => window.fixture.pushStatus());
-        await page.waitForTimeout(30);
+        await page.evaluate(() => {
+            window.fixture.pushStatus();
+            // Let any diff scheduled by this status update reach the bridge.
+            return new Promise(resolve => setTimeout(resolve, 0));
+        });
         assert.equal(await page.locator('.sectionbar .path').textContent(), 'file.rs', 'status refresh changed the historical file selection');
         assert.equal(await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'diff').length), historyDiffRequests, 'worktree status requested a different historical diff');
         assert.ok(await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'diff').at(-1)?.args.commit), 'historical diff was requested without its commit');
@@ -260,12 +268,24 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         await page.waitForFunction(() => document.querySelector('.history-pane')?.textContent.includes('201–3200'));
         assert.ok((await page.locator('.history-pane').textContent()).includes('201–3200'), 'history cursor stopped at its memory bound');
         assert.ok(await page.locator('.history-row').count() < 40, 'history window rendered all loaded rows');
-        const detailReadsBeforeLeaving = await page.evaluate(() => { window.fixture.historyDelay = 100; return window.fixture.messages.filter(value => value.operation === 'commit_files').length; });
+        // A slow runner can take longer to click the next tab than to fetch history.
+        // Hold this response until Changes is mounted, then drain the serialized bridge.
+        const detailReadsBeforeLeaving = await page.evaluate(() => {
+            window.fixture.holdNextHistory = true;
+            return window.fixture.messages.filter(value => value.operation === 'commit_files').length;
+        });
         await page.getByRole('button', { name: 'К новым коммитам', exact: true }).click();
-        await page.waitForFunction(() => window.fixture.messages.filter(value => value.operation === 'history').at(-1)?.args.skip === 0);
-        await page.getByRole('tab', { name: /^Изменения/ }).click(); await page.waitForSelector('.code-row.changed');
-        await page.waitForTimeout(120);
+        await page.waitForFunction(() => typeof window.fixture.releaseHistory === 'function');
+        assert.equal(await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'history').at(-1).args.skip), 0);
+        await page.getByRole('tab', { name: /^Изменения/ }).click();
+        await page.locator('.changes-content').waitFor();
+        await page.evaluate(() => {
+            window.fixture.releaseHistory();
+            delete window.fixture.releaseHistory;
+        });
+        await page.waitForFunction(() => window.fixture.active === 0);
         assert.equal(await page.evaluate(() => window.fixture.messages.filter(value => value.operation === 'commit_files').length), detailReadsBeforeLeaving, 'stale history response selected a commit after leaving History');
+        await page.waitForSelector('.code-row.changed');
         await contextAction('Настройки Apollo');
         await page.waitForSelector('dialog[open]');
         const theme = page.getByRole('combobox', { name: 'Оформление', exact: true });
@@ -291,7 +311,8 @@ fs.writeFileSync(path.join(temporary, 'index.html'), html);
         assert.equal(await page.getByRole('button', { name: 'Publish', exact: true }).isDisabled(), true);
         await page.keyboard.press('Escape');
         for (const width of [1280, 900, 700, 630, 480]) {
-            await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(30);
+            await page.setViewportSize({ width, height: 800 });
+            await page.waitForFunction(width => innerWidth === width, width);
             if (width <= 760) await page.getByRole('button', { name: 'Files and Commit', exact: true }).click();
             const geometry = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: innerWidth, form: document.querySelector('.commit-form').getBoundingClientRect().toJSON() }));
             assert.ok(geometry.scroll <= width, 'horizontal page overflow at ' + width);
