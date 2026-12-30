@@ -5,7 +5,7 @@ Buran is an optional container workspace in JDE for Apple silicon Macs. It can r
 ## Start with a project
 
 1. Install the command line tools once. With Homebrew, run `brew install colima docker docker-compose docker-buildx`. An existing Docker Engine only needs its client tools.
-2. Open a trusted project in JDE 0.1.10 or later in the 0.1 or 0.2 series. Choose **Modules → Install Buran** in a build with its signed catalog. Review the publisher, interactive tab and container permissions.
+2. Open a trusted project in JDE 0.2.0. Choose **Modules → Buran → Install** in a build with its signed catalog. Review the publisher, interactive tab and container permissions.
 3. Choose **Start Engine** for `jde-buran`. The first start downloads a Linux VM. Defaults are 2 CPUs, 2 GiB of memory and a 16 GiB disk. Change these under **Buran Settings** before starting. A disk can grow but cannot shrink in place.
 4. Leave file sharing off for named volumes and normal image builds. For bind mounts, explicitly share the open project at VM start. This grants the VM read and write access to that directory. To change the share, stop the VM and start it again. Stopping affects every container in that VM.
 5. Open **Compose**, select a project-relative YAML file and review the command, project name and optional service. Use **Up** to create and start the services. **Down** removes project containers and networks and preserves named volumes. Select the same file and project name when returning to the stack.
@@ -27,7 +27,9 @@ Closing a tab ends its interactive shell connection. The engine and its containe
 
 Buran supports English and Russian. It remembers engine selection, resource limits and refresh interval. It does not remember consent to share the project. If a selected engine goes offline, Buran stays on that engine.
 
-## Work across modules in JDE Preview
+## Work across modules
+
+In JDE 0.2.0, [enable both modules](../../docs/modules.md#work-across-modules) in the same profile and open a trusted project.
 
 Select a published TCP port on a running local container. For a database, review the suggested driver or choose one manually. Kepler or Hubble receives the local address, published port, driver and container name. Add credentials and connect in the destination module.
 

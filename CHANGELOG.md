@@ -1,5 +1,25 @@
 # JDE changelog
 
+## 0.2.0 · build 17
+
+JDE 0.2.0 brings first-run setup, a visual catalog and links between all nine optional modules to the stable channel.
+
+- **Set up your editor.** Choose a language and theme, adjust the editor, then pick extensions and modules. Review the selection before installing anything, or skip setup and start with the editor alone.
+- **Explore [Panorama](https://github.com/SomeMedic/JDE/blob/v0.2.0/docs/modules.md#browse-modules-in-panorama).** Open Modules to search and preview tools offline. Right-click the same icon for the compact menu.
+- **[Work across tabs](https://github.com/SomeMedic/JDE/blob/v0.2.0/docs/modules.md#work-across-modules).** Create a Git branch from a Mission task, open a container port in the browser or a database client, or turn a network request into an editable API draft. Attach a page in Cassini to a task so you can return to the exact passage.
+
+### Upgrading from 0.1.x
+
+Back up `~/.jde` before replacing the app. Keep your profile and [update installed modules](https://github.com/SomeMedic/JDE/blob/v0.2.0/docs/modules.md#updating-existing-modules) through **Manage JDE Modules → Browse Catalog and Updates**. If an older package cannot start, choose **Find Update**. Reopen the tabs once both ends of a link are up to date.
+
+This release provides Voyager 0.5.0 and Apollo, Kepler, Hubble, Pioneer, Buran, Mission, Horizon and Cassini 0.2.0 as separate downloads. Each module still requires your approval.
+
+### Download
+
+[Get JDE 0.2.0](https://github.com/SomeMedic/JDE/releases/download/v0.2.0/JDE-0.2.0-macos-arm64.dmg) · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.2.0/JDE-0.2.0-macos-arm64.dmg.sha256) · [Installation and recovery](https://github.com/SomeMedic/JDE/blob/v0.2.0/docs/JDE-beta.md#installation)
+
+The disk image requires macOS 13 or later on Apple silicon. The app is ad hoc signed and lacks Apple notarization. Updates are manual.
+
 ## 0.1.10 · build 16
 
 **[Cassini 0.1.0](https://github.com/SomeMedic/JDE/blob/v0.1.10/modules/cassini/README.md)** brings a read-only document viewer to JDE on Apple silicon. In a trusted local project, choose **Modules → Install Cassini** and review the permission to read PDF, DOC, DOCX and ODT files up to 64 MiB each.

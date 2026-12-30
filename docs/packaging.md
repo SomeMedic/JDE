@@ -94,7 +94,7 @@ The helper is the app's own executable: `app/src/main.rs` hands `app/src/update/
 
 ## What a release needs
 
-Follow the [JDE release checklist](JDE.md#publishing-a-release). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful CI run for the current `master` commit or builds directly from that commit when explicitly requested. Both paths use the same macOS packaging action and verify all 22 assets before publishing a stable release or beta. JDE updates are manual. The workflow leaves the update feed untouched.
+Follow the [JDE release checklist](JDE.md#publishing-a-release). The build in `.github/workflows/ci.yml` verifies the arm64 bundle and disk image. The manual `.github/workflows/release.yml` accepts a successful CI run for the current `master` commit or builds directly from that commit when explicitly requested. Both paths use the same macOS packaging action. The macOS smoke check exercises handoffs between signed module packages. The publishing job verifies the nine catalogs against the final packages and checks all 22 uploaded assets before publishing a stable release or beta. JDE updates are manual. The workflow leaves the update feed untouched.
 
 ### Legacy distribution with an update feed
 

@@ -1,20 +1,24 @@
 # Hubble
 
-JDE 0.1.5 calls this module **Hubble**. Earlier releases call it **Nexus**. The module ID `jde.nexus` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
+JDE renamed **Nexus** to **Hubble** in 0.1.5. The module ID `jde.nexus` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
 
 Hubble is an optional MongoDB and Redis workspace for JDE on Apple silicon. The [Hubble mark](../../port/preview/icons/pebble/nexus.svg) identifies its editor tab. Both Rust drivers are built into the standalone module and run outside the editor process.
 
 ## Connect
 
-In JDE 0.1.10 or later in the 0.1 or 0.2 series, choose **Modules → Install Hubble**, review its permissions and open it in a trusted project. Use **New Connection** to select MongoDB or Redis, enter the host and port, then test before saving. For MongoDB you can specify a database and an authentication database. For Redis choose the numeric database. Set TLS for encrypted connections. The drivers validate the server certificate. The connection form supports a direct endpoint and password authentication. It does not configure SRV discovery, Redis Cluster routing, Sentinel, client certificates or tunnels.
+In JDE 0.2.0, choose **Modules → Hubble → Install**, review its permissions and open it in a trusted project. Use **New Connection** to select MongoDB or Redis, enter the host and port, then test before saving. For MongoDB you can specify a database and an authentication database. For Redis choose the numeric database. Set TLS for encrypted connections. The drivers validate the server certificate. The connection form supports a direct endpoint and password authentication. It does not configure SRV discovery, Redis Cluster routing, Sentinel, client certificates or tunnels.
 
 Each connection starts in read-only mode. To enable writes, edit that connection and clear **Read Only**. Use a server account with the minimum permissions you need. The module requests an interactive tab, outbound connections and secret storage. JDE stores remembered passwords in macOS Keychain, scoped to the module and profile. Changes to the target or login invalidate reuse of a saved password. Saved queries and query history can include literal data in local profile storage. Keep credentials out of queries.
 
+## Work across modules
+
+In JDE 0.2.0, select a published MongoDB or Redis port in [Buran](../../docs/modules.md#work-across-modules) to open a connection draft in Hubble. Review the target and enter credentials here before connecting. Link a saved connection or query to a Mission task to return to it later.
+
 ## Switch Between Files and Connections
 
-With JDE 0.1.5 and Hubble 0.1.2 or later, choose **Files** or **Hubble** at the top of the primary sidebar. Search and Source Control also open beside the current tab. Select **Hubble** to return to your tree without closing the query or disconnecting. Drag the normal sidebar divider to resize it. Use **+** to add a connection and **…** beside a connection to edit it.
+Choose **Files** or **Hubble** at the top of the primary sidebar. Search and Source Control also open beside the current tab. Select **Hubble** to return to your tree without closing the query or disconnecting. Drag the normal sidebar divider to resize it. Use **+** to add a connection and **…** beside a connection to edit it.
 
-On large servers, **Show more** and **Show previous** page through each branch independently. If either component is older, the navigator stays inside the Hubble tab. To switch to the native sidebar, update JDE, then choose **Manage JDE Modules → Browse Catalog and Updates** and update Hubble.
+On large servers, **Show more** and **Show previous** page through each branch independently. Older releases can show the navigator inside the Hubble tab. To switch to the native sidebar, update JDE, then choose **Manage JDE Modules → Browse Catalog and Updates** and update Hubble.
 
 ## Explore MongoDB
 

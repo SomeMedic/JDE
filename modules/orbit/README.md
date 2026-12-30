@@ -1,14 +1,14 @@
 # Voyager for JDE
 
-JDE 0.1.5 calls this module **Voyager**. Earlier releases call it **Orbit**. The module ID `jde.orbit` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
+JDE renamed **Orbit** to **Voyager** in 0.1.5. The module ID `jde.orbit` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
 
-Voyager is the optional API client for JDE on Apple silicon. The editor owns the Modules menu, permissions, tab and profile. A separate Rust process runs the protocols. The tab uses an offline HTML, CSS and JavaScript interface bundled in that executable. Both the editor and Voyager live in this repository. JDE 0.1.5 uses the name Voyager for version 0.4.1 of the API client.
+Voyager is the optional API client for JDE on Apple silicon. JDE manages the catalog, permissions, tab and profile. A separate Rust process runs the protocols. The tab uses an offline HTML, CSS and JavaScript interface bundled in that executable. Both the editor and Voyager live in this repository.
 
 ## Install and open
 
 1. Install JDE by dragging it into Applications. Open a local project.
-2. In a release built with the publisher key, select **Modules → Install Voyager** on the activity bar. JDE retrieves the small signed catalog for this version. Review the publisher, size and permissions before accepting the download.
-3. If the approval button says **Install and Open Voyager**, JDE opens the tab automatically after installation. For a restricted project, review the path and choose **Trust and Open Voyager** only if you trust its authors. Cancelling leaves the project restricted. To open Voyager later, or in Beta 4, choose **Modules → Voyager · API**. You can pin it to the activity bar for direct access. Closing the tab ends the process. Switching to a source file keeps the session alive.
+2. In a release built with the publisher key, select **Modules → Voyager → Install** on the activity bar. JDE retrieves the small signed catalog for this version. Review the publisher, size and permissions before accepting the download.
+3. If the approval button says **Install and Open Voyager**, JDE opens the tab automatically after installation. For a restricted project, review the path and choose **Trust and Open Voyager** only if you trust its authors. Cancelling leaves the project restricted. To open Voyager later, choose **Modules → Voyager → Open**. You can pin it to the activity bar for direct access. Closing the tab ends the process. Switching to a source file keeps the session alive.
 4. To update Voyager after upgrading JDE, choose **Manage JDE Modules → Browse Catalog and Updates**. The manager also lets you disable, roll back or remove Voyager for this profile. Remove the catalog source too if you no longer want it included in manual update checks.
 
 The Russian equivalents are **Модули**, **Установить Voyager** and **Управление модулями JDE**. A local build without a publisher key uses **Add a Module Source** instead. The editor runs without Voyager and startup does not fetch the module. First-launch module selection is scheduled after several modules are available.
@@ -17,7 +17,9 @@ The Russian equivalents are **Модули**, **Установить Voyager** a
 
 Open **Collections** to search requests and folders without resizing the editor. Press Enter to open the first match or Escape to dismiss the list. Use the same toolbar for history, the mock server, imports, new requests, environments and settings. The project file tree stays available alongside the tab. When several requests are open, switch between them in the row below the toolbar.
 
-## Module links in Preview
+## Module links
+
+In JDE 0.2.0, [enable both modules](../../docs/modules.md#work-across-modules) in the same profile and open a trusted project.
 
 To link a saved request, open **Actions** and choose **Link to Mission task**. Mission stores a reference to the saved request and a display label. Following the link opens the request without sending it.
 

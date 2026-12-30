@@ -11,6 +11,8 @@ Please include the following information when available.
 - Steps to reproduce the problem using a minimal example with synthetic data.
 - Relevant log or crash report excerpts with tokens, personal information, private paths and project content removed.
 
+For a [cross-module action](docs/modules.md#work-across-modules), include both module versions, the direction of the action, the project trust state and the permissions you approved. Replace private URLs, request data, server names and credentials with synthetic examples.
+
 ## Builds and fixes
 
 JDE distributes macOS builds through [GitHub Releases](https://github.com/SomeMedic/JDE/releases). Automatic updates are disabled. Include the affected build in your report even if you have not tested the latest `master`. To verify a fix, use a trusted build containing the corrected commit and follow the [JDE verification instructions](docs/JDE.md#how-to-reproduce).

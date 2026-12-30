@@ -1,10 +1,10 @@
 # Pioneer
 
-Pioneer 0.2.0 brings SSH, SFTP and local port forwarding to a single JDE tab on Apple silicon. It is an optional package for JDE 0.1.10 or later in the 0.1 or 0.2 series. Building the editor does not install Pioneer.
+Pioneer 0.2.0 brings SSH, SFTP and local port forwarding to a single JDE tab on Apple silicon. Install it separately from Panorama in JDE 0.2.0.
 
 ## Connect
 
-1. Open a project whose files you intend to use in transfers. Choose **Modules → Install Pioneer** in a build with a signed Pioneer catalog. Review the publisher and permissions. Grant project trust only if you trust the code in the folder.
+1. Open a project whose files you intend to use in transfers. Choose **Modules → Pioneer → Install** in a build with a signed Pioneer catalog. Review the publisher and permissions. Grant project trust only if you trust the code in the folder.
 2. Choose **New connection** or click **+** beside **Connections**. Enter a name, host, SSH port and username. The group and platform are display settings. Enable **Confirm before connecting** for production machines.
 3. Get the SHA-256 fingerprint from the administrator through an independent channel. Compare it with **Get fingerprint** before saving. The lookup itself cannot verify who controls the host. If a key changes, Pioneer refuses the connection until you verify the replacement and update the profile.
 4. Select the server. Enter a password or a private SSH key and optional passphrase. **Save in macOS Keychain** is optional. The saved credential belongs to the current JDE profile, publisher, connection ID, host, port, user and pinned key. To remove it, open the connection menu and choose **Forget credentials**.
@@ -23,7 +23,9 @@ Double-click a remote UTF-8 file up to 192 KiB to edit it. Save with **⌘S** or
 
 **Ports.** Define up to 16 local forwards. A listener binds to `127.0.0.1` on this Mac and reaches the destination from the remote host. Other local processes can use the listener. Turn off the toggle when finished. Saved definitions do not automatically open listeners on reconnect.
 
-## Module links in JDE Preview
+## Module links
+
+In JDE 0.2.0, [enable both modules](../../docs/modules.md#work-across-modules) in the same profile and open a trusted project.
 
 **Mission.** Choose **Link to Mission task** beside the server actions or in the connection menu. Pick the task in Mission. The link stores the server’s display name and opaque profile ID. Opening the link shows the server in Pioneer without connecting or replacing a draft.
 

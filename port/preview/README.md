@@ -2,6 +2,8 @@
 
 The standard JDE build includes the approved interface by default. The `jde-preview` flag isolates the experimental build with its own bundle identifier (`dev.somemedic.jde.preview`), profile (`~/.jde-preview`), and extensions. Numbered profiles from earlier builds stay in place.
 
+[Studio](../../docs/JDE-beta.md#first-run-setup), [Panorama](../../docs/modules.md#browse-modules-in-panorama) and [module links](../../docs/modules.md#work-across-modules) ship in JDE 0.2.0. Use a fresh Preview profile to repeat first-run checks without changing the main profile. Install both endpoints in that profile before testing a link.
+
 ## Motion on built-in pages
 
 When you open a page, the heading appears just before the content. The transition takes up to 196 ms. In Guides and the essential settings, the content slides up to 9 pixels over 156 ms to indicate which way you moved between sections. Scrollable areas, tables, and embedded webviews use a fade. When you close a modal, the editor takes focus immediately as the backdrop fades out over 108 ms.

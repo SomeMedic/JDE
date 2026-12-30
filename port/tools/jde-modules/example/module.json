@@ -2,7 +2,7 @@
   "id": "sample.readme",
   "version": "1.0.0",
   "protocol": 1,
-  "jde": ">=0.1.0-beta.4, <0.2.0",
+  "jde": ">=0.1.0-beta.4, <0.3.0",
   "os": "macos",
   "arch": "aarch64",
   "name": {

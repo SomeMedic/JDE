@@ -37,7 +37,7 @@ Extensions start more processes (git, language servers). Those are children of t
 
 The [module manager and SDK](docs/modules.md) are independent of the extension host. The workbench loads signed declarations for the active profile in the background. Only a user gesture or a delegated request for an enabled command starts a module process. `jde-modules/src/runtime.rs::Session` owns the command stack. Each child has its own sandbox, bounded pipes, cancellation and lifetime. The broker performs privileged operations and the workbench owns the views. The host never links a downloaded module into the JDE binary.
 
-Apollo uses `jde-modules/src/broker/git.rs::handle` for fixed Git operations and `jde-modules/src/runtime/git_jobs.rs::GitJobs` for invocation-owned background jobs. The workbench keeps a distinct module view, cancellation flag and event route per invocation. A shared module menu does not imply shared script origins or message handles. The independently built executable in `modules/relay/src/main.rs::Session` owns presentation and bounded review state; it cannot construct a host command line or read a connection token.
+Apollo uses `jde-modules/src/broker/git.rs::handle` for fixed Git operations and `jde-modules/src/runtime/git_jobs.rs::GitJobs` for invocation-owned background jobs. The workbench keeps a distinct module view, cancellation flag and event route per invocation. Each tab has its own script origin and message handles. The independently built executable in `modules/relay/src/main.rs::Session` owns presentation and bounded review state; it cannot construct a host command line or read a connection token.
 
 ## Code map
 
@@ -130,7 +130,7 @@ GPUI gives entities (state the app context owns), a `render` function per view t
 
 ## Optional module processes
 
-The native workbench registers signed declarations without launching executables. The shared Modules menu and optional pins use the current profile. `native/crates/jde-modules/src/runtime.rs::Session` owns the verified process, capability checks, cancellation and bounded JSON pipes. `native/crates/app/src/workbench/jde_modules/panel.rs` isolates interactive tabs from extension-host commands, remote navigation and session restoration. Closing a tab ends its invocation.
+The native workbench registers signed declarations without launching executables. [Studio](docs/JDE-beta.md#first-run-setup) stages choices on the first empty launch. It hands confirmed selections to the standard installers without granting workspace trust or starting a module. [Panorama](docs/modules.md#browse-modules-in-panorama) renders local demonstrations and reads installation state from the active profile. The compact menu and optional pins use that same profile. `native/crates/jde-modules/src/runtime.rs::Session` owns the verified process, capability checks, cancellation and bounded JSON pipes. `native/crates/app/src/workbench/jde_modules/panel.rs` isolates interactive tabs from extension-host commands, remote navigation and session restoration. Closing a tab ends its invocation.
 
 [Voyager](modules/orbit/README.md) builds in its own Cargo workspace. Only its executable links its transport and database clients. The editor can discover it through a release-scoped signed catalog. [The module contract](docs/modules.md) covers publisher pins, trust and data boundaries.
 
@@ -145,6 +145,8 @@ The native workbench registers signed declarations without launching executables
 [Horizon](modules/horizon/README.md) uses the shared navigator for browser tabs and the inspector. The signed module manages its library through the workspace broker. The [WebKit adapter](docs/webviews.md#horizon-guest-views) displays each website in a separate guest view without the module bridge.
 
 [Mission](modules/mission/README.md) uses the host navigator for the project tree and a tab for its dashboard, board, list and task detail. The command loop in `modules/mission/src/main.rs::run` sends task operations to `modules/mission/src/model.rs::apply`. The Rust model validates a candidate document before persistence. The broker in `native/crates/jde-modules/src/broker/files/workspace.rs::WorkspaceStore` verifies the expected revision under a write lock. Only a successful replacement advances the session’s state or undo history. A local Git branch is a separate side effect, so failed writes after branch creation require manual relinking.
+
+[Links between modules](docs/modules.md#work-across-modules) use `native/crates/app/src/workbench/jde_modules/links/mod.rs` (`Workbench::route_link`). The host checks both endpoints and the publisher, limits each route to its allowed fields and discards stale handoffs when the project changes. Each destination retains its own permissions. Opening a request or database draft leaves execution to the user. Remote Docker operations use the existing Pioneer session and end when sharing stops.
 
 ## Extension host bridge
 
@@ -212,9 +214,9 @@ The tools in `port/tools` each start with a header that states their use. The ma
 ## Build, packaging, release
 
 - Build inputs. The build needs the upstream checkout: `native/vscode_src.rs` resolves it for the build scripts. `app/build.rs` makes the NLS index from upstream's `localize` calls and renders the Dock icons. A few modules embed upstream files, and tests read upstream fixtures. A binary outside a package also reads the checkout at run time as its app root: `product.json`, icons and the built-in extensions.
-- Build order. For the Apple Silicon beta, use a clean Code OSS source tree, run `bun port/tools/build-exthost`, then `cargo gc build --release -p app`. `README.md` has the commands. The debug profile builds dependencies with optimization and the port's crates without (`native/Cargo.toml`).
+- Build order. For the macOS arm64 release, use a clean Code OSS source tree, run `bun port/tools/build-exthost`, then `cargo gc build --release -p app`. `README.md` has the commands. The debug profile builds dependencies with optimization and the port's crates without (`native/Cargo.toml`).
 - Packaging. `port/tools/package-app` makes the signed macOS app and its update files. `port/tools/package-linux` makes the Linux archive. `port/tools/app-files.ts` lists the files a package ships.
-- CI. `.github/workflows/ci.yml` checks pull requests and tests master on macOS and Linux. Master builds and verifies the macOS arm64 DMG. `.github/workflows/release.yml` publishes that same artifact as a prerelease in `SomeMedic/JDE` on manual dispatch. Linux and Windows packaging remain separate manual workflows.
+- CI. `.github/workflows/ci.yml` checks pull requests and tests master on macOS and Linux. Master builds and verifies the macOS arm64 DMG. The manual `.github/workflows/release.yml` normally reuses that commit’s verified artifact. The [release checklist](docs/JDE.md#publishing-a-release) covers direct builds, signing, stable releases and betas. Linux and Windows packaging remain separate manual workflows.
 
 ## Cross-cutting rules
 

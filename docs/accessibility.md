@@ -4,6 +4,8 @@
 
 ## Using JDE with a keyboard or screen reader
 
+- On first launch you can skip Studio and choose tools later. Set `workbench.reduceMotion` to `on` in Settings to reduce movement.
+- To explore [Panorama](modules.md#browse-modules-in-panorama), focus **Modules** in the activity bar and press Enter. Use search to find a tool without hovering over cards. Select **Details** to open its demonstration and press Escape to close it. Use **Manage JDE Modules** in the Command Palette for updates and permissions.
 - Press **F6** or **Shift+F6** to move between parts of the window. Use **Toggle Tab Key Moves Focus** to move focus with Tab in the editor and terminal.
 - Press **Alt+F1** for Accessibility Help or **Alt+F2** for the Accessible View where available. On a Mac, use **Option** for Alt.
 - Set `editor.accessibilitySupport` to `auto` for screen reader detection or `on` to enable screen reader mode explicitly.

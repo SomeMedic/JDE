@@ -1,10 +1,10 @@
 # Horizon
 
-Horizon is an optional browser for JDE on Apple silicon. Version 0.2.0 requires JDE 0.1.10 or a compatible 0.2 release with a matching signed catalog. WebKit renders pages inside the editor.
+Horizon is an optional browser for JDE on Apple silicon. Install Horizon 0.2.0 from the signed catalog for JDE 0.2.0. WebKit renders pages inside the editor.
 
 ## Start browsing
 
-Open a project you trust, choose **Modules → Install Horizon**, and review the publisher and permissions. The module requests an interactive tab, project reads and outbound network access. Only grant these permissions to a publisher you trust. The module has no project write, process execution or Git grant.
+Open a project you trust, choose **Modules → Horizon → Install**, and review the publisher and permissions. The module requests an interactive tab, project reads and outbound network access. Only grant these permissions to a publisher you trust. The module has no project write, process execution or Git grant.
 
 Use the address field to open a website, enter a development address such as `localhost:5173`, or search the web. Enter an explicit protocol for sites that use plain HTTP. Text searches are sent to the selected search provider. Switch between Files and Horizon in the same sidebar.
 
@@ -42,7 +42,9 @@ The module keeps its browser library outside the repository. The JDE broker sepa
 
 On macOS 14 and later, tabs share a persistent WebKit store for the project, profile and publisher. Older systems use a temporary store. Clearing site data and clearing history are separate actions. Downloads use a macOS save dialog. The activity list lasts for the session. Closing Horizon leaves saved files on disk.
 
-## Module links in Preview
+## Module links
+
+In JDE 0.2.0, [enable both modules](../../docs/modules.md#work-across-modules) in the same profile and open a trusted project.
 
 Open a published service from Buran to view its loopback address in a new Horizon tab or return to an existing tab. In **Bookmarks**, select **Link bookmark to Mission** to attach a bookmark by reference. Following the link in Mission highlights the saved bookmark for review.
 

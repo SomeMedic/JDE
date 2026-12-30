@@ -7,9 +7,11 @@
 
 Keep a PDF spec beside your code, run tests and review the fix in Git. **JDE is an open-source IDE built with Rust and GPUI.** Start with the editor, debugger and terminal. Add [Cassini](modules/cassini/README.md) to read documents alongside your code.
 
-**[Download JDE 0.1.10](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg)** · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg.sha256) · [Installation](docs/JDE-beta.md#installation) · [Release notes](https://github.com/SomeMedic/JDE/releases/tag/v0.1.10) · [Build from source](#build-jde-on-macos)
+**[Download JDE 0.2.0](https://github.com/SomeMedic/JDE/releases/download/v0.2.0/JDE-0.2.0-macos-arm64.dmg)** · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.2.0/JDE-0.2.0-macos-arm64.dmg.sha256) · [Installation](docs/JDE-beta.md#installation) · [Release notes](https://github.com/SomeMedic/JDE/releases/tag/v0.2.0) · [Build from source](#build-jde-on-macos)
 
-**Stable build 16 requires macOS 13 or later on Apple silicon.** The app is ad hoc signed and lacks Apple notarization. macOS may block the first launch. Updates are manual. [Back up your profile](docs/JDE-beta.md#backup) before upgrading.
+**[New in 0.2.0](CHANGELOG.md)** · [Set up JDE](docs/JDE-beta.md#first-run-setup) on first launch, explore nine tools in [Panorama](docs/modules.md#browse-modules-in-panorama) and [link work across tabs](docs/modules.md#work-across-modules).
+
+**Build 17 requires macOS 13 or later on Apple silicon.** The app is ad hoc signed and lacks Apple notarization. macOS may block the first launch. Updates are manual. [Back up your profile](docs/JDE-beta.md#backup) and [update existing modules](docs/modules.md#updating-existing-modules) when moving from 0.1.x.
 
 [Maxim Gurevich](https://github.com/SomeMedic) created JDE on top of Artur Rok’s [RSCode](https://github.com/rokartur/rscode) and Microsoft’s [Code-OSS](https://github.com/microsoft/vscode). JDE’s **Vesper** core is written in Rust. **Halo** renders the interface with GPUI.
 
@@ -26,11 +28,11 @@ A job should retry after two seconds. The scheduler tries again after two **mill
 
 **[Download the example](https://raw.githubusercontent.com/SomeMedic/JDE/master/docs/examples/DelayKit.zip)** · [Browse the four files](docs/examples/DelayKit) · [Read the tests](docs/examples/DelayKit/checks.mjs)
 
-Open the example folder and run `node --test checks.mjs` with Node.js 22 or later. One test fails on purpose. Fix `retry.mjs` and run the checks again. To keep the PDF in view, choose **Modules → Install Cassini** in a trusted folder, then **Side by Side**. The tests run offline with no package installation.
+Open the example folder and run `node --test checks.mjs` with Node.js 22 or later. One test fails on purpose. Fix `retry.mjs` and run the checks again. To keep the PDF in view, choose **Modules → Cassini → Install** in a trusted folder, then **Side by Side**. The tests run offline with no package installation.
 
 ## Optional tools
 
-All nine modules install separately. In JDE 0.1.10, open **Modules** and choose a tool. Review the publisher and permissions before installing. Each card opens its guide.
+Open **Modules** to browse [Panorama](docs/modules.md#browse-modules-in-panorama). Try each demo offline, then install only the tools you want. Review the publisher and permissions before installing. Each card below opens its guide.
 
 <p align="center">
   <a href="modules/orbit/README.md"><picture><source media="(max-width: 640px)" srcset="docs/images/voyager-small.webp"><img src="docs/images/voyager.webp" width="32%" alt="Voyager — API requests and collections"></picture></a>
@@ -46,7 +48,7 @@ All nine modules install separately. In JDE 0.1.10, open **Modules** and choose 
 
 [Manage installed modules](docs/modules.md#updating-existing-modules) · [Write a module in Rust](docs/modules.md#build-a-first-module) · [Run Voyager from the terminal](modules/orbit/CLI.md)
 
-**In development on `master`** · First-run setup, the [Panorama catalog](docs/modules.md#browse-modules-in-panorama) and [shortcuts between modules](docs/modules.md#work-across-modules-in-macos-preview) are available in Preview. The 0.1.10 download still uses the compact menu.
+**[Work across modules](docs/modules.md#work-across-modules)** · Turn a Mission task into a Git branch in Apollo. Open a container’s web port from Buran in Horizon, then open a request from the network inspector as a draft in Voyager.
 
 <details>
 <summary><strong>See Voyager, Hubble and Pioneer in JDE Preview</strong></summary>
@@ -72,7 +74,7 @@ These captures use sample projects and test data.
 <details>
 <summary><strong>First launch, shortcuts and extensions</strong></summary>
 
-Open `JDE.app` and choose a project folder. Use **⌘,** for settings or **⇧⌘P** for commands. Run **Configure Display Language** to switch between English and Russian. English command names work in both languages.
+On a fresh profile, open `JDE.app` to [set up your workspace](docs/JDE-beta.md#first-run-setup) or skip straight to project selection. Use **⌘,** for settings or **⇧⌘P** for commands. Run **Configure Display Language** to switch between English and Russian. English command names work in both languages.
 
 Use **⇧⌘X** for the [extension marketplace](docs/JDE.md#extension-marketplace) or **⌥⌘X** for Quick Search. VS Code extensions run in a separate Bun process. Compatibility varies. Check the [tested extensions](port/tools/jde-extensions/languages.json) and install language servers and SDKs separately.
 

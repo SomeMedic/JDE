@@ -1,6 +1,8 @@
 # JDE — Just Development Environment
 
-**JDE 0.1.10, build 16** is the [current stable release for Macs with Apple silicon](https://github.com/SomeMedic/JDE/releases/tag/v0.1.10). Install [Cassini](../modules/cassini/README.md) to read documents beside your code. Install [Horizon](../modules/horizon/README.md) to test a website beside its source code. Use [Mission](../modules/mission/README.md) to plan sprints and link tasks to code. Use [Buran](../modules/buran/README.md) to manage local containers or [Pioneer](../modules/pioneer/README.md) for SSH and SFTP. [Update your modules](modules.md#updating-existing-modules) to see Voyager for APIs, Apollo for Git, Kepler for SQL and Hubble for MongoDB and Redis. [Install from a DMG, update or roll back](JDE-beta.md) · [Release notes](../CHANGELOG.md).
+**[JDE 0.2.0, build 17](https://github.com/SomeMedic/JDE/releases/tag/v0.2.0)** is the current stable release. [Install or update JDE on macOS](JDE-beta.md), [set up a new profile](JDE-beta.md#first-run-setup) or [update existing modules](modules.md#updating-existing-modules). See the [release notes](../CHANGELOG.md) for changes since 0.1.10.
+
+Studio helps you choose editor preferences and optional tools. To add tools later, open [Panorama](modules.md#browse-modules-in-panorama) from the activity bar. The [module guide](modules.md#work-across-modules) shows how to move from a task to a branch, a container port to a database or a browser request to an API draft.
 
 Maxim Gurevich (@SomeMedic) created JDE as a fork of RSCode at `f8fa477fa15`, preserving the original Git history. The editor and workbench use Rust and GPUI. Extensions run in a separate Bun process. [PORTING.md](../PORTING.md) compares JDE with the original project.
 
@@ -99,7 +101,7 @@ The packager verifies profile identity, the signature, native modules and TypeSc
 
 ### Version and profiles
 
-In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.1.10` and build `16`. The `version` field (`1.150.0`) sets Code-OSS API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
+In `port/product.json`, `jdeVersion` specifies the product version. The `release` field is a separate, increasing build number. Report both values, for example `0.2.0` and build `17`. The packaged `version` field (`1.150.0`) comes from Code-OSS and sets extension API compatibility. Update `--local` builds manually. When [rolling back](JDE-beta.md#rollback), keep both app versions and both copies of the data.
 
 JDE and its modules use [Semantic Versioning](https://semver.org/) independently. Write three numbers without leading zeros. A compatible fix increments the patch number (JDE `0.1.1` or Voyager `0.4.1`). A new feature increments the minor number and resets the patch number (JDE `0.2.0` or Voyager `0.5.0`, then `0.6.0`).
 
@@ -145,9 +147,11 @@ The `jde-verify` script checks the local signature, migration, core workflows, G
 
 ### Publishing a release
 
-Configure the [Voyager signing identity](../modules/orbit/README.md#publish-from-this-repository) before building the release candidate. The editor embeds the public key from the repository variable. Only the signing step receives the private key from Actions secrets.
+Configure the [module signing identity](../modules/orbit/README.md#publish-from-this-repository) before building the release candidate. The editor embeds the public key from the repository variable. Only the signing step receives the private key from Actions secrets.
 
-1. Check that `jdeVersion` and the `release` build number in `port/product.json` agree with the app and module manager versions in Cargo, the first section of `CHANGELOG.md`, the installation guide and the version list in the bug report form. Use `X.Y.Z` for stable releases and `X.Y.Z-beta.N` for betas. The workflow adds the `v` tag prefix. Never reuse a published tag.
+1. Set `jdeVersion` in `port/product.json` and both package versions in `native/crates/app/Cargo.toml` and `native/crates/jde-modules/Cargo.toml`. Check the corresponding entries in `native/Cargo.lock`. Increment `release` separately. Use `X.Y.Z` for stable releases and `X.Y.Z-beta.N` for betas. The workflow adds the `v` prefix. Never reuse a published tag.
+   - Start `CHANGELOG.md` with a section headed `## X.Y.Z · build N`. The workflow publishes its text up to the next version heading. Use absolute release links there.
+   - Check the README, installation guide, bug report form, module manifests, [SDK example](../port/tools/jde-modules/example/module.json) and any versioned instructions inside [DelayKit](examples/DelayKit). Keep the [downloadable example](examples/DelayKit.zip) in sync with its sources.
 2. Push the verified commit to `master`. For the default path, wait for [CI](../.github/workflows/ci.yml) to pass. If GitHub cannot allocate macOS 26 runners, run `gh workflow run ci.yml --ref master -f macos_fallback=true` to repeat all checks on Linux and macOS 15 arm64 with Xcode 26.3. CI checks the app, mounts the DMG for verification and retains the disk image, terminal runner, checksums, tested Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission, Horizon and Cassini binaries and public key for seven days. If the artifacts expire, rerun CI for the current commit.
 3. In GitHub Actions, choose [Release JDE](../.github/workflows/release.yml) → **Run workflow** → `master`. Enter the numeric ID of the successful CI run from its `actions/runs/…` URL. The equivalent CLI command is `gh workflow run release.yml --ref master -f run_id=ID`.
    - For a direct release, explicitly choose **Build from master** instead of entering a run ID, or run `gh workflow run release.yml --ref master -f direct=true`. This path skips the full CI suite. To skip the automatic push run for a single authorized release, include `[skip ci]` in that commit message. The manual workflow builds the app and three groups of modules on separate Apple silicon runners. Only artifacts produced by this release run enter the signing job.

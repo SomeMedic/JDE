@@ -1,68 +1,58 @@
 # JDE for Mac
 
-## Stable release 0.1.10
+## Stable release 0.2.0
 
-For build 16, open the **Assets** section of [release v0.1.10](https://github.com/SomeMedic/JDE/releases/tag/v0.1.10). Download `JDE-0.1.10-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
+For build 17, open the **Assets** section of [release v0.2.0](https://github.com/SomeMedic/JDE/releases/tag/v0.2.0). Download `JDE-0.2.0-macos-arm64.dmg` and the matching file ending in `.sha256` to the same folder. Automatic updates are disabled.
 
 | What to check | Details |
 |---|---|
 | Mac | Requires Apple silicon. Choose Apple menu → **About This Mac** and look for an Apple M-series chip. |
 | Operating system | The bundle specifies macOS 13.0 or later. The build remains untested on a second Mac and on the minimum supported version of macOS. |
 | Signing | The build has a local ad hoc signature. It lacks a Developer ID signature and Apple notarization. |
-| Data | JDE 0.1.10, previous stable releases and earlier betas share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
+| Data | JDE 0.2.0, previous stable releases and earlier betas share `~/.jde`. The separate JDE Preview app uses `~/.jde-preview`. |
 
 **If you already have JDE installed, [make a backup](#backup) first.** If you have only used JDE Preview, its settings and extensions will not transfer automatically.
 
 ## Installation
 
-1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.1.10-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
+1. In Terminal, go to the folder containing the disk image and run `shasum -a 256 -c JDE-0.2.0-macos-arm64.dmg.sha256`. You should see `OK` for the disk image from the same release. If the checksum differs, stop and request a new copy.
 2. Open the disk image in Finder and drag `JDE.app` onto the **Applications** shortcut. If Finder asks you to replace an existing copy, follow the [manual update instructions](#manual-update).
 3. Wait for the copy to finish, eject the JDE disk and open the app from **Applications**.
 4. If macOS blocks the app, save the warning text and contact the build author. Leave system security protections enabled.
 
-Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.1.10, build 16**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
+Press **⌘,** to open Settings. On the standard macOS Russian keyboard layout, **⇧6** types a comma, so press **⌘⇧6**. The bottom-right corner of the main Settings window shows the version and build number of the running app. You can also find them in **About JDE**. To check the version in Terminal, run `/Applications/JDE.app/Contents/Resources/app/bin/jde --version`. For issue reports, use **0.2.0, build 17**. The `1.150.0` value in the app metadata indicates Code-OSS extension API compatibility.
 
-If you already use optional modules, [update them in place](modules.md#updating-existing-modules) and reopen their tabs. You can keep your current profile.
+## First-run setup
 
-### Optional API client
+On a new profile, launch JDE without opening a file or folder to see **Studio**. Opening a project, restoring a session or passing `--skip-welcome` bypasses setup. Existing profiles keep their preferences.
 
-Open a local project, choose **Modules → Install Voyager**, review permissions and select **Install and Open Voyager**. For a restricted project, check the path and choose **Trust and Open Voyager** only if you trust the authors. If you cancel, you can reopen Voyager from **Modules → Voyager · API**.
+1. **Welcome.** Choose English or Russian. Skip setup to go straight to Station, the project picker.
+2. **Editor.** Compare five themes, set the code font size and show or hide the minimap.
+3. **Extensions.** Select individual suggestions or start with a Web, Backend or Mobile bundle.
+4. **Modules.** Explore the nine tools in [Panorama](modules.md#browse-modules-in-panorama). All optional packages start unselected.
+5. **Review.** Go back to change a selection, then apply your choices. Skipping discards the pending changes.
 
-To update an existing installation of the API client, choose **Manage JDE Modules → Browse Catalog and Updates** in JDE 0.1.10 and review Voyager 0.4.1. JDE fetches the signed package from the matching release. The [command-line runner](../modules/orbit/CLI.md) is a separate download.
+You can finish offline with no account or downloads. If you request packages, the installers run after confirmation. Review each publisher and module permission. Installing a module during setup leaves it closed and grants no project trust. To change your choices later, use Settings, Extensions and Modules.
 
-### Optional Git client
+## Optional tools
 
-Choose **Modules → Install Apollo** in JDE 0.1.10, review the signed package and its permissions, and select **Install and Open Apollo**. For a restricted project, verify the path before approving trust. Apollo 0.1.1 opens in its own editor tab and keeps Voyager available independently. GitHub connections are optional for local repositories. See [Apollo](../modules/relay/README.md) for supported operations and limits.
+Select **Modules** in the activity bar. Pick a card, choose **Install** and review the publisher, package size and permissions. When you open a tool in a restricted project, check the project path and trust its authors only if you know what their code does. Canceling a trust prompt keeps the project restricted. To return to an installed tool, choose **Open** on its card.
 
-### Optional SQL workspace
+| Module | First task |
+| --- | --- |
+| [Voyager](../modules/orbit/README.md) | Create a request in a collection. The [command-line runner](../modules/orbit/CLI.md) is a separate download. |
+| [Apollo](../modules/relay/README.md) | Review a local diff and stage a change. GitHub sign-in is optional for local repositories. |
+| [Kepler](../modules/strata/README.md) | Choose **New Connection** and a SQL engine. For SQLite, select an existing database in the file picker. Connections start read-only. |
+| [Hubble](../modules/nexus/README.md) | Test a MongoDB or Redis connection. Keep **Read Only** enabled while exploring. |
+| [Pioneer](../modules/pioneer/README.md) | Enter an SSH host, port and username. Verify the host fingerprint independently before connecting. |
+| [Buran](../modules/buran/README.md#start-with-a-project) | Install Docker CLI, Compose and Buildx. Choose a local engine or use Colima for a dedicated VM. Check the engine before starting a stack. |
+| [Mission](../modules/mission/README.md) | Start a personal board or import a Linear CSV. Export a JSON backup before moving the folder or switching profiles. |
+| [Horizon](../modules/horizon/README.md) | Start a local server, open its address and press **⌥⌘I** to compare desktop and phone layouts. |
+| [Cassini](../modules/cassini/README.md) | Open a PDF, DOC, DOCX or ODT file up to 64 MiB. Office pagination and formatting can differ from the original. |
 
-Choose **Modules → Install Kepler** and review the package and permissions. Grant project trust only after checking the folder path and its authors. Open **New Connection** and select an engine. For SQLite, select an existing database file in the native file picker. Connections start read-only. See the [Kepler guide](../modules/strata/README.md) for driver requirements and access controls.
+With both tools installed, try [creating a branch in Apollo from a Mission task](modules.md#work-across-modules).
 
-### Optional NoSQL workspace
-
-Choose **Modules → Install Hubble** and review the permissions. Open **New Connection**, choose MongoDB or Redis and test the connection before saving. Keep **Read Only** enabled while you explore. See the [Hubble guide](../modules/nexus/README.md) for supported queries, deployment limits and write reviews.
-
-Already using Nexus? After updating JDE, choose **Manage JDE Modules → Browse Catalog and Updates** and update Hubble to 0.1.2. Reopen the module to use the **Files** and **Hubble** controls above the sidebar.
-
-### Optional remote workspace
-
-Open a trusted local project and choose **Modules → Install Pioneer**. Review the permissions for network access, local ports, credential storage and file transfers. Select **New connection** and enter the SSH host, port and username. Compare the host fingerprint with a copy supplied independently by the server administrator before you connect. The [Pioneer guide](../modules/pioneer/README.md) covers terminal sessions, editing, SFTP transfers and port forwarding.
-
-### Optional container workspace
-
-Follow the [Buran setup guide](../modules/buran/README.md#start-with-a-project) to install Docker CLI, Compose and Buildx. Use a local Docker engine or install Colima for a dedicated VM. Open a trusted project, choose **Modules → Install Buran** and review the container permission. Check the selected engine before starting a stack. Share the project folder only if a container needs a bind mount.
-
-### Optional task tracker
-
-Open a trusted local folder and choose **Modules → Install Mission**. Review the permissions for the interactive tab, project files and Git, then choose **Install and Open Mission**. Start a board or import a Linear CSV from [Mission settings](../modules/mission/README.md). Export a JSON backup before moving the folder or switching profiles.
-
-### Optional browser
-
-Open a trusted folder and choose **Modules → Install Horizon**. Review the publisher and permissions for the browser tab, project reads and network access. Start your development server separately, then enter its address in [Horizon](../modules/horizon/README.md). Press **⌥⌘I** to compare the page at desktop and phone sizes.
-
-### Optional document viewer
-
-In a trusted local folder, choose **Modules → Install Cassini**. Review the tab and document permissions, then choose **Install and Open Cassini**. Select a PDF, DOC, DOCX or ODT file in the [Cassini library](../modules/cassini/README.md). The viewer reads documents locally, up to 64 MiB per file. Office pagination and formatting can differ from the original.
+## Earlier releases
 
 ### Installing Beta 4
 
@@ -114,11 +104,11 @@ Project data usually lives outside the profile. A `.jde` folder **inside a proje
 
 Back up JDE and keep it closed. Verify the disk image as you did during installation. Drag the app into **Applications** and confirm the replacement. Eject the disk image and open the installed copy. Check the version, settings, extensions and most recently saved files. Keep the previous app and profile until you finish these checks.
 
+**Moving from 0.1.x?** An older package may reject the new host version. In **Manage JDE Modules → Browse Catalog and Updates**, [review each update](modules.md#updating-existing-modules) and reopen the affected tabs. Choose **Find Update** for an incompatible package. If the catalog is unavailable, keep the profile intact and try again when online.
+
 ## Rollback
 
-Cassini requires JDE 0.1.10 or later in the 0.1 series. Horizon requires JDE 0.1.9 or later in the 0.1 series. Save any work in open web forms before rolling back.
-
-Kepler (formerly Strata) requires JDE 0.1.2 or later in the 0.1 series. Hubble (formerly Nexus) requires 0.1.3 or later in the same series. Its native sidebar requires JDE 0.1.4 and module version 0.1.1 or later. Pioneer requires JDE 0.1.6 or later in the 0.1 series. Save remote drafts before closing the tab or rolling back. Buran requires JDE 0.1.7 or later in the 0.1 series. Containers can keep running after JDE closes. Mission requires JDE 0.1.8 or later in the 0.1 series. Export your board before rolling back. Restore the matching profile backup when returning to a version that predates an installed module.
+Restore the app and profile from the same backup. Earlier hosts may lack the module or link support that your current setup uses. Save web forms and remote drafts, export your Mission board and check any running containers. Containers can continue running after JDE closes.
 
 1. Save everything you have changed since updating, including new drafts. Quit JDE.
 2. Move the current `JDE.app` and `~/.jde` into a separate empty folder to preserve your new settings and local snapshots. If you specified a custom data directory, use its original location.

@@ -1,65 +1,70 @@
 # JDE modules and Rust SDK
 
-JDE for macOS includes the module manager. JDE 0.1.10 offers Voyager, Apollo, Kepler, Hubble, Pioneer, Buran, Mission, Horizon and Cassini as separate downloads. A clean profile has no module sources, packages or running module processes. The sample and test probe live outside the editor workspace. No account or onboarding is required.
+JDE 0.2.0 includes the module manager and [Panorama](#browse-modules-in-panorama). Choose optional tools during [first-run setup](JDE-beta.md#first-run-setup) or install them later. A clean profile starts without module sources, packages or running module processes. You can use the editor offline without an account.
 
 A JDE module is a separately distributed executable. A VS Code extension continues to use the extension host. JDE modules use the Rust SDK in `jde-module-sdk/src/lib.rs` and a versioned protocol. A module declares commands and settings that the workbench can show before the module runs. It can ask JDE for input, call an approved service or another module and present results without linking against GPUI.
 
 ## Updating existing modules
 
-The packages in this source tree target `>=0.1.10, <0.3.0` on Apple silicon. Voyager 0.5.0 and the other eight modules at 0.2.0 add the first version of the link protocol. Published releases may offer older packages. Update each endpoint before using links. An older host can still open compatible packages without providing links. If a host update leaves a package incompatible, use **Find Update** to review a compatible signed version. Keep the existing profile and its data when the catalog is offline.
+The nine packages for JDE 0.2.0 target `>=0.1.10, <0.3.0` on Apple silicon. The [links between modules](#work-across-modules) require a host with link support and compatible packages at both ends. An older host can still open a compatible module on its own.
 
-After upgrading the editor to a compatible version, open **Manage JDE Modules → Browse Catalog and Updates**. Review each module update and reopen its tab. Older modules may still show their original names inside the tab until you update them. Keep your existing profile and installations.
+After upgrading from 0.1.x, open **Manage JDE Modules → Browse Catalog and Updates**. Review the publisher, version and permissions for each installed tool. A package that requires JDE below 0.2.0 cannot start on the new host. Choose **Find Update** for a compatible package, then reopen its tab. If you are offline, keep your profile and retry later.
 
-| Through 0.1.4 | Current name | Package version | Persistent module ID |
+| Former name | Module | Version in JDE 0.2.0 | Persistent module ID |
 | --- | --- | --- | --- |
 | Orbit | Voyager | 0.5.0 | `jde.orbit` |
 | Relay | Apollo | 0.2.0 | `jde.relay` |
 | Strata | Kepler | 0.2.0 | `jde.strata` |
 | Nexus | Hubble | 0.2.0 | `jde.nexus` |
+| — | Pioneer | 0.2.0 | `jde.pioneer` |
+| — | Buran | 0.2.0 | `jde.buran` |
+| — | Mission | 0.2.0 | `jde.mission` |
+| — | Horizon | 0.2.0 | `jde.horizon` |
+| — | Cassini | 0.2.0 | `jde.cassini` |
 
 Profile storage, workspace permissions, pins and Keychain references use the persistent IDs. The editor follows a subscribed release catalog under its new filename only with the same publisher key. Removing a source still stops updates. Custom sources retain their own URLs. A package update can require fresh consent for access tied to the exact installed binary.
 
 ## Install Voyager
 
-On Apple silicon, a release with a configured publisher key offers **Modules → Install Voyager**. Only this action adds the built-in source for a new profile. JDE fetches the signed metadata for its release first. Canceling the review leaves the source in place and the binary undownloaded. Review or remove sources through the manager. See [Voyager](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
+Choose **Modules → Voyager → Install** in a release with a configured publisher key. JDE adds the built-in source and retrieves signed metadata for this release. Canceling the review leaves the source in place without downloading the executable. Review or remove sources through the manager. See [Voyager](../modules/orbit/README.md) for local packages, supported transports and the release procedure.
 
 **Install and Open Voyager** combines the first installation and the request to open the editor. Project trust remains a separate decision. If the project is restricted, check the project path before accepting **Trust and Open Voyager**. Canceling at this point keeps the installed module and leaves the project restricted. Switching projects or profiles interrupts the pending launch. Selecting a running Voyager instance returns to its existing tab.
 
 ## Apollo Git Client
 
-[Apollo](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.10, <0.3.0`. **Modules → Install Apollo** follows the same signed-catalog, permission and project-trust review as Voyager. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Apollo does not replace Voyager's editor or message channel.
+[Apollo](../modules/relay/README.md) is the optional Git client introduced in JDE 0.1.1. Its manifest requires host `>=0.1.10, <0.3.0`. **Modules → Apollo → Install** follows the same signed-catalog, permission and project-trust review as Voyager. A canceled prompt never grants trust. Each module has its own tab and invocation, so opening Apollo does not replace Voyager's editor or message channel.
 
 Apollo uses the existing index and working tree. Changes made in the terminal or built-in Git view remain visible to the module. Repository removal unregisters a folder without deleting its files. History rewriting and discard require an explicit review; cancellation cannot reverse a completed mutation. The signed package and catalog are attached to the matching JDE release; installation does not replace the existing VS Code Git extension.
 
 ## Hubble NoSQL Workspace
 
-Choose **Modules → Install Hubble** in JDE 0.1.10 to add [Hubble 0.2.0](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
+Choose **Modules → Hubble → Install** to add [Hubble 0.2.0](../modules/nexus/README.md) for MongoDB and Redis on Apple silicon. Its standalone Cargo workspace contains both database drivers. A Preview can embed a local signed catalog path through `JDE_PREVIEW_NEXUS_INDEX` at build time. Published builds use the release catalog. The package requests `interactive`, `outbound` and `secrets`. It has no project file access or local listener permission.
 
-JDE 0.1.5 and Hubble 0.1.2 retain the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
+Hubble keeps the native database tree in the primary sidebar. The module sends display rows and keeps the actions in the tab. Clicks carry the tab's current tree revision so a late click cannot act on a different collection. Older pairs retain the in-tab navigator.
 
 Within the Hubble tab, a single session owns the driver, a cancellable operation and a single-use write review. Ordered arguments and results cross the webview bridge as JSON strings to preserve compound sort and index order. See [the test guide](../modules/nexus/VERIFICATION.md) for protocol, sandbox and UI checks.
 
 ## Kepler SQL Workspace
 
-[Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Install Kepler** to review permissions and install Kepler 0.2.0 in the current profile.
+[Kepler](../modules/strata/README.md) is the optional SQL workspace introduced in JDE 0.1.2. It adds PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle adapters, reviewed data edits, explicit transactions, table relationships and execution plans. It uses the same signed catalog, project trust and per-profile installation flow. Choose **Modules → Kepler → Install** to review permissions and install Kepler 0.2.0 in the current profile.
 
 Kepler requires the new `local_files` and `secrets` host capabilities. The native picker grants one existing SQLite file, one bounded certificate/key file or an explicitly selected Oracle client directory. Changing file grants requires a module restart because the process sandbox is fixed at launch. JDE saves the connection description and draft before that restart. Saved credentials use profile/publisher/module-scoped macOS Keychain entries and never enter ordinary JSON storage.
 
 ## Pioneer Remote Workspace
 
-[Pioneer](../modules/pioneer/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series and its own signed catalog. Open **Modules → Install Pioneer** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
+[Pioneer](../modules/pioneer/README.md) uses a separate signed catalog. Open **Modules → Pioneer → Install** in a build with a published catalog or a configured Preview. The tab owns one SSH session. Its native navigator shows connection groups, host status, remote bookmarks and favorite commands in the primary sidebar. A stale row revision cannot execute actions against a different server.
 
 The SSH transport, SFTP client and vendored terminal run in Pioneer. The host brokers local files and optional Keychain storage. The host never restores a shell or tunnel by replaying commands at startup. See [Pioneer verification](../modules/pioneer/VERIFICATION.md) for local and loopback checks.
 
 ## Buran Container Workspace
 
-[Buran](../modules/buran/README.md) requires a signed catalog and JDE 0.1.10 or later in the 0.1 or 0.2 series on Apple silicon. Open a trusted project, choose **Modules → Install Buran** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
+[Buran](../modules/buran/README.md) manages local containers. Open a trusted project, choose **Modules → Buran → Install** and review the **Containers** grant. Select a running local engine or start the dedicated Colima profile with Docker CLI, Compose and Buildx installed. Buran never switches the global Docker context.
 
 The native navigator and interactive tab share the selected engine, project and service. Use **Overview**, **Containers** and **Dependencies** for status, logs, interactive shells, inspection and statistics. Opening a port launches the requested local URL only after a user action. Changing engines disconnects the shell. VM management is restricted to `jde-buran`. Share the current project explicitly at startup for Compose bind mounts. See [Buran verification](../modules/buran/VERIFICATION.md).
 
 ## Mission task tracker
 
-[Mission 0.2.0](../modules/mission/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series on Apple silicon. Choose **Modules → Install Mission** to download the signed package from the matching JDE release. Review the interactive tab, project read and Git permissions. Grant trust only for a project whose code you trust. The workbench continues to the task tab after approval.
+[Mission 0.2.0](../modules/mission/README.md) keeps a personal task board for each project. Choose **Modules → Mission → Install** to download the signed package from the matching JDE release. Review the interactive tab, project read and Git permissions. Grant trust only for a project whose code you trust. The workbench continues to the task tab after approval.
 
 Mission uses the native navigator for project tasks and a single tab for Overview, Board, List and Focus. It works offline. The local Git broker can create a branch at HEAD without switching branches or requiring Apollo. Opening a file uses the editor’s project path checks.
 
@@ -67,21 +72,23 @@ The Rust SDK adds `Context::workspace_load` and `Context::workspace_save` in `na
 
 ## Cassini document viewer
 
-[Cassini](../modules/cassini/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series. Open a trusted folder and choose **Modules → Install Cassini**. Cassini requests `interactive` and `read_documents`. It receives document bytes from the first trusted local project folder. The native panel supplies the Files switch, navigation, page previews and editor groups.
+[Cassini](../modules/cassini/README.md) opens project documents locally. Open a trusted folder and choose **Modules → Cassini → Install**. Cassini requests `interactive` and `read_documents`. It receives document bytes from the first trusted local project folder. The native panel supplies the Files switch, navigation, page previews and editor groups.
 
 JDE routes an explicit Explorer open through `native/crates/app/src/workbench/jde_modules/cassini_explorer.rs` (`Workbench::try_open_cassini_document`) when the signed built-in module is enabled. Existing text editors and explicit file associations retain priority. Files outside the project and remote providers keep the normal resolver. The module command also opens a project library. See [verification](../modules/cassini/VERIFICATION.md) for packaging, offline tests and the release checklist.
 
 ## Horizon browser
 
-[Horizon](../modules/horizon/README.md) requires JDE 0.1.10 or later in the 0.1 or 0.2 series on macOS. In a trusted local project, open **Modules → Install Horizon**. Review the signed publisher, interactive view, outbound network and project read permissions. The browser uses the shared sidebar for tabs, the library, local servers and the element tree. The editor can split to show code and a web page together.
+[Horizon](../modules/horizon/README.md) opens a WebKit browser in the editor. In a trusted local project, open **Modules → Horizon → Install**. Review the signed publisher, interactive view, outbound network and project read permissions. The browser uses the shared sidebar for tabs, the library, local servers and the element tree. The editor can split to show code and a web page together.
 
 The Rust module stores a revisioned library through the workspace broker. WebKit keeps site data separately. Clear website data in Horizon to sign out of sites in this project. A local development server must already be running. Choosing a suggestion opens the address without executing a package script.
 
 Only a built-in module matching the pinned publisher can use the native browser integration. See [WebKit guest views](webviews.md#horizon-guest-views) and the [package and install checks](../modules/horizon/VERIFICATION.md).
 
-## Work across modules in macOS Preview
+<a id="work-across-modules-in-macos-preview"></a>
 
-These shortcuts require the Preview build and matching versions of the optional tools in the same profile. Install and enable each tool in Panorama. Start in a trusted project. Opening a link focuses the destination tab or starts the installed module. It never grants access or installs another tool.
+## Work across modules
+
+In JDE 0.2.0, install and enable both tools in the same profile. Start in a trusted project. A link focuses the destination tab or opens the installed module. It cannot grant permissions or install a missing tool.
 
 | Start here | What happens next |
 | --- | --- |

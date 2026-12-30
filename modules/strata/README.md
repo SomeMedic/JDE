@@ -1,12 +1,12 @@
 # Kepler
 
-JDE 0.1.5 calls this module **Kepler**. Earlier releases call it **Strata**. The module ID `jde.strata` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
+JDE renamed **Strata** to **Kepler** in 0.1.5. The module ID `jde.strata` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
 
 Kepler is JDE's optional SQL workspace. It uses the approved Navigator layout and Kepler mark, with English and Russian interfaces. Its Rust executable, database drivers and connection state are separate from the editor process. Installing JDE does not install or start Kepler.
 
 ## Workspace
 
-In JDE 0.1.10 or later in the 0.1 or 0.2 series, choose **Modules → Install Kepler**. Review the publisher and permissions, then open Kepler from the shared Modules menu. Its database navigator temporarily occupies the left side beside JDE's activity bar; selecting Files returns to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
+In JDE 0.2.0, choose **Modules → Kepler → Install**. Review the publisher and permissions, then open Kepler from Panorama. The database navigator shares the primary sidebar. Select **Files** to return to the project explorer. Connections, tables and actions stay in the module's editor tab. The interface inherits JDE's theme, interface font and editor font.
 
 - Create, test, save and open connections to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and Oracle. Connections start read-only; enable writing explicitly.
 - Inspect schemas, columns, primary keys, indexes, foreign keys and triggers. Fetch bounded pages of data and filter through bound values.
@@ -15,6 +15,10 @@ In JDE 0.1.10 or later in the 0.1 or 0.2 series, choose **Modules → Install Ke
 - Explore table relationships and inspect foreign-key endpoints. Compare estimated and actual plans; actual execution requires separate confirmation. Monitoring and reviewed administrative SQL use the current connection and its permissions.
 
 Local drafts, an open transaction and a committed database change are different states. Applying grid edits never commits them. A failed or interrupted commit is reported as an unknown outcome and is never replayed automatically. Reconnecting or closing an active transaction requires review. Closing the module drops its database connection; a server-side transaction is not reported as successfully rolled back without a confirmed response.
+
+## Work across modules
+
+In JDE 0.2.0, select a published PostgreSQL, MySQL, MariaDB, SQL Server or Oracle port in [Buran](../../docs/modules.md#work-across-modules) to open a connection draft in Kepler. Review the target and enter credentials here before connecting. Link a saved connection to a Mission task to return to it later.
 
 ## Connections and access
 

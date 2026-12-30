@@ -1,10 +1,10 @@
 # Mission
 
-Mission 0.2.0 is an optional personal task tracker for JDE 0.1.10 and compatible 0.2 releases on Apple silicon. JDE downloads Mission separately from the signed catalog for your release. No account or remote tracker is needed to use a board.
+Mission 0.2.0 is an optional personal task tracker for JDE 0.2.0 on Apple silicon. JDE downloads Mission separately from the signed catalog for your release. No account or remote tracker is needed to use a board.
 
 ## Start a project
 
-Open a local folder whose contents you trust. Choose **Modules → Install Mission**, review the publisher and permissions, then choose **Install and Open Mission**. A project trust decision is separate. Pin Mission in the shared module menu if you want its Orbit icon on the activity bar.
+Open a local folder whose contents you trust. Choose **Modules → Mission → Install**, review the publisher and permissions, then choose **Install and Open Mission**. A project trust decision is separate. Choose **Pin** in Mission’s Panorama details if you want its Orbit icon on the activity bar.
 
 A new project starts empty. Open Mission settings to choose a project name and a task prefix such as `ATL`. The prefix changes how existing task numbers appear. It does not rename existing branches. Create a sprint with a date range and goal, open **New task**, or import an export from Linear.
 
@@ -28,7 +28,7 @@ Use **N** for a new task, **/** for search, **⌘ Z** to undo, **⇧ ⌘ Z** to 
 
 ## Link work across modules
 
-In JDE Preview, choose **Create in Apollo** under **Links** to review and edit a proposed branch name. Apollo creates a local branch only after confirmation, without switching away from your current branch. Return to Mission to confirm the link. If you have another repository selected in Apollo, select the project root first.
+With [Apollo enabled](../../docs/modules.md#work-across-modules) in JDE 0.2.0, choose **Create in Apollo** under **Links** to review and edit a proposed branch name. Apollo creates a local branch only after confirmation, without switching away from your current branch. Return to Mission to confirm the link. If you have another repository selected in Apollo, select the project root first.
 
 Use the Mission action in another module to pick an existing task or create one. Review the label before saving. Mission stores a module name, resource type, reference and display label in the board and its JSON backups. Opening a reference takes you to the source module in the same project. Unlinking a resource leaves it intact. Repeated links to the same resource are ignored. Each task can hold up to 64 module references in addition to its Git commits, primary branch and files.
 

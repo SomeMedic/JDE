@@ -1,8 +1,14 @@
 # Apollo
 
-JDE 0.1.5 calls this module **Apollo**. Earlier releases call it **Relay**. The module ID `jde.relay` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
+JDE renamed **Relay** to **Apollo** in 0.1.5. The module ID `jde.relay` stays the same. See the [upgrade guide](../../docs/modules.md#updating-existing-modules).
 
 Apollo is JDE's optional Git module. It runs in its own Rust process and uses JDE's Git broker and origin-bound GitHub connections. It is not linked into the editor and does not replace the existing VS Code Git extension. The interface follows the approved compact Alongside layout: the native project tree remains outside Apollo, a contextual toolbar selects the workflow, and the change list and commit draft share one review pane.
+
+## Start with a repository
+
+In JDE 0.2.0, open a local project, choose **Modules → Apollo → Install** and review the publisher and permissions. Open Apollo to inspect the working tree. You can review local changes without connecting a GitHub account.
+
+With [Mission enabled](../../docs/modules.md#work-across-modules), open a task and choose **Links → Create in Apollo**. Review the repository and branch name before confirming. Creating the branch leaves your current branch checked out. You can also link a branch or commit to a task.
 
 ## Runtime Boundaries
 
