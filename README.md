@@ -5,11 +5,11 @@
 
 # JDE · Just Development Environment
 
-Keep a PDF spec beside your code, run tests and review the fix in Git. **JDE is an open-source IDE for Apple silicon Macs.** Start with the editor, debugger and terminal. Add [Cassini](modules/cassini/README.md) to read documents alongside your code.
+Keep a PDF spec beside your code, run tests and review the fix in Git. **JDE is an open-source IDE built with Rust and GPUI.** Start with the editor, debugger and terminal. Add [Cassini](modules/cassini/README.md) to read documents alongside your code.
 
 **[Download JDE 0.1.10](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg)** · [SHA-256](https://github.com/SomeMedic/JDE/releases/download/v0.1.10/JDE-0.1.10-macos-arm64.dmg.sha256) · [Installation](docs/JDE-beta.md#installation) · [Release notes](https://github.com/SomeMedic/JDE/releases/tag/v0.1.10) · [Build from source](#build-jde-on-macos)
 
-**macOS 13+ · Apple silicon · Stable build 16.** The app is ad hoc signed and lacks Apple notarization. macOS may block the first launch. Updates are manual. [Back up your profile](docs/JDE-beta.md#backup) before upgrading.
+**Stable build 16 requires macOS 13 or later on Apple silicon.** The app is ad hoc signed and lacks Apple notarization. macOS may block the first launch. Updates are manual. [Back up your profile](docs/JDE-beta.md#backup) before upgrading.
 
 [Maxim Gurevich](https://github.com/SomeMedic) created JDE on top of Artur Rok’s [RSCode](https://github.com/rokartur/rscode) and Microsoft’s [Code-OSS](https://github.com/microsoft/vscode). JDE’s **Vesper** core is written in Rust. **Halo** renders the interface with GPUI.
 
